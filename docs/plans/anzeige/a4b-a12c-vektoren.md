@@ -23,6 +23,9 @@
   Dienst wird sichtbar, sobald seine Anzeige die Prüfung bestanden hat. Takt je Adresse gilt (QS-1). F12–F14 hat
   Otto am 17.12.2026 beantwortet (§13c). Die Probeläufe `a4b-probe` und `a4b-probe-2` vom 17.12.2026 wertet
   §10b aus.
+- **Stand 18.12.2026, A4b PR 2:** Höchstdauer, ein Auftrag je Adresse, Verwerfen von Objekten ohne Geometrie und die Zahlen
+  im Bericht gebaut (§10c). A23 (zwei Blöcke je Eintrag, F12 = 2) und A23b sind gemergt; der Rückfall der Warteschlange
+  entfällt damit. F17 bis F19 hat Otto am 18.12.2026 beantwortet (§10c).
 - **Autonomiestufe dieses Plans:** C, nur Dokumente. Draft-PR [#513](https://github.com/oscipal/earthX/pull/513).
   - Geändert sind nur dieser Plan und eine Zeile im Entscheidungslog.
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, Registry, Fixtures, `adr/0039`, der
@@ -849,7 +852,7 @@ mit je rund 100 Einträgen; fast alle haben auch eine WMS-Adresse.
 | **A12c** | PR 1: Kategorie und „Add“ | Nachtrag `adr/0039` §3 (F2 = 1); Leitfaden (Begriffe und Marken der Art §3.1, §7); Art in `format` des Blocks und als Code in `earthx:display` (§3.1); `vector` in `DISPLAY_GROUPS` mit Tests (unbekannter Name, `entry=full`, K5 nie, K4 bei `paid_offer`); Frontend: Beschreibung je Art statt fester WMS-Felder (§7), Gruppe „Vector data“ mit Beschreibung (F8), „Add“/„Remove“, „Show on map“, „Source“ in Gruppe und Themengruppe; Kachel „Vector data“ und Kacheln einzelner Vektoren in „Search and area“, Grenze 1 000; Browser-Checks (`data-catalogue.cjs`, `dataset-pages.cjs`) und Einheitstests; WMS bleibt unverändert sichtbar | B | Sonnet, high (Frontend-Komponenten, Refactoring; Projektplan 3.2); Review Opus, high wegen des Umbaus von `store.ts` | F1, F8 |
 | | PR 2: Suche und Zuschnitt | Abschnitt „Vector data“ in „Search results“ mit Seiten, Leerzustand, Fehler und „Retry“; Ansicht „Temporary“; „Add to layers“ mit `restore.aoi`; Zuschnitt nach F7 (Kachelprotokoll für MVT mit `polyclip-ts`, `@mapbox/vector-tile`, `pbf` als direkte Abhängigkeiten); Browser-Check `vector-search.cjs` mit synthetischen Kacheln (Fläche über dem Rand der AOI, Linie, Punkt, Multi-Fläche, Kachel ganz innen und ganz außen, AOI mit Loch); Messung der Zeit je Randkachel | B | Opus, high (neuer Weg: Kacheln im Browser lesen und schneiden) | PR 1, F7 |
 | **A4b** | PR 1: Probe und Import | `feature_capabilities.py` (WFS 2.0/1.1, OAPIF; Typwahl F3; Paging; Zahl; Format; CRS); Probe `vector-service` in `PROBES`; `fetch_pages` in `readers/vector_source.py`; Kern liest Ordner mit Seiten; Vollständigkeit (§4.3); Grenzen (F5); Budget an Seiten je Host (F4); Notizen §4.7; Fixtures synthetisch unter `tests/fixtures/display/` (Capabilities 2.0 mit und ohne Paging, 1.1, mehrere Typen, GetFeature fremder Host, GML-Seiten mit `<!DOCTYPE` und XXE, GeoJSON-Seiten, OAPIF mit und ohne `next`/`numberMatched`, `next` auf fremden Host, Seiten mit doppelten Kennungen, stilles Abschneiden); Probebefehl `display_trial --profile vector-service` und Prüfblock `a4b-probe` (höchstens 10 Dienste, je Host einer, schreibt nichts) | B | Opus, high (fremde Antworten, `gateway`, Seitenleser); Review Opus, high | F3–F5; am besten nach `a4b-bestand` |
-| | PR 2: Nachprüfung und Rückfall | Fassung und Höchstdauer (F6) in `display_vector.py`; Rückfall der Warteschlange auf das nächste Profil nach endgültiger WMS-Notiz (F2 = 1); Zahlen im Lauf-Bericht (`anzeige.md`: Notizen, Seiten je Host, `truncated`, `paging_unstable`); Nachtrag `adr/0039` §10.2 | B | Sonnet, high (Umsetzung nach Plan) | PR 1, F2, F6 |
+| | PR 2: Nachprüfung und Rückfall (gebaut 18.12.2026, §10c; der Rückfall entfällt mit A23) | Fassung und Höchstdauer (F6) in `display_vector.py`; ~~Rückfall der Warteschlange auf das nächste Profil nach endgültiger WMS-Notiz (F2 = 1)~~; Zahlen im Lauf-Bericht (`anzeige.md`: Notizen, Seiten je Host, `truncated`, `paging_unstable`); Nachtrag `adr/0039` §10.2 | B | Sonnet, high (Umsetzung nach Plan) | PR 1, F2, F6 |
 
 - **Reihenfolge (F9):** Die beiden Aufgaben berühren sich nicht (A4b: `discovery`, `readers`, `processing`, `jobs`;
   A12c: `frontend`, `catalog/display_search.py`). Sie können nebeneinander laufen.
@@ -996,6 +999,11 @@ Get-Content (Join-Path $out 'dauer.txt')
 Zwei Blöcke je Eintrag (F12) sind eine eigene Aufgabe mit Migration (A23), nicht Teil von PR 2. PR 2 kommt nach A23.
 
 ## 10b. Probelauf `a4b-probe` (Otto, 17.12.2026): Auswertung
+
+**Harvest 17.12.2026 (nachgetragen, 18.12.2026):** 95 WFS-Proben endeten als `type_ambiguous`; `blocks_made vector-service`
+4. Weitere Notizen der Dienst-Proben: `host_resting` 51, `address_busy` 36, `capabilities_http` 5, `too_many` 3,
+   `paging_missing` 3, `capabilities_invalid` 2, `redirect_offhost` 1. `type_ambiguous` ist damit mit Abstand der häufigste
+   Grund ohne Block; die Folgeaufgabe A24 (F15) zählt erst die Typen je Dienst und baut nichts.
 
 **Ergebnis:** 20 Proben, 4 Entwürfe, alle mit 1 Seite; 195 s. Die Kette läuft: `gateway` → GDAL → Prüfung.
 
@@ -1230,6 +1238,131 @@ Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vol
 
 **5. `type_ambiguous` 22 von 40 in B:** bestätigt A24, nichts weiter.
 
+
+## 10c. Stand A4b PR 2 (18.12.2026)
+
+**Gebaut** (Branch `claude/compassionate-goldberg-09rvoa`, Draft-PR [#578](https://github.com/oscipal/earthX/pull/578); keine Migration, `059` bleibt frei):
+
+- **F6, Höchstdauer (`display_vector.py`, `service_max_age_days: 180` in `display_rules.yaml`):**
+  - Die Fassung eines Dienstes (Beschreibung, Zahl, erste Seite) sieht eine Änderung mitten in den Daten nicht. Ein
+    bestandener Dienst-Import, der vor mehr als 180 Tagen **angefragt** wurde (`requested_at`; eine Bestätigung rückt
+    ihn nicht), wird neu angefragt. Voraussetzung: Der Block steht schon auf den Dateien dieses Imports.
+  - Der neue Import trägt die Version `<Fassung>r<n>` (`renewed_version`). Der Worker löscht vor dem Hochladen die Dateien
+    einer Version; derselbe Name würde die Dateien unter dem sichtbaren Block überschreiben. Der Block behält seine alten
+    Dateien, bis der neue Import bestanden ist und der Schritt ihn übernimmt (wie bei einer neuen Version). Die alten
+    Dateien laufen über die Frist des Speichers aus.
+  - Der Schritt vergleicht die Fassung des Anbieters mit den ersten 16 Zeichen der Version (`service_fassung`); das
+    `r<n>` ändert die Fassung nicht. Das Seitenbudget gilt für eine Erneuerung wie für einen neuen Import. Der Lauf
+    zählt sie als `renewed`.
+- **F13, Option 3 (`PageBudget`):** Hosts auf einer geteilten Adresse bekommen höchstens **einen** Dienst-Auftrag je Adresse
+  und Lauf (`address_shared` zählt die anderen); der Rest folgt im nächsten Lauf. Ein Host allein auf seiner Adresse
+  ist nur durch das Seitenbudget begrenzt. Der Worker hat einen Import-Faden, die Aufträge laufen also nacheinander.
+  Offene Aufträge früherer Läufe sieht die Prüfung weiter nicht (Grenze aus PR 1).
+- **`host_interval` aufgehoben (Otto, 18.12.2026, QS-2 erledigt):** Hosts mit eigener Zeile und längerem `interval_s` in
+  `hosts.yaml` bekommen wieder Dienst-Aufträge; `PageBudget` kennt `slower` und `host_interval` nicht mehr.
+  Geprüft am Code von `main` (nach #571 und #572, hier eingemerged):
+  - `jobs/source_hosts.py` `display_turns`: der Abstand einer Kopie ist der längere aus dem Worker-Abstand (`SPACING_S`,
+    1 s) und dem `interval_s` der Zeile des Hosts oder seines nächsten Elternteils; `jobs/display_import.py`
+    `DisplayImporter.turns` nimmt ihn für jeden Import.
+  - `readers/vector_source.py` `_turn`: jede Seitenanfrage (und `robots.txt`, Download) wartet über den Aufseher auf
+    diesen Takt, bevor sie die Verbindung öffnet; ein Host ohne Zeile hält zusätzlich den Takt seiner Adresse
+    (`keeps_address_turn`, Takt je Adresse §3.3).
+  - `address_shared` bleibt. Die Zeitgrenze des Kindes (`ImportLimits.seconds`, 1 800 s) gilt weiter: Bei `interval_s` 16
+    schafft ein Import rund 110 Seiten, größere enden als `time_limit` (ein Fehler des Laufs, nach `retry_days` neu
+    angefragt; der Bericht zählt ihn je Host unter `failed:time_limit`). Ob das für einen Host zu eng ist, zeigt der Harvest.
+- **F16 und F19, Objekte ohne Geometrie (`processing/vector_import.py`):**
+  - Bei Diensten und bei Dateien. Scheitert `ogr2ogr` mit `cause:null-geometry`, wiederholt der Import das Wandeln einmal
+    mit `-skipfailures`; die Objekte, die der Treiber nicht annimmt (null oder leere Geometrie), fallen weg. Ein
+    SQL-Filter auf `OGR_GEOMETRY` fängt leere Geometrien nicht, deshalb nicht er. Andere Ursachen werden nicht wiederholt.
+  - Verworfene Objekte zählt `dropped:<n>` (Quellebene minus geschriebene).
+  - Bleibt kein Objekt mit Geometrie, endet der Import als `no_geometry` (mit `dropped`), wie eine Ebene ohne
+    Geometriefeld; `no_features` bleibt für eine Quelle ohne jedes Objekt. Die Namen `no_features`, `no_geometry` und
+    `dropped` bleiben (Otto, 18.12.2026); `empty` ist die Prüfung der Kacheln.
+- **F14, Zahlen aus dem Import:**
+  - Der Seitenleser zählt `pages`, `read` (gelesene Objekte) und `matched` (die Zahl des Dienstes) und bei einer
+    Doppelten `dup`. Er liest nach der ersten Seite mit Doppelten nicht weiter; `dup` ist dann mindestens die Zahl auf
+    dieser Seite.
+  - Sie stehen als Wörter `pages:<n>` usw. in `detail` der Zeile (`earthx_display_import.detail`, höchstens 16 Einträge),
+    bei bestandenen wie bei gescheiterten (`paging_unstable`, `truncated`) Importen, und als Felder der Logzeile des
+    Kindes. **Keine Adresse, keine Kennung, kein Hash** in Zeilen oder Logs; die Tests prüfen die Felder einzeln.
+  - Der Bericht des Laufs (`anzeige.md`, Fenster, Log) hat zwei neue Abschnitte: die Aufträge des Laufs (`requested`,
+    `confirmed`, `renewed`, `kept`, `taken`, `pages_held`, `address_shared`, `store_full`) und je Host
+    die Importe nach Zustand (`done`, `queued`, `failed:paging_unstable`, `failed:truncated` …) mit den Summen
+    Seiten, gelesen, **Lücke** (Zahl des Dienstes minus gelesen), Doppelte und verworfene Objekte. Die Zahlen aus `detail`
+    kommen nicht mehr als „Einzelheiten der Notizen“ vor.
+  - Gezählt wird der Stand der Zeilen am Ende des Laufs: Ein neuer Auftrag setzt `detail` zurück. Ein Lauf zeigt also
+    die Importe, wie sie jetzt stehen, nicht die Summe aller Läufe.
+- **Rückfall der Warteschlange (F2 = 1): entfällt.** Mit A23/F12 = 2 hat ein Eintrag neben dem WMS-Block einen Vektor-Block;
+  die Warteschlange plant den Vektor-Dienst für jeden Eintrag ohne Vektor-Block, auch mit WMS-Block. Ein Rückfall nach
+  endgültiger WMS-Notiz ist nicht mehr nötig (`a23-block-je-art.md` §2).
+
+**Antworten Otto (18.12.2026):**
+
+| Frage | Antwort | Folge |
+|---|---|---|
+| F17 Zahlen in `detail` oder Spalten? | Zahlen in `detail`, keine Migration | wie gebaut; `059` bleibt frei |
+| F18 Erneuerung, die nicht gelingt oder zu lange dauert | so lassen | wie gebaut: Ein Dienst, der sich nicht mehr vollständig lesen lässt, verschwindet nach Ablauf der Dateien und der Nachprüfung; keine zweite Zeile je Eintrag |
+| F19 Objekte ohne Geometrie auch bei Dateien? | Ja, verwerfen und als `dropped` zählen, solange mindestens ein Objekt mit Geometrie bleibt; sonst wie bisher `no_geometry` | gebaut am 18.12.2026; die Namen `no_features`, `no_geometry`, `dropped` bleiben |
+
+Die Auslegung von F16 (statt `empty` die Codes `no_features`/`no_geometry`, Zahl `dropped`) gilt damit.
+
+**Probeblock `a4b-seiten` (Otto, nach dem Merge, schreibt nichts):**
+
+Er probt wie `a4b-probe-2` B, aber mit **mindestens 3 Seiten** (bisher ist nur ein Dienst mit 2 Seiten real gelesen) und
+einem anderen Seed (`a4b-pr2`), also anderen Diensten. Das Kind zeigt je Dienst die Zahlen `pages`, `read`, `matched`,
+`dup` und `dropped`. Datenbank nur lesend, kein Upload; die Entwürfe mit Adressen bleiben im Container. Die Ausgabe
+nennt Hosts, Codes und Zahlen, keine Adresse, keinen Typ und keine Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 578 -Name a4b-seiten`
+
+<!-- local-check:a4b-seiten -->
+```powershell
+$ErrorActionPreference = 'Continue'
+$files = @('dienste.txt', 'seiten-probe.json', 'seiten.json', 'dauer.txt')
+foreach ($name in $files) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Dienst-Probelauf: Dienste mit 3 bis 100 Seiten, Zahlen je Dienst; die Ausgabe folgt Zeile fuer Zeile ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'dienste.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 60 --min-pages 3 --max-pages 100 --seed a4b-pr2 --drafts /tmp/service-drafts-pages.json --json /run/seiten-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-pages.json --json /run/seiten.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Dienst-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'dienste.txt fehlt oder ist leer' }
+foreach ($name in @('seiten-probe.json', 'seiten.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- Kopfzeile mit der Zahl der Dienste (bis 10, je Host einer). Gibt es unter 60 Proben weniger Dienste mit 3 oder mehr
+  Seiten, nennt die Ausgabe, wie viele nur geprobt wurden; dann sind es weniger Zeilen, kein Fehler.
+- Je Dienst eine Zeile des Kinds. **Bestanden:** `passed` mit Objekten, Seiten (`detail pages:… read:… matched:…`), wobei
+  `read` und `matched` übereinstimmen (Lücke 0) und `dup` fehlt oder 0 ist; `dropped:<n>` nur bei Diensten mit Objekten ohne
+  Geometrie. `seconds` mindestens die Zahl der Seiten (Takt rund 1 s).
+- **Gescheitert:** `paging_unstable` (mit `dup:` oder `read:` ungleich `matched:`) oder `truncated` (nur bei einem Dienst ohne
+  Zahl, mit `pages:` und `read:`); das sind die Fälle, die F14 je Host zählt. Ein Dienst ohne Zahl (`matched` fehlt) zeigt
+  nur `pages` und `read`. Bei `dup:` hört der Import nach der ersten Seite mit Doppelten auf; `read` ist dann klein und
+  keine Lücke. Sonst `too_many`, `http_429`/`http_503`, `crawl_delay`, `format_error`.
+- Ein `tool_failed` mit `cause:null-geometry` darf nicht mehr vorkommen: Der Import wiederholt dann ohne diese Objekte
+  und meldet `dropped:` (bleibt keines mit Geometrie: `no_geometry`). Kommt es doch, bitte die Zeile melden.
+- Dauer: höchstens 10 × 100 Seiten zu 1 s plus Werkzeuge, also unter 30 min; meist weniger.
+- Bitte `dienste.txt`, `seiten-probe.json` und `seiten.json` anhängen.
+
+**Im nächsten Harvest nach dem Merge** (kein Prüfblock): `anzeige.md` zeigt die Abschnitte „Vektor-Importe: Aufträge des
+Laufs“ und „Vektor-Dienste je Host“. Erwartet: `address_shared` zählt Dienste, die warten; `renewed`
+bleibt 0, bis ein Import 180 Tage alt ist (erster Fall frühestens Mitte 2027). Nach den ersten echten Läufen über mehr als
+2 Seiten lesen wir je Host Seiten, Lücke und Doppelte ab und entscheiden über `sortBy` (F14) als Folgeaufgabe.
 
 ## 11. Regeln und Dokumente, die sich ändern
 

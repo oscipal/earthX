@@ -266,6 +266,17 @@ def test_the_step_and_the_worker_agree_on_failures_of_the_run() -> None:
     assert TRANSIENT_IMPORT == display_imports.RETRYABLE
 
 
+def test_the_step_counts_the_numbers_the_worker_keeps_as_details() -> None:
+    """The report names the numbers a service import keeps (A4b F14): the step's names are the ones the worker accepts."""
+    from earthx.catalog.display_imports import COUNT_DETAILS, SERVICE_COUNTS, SERVICE_NUMBERS
+
+    assert all(display_imports.is_detail(f"{name}:7") for name in COUNT_DETAILS)
+    assert not any(display_imports.is_detail(f"{name}:-1") or display_imports.is_detail(f"{name}:x")
+                   for name in COUNT_DETAILS)
+    # The report names all but ``matched``, which only the gap is made of.
+    assert {key for _, key in SERVICE_NUMBERS} | {"matched"} == SERVICE_COUNTS == COUNT_DETAILS | {"gap"}
+
+
 def _fill(store: Store, size: int) -> None:
     """Something else under `display/` (a raster copy of A14, say): the cap counts every object there."""
     store.s3._internal.put_object(Bucket=store.s3._config.bucket, Key="display/other/v0009/copy.tif", Body=b"x" * size)

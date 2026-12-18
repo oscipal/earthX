@@ -8,6 +8,13 @@ place are the same as there; a test holds both modules together.
 Nothing here reaches a source: the child reads, and asks the supervisor for each turn over its pipe (B9). The runs of
 the users, the pyramid build and the copies of the display way speak the same messages (:func:`take_turn_message`).
 
+**Address and Crawl-delay (M6-26 §2.5):** a copy of the display way names the address its request connects to. For a
+host without a line of its own (Takt je Adresse §3.3) the turn and a place of that address are taken too, under its key
+``addr:…`` and in the order of `gateway` (§3.1, F17): the place of the host before the address's, the turns of address
+and host in turn until one is free at once after the other was waited for. The key goes to the functions unchanged and
+into no log line. A ``Crawl-delay`` the child read (up to 30 s) spaces the host's next turn in Postgres, which every instance waits for,
+and this copy's later ones; another copy reads ``robots.txt`` itself.
+
 **Failed connections (M6-26, M6-30 F5 = 1):** a turn that ended without a connection counts towards the guard of every
 instance under ``out:failed`` (migration 053), as `gateway` counts its own; the supervisor never asks the guard whether
 to go on, so the guard's pause holds back no job.
@@ -15,6 +22,7 @@ to go on, so the guard's pause holds back no job.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import math
 import random
@@ -27,11 +35,13 @@ from typing import Any
 import psycopg
 
 __all__ = [
+    "ADDRESS_KEY_PREFIX",
     "BREAKER_THRESHOLD",
     "FAILED_CONNECTION_KINDS",
     "FAILED_CONNECTS_KEY",
     "HEARTBEAT_S",
     "LEASE_TERM_S",
+    "MAX_CRAWL_DELAY_S",
     "MAX_PAUSE_S",
     "MAX_RETRY_AFTER_S",
     "PAUSE_S",
@@ -40,6 +50,8 @@ __all__ = [
     "SourceHosts",
     "TurnKeeper",
     "display_turns",
+    "is_address_key",
+    "keeps_address_turn",
     "take_turn_message",
 ]
 
@@ -62,6 +74,10 @@ FAILED_CONNECTS_KEY = "out:failed"
 FAILED_CONNECTION_KINDS = frozenset({"connect_timeout", "refused", "unreachable"})
 #: The longest ``Retry-After`` a child may pass on, and the most requests of one turn, whatever its kind.
 _MAX_SECONDS = 86400.0
+#: The longest ``Crawl-delay`` a host's turn keeps, as ``gateway.client.MAX_CRAWL_DELAY_S``; a longer one is cut to it.
+MAX_CRAWL_DELAY_S = 30.0
+#: The prefix of an address's key, as ``gateway.coordinator.ADDRESS_KEY_PREFIX``; a test holds them together.
+ADDRESS_KEY_PREFIX = "addr:"
 
 _RESERVE = "SELECT public.earthx_source_reserve(%s, %s, %s)"
 _PAUSE_LEFT = "SELECT public.earthx_source_pause_left(%s)"
@@ -101,6 +117,12 @@ def display_turns(limits: Mapping[str, HostTurns], host: str, spacing_s: float) 
     of the host (or its nearest parent) in ``hosts.yaml`` (M6-26 F5)."""
     limit = _nearest(limits, host)
     return HostTurns(1, spacing_s if limit is None else max(spacing_s, limit.interval_s))
+
+
+def keeps_address_turn(limits: Mapping[str, HostTurns], separate: frozenset[str], host: str) -> bool:
+    """Whether a copy from ``host`` also keeps the turn of its address (Takt je Adresse §3.3): the host has no line in
+    ``hosts.yaml`` (nor a parent with one) and is neither in ``address_separate`` nor a subdomain of one there."""
+    return _nearest(limits, host) is None and not any(host == s or host.endswith("." + s) for s in separate)
 
 
 def _nearest(limits: Mapping[str, HostTurns], host: str) -> HostTurns | None:
@@ -172,6 +194,17 @@ class SourceHosts:
         return row
 
 
+def is_address_key(key: object) -> bool:
+    """Whether ``key`` is the key of an address in its one spelling (``addr:`` and the address as :mod:`ipaddress`
+    writes it), as ``gateway.check_address_key`` checks it."""
+    if not isinstance(key, str) or not key.startswith(ADDRESS_KEY_PREFIX):
+        return False
+    try:
+        return str(ipaddress.ip_address(key[len(ADDRESS_KEY_PREFIX):])) == key[len(ADDRESS_KEY_PREFIX):]
+    except ValueError:
+        return False
+
+
 class TurnKeeper:
     """The turn of the one file a child reads at a time: asked for, waited for without blocking, held, then charged.
 
@@ -181,7 +214,9 @@ class TurnKeeper:
     once it reads, it is. :meth:`close` gives back a place still held when the child ends. A message out of order is a
     ``ValueError``. ``clock`` and ``draw`` are seams for tests.
 
-    A host with no line is refused. A turn asked for ``until`` a moment of
+    With ``group_addresses`` a turn asked for with the key of an address also takes the address's turn and a place of it,
+    with the host's cap and spacing (module doc); without, an address is not used. A host with no line is refused. A
+    turn asked for ``until`` a moment of
     ``clock`` is :attr:`missed` once it lies beyond it (the end of a run's time, M6-26 F2); without one a turn further
     off than :data:`BUILD_MAX_WAIT_S` is asked for again then, as a pyramid build waits out a pause.
     """
@@ -194,10 +229,22 @@ class TurnKeeper:
         clock: Callable[[], float] = time.monotonic,
         draw: Callable[[float, float], float] = random.uniform,
         failed_connects: FailedConnects | None = None,
+        group_addresses: bool = False,
     ) -> None:
         self._hosts = hosts
         self._limits = limits
         self._failed_connects = failed_connects
+        self._group_addresses = group_addresses
+        self._address: str | None = None
+        self._address_slot: int | None = None
+        #: The keys whose turns are taken in turn (the address first), the next one, how many were taken for this read,
+        #: and whether they are good now (the read may go on to its places once ``_due`` comes).
+        self._keys: tuple[str, ...] = ()
+        self._next = 0
+        self._reserved = 0
+        self._ready = False
+        #: The ``Crawl-delay`` each host asked the child for, as far as it read one.
+        self._crawl: dict[str, float] = {}
         self._until: float | None = None
         self._clock = clock
         self._draw = draw
@@ -218,27 +265,35 @@ class TurnKeeper:
     @property
     def waiting(self) -> bool:
         """A turn is asked for and not yet given: the child waits on the supervisor."""
-        return self._host is not None and self._slot is None
+        return self._host is not None and not self._placed
+
+    @property
+    def _placed(self) -> bool:
+        return self._slot is not None and (self._address is None or self._address_slot is not None)
 
     def limit_for(self, host: str) -> HostTurns | None:
         """The limits of ``host`` or of its nearest parent, as the gateway's allowlist matches a subdomain."""
         return _nearest(self._limits, host)
 
-    def ask(self, host: str, *, until: float | None = None) -> None:
-        """Take the host's next turn; ``ValueError`` for a host the child may not read or a turn already under way."""
+    def ask(self, host: str, *, address: str | None = None, until: float | None = None) -> None:
+        """Take the host's next turn, and its address's where this keeper groups; ``ValueError`` for a host the child may
+        not read, a key that is no address's or a turn already under way."""
         if self._host is not None:
             raise ValueError("the child asked for a turn while another is under way")
         limit = self.limit_for(host)
         if limit is None:
             raise ValueError("the child asked for a turn on a host it does not read")
+        if address is not None and not is_address_key(address):
+            raise ValueError("the child named an address that is no address's key")
         self._host, self._limit, self._holder, self._lost, self._until = host, limit, uuid.uuid4(), False, until
-        self._reserve(self._clock())
+        self._address = address if self._group_addresses else None
+        self._start(self._clock())
 
     def due_in(self) -> float | None:
         """Seconds until :meth:`step` has something to do, ``None`` with no turn asked for or held."""
         if self._host is None:
             return None
-        if self._slot is not None:
+        if self._placed:
             return None if self._lost else max(0.0, self._renewed + HEARTBEAT_S - self._clock())
         return max(0.0, self._due - self._clock())
 
@@ -247,10 +302,10 @@ class TurnKeeper:
         if self._host is None or self._limit is None:
             return False
         now = self._clock()
-        if self._slot is not None:
+        if self._placed:
             if not self._lost and now - self._renewed >= HEARTBEAT_S:
                 self._renewed = now
-                if not self._hosts.renew(self._host, self._slot, self._holder):
+                if not self._renew_places():
                     self._lost = True
                     LOGGER.warning("source place lost", extra={"host": self._host})
             return False
@@ -258,36 +313,73 @@ class TurnKeeper:
             return False
         if self.missed:
             return False
-        if not self._taken or self._hosts.pause_left(self._host) > 0:
+        if self._slot is None and not self._ready:
+            if self._taken:
+                self._take_turns(now)
+            else:
+                self._start(now)
+            return False
+        if not self._taken or any(self._hosts.pause_left(key) > 0 for key in self._keys):
             # A pause began, or the turn was further off than a build waits: a turn of its own after it, not the old one,
             # so that the first request after a pause is one probe and not every turn handed out before it.
-            self._reserve(now)
+            self._start(now)
             return False
-        slot = self._hosts.acquire(self._host, self._limit.connections, self._holder)
-        if slot is None:
+        if self._slot is None:
+            self._slot = self._hosts.acquire(self._host, self._limit.connections, self._holder)
+        if self._slot is not None and self._address is not None and self._address_slot is None:
+            # The host's place first, then the address's (as ``gateway.ReadSlots``), and both or neither: a host's place
+            # held while the address is waited for would not be renewed and could run out to another holder, and a
+            # pause in between would leave it held for a turn taken afresh.
+            self._address_slot = self._hosts.acquire(self._address, self._limit.connections, self._holder)
+            if self._address_slot is None:
+                self._give_back(self._host, self._slot)
+                self._slot = None
+        if not self._placed:
             self._due = now + self._draw(*PLACE_POLL_S)
             return False
-        self._slot, self._renewed = slot, now
+        self._renewed = now
         return True
 
+    def _renew_places(self) -> bool:
+        assert self._host is not None and self._slot is not None
+        held = self._hosts.renew(self._host, self._slot, self._holder)
+        if self._address is not None and self._address_slot is not None:
+            held = self._hosts.renew(self._address, self._address_slot, self._holder) and held
+        return held
+
     def account(
-        self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None
+        self,
+        host: str,
+        requests: int,
+        failed: bool,
+        retry_after: float | None,
+        kind: str | None = None,
+        *,
+        address_failed: bool | None = None,
+        crawl_delay: float | None = None,
     ) -> None:
-        """Charge the read's requests, tell the breaker how it ended, count a failed connection, give the place back.
+        """Charge the read's requests, tell the breakers how it ended, count a failed connection, give the places back.
 
         A read that sent nothing (GDAL answered from its cache) and did not fail tells the breaker nothing: the host was
         not asked, and a success would end a pause another instance opened. ``kind`` is how a read without a connection
-        failed; one of :data:`FAILED_CONNECTION_KINDS` counts for the guard, with one line when it pauses it.
+        failed; one of :data:`FAILED_CONNECTION_KINDS` counts for the guard, with one line when it pauses it. The
+        address of a grouped turn is charged with the host's spacing and told ``address_failed`` (``None``: an end it
+        neither counts nor resets on). ``crawl_delay`` (at most :data:`MAX_CRAWL_DELAY_S`) stretches this turn of the
+        host and its later ones.
         """
-        if host != self._host or self._slot is None or self._limit is None:
+        if host != self._host or not self._placed or self._limit is None:
             raise ValueError("the child accounted for a turn it was not given")
-        self._hosts.account(host, self._limit.interval_s, requests)
+        if crawl_delay is not None:
+            self._crawl[host] = max(self._crawl.get(host, 0.0), min(float(crawl_delay), MAX_CRAWL_DELAY_S))
+        self._hosts.account(host, self._own_interval(), requests)
         if requests > 0 or failed:
             opened, recovered, pause_s = self._hosts.report(host, failed=failed, retry_after_s=retry_after)
             if opened:
                 LOGGER.warning("source host paused", extra={"host": host, "pause_s": round(pause_s)})
             elif recovered:
                 LOGGER.info("source host answers again", extra={"host": host})
+        if self._address is not None:
+            self._account_address(host, requests, address_failed, retry_after)
         if kind in FAILED_CONNECTION_KINDS and self._failed_connects is not None:
             limits = self._failed_connects
             counted, opened = self._hosts.count_failed(limits)
@@ -298,44 +390,102 @@ class TurnKeeper:
                 )
         self.close()
 
-    def close(self) -> None:
-        """Give back a place still held and forget the turn; a database that fails here is logged, the place runs out."""
-        host, slot = self._host, self._slot
-        self._host, self._slot, self._limit = None, None, None
-        if host is not None and slot is not None:
-            try:
-                self._hosts.release(host, slot, self._holder)
-            except psycopg.Error as error:
-                LOGGER.warning("source place not given back", extra={"host": host, "error": type(error).__name__})
+    def _account_address(self, host: str, requests: int, failed: bool | None, retry_after: float | None) -> None:
+        """The address's share of a grouped turn; a line about it names the host whose read it was, never the address."""
+        assert self._address is not None and self._limit is not None
+        self._hosts.account(self._address, self._limit.interval_s, requests)
+        if failed is None or not (requests > 0 or failed):
+            return
+        opened, recovered, pause_s = self._hosts.report(self._address, failed=failed, retry_after_s=retry_after)
+        if opened:
+            LOGGER.warning("source address paused", extra={"host": host, "pause_s": round(pause_s)})
+        elif recovered:
+            LOGGER.info("source address answers again", extra={"host": host})
 
-    def _reserve(self, now: float) -> None:
+    def close(self) -> None:
+        """Give back the places still held and forget the turn; a database that fails here is logged, a place runs out."""
+        host, slot, address, address_slot = self._host, self._slot, self._address, self._address_slot
+        self._host, self._slot, self._limit, self._address, self._address_slot = None, None, None, None, None
+        self._keys, self._ready = (), False
+        for key, held in ((address, address_slot), (host, slot)):
+            if key is not None and held is not None:
+                self._give_back(key, held, host=host)
+
+    def _give_back(self, key: str, slot: int, *, host: str | None = None) -> None:
+        """Give one place back; a line about a failure names the host, never an address."""
+        try:
+            self._hosts.release(key, slot, self._holder)
+        except psycopg.Error as error:
+            LOGGER.warning("source place not given back", extra={"host": host or key, "error": type(error).__name__})
+
+    def _own_interval(self) -> float:
+        """The host's spacing: its line's, or the longer ``Crawl-delay`` it asked for."""
+        assert self._host is not None and self._limit is not None
+        return max(self._limit.interval_s, self._crawl.get(self._host, 0.0))
+
+    def _start(self, now: float) -> None:
+        """Take the turns of this read afresh: the address's first, where there is one, then the host's."""
+        assert self._host is not None
+        self._keys = (self._address, self._host) if self._address is not None else (self._host,)
+        self._next, self._reserved, self._ready = 0, 0, False
+        self._take_turns(now)
+
+    def _take_turns(self, now: float) -> None:
+        """Take the next key's turn. A turn free at once after another was waited for, or the only key's, lets the read
+        go on to its places; one further off is waited for and then the other key's taken (``gateway.Gateway._space``),
+        so that a turn of the host is never used long after it came (a pause or its ``Crawl-delay`` in between)."""
         assert self._host is not None and self._limit is not None
         most = BUILD_MAX_WAIT_S if self._until is None else max(0.0, self._until - now)
-        wait = self._hosts.reserve(self._host, self._limit.interval_s, most)
-        self._taken = wait <= most
-        self._due = now + min(wait, most)
+        while True:
+            key = self._keys[self._next]
+            interval = self._own_interval() if key == self._host else self._limit.interval_s
+            wait = self._hosts.reserve(key, interval, most)
+            self._next = (self._next + 1) % len(self._keys)
+            self._reserved += 1
+            self._taken = wait <= most
+            self._due = now + min(wait, most)
+            if len(self._keys) == 1 or (wait <= 0 and self._reserved > 1):
+                # The only key's turn, or one free at once after the other's was taken: on to the places when it comes.
+                self._ready = True
+                return
+            if wait > 0:
+                # Waited for: the other key's turn is taken once this one comes (``step``).
+                return
 
 
 def take_turn_message(turns: TurnKeeper, message: tuple[Any, ...], *, max_requests: int, until: float | None = None) -> bool:
-    """Answer ``("pace", host)`` or ``("account", host, requests, failed, retry_after[, kind])``; ``False`` for any other
-    message. One of these of the wrong shape, a host the child may not read or a turn out of order is a ``ValueError``:
-    the numbers go to the database, and a child that asks for what it was not given must not hold a place."""
+    """Answer ``("pace", host[, address])`` or ``("account", host, requests, failed, retry_after[, kind[,
+    address_failed, crawl_delay]])``; ``False`` for any other message. One of these of the wrong shape, a host the child
+    may not read, a key that is no address's or a turn out of order is a ``ValueError``: the numbers go to the database,
+    and a child that asks for what it was not given must not hold a place."""
     if not message or message[0] not in ("pace", "account"):
         return False
-    if message[0] == "pace" and len(message) == 2 and isinstance(message[1], str):
-        turns.ask(message[1], until=until)
+    if message[0] == "pace" and len(message) in (2, 3) and isinstance(message[1], str):
+        address = message[2] if len(message) == 3 else None
+        if address is None:
+            turns.ask(message[1], until=until)
+        else:
+            turns.ask(message[1], address=address, until=until)
         return True
-    if message[0] == "account" and len(message) in (5, 6):
+    if message[0] == "account" and len(message) in (5, 6, 8):
         host, requests, failed, retry_after = message[1:5]
-        kind = message[5] if len(message) == 6 else None
+        kind = message[5] if len(message) >= 6 else None
+        address_failed, crawl_delay = message[6:8] if len(message) == 8 else (None, None)
         if (
             isinstance(host, str)
             and isinstance(requests, int) and not isinstance(requests, bool) and 0 <= requests <= max_requests
             and isinstance(failed, bool)
             and (retry_after is None or _seconds(retry_after))
             and (kind is None or kind in FAILED_CONNECTION_KINDS)
+            and (address_failed is None or isinstance(address_failed, bool))
+            and (crawl_delay is None or _seconds(crawl_delay))
         ):  # fmt: skip
-            turns.account(host, requests, failed, None if retry_after is None else float(retry_after), kind)
+            asked = None if retry_after is None else float(retry_after)
+            if len(message) == 8:
+                turns.account(host, requests, failed, asked, kind, address_failed=address_failed,
+                              crawl_delay=None if crawl_delay is None else float(crawl_delay))
+            else:
+                turns.account(host, requests, failed, asked, kind)
             return True
     raise ValueError("a message about a turn of the wrong shape")
 

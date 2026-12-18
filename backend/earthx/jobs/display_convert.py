@@ -128,6 +128,7 @@ class DisplayConverter:
         target: Callable[[str, Any], None] | None = None,
         source_limits: Mapping[str, HostTurns] | None = None,
         failed_connects: FailedConnects | None = None,
+        address_separate: frozenset[str] = frozenset(),
     ) -> None:
         self._config = config
         self._store = store
@@ -140,6 +141,7 @@ class DisplayConverter:
             config, store, name=name, context=context, stopping=stopping, connect=connect, database_ok=database_ok,
             target=target if target is not None else ChildTarget("earthx.jobs.raster_child", "run_child"),
             max_requests=MAX_DIRECT_REQUESTS, source_limits=source_limits, failed_connects=failed_connects,
+            address_separate=address_separate,
         )
         #: Whether jobs were held back by the cap when last looked at, so the change is logged once, not at every wait.
         self._full = False

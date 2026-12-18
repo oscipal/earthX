@@ -20,6 +20,7 @@ from earthx.processing.vector_import import (
     JOB_NAME,
     ImportFailed,
     ImportLimits,
+    Tools,
     _complete,
     _GatewayPages,
     _read_page,
@@ -70,9 +71,8 @@ class _Pages:
         target.write_bytes(body)
 
 
-def _pages(session: _Pages, source: str = WFS, limits: ImportLimits = ImportLimits(), folder: Path | None = None,  # noqa: B008
-           tmp: Path | None = None):
-    return _service_pages(source, folder or (tmp or Path("/nonexistent")) / "pages", session, limits,
+def _pages(session: _Pages, source: str = WFS, limits: ImportLimits = ImportLimits(), *, tmp: Path):  # noqa: B008
+    return _service_pages(source, tmp / "pages", session, limits,
                           deadline=float("inf"), beat=lambda _: None)
 
 
@@ -85,8 +85,8 @@ def _hits(number: int) -> tuple[int, bytes]:
 
 def test_a_wfs_is_paged_by_startindex_until_its_number_is_read(tmp_path: Path) -> None:
     session = _Pages({"0": _features(0, 2), "2": _features(2, 2), "4": _features(4, 1)}, _hits(5))
-    files, size, matched, features, cut = _pages(session, tmp=tmp_path)
-    assert (matched, features, cut, len(files)) == (5, 5, False, 3)
+    files, size, matched, features, cut, pages = _pages(session, tmp=tmp_path)
+    assert (matched, features, cut, len(files), pages) == (5, 5, False, 3, 3)
     assert all(file.suffix == ".json" for file in files) and size == sum(file.stat().st_size for file in files)
     assert "RESULTTYPE=hits" in session.asked[0] and "OUTPUTFORMAT" not in session.asked[0].upper()
     assert [dict(split_query(url)[1]).get("STARTINDEX") for url in session.asked[1:]] == ["0", "2", "4"]
@@ -95,14 +95,14 @@ def test_a_wfs_is_paged_by_startindex_until_its_number_is_read(tmp_path: Path) -
 
 def test_without_a_number_the_pages_end_with_a_short_one_and_an_empty_one_is_dropped(tmp_path: Path) -> None:
     session = _Pages({"0": _features(0, 2), "2": _features(2, 2), "4": _features(4, 0)})
-    files, _, matched, features, cut = _pages(session, tmp=tmp_path)
-    assert (matched, features, cut, len(files)) == (None, 4, False, 2)
+    files, _, matched, features, cut, pages = _pages(session, tmp=tmp_path)
+    assert (matched, features, cut, len(files), pages) == (None, 4, False, 2, 3), "the empty page counts as asked"
     _complete(matched, features, cut)
 
 
 def test_a_full_page_followed_by_an_empty_one_is_complete(tmp_path: Path) -> None:
     session = _Pages({"0": _features(0, 2), "2": _features(2, 0)})
-    files, _, matched, features, cut = _pages(session, tmp=tmp_path)
+    files, _, matched, features, cut, _ = _pages(session, tmp=tmp_path)
     assert (matched, features, cut) == (None, 2, False)
     _complete(matched, features, cut)
 
@@ -110,14 +110,14 @@ def test_a_full_page_followed_by_an_empty_one_is_complete(tmp_path: Path) -> Non
 def test_a_wfs_without_pages_is_one_request(tmp_path: Path) -> None:
     source = WFS.replace("&COUNT=2", "")
     session = _Pages({source: _features(0, 3)}, _hits(3))
-    files, _, matched, features, cut = _pages(session, source, tmp=tmp_path)
+    files, _, matched, features, cut, _ = _pages(session, source, tmp=tmp_path)
     assert (matched, features, cut, len(files)) == (3, 3, False, 1)
     assert "STARTINDEX" not in session.asked[1]
 
 
 def test_a_gml_page_is_counted_by_its_members(tmp_path: Path) -> None:
     session = _Pages({"0": (FIXTURES / "page.gml").read_bytes()}, _hits(2))
-    files, _, matched, features, _ = _pages(session, tmp=tmp_path)
+    files, _, matched, features, *_ = _pages(session, tmp=tmp_path)
     assert (matched, features, [file.suffix for file in files]) == (2, 2, [".gml"])
 
 
@@ -125,7 +125,7 @@ def test_ogc_api_features_follows_its_next_links_and_reads_its_number_from_the_f
     second = "https://example.org/ogc/collections/seen/items?limit=2&offset=2"
     session = _Pages({OAPIF: (FIXTURES / "oapif-items.json").read_bytes(),
                       second: (FIXTURES / "oapif-items-last.json").read_bytes()})
-    files, _, matched, features, cut = _pages(session, OAPIF, tmp=tmp_path)
+    files, _, matched, features, cut, _ = _pages(session, OAPIF, tmp=tmp_path)
     assert (matched, features, cut, len(files)) == (3, 3, False, 2)
     assert session.asked == [OAPIF, second], "no hits for OGC API Features"
 
@@ -160,10 +160,22 @@ def test_the_bytes_of_all_pages_stay_within_the_source_limit(tmp_path: Path) -> 
         _pages(session, limits=replace(ImportLimits(), max_source_bytes=len(page) + 10), tmp=tmp_path)
 
 
-def test_a_feature_twice_is_an_unstable_order(tmp_path: Path) -> None:
-    session = _Pages({"0": _features(0, 2), "2": _features(1, 2)})
-    with pytest.raises(ImportFailed, match="paging_unstable"):
+def test_a_feature_twice_is_an_unstable_order_and_names_the_numbers_up_to_there(tmp_path: Path) -> None:
+    session = _Pages({"0": _features(0, 2), "2": _features(1, 2), "4": _features(4, 2)}, _hits(6))
+    with pytest.raises(ImportFailed) as failed:
         _pages(session, tmp=tmp_path)
+    assert (failed.value.code, failed.value.detail) == ("paging_unstable", ("pages:2", "read:4", "matched:6", "dup:1"))
+    assert len(session.asked) == 3, "the third page is never asked: the provider is not asked for what cannot be used"
+
+
+def test_a_page_that_repeats_one_feature_counts_each_repeat(tmp_path: Path) -> None:
+    page = _features(0, 2)
+    document = json.loads(page)
+    document["features"].append(document["features"][0])
+    document["features"].append(document["features"][1])
+    with pytest.raises(ImportFailed) as failed:
+        _pages(_Pages({"0": json.dumps(document).encode()}), tmp=tmp_path)
+    assert failed.value.detail == ("pages:1", "read:4", "dup:2")
 
 
 def test_features_without_ids_are_not_compared(tmp_path: Path) -> None:
@@ -189,16 +201,19 @@ def test_the_time_limit_ends_the_pages(tmp_path: Path) -> None:
 def test_the_pages_are_complete_only_with_the_number_the_service_named(
         matched: int | None, features: int, cut: bool, code: str | None) -> None:
     if code is None:
-        _complete(matched, features, cut)
+        _complete(matched, features, cut, 7)
     else:
-        with pytest.raises(ImportFailed, match=code):
-            _complete(matched, features, cut)
+        with pytest.raises(ImportFailed, match=code) as failed:
+            _complete(matched, features, cut, 7)
+        if code != "no_features":
+            # The report counts the gap or the surplus per host (F14): pages, features read and the number named.
+            assert failed.value.detail == ("pages:7", f"read:{features}", *((f"matched:{matched}",) if matched else ()))
 
 
 def test_ogc_api_features_that_ends_on_a_full_page_without_next_and_without_a_number_is_cut(tmp_path: Path) -> None:
     page = json.loads(_features(0, 2))
     session = _Pages({OAPIF: json.dumps(page).encode()})
-    *_, matched, features, cut = _pages(session, OAPIF, tmp=tmp_path)
+    _, _, matched, features, cut, _ = _pages(session, OAPIF, tmp=tmp_path)
     assert (matched, features, cut) == (None, 2, True)
     with pytest.raises(ImportFailed, match="truncated"):
         _complete(matched, features, cut)
@@ -352,16 +367,104 @@ def test_two_groups_of_lines_away_from_the_centre_and_the_corners_pass_the_check
     assert result["readback"] and all(tile["z"] == result["readback"][0]["z"] for tile in result["readback"])
 
 
+def _gml_page(*, with_geometry: list[bool]) -> bytes:
+    """A GML page of points; ``with_geometry`` says per feature whether it has one."""
+    members = "".join(
+        f'<wfs:member><bsp:g gml:id="g.{i}"><bsp:name>n{i}</bsp:name>'
+        + (f'<bsp:geom><gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:pos>48.{i} 11.{i}</gml:pos></gml:Point></bsp:geom>'
+           if has else "")
+        + "</bsp:g></wfs:member>" for i, has in enumerate(with_geometry))
+    return ('<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"'
+            f' xmlns:bsp="https://example.org/bsp">{members}</wfs:FeatureCollection>').encode()
+
+
 @needs_tools
-def test_features_without_a_geometry_end_at_the_flatgeobuf_with_their_cause(tmp_path: Path) -> None:
-    # The probe of 17.12.2026: `step:convert tool:ogr2ogr exit:1 gdal:1`; FlatGeobuf takes no feature without one.
-    page = (FIXTURES / "page.gml").read_text(encoding="utf-8")
-    page = page[:page.index("<bsp:geom>")] + page[page.index("</bsp:geom>") + len("</bsp:geom>"):]
-    session = _Pages({"0": page.encode()}, _hits(2))
+def test_features_without_a_geometry_are_dropped_and_counted_and_the_import_goes_on(tmp_path: Path) -> None:
+    # F16 (Otto, 17.12.2026). The probe of 17.12.2026 ended here as `step:convert tool:ogr2ogr exit:1 gdal:1`.
+    session = _Pages({"0": _gml_page(with_geometry=[True, False, True, False, True])}, _hits(5))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["features"]) == ("passed", 3)
+    assert result["detail"] == ["pages:1", "read:5", "matched:5", "dropped:2"]
+
+
+@needs_tools
+def test_a_service_without_any_geometry_in_its_features_stays_a_layer_without_geometry(tmp_path: Path) -> None:
+    # Where no feature has a geometry at all, GDAL reads no geometry field: abort rule 13, as before F16.
+    session = _Pages({"0": _gml_page(with_geometry=[False, False])}, _hits(2))
     with pytest.raises(ImportFailed) as failed:
         run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
-    assert failed.value.code == "tool_failed"
-    assert failed.value.detail == ("step:convert", "tool:ogr2ogr", "exit:1", "gdal:1", "cause:null-geometry")
+    assert failed.value.code == "no_geometry"
+
+
+def _geojson_page(*geometries: object) -> bytes:
+    return json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": str(i), "properties": {"n": i}, "geometry": geometry}
+        for i, geometry in enumerate(geometries)]}).encode()
+
+
+POINT = {"type": "Point", "coordinates": [11.0, 48.0]}
+EMPTY = {"type": "Point", "coordinates": []}
+
+
+@needs_tools
+def test_a_service_whose_features_all_have_no_geometry_is_a_layer_without_geometry(tmp_path: Path) -> None:
+    session = _Pages({"0": _geojson_page(None, None)}, _hits(2))
+    with pytest.raises(ImportFailed) as failed:
+        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (failed.value.code, failed.value.detail) == ("no_geometry", ("pages:1", "read:2", "matched:2", "dropped:2"))
+
+
+@needs_tools
+def test_features_with_a_null_or_an_empty_geometry_are_both_dropped(tmp_path: Path) -> None:
+    session = _Pages({"0": _geojson_page(POINT, None, EMPTY, {**POINT, "coordinates": [11.1, 48.1]})}, _hits(4))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["features"]) == ("passed", 2)
+    assert result["detail"] == ["pages:1", "read:4", "matched:4", "dropped:2"]
+
+
+@needs_tools
+def test_a_source_without_such_features_is_read_once_and_names_no_dropped_features(tmp_path: Path) -> None:
+    session = _Pages({"0": _gml_page(with_geometry=[True, True])}, _hits(2))
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert result["features"] == 2 and result["detail"] == ["pages:1", "read:2", "matched:2"]
+
+
+def _geojson_file(body: bytes) -> Callable[[str, Path, int], tuple[int, str | None]]:
+    def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
+        target.write_bytes(body)
+        return len(body), "application/geo+json"
+
+    return fetch
+
+
+@needs_tools
+def test_a_file_drops_features_without_a_geometry_and_counts_them(tmp_path: Path) -> None:
+    # F19 (Otto, 18.12.2026): as in a service; the numbers of the pages are the service's own.
+    result = run_import(_job(tmp_path, "https://example.org/a.geojson", "vector-file"),
+                        fetch=_geojson_file(_geojson_page(POINT, None, EMPTY)))
+    assert (result["outcome"], result["features"], result["detail"]) == ("passed", 1, ["dropped:2"])
+
+
+@needs_tools
+def test_a_file_whose_features_all_have_no_geometry_is_a_layer_without_geometry(tmp_path: Path) -> None:
+    with pytest.raises(ImportFailed) as failed:
+        run_import(_job(tmp_path, "https://example.org/a.geojson", "vector-file"),
+                   fetch=_geojson_file(_geojson_page(None, None)))
+    assert (failed.value.code, failed.value.detail) == ("no_geometry", ("dropped:2",))
+
+
+@needs_tools
+def test_a_conversion_that_fails_for_another_cause_is_not_retried(tmp_path: Path) -> None:
+    # Only a feature without a geometry is dropped; any other failure of the tool ends the import as it did.
+    real = shutil.which("ogr2ogr")
+    fake = tmp_path / "ogr2ogr-fake"
+    fake.write_text(f'#!/bin/sh\ncase " $* " in *FlatGeobuf*) echo "ERROR 1: something else" >&2; exit 1;; esac\n'
+                    f'exec {real} "$@"\n')
+    fake.chmod(0o755)
+    session = _Pages({"0": _gml_page(with_geometry=[True, False])}, _hits(2))
+    with pytest.raises(ImportFailed) as failed:
+        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session, tools=Tools(ogr2ogr=str(fake)))
+    assert failed.value.code == "tool_failed" and "cause:null-geometry" not in failed.value.detail
 
 
 @needs_tools

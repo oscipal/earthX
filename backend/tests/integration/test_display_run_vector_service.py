@@ -162,14 +162,28 @@ def test_the_first_import_of_a_host_fits_even_above_the_budget(conn: psycopg.Con
     assert run.imports["requested"] == 1 and "schutz" in _imports(conn)
 
 
-def test_hosts_on_one_address_hold_their_imports(conn: psycopg.Connection, tmp_path: Path) -> None:
+def test_hosts_on_one_address_take_one_import_per_run(conn: psycopg.Connection, tmp_path: Path) -> None:
+    # F13 (Otto, 17.12.2026), option 3: one import per shared address and run; a host alone on its address is not held.
     _entry(conn, "a", host="a.example.org")
     _entry(conn, "b", host="b.example.org")
     _entry(conn, "c", host="c.example.org")
     services = _Services(address={"a.example.org": "one", "b.example.org": "one"})
     run = _run(conn, tmp_path, services)
-    assert set(_imports(conn)) == {"c"}
-    assert run.imports["address_shared"] == 2
+    imports = _imports(conn)
+    assert "c" in imports and len(imports) == 2 and len(set(imports) & {"a", "b"}) == 1
+    assert run.imports["address_shared"] == 1 and run.imports["requested"] == 2
+
+
+def test_the_held_import_of_a_shared_address_comes_in_the_next_run(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "a", host="a.example.org")
+    _entry(conn, "b", host="b.example.org")
+    services = _Services(address={"a.example.org": "one", "b.example.org": "one"})
+    _run(conn, tmp_path, services)
+    (first,) = _imports(conn)
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'http_404'")
+    run = _run(conn, tmp_path, services)
+    assert set(_imports(conn)) == {"a", "b"} and run.imports["requested"] == 1
+    assert first in _imports(conn)
 
 
 def test_the_next_run_checks_a_service_block_as_a_service_and_a_held_one_gets_its_import(
@@ -213,12 +227,157 @@ def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_fo
     assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
 
 
-def test_a_host_with_a_longer_spacing_than_the_worker_keeps_holds_its_imports(conn: psycopg.Connection,
-                                                                               tmp_path: Path) -> None:
+def test_a_host_with_a_longer_spacing_in_its_line_gets_its_import_like_any_other(conn: psycopg.Connection,
+                                                                                  tmp_path: Path) -> None:
+    """QS-2 is done (Otto, 18.12.2026): the worker keeps the interval of the line, so the step no longer holds the host."""
     from earthx.catalog.hosts import HostLimit
 
     _entry(conn, "slow", host="slow.example.org")
     run = run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(),
                       hosts={"slow.example.org": HostLimit(1, 16.0, "rule")}, approvals=tmp_path, day=DAY,
                       dry_run=False, open_gateway=_open(_Services()))
-    assert _imports(conn) == {} and run.imports["host_interval"] == 1
+    assert list(_imports(conn)) == ["slow"] and run.imports["requested"] == 1 and "host_interval" not in run.imports
+
+
+def _worker_done(conn: psycopg.Connection, dataset_id: str) -> None:
+    conn.execute(
+        "UPDATE public.earthx_display_import SET status = 'done', outcome = 'passed', check_reason = 'ok',"
+        " geometry = 'point', features = 40, west = 11.25, south = 48.22, east = 11.55, north = 48.38, min_zoom = 0,"
+        " max_zoom = 14, checked_at = now() WHERE dataset_id = %s", (dataset_id,))
+
+
+def test_a_service_import_older_than_the_longest_age_is_renewed_under_its_own_version(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """A4b F6: the version of a service does not see a change in the middle of its data; its import is made anew after
+    ``service_max_age_days``. The visible block stands on its old files until the new import passed."""
+    _entry(conn, "schutz")
+    services = _Services()
+    _run(conn, tmp_path, services)
+    old = conn.execute("SELECT version FROM public.earthx_display_import WHERE dataset_id = 'schutz'").fetchone()[0]
+    _worker_done(conn, "schutz")
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    assert conn.execute("SELECT version FROM public.earthx_listed_display").fetchone()[0] == old
+    # 25 days since its files were last confirmed (due), 200 days since the import was made.
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '200 days'")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["renewed"] == 1 and run.imports["requested"] == 1
+    row = conn.execute("SELECT version, status FROM public.earthx_display_import").fetchone()
+    assert row == (f"{old}r1", "queued")
+    block = conn.execute("SELECT version, state FROM public.earthx_listed_display").fetchone()
+    assert block == (old, "display_visible"), "the block keeps its files until the new import passed"
+    assert conn.execute("SELECT outcome, reason FROM public.earthx_display_check").fetchone() == (
+        "unchecked", "import_pending")
+    # The worker passes it; the next run takes it and asks for nothing more.
+    _worker_done(conn, "schutz")
+    run = _run(conn, tmp_path, services)
+    assert conn.execute("SELECT version FROM public.earthx_listed_display").fetchone()[0] == f"{old}r1"
+    assert run.imports["renewed"] == 0
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["renewed"] == 0 and run.imports["confirmed"] == 1, "the renewed version is the same description"
+
+
+def test_a_service_import_below_the_longest_age_is_only_confirmed(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "schutz")
+    services = _Services()
+    _run(conn, tmp_path, services)
+    _worker_done(conn, "schutz")
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '170 days'")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["confirmed"] == 1 and run.imports["renewed"] == 0
+
+
+def test_a_renewal_waits_for_the_pages_of_its_host_like_a_new_import(conn: psycopg.Connection, tmp_path: Path) -> None:
+    for name in ("schutz-a", "schutz-b"):
+        _entry(conn, name)
+    services = _Services()
+    rules = replace(RULES, service_pages_per_host=4)
+    _run(conn, tmp_path, services, rules)
+    first = next(iter(_imports(conn)))
+    _worker_done(conn, first)
+    _run(conn, tmp_path, services, rules)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()"
+                 " WHERE dataset_id = %s", (first,))
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '200 days' WHERE dataset_id = %s", (first,))
+    run = _run(conn, tmp_path, services, rules)
+    assert run.imports["renewed"] + run.imports["pages_held"] >= 1
+
+
+def test_the_run_reports_where_the_imports_of_a_host_stand_and_keeps_their_numbers_out_of_the_notes(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """A4b F14: per host the states and the numbers of the worker; the failure of a host shows in them, not in a note."""
+    from earthx.discovery.display_run import run_numbers, summary_text
+
+    _entry(conn, "schutz-a")
+    _entry(conn, "schutz-b")
+    services = _Services()
+    _run(conn, tmp_path, services)
+    _worker_done(conn, "schutz-a")
+    conn.execute("UPDATE public.earthx_display_import SET detail = ARRAY['pages:3','read:250','matched:250','dropped:4']"
+                 " WHERE dataset_id = 'schutz-a'")
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'truncated',"
+                 " detail = ARRAY['pages:5','read:400','matched:500'] WHERE dataset_id = 'schutz-b'")
+    run = _run(conn, tmp_path, services)
+    host = run_numbers(run)["service_hosts"]["wfs.example.org"]
+    assert host == {"done": 1, "failed:truncated": 1, "pages": 8, "read": 650, "matched": 750, "dropped": 4, "gap": 100}
+    text = summary_text(run)
+    assert "wfs.example.org: done 1, failed:truncated 1; Seiten 8, gelesen 650, Lücke 100, Doppelte 0, verworfen 4" in text
+    assert not any(item.startswith(("pages:", "read:", "matched:", "dropped:")) for *_, item in run.note_details), (
+        "the numbers are no notes")
+    assert "schutz-a" not in text and "schutz-b" not in text
+
+
+def _passed_and_visible(conn: psycopg.Connection, tmp_path: Path, services: _Services, *names: str) -> str:
+    """Entries with a passed import taken into a visible block; the version they stand on."""
+    for name in names:
+        _entry(conn, name, host=f"{name}.example.org")
+    _run(conn, tmp_path, services)
+    for name in names:
+        _worker_done(conn, name)
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()"
+                 " WHERE dataset_id = ANY(%s)", (list(names),))
+    return conn.execute("SELECT version FROM public.earthx_listed_display WHERE dataset_id = %s", (names[0],)).fetchone()[0]
+
+
+def _due_for_renewal(conn: psycopg.Connection, *names: str) -> None:
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '200 days' WHERE dataset_id = ANY(%s)", (list(names),))
+
+
+def test_a_renewal_that_failed_for_a_reason_of_the_run_is_asked_again_under_its_own_version(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """The plain version names the files the visible block stands on; the worker deletes the files of a version before it
+    uploads them, so a retry of the renewal must never ask for it."""
+    services = _Services()
+    old = _passed_and_visible(conn, tmp_path, services, "schutz")
+    _due_for_renewal(conn, "schutz")
+    assert _run(conn, tmp_path, services).imports["renewed"] == 1
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'time_limit',"
+                 " updated_at = now() - interval '8 days', requested_at = now() - interval '8 days'"
+                 " WHERE dataset_id = 'schutz'")
+    run = _run(conn, tmp_path, services)
+    row = conn.execute("SELECT version, status FROM public.earthx_display_import WHERE dataset_id = 'schutz'").fetchone()
+    assert row == (f"{old}r1", "queued") and run.imports["requested"] == 1
+    assert conn.execute("SELECT version FROM public.earthx_listed_display WHERE dataset_id = 'schutz'").fetchone()[0] == old
+
+
+def test_a_renewal_the_budget_holds_still_confirms_the_files_of_the_block(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Two services on one address are due for a renewal; one is asked, the other waits for the next run, and its files
+    are extended meanwhile, so they do not run out under the visible block."""
+    services = _Services()
+    _passed_and_visible(conn, tmp_path, services, "schutz-a", "schutz-b")
+    _due_for_renewal(conn, "schutz-a", "schutz-b")
+    services.address = {"schutz-a.example.org": "one", "schutz-b.example.org": "one"}
+    run = _run(conn, tmp_path, services)
+    assert run.imports["renewed"] == 1 and run.imports["address_shared"] == 1 and run.imports["confirmed"] == 1
+    held = conn.execute("SELECT dataset_id, version, confirmed_at IS NOT NULL FROM public.earthx_display_import"
+                        " WHERE version NOT LIKE '%%r1'").fetchall()
+    assert len(held) == 1 and held[0][2], "the held import is confirmed, not renewed"

@@ -58,6 +58,7 @@ from earthx.jobs.source_hosts import (
     SourceHosts,
     TurnKeeper,
     display_turns,
+    keeps_address_turn,
     take_turn_message,
 )
 from earthx.objectstore.display import (
@@ -154,10 +155,13 @@ class DisplayImporter:
         max_requests: int = MAX_REQUESTS,
         source_limits: Mapping[str, HostTurns] | None = None,
         failed_connects: FailedConnects | None = None,
+        address_separate: frozenset[str] = frozenset(),
     ) -> None:
         self._config = config
         #: The lines of ``hosts.yaml`` of every host (M6-26 F5): a copy takes the stricter of them and its own default.
         self._limits = dict(source_limits or {})
+        #: The hosts that keep their own turn although they have no line (``address_separate``, M6-26 §2.5).
+        self._separate = frozenset(address_separate)
         self._failed_connects = failed_connects
         self._store = store
         self._name = name
@@ -365,9 +369,13 @@ class DisplayImporter:
     # --- the child -------------------------------------------------------------------
 
     def turns(self, conn: psycopg.Connection, host: str) -> TurnKeeper:
-        """The turns of one copy from ``host``: one place, the longer of :data:`SPACING_S` and the host's line."""
+        """The turns of one copy from ``host``: one place, the longer of :data:`SPACING_S` and the host's line; for a
+        host without a line also its address's (M6-26 §2.5)."""
         limit = display_turns(self._limits, host, SPACING_S)
-        return TurnKeeper(SourceHosts(conn), {host: limit}, failed_connects=self._failed_connects)
+        return TurnKeeper(
+            SourceHosts(conn), {host: limit}, failed_connects=self._failed_connects,
+            group_addresses=keeps_address_turn(self._limits, self._separate, host),
+        )
 
     def child(self, workdir: Path, beat: Callable[[], None], turns: TurnKeeper) -> dict[str, Any]:
         """Run the child of one import in ``workdir`` (``job.json`` written) with ``turns`` for the source's host; its

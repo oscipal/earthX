@@ -27,6 +27,11 @@ max_raster_bytes: 2147483648
 # What does not fit waits for the next run without a note.
 service_pages_per_host: 1800
 
+# A visible vector block of a feature service gets a new import after this many days without one, also where its version
+# stayed the same (A4b F6, Otto 03.12.2026: 180): the version sees no change in the middle of the data when the type, the
+# number and the first page stay as they are. The block keeps its files until the new import passed.
+service_max_age_days: 180
+
 # Minutes of checking per run; what is left comes next run.
 budget_minutes: 60
 # Width and height of a tile asked for, in pixels (256 or 512, adr/0039 §4.2), and the largest tile and legend read.

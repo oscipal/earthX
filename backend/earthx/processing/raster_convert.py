@@ -35,7 +35,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -49,9 +49,9 @@ from rio_tiler.errors import TileOutsideBounds
 
 from earthx.catalog.display_tiles import Tile
 from earthx.readers.access import counting_gdal_lines, read_access_for
-from earthx.readers.cog import AssetPath, CogReader, asset_host, asset_path, local_path, open_file
+from earthx.readers.cog import AssetPath, CogReader, asset_host, asset_path, local_path, open_file, source_address_key
 from earthx.readers.errors import AssetRejected
-from earthx.readers.failures import retry_after, source_failure_kind
+from earthx.readers.failures import address_failure, connection_failure_kind, retry_after, source_failure_kind
 from earthx.readers.vector_source import Pacer, SourceFailed, fetch_source
 
 __all__ = [
@@ -196,6 +196,9 @@ def gateway_open(
 ) -> Callable[[str], AbstractContextManager[AssetPath]]:
     """The ``open_remote`` of :func:`run_convert` in the worker: the address passes ``check_url`` (``asset_path``), the host
     gets one turn through ``pacer`` before the first read, and the requests GDAL makes are accounted after the last one.
+    The turn names the address GDAL connects to (M6-26 §2.5): the supervisor keeps its turn for a host without a line.
+    The address is told what :func:`~earthx.readers.failures.address_failure` makes of a failed read (Takt je Adresse
+    §3.4): a 404 or a 500 of one site does not pause the other sites on its server.
 
     Gives the ``/vsicurl/`` path as an :class:`~earthx.readers.cog.AssetPath`, with the GDAL options of ``gateway`` active
     for the length of the block. ``resolve`` replaces the system resolver (tests).
@@ -205,8 +208,8 @@ def gateway_open(
     def open_remote(url: str) -> Iterator[AssetPath]:
         try:
             access = read_access_for([url])
-            path = asset_path(url, access.policy, dataset_id="raster", item_id="file", asset="data",
-                              resolve=resolve if resolve is not None else access.resolve)
+            path = asset_path(url, replace(access.policy, group_by_address=True), dataset_id="raster", item_id="file",
+                              asset="data", resolve=resolve if resolve is not None else access.resolve)
         except AssetRejected:
             raise RasterFailed("address") from None
         host = asset_host(path)
@@ -214,17 +217,19 @@ def gateway_open(
             # The GDAL options of `gateway` read only files with these extensions (`gateway.gdal.ALLOWED_EXTENSIONS`).
             raise RasterFailed("direct_extension")
         options = {**access.gdal_options, "GDAL_CACHEMAX": cache_mb * 1024**2, "CPL_DEBUG": "ON"}
-        failed, asked = False, None
+        failed, asked, kind, address_failed = False, None, None, False
         with counting_gdal_lines(own_thread_only=True) as counter:
-            pacer.wait(host)
+            pacer.wait(host, address=source_address_key(path))
             try:
                 with rasterio.Env(**options):
                     yield path
             except Exception as error:
                 failed, asked = source_failure_kind(error) in _SOURCE_CODES, retry_after(error)
+                kind, address_failed = connection_failure_kind(error), address_failure(error)
                 raise
             finally:
-                pacer.account(host, counter.take()[0], failed=failed, retry_after=asked)
+                pacer.account(host, counter.take()[0], failed=failed, retry_after=asked, kind=kind,
+                              address_failed=address_failed)
 
     return open_remote
 

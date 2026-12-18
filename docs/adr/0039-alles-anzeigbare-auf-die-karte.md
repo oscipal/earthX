@@ -511,6 +511,7 @@ Die Anzeige wird freigegeben wie gelistete Einträge seit M5-67 (`adr/0033` §8.
 - Im Lauf-Bericht steht nur, was seit dem letzten Lauf sichtbar wurde und was verborgen ist, als Zahlen je Quelle, Profil und Grund (wie M5-67 §8).
 
 - **Nachtrag 2026-12-08 (QS-1b, `plans/querschnitt/takt-je-adresse.md`):** Die Prüfung läuft je Adresse mit höchstens einem Block je Adresse zugleich und 1 s Mindestabstand je Host und Adresse für gelistete Hosts ohne eigene Zeile in `hosts.yaml`. Wartete eine Anfrage zu lange auf ihre Adresse, ist das Ergebnis `address_busy`: keine Antwort, kein Versuch, kein Beitrag zum Schutz je Host und Profil.
+- **Nachtrag 2026-12-17 (M6-26 PR 2, `plans/m6/m6-26-worker-und-kacheln-takt.md` §2.5a):** Die Anzeige-Aufträge des `worker` (Vektor- und Rasterkopie) halten für Hosts ohne eigene Zeile in `hosts.yaml` auch den Takt ihrer Adresse, über den Aufseher in Postgres und damit über alle Instanzen. Einen `Crawl-delay` des Hosts (höchstens 30 s) nimmt der Aufseher ab der ersten Abrechnung als Abstand des Hosts; der nächste Takt in Postgres gilt für alle Instanzen. Die Regel `crawl_delay` für Blöcke (A3 F11) bleibt; ein höherer Wert für Kopien ist eine Folge (A4b), die Otto entscheidet.
 
 ### 8.5 Abbruchregeln
 
@@ -535,6 +536,12 @@ Die Automatik schreibt in diesen Fällen eine Notiz in den Bericht; der Eintrag 
 | 15 | neuer Host nach F10 = 2 (wenn Otto Hosts einzeln bestätigen will) |
 | 16 | Eine Neuerung wäre nötig: neues Profil, neuer Treiber, neue Abhängigkeit, neues Feld |
 | 17 | Maschinelle Prüfung nicht bestanden (§8.4); neuer Versuch im nächsten Lauf, nach dreimal nur noch mit neuer Fassung |
+
+**Nachtrag 2026-12-18 (A4b PR 2, Otto 17.12.2026 F13, F14, F16; `plans/anzeige/a4b-a12c-vektoren.md` §10c):**
+
+- **Regel 13:** Objekte ohne Geometrie (null oder leer) in einem Dienst oder einer Datei scheitern nicht mehr beim Wandeln (F16 und F19, Otto 17. und 18.12.2026): Der Import wiederholt das Wandeln einmal mit `-skipfailures` und zählt die fehlenden (`dropped:<n>`). Bleibt kein Objekt mit Geometrie, endet er als `no_geometry` (`no_features` bleibt für eine Quelle ohne jedes Objekt).
+- **Regel 17, Dienste:** Die Prüfung der Vollständigkeit (`paging_unstable`, `truncated`) zählt Seiten, gelesene Objekte, die Zahl des Dienstes und Doppelte (`pages`, `read`, `matched`, `dup`) als Wörter in `detail` der Zeile des Imports; der Bericht des Laufs nennt sie je Host (nur Hosts und Zahlen, nie eine Adresse oder Kennung).
+- **Höchstdauer:** Ein bestandener Dienst-Import wird nach 180 Tagen (`service_max_age_days`) unter einer eigenen Version (`<Fassung>r<n>`) neu angefragt; der sichtbare Block behält seine Dateien, bis der neue Import bestanden ist.
 
 **Nachtrag 2026-12-01 (A3 F13, Otto 30.11.2026; `plans/anzeige/a3-kartendienste.md` §16, §17):**
 
@@ -680,6 +687,8 @@ Regel (F13 = 1): A1 und A2 zuerst, dann nach Zahl. Ein Weg mit größerer Zahl r
 | **A12** | Anzeige-Einträge in der Suche: A12a Backend (Filter `display`, Rang, `search_extent`, Zählung TIME), A12b Frontend (zwei PRs), A12c Vektoren | alle sichtbaren Blöcke | B | A3 (A12a), A12a (A12b), A4 PR 2 und A4b (A12c) | Plan `plans/anzeige/a12-anzeige-in-der-suche.md` |
 | **A13** | Klick auf ein WMS-Kartenbild: Attribute an der Stelle über `GetFeatureInfo` (Wunsch Otto, 02.12.2026): A13a Backend (zwei PRs: Probe, Migration, Nachprobe, Zählung; dann Abfrage und Route), A13b Frontend, A13c WMTS (ruht) | alle sichtbaren WMS-Blöcke mit Stufe `display`, die ihn anbieten | B | A3, A4 (Tafel „Attributes“) | Plan `plans/anzeige/a13-wms-klick.md` |
 | **A9** | OGC API Tiles/Maps (`map-ogcapi`): **ruht**, keine Einträge im Bestand; wieder vorlegen, wenn eine Zählung welche zeigt | 0 | A | A3 | 1 PR |
+
+**Nachtrag 2026-12-18 (A4b PR 2 gebaut):** Höchstdauer (F6), ein Dienst-Auftrag je Adresse und Lauf (F13, Option 3), Verwerfen von Objekten ohne Geometrie bei Diensten und Dateien (F16, F19) und die Zahlen je Host im Bericht (F14) sind gebaut; der Rückfall der Warteschlange entfällt mit A23 (§19.4). Keine Migration. F17 (Zahlen in `detail`) und F18 (Erneuerung bleibt so) hat Otto am 18.12.2026 entschieden (Plan §10c). Der Schritt hält Hosts mit längerem `interval_s` in `hosts.yaml` nicht mehr zurück (`host_interval` entfällt; Otto, 18.12.2026, nach QS-2): Der Worker hält den längeren Abstand der Zeile für jede Seite (`jobs/source_hosts.py` `display_turns`, `readers/vector_source.py` `_turn`); `address_shared` bleibt.
 
 **Nachtrag 2026-12-05 (A14a):** A6 ist A14 mit den Teilen A14a (Probe und Kopie), A14b (Kachel und Karte), A14g (ZIP), A14c (NetCDF/HDF5), A14d (Suche), A14e (ADR Processing) und A14f (ruht); Reihenfolge und Umfang in `plans/anzeige/a14-raster-dateien.md` §10.
 
