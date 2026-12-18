@@ -1115,15 +1115,14 @@ def run_import(
         select = ["-select", ",".join(selected)] if len(selected) < len(fields) else []
         runner.run([*arguments, name, *translate, *select], cwd=workdir, step="convert")
     except ImportFailed as failed:
-        if "cause:null-geometry" not in failed.detail:
+        if "cause:null-geometry" not in failed.detail or job.get("profile") != SERVICE:
             raise
-        # F16 (Otto, 17.12.2026): a feature without a geometry is dropped and counted; FlatGeobuf takes none. The import
-        # goes on with those that have one. Only after the failure, so that a source without such features is read once.
+        # F16 (Otto, 17.12.2026): in a feature service, a feature without a geometry (null or empty) is dropped and
+        # counted; FlatGeobuf takes none. The import goes on with those that have one: `-skipfailures` skips the features
+        # the driver refuses, and what is missing in the result is counted. Only after the failure, so that a source
+        # without such features is read once. (An SQL filter on the geometry does not catch empty geometries.)
         (workdir / DATA_NAME).unlink(missing_ok=True)
-        columns = ", ".join(_quote(column) for column in selected) if selected else "*"
-        runner.run([*arguments, "-dialect", "OGRSQL", "-sql",
-                    f"SELECT {columns} FROM {_quote(name)} WHERE OGR_GEOMETRY IS NOT NULL", *translate],
-                   cwd=workdir, step="convert")
+        runner.run([*arguments, name, *translate, *select, "-skipfailures"], cwd=workdir, step="convert")
         without_geometry = True
     if path.is_dir():
         shutil.rmtree(path, ignore_errors=True)  # a FileGDB is a folder
