@@ -12,6 +12,7 @@ Pure functions, no I/O: the worker core (KLAERUNGEN B9).
 
 from __future__ import annotations
 
+import calendar
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -50,11 +51,14 @@ _EMPTY = frozenset({"", "na", "n.a.", "n.a", "k.a.", "k.a", "n/a"})
 _FLAG_LETTERS = {"p": "provisional", "r": "revised", "s": "estimated", "e": "estimated"}
 _SPACES = re.compile("[\u00a0\u2007\u2009\u202f]")
 #: Grouped thousands: a dot, an apostrophe or a space with a decimal comma; a comma, an apostrophe or a space with a point.
-_COMMA = re.compile(r"^[+-]?(\d{1,3}(?:[. ']\d{3})+|\d+)(,\d+)?$")
-_POINT = re.compile(r"^[+-]?(\d{1,3}(?:[, ']\d{3})+|\d+)(\.\d+)?$")
-_PARENS = re.compile(r"^\(\s*(.+?)\s*\)$")
+#: A group of thousands never starts with 0: ``0.125`` is a decimal fraction in a file with a decimal point.
+_COMMA = re.compile(r"^[+-]?([1-9]\d{0,2}(?:[. ']\d{3})+|\d+)(,\d+)?$")
+_POINT = re.compile(r"^[+-]?([1-9]\d{0,2}(?:[, ']\d{3})+|\d+)(\.\d+)?$")
 _FLAG_TAIL = re.compile(r"^(.*\d)\s?([prse])$", re.IGNORECASE)
 MAX_LABEL = 200
+#: A number of a statistics table is shorter than this and below this value; anything else is text, not a value.
+MAX_NUMBER_CHARS = 64
+MAX_VALUE = 1e15
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,10 +116,11 @@ def parse_cell(text: str, style: str = "comma", *, destatis: bool = False) -> Ce
         return Cell(None, _SIGNS[low])
     if cell in _DASHES:
         return Cell(0.0, "zero") if destatis else MISSING
-    inner = _PARENS.match(cell)
-    limited = inner is not None
-    if inner:
-        cell = inner.group(1)
+    if len(cell) > MAX_NUMBER_CHARS:
+        return _TEXT
+    limited = len(cell) > 2 and cell.startswith("(") and cell.endswith(")")
+    if limited:
+        cell = cell[1:-1].strip()
     flag: str | None = None
     tail = _FLAG_TAIL.match(cell)
     if tail:
@@ -123,7 +128,7 @@ def parse_cell(text: str, style: str = "comma", *, destatis: bool = False) -> Ce
     if cell.endswith("%"):
         cell = cell[:-1].rstrip()
     value = _number(cell, style)
-    if value is None:
+    if value is None or abs(value) > MAX_VALUE:
         return _TEXT
     return Cell(value, "value", "limited" if limited else flag)
 
@@ -224,7 +229,7 @@ _GLUE = re.compile(r"\b(?:am|zum|im|per|stichtag|jahr|year|monat|zeit|datum|stan
 
 
 def _valid(year: int, month: int, day: int) -> bool:
-    return 1900 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= 31
+    return 1900 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]
 
 
 def extract_period(text: str) -> tuple[str | None, str]:

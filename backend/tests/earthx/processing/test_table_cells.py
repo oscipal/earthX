@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from earthx.processing.table_cells import (
@@ -198,3 +200,33 @@ def test_labels_keep_their_words_and_lose_control_characters() -> None:
 def test_plain_folds_accents_and_sharp_s() -> None:
     assert plain("Straße Köln-Müller") == "strasse koln-muller"
     assert plain(None) == ""
+
+
+def test_a_decimal_fraction_with_three_places_is_no_group_of_thousands() -> None:
+    # review of A21b: "0.125" in a file with a decimal point was read as 125 (and "0,125" in the other style too)
+    assert parse_cell("0.125", "point").value == 0.125
+    assert parse_cell("0,125", "comma").value == 0.125
+    assert parse_cell("1.125", "comma").value == 1125.0  # a real group of thousands stays one
+    assert column_style(["0.101", "0.102", "0.115"], "comma") == "point"
+    assert column_style(["0,125", "0,250", "1,500"], "point") == "comma"
+
+
+def test_a_cell_that_is_no_number_in_size_is_text_and_costs_no_time() -> None:
+    bomb = "(1" + " " * 120_000 + "2"
+    started = time.monotonic()
+    assert parse_cell(bomb).state == "text"
+    assert parse_cell("(" + "1" * 70 + ")").state == "text"
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize("text", ["9" * 400, "1e300", "1" * 30, "-" + "9" * 30])
+def test_a_number_beyond_any_statistic_is_text_not_infinity(text: str) -> None:
+    cell = parse_cell(text)
+    assert cell.state == "text" and cell.value is None
+
+
+def test_a_day_that_the_month_does_not_have_is_no_date() -> None:
+    period, _ = extract_period("Bevölkerung am 31.02.2022")
+    assert period != "2022-02-31"
+    assert extract_period("Bevölkerung am 29.02.2024")[0] == "2024-02-29"
+    assert extract_period("Bevölkerung am 29.02.2023")[0] != "2023-02-29"
