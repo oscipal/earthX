@@ -48,5 +48,17 @@ liegen mit LF im Repo; die Tests (`tests/earthx/processing/tables.py`) lesen sie
 - `excel_lost_zero.csv`: Schlüssel, deren führende Null Excel verloren hat (`7901…` statt `07901…`).
 - `long_kreise.csv`: lange Form mit Spalten für Messgröße, Einheit und Zeit.
 
+Dazu seit A21b PR 2 (§16.7) je eine Datei der übrigen Formate:
+
+- `xlsx_kreise.xlsx`: Mappe mit einem Blatt nur Text, einem versteckten Blatt mit Schlüsseln und dem Blatt der zwölf
+  Kreise (Schlüssel als Zahl, Kopf über zwei Spalten verbunden, ein Datum als Zeitpunkt, eine Formel, Zeichen als Text,
+  `12,5` als Text) sowie einem Makro-Mitglied, das nie gelesen wird. Erzeugt von `xlsx_kreise()` in
+  `tests/earthx/processing/tables.py`; ein Test hält Datei und Erzeuger gleich.
+- `px_bfs_gemeinden.px`: PX im Aufbau des BFS, ISO-8859-1 nach `CODEPAGE`, zwölf Gemeinden mit Nummer in der Beschriftung
+  (`......9901 Alphawil`), Summen „Schweiz“ und „- Testkanton“ ohne Schlüssel, `TIMEVAL`, Zeichen `".."`, `"..."`,
+  `"-"`, `"x"`, ein Titel in zweiter Sprache.
+- `jsonstat_eurostat_nuts.json`: JSON-stat 2.0 im Aufbau von Eurostat mit NUTS-Codes eines Landes, das es nicht gibt
+  (`ZZ`, `ZZ101` …), dem Aggregat `EU27_2020`, `role`, Einheit als Dimension und `status` (`c`, `:`, `p`, `e`).
+
 Die Tests ändern einzelne Stellen per Textersatz, um Fehlerfälle zu bauen (abgeschnittener Kopf, doppelter Schlüssel,
 Fußnote mit führender Zahl).
