@@ -5,7 +5,8 @@
 #   S3_PUBLIC_ENDPOINT    the endpoint signed result links point to, for the CSP (adr/0015 §6.3)
 # No name, address or secret in this file. backend/tests/compose/test_proxy.py keeps the paths below the same as the
 # proxy of frontend/vite.config.ts; deploy/proxy/check.sh runs this file against stand-ins (plan §5). The page
-# /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_AGENT, EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
+# /about/crawler (M6-11) reads EARTHX_PUBLIC_NAME, EARTHX_CRAWLER_AGENT, EARTHX_CRAWLER_AGENT_FORMER (M6-32),
+# EARTHX_CONTACT and EARTHX_SERVER_NAME as well.
 # index.html of the frontend (M6, public name) reads EARTHX_PUBLIC_NAME: title and meta tags carry it without JavaScript.
 # The open paths of Keycloak under /auth/ go to the service `auth` (M6-17a).
 #   EARTHX_ACCESS         the stage of the lock, `locked` (without it) or `accounts` (M6-17b A3 = 1); see `access-*`

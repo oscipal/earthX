@@ -21,7 +21,7 @@ import yaml
 from earthx.catalog.hosts import HostLimit
 from earthx.discovery import display_run, harvest, linkcheck, propose, registers
 from earthx.gateway import client
-from earthx.gateway.policy import Policy
+from earthx.gateway.policy import DEFAULT_USER_AGENT, Policy, product_token
 from earthx.readers import mapimage, vector_source
 from tests.compose.test_compose_prod import PROD, USER_AGENT, _environment
 from tests.compose.test_proxy import CADDYFILE, CHECK, ENV, STATIC_PAGES
@@ -93,7 +93,10 @@ def _page_variables() -> set[str]:
 
 def test_the_page_reads_what_the_proxy_service_and_the_check_set() -> None:
     variables = _page_variables()
-    assert variables == {"EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT", "EARTHX_DOMAIN", "EARTHX_CONTACT", "EARTHX_SERVER_NAME"}
+    assert variables == {
+        "EARTHX_PUBLIC_NAME", "EARTHX_CRAWLER_AGENT", "EARTHX_CRAWLER_AGENT_FORMER", "EARTHX_DOMAIN", "EARTHX_CONTACT",
+        "EARTHX_SERVER_NAME",
+    }
     assert variables <= set(PROD["proxy"]["environment"])
     assert variables <= set(CHECK["services"]["check"]["environment"])
     assert set(ENV.findall(CADDYFILE)) | variables == set(PROD["proxy"]["environment"])
@@ -140,13 +143,21 @@ def test_the_name_is_the_heading_and_the_token_is_what_robots_txt_names() -> Non
     assert re.search(r'\$name := env "EARTHX_PUBLIC_NAME"', PAGE)
     assert "<h1>About the {{ $name | html }} crawler</h1>" in PAGE
     assert "<pre><code>User-agent: {{ $crawler | html }}</code></pre>" in PAGE
-    assert "We match groups against the token <code>{{ $crawler | html }}</code>" in PAGE
+    assert "We match groups against our token <code>{{ $crawler | html }}</code>" in PAGE
     assert "Add a group for <code>{{ $crawler | html }}</code>" in PAGE
     for line in PAGE.splitlines():
         if re.search(r"/&lt;release&gt;|User-agent:|robots\.txt|\btoken\b", line):
             assert "$name" not in line, line
     uses = re.findall(r"\{\{\s*\$name\b", PAGE)
     assert len(uses) == 3, "the title, the heading and the first sentence"
+
+
+def test_the_former_tokens_are_named_each_escaped_and_skipped_when_empty() -> None:
+    """M6-32 F5: the tokens of EARTHX_CRAWLER_AGENT_FORMER each in a code element, an empty element or an unset variable
+    adds nothing; the token of the local default stands as text the numbers check compares with the code."""
+    assert re.search(r'\$former := env "EARTHX_CRAWLER_AGENT_FORMER"', PAGE)
+    assert '{{ range $agent := splitList "," $former }}{{ if trim $agent }},\n<code>{{ trim $agent | html }}</code>' in PAGE
+    assert "$former" not in PAGE.split("How to limit or block us")[1], "operators write the current token only"
 
 
 def test_a_name_used_as_the_token_is_caught() -> None:
@@ -197,6 +208,7 @@ def _expected_numbers() -> dict[str, str]:
         "vector.max_crawl_delay_s": _number(vector_source.MAX_CRAWL_DELAY_S),
         "interactive.max_attempts": _number(client.MAX_ATTEMPTS),
         "interactive.max_retry_after_s": _number(client.MAX_RETRY_AFTER_S),
+        "robots.default_token": product_token(DEFAULT_USER_AGENT),
     }
 
 
