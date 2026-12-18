@@ -1,0 +1,627 @@
+# M6-23 — Laufende Sicherung mit WAL-Archiv (Zeitpunkt-Wiederherstellung)
+
+**Stand:** 18.12.2026, **Fassung 1: Plan mit Fragen W1–W14** (§13). Gebaut ist nichts.
+**Aufgabe:** M6-23 laut Entscheidungslog vom 03.12.2026 („M6-23 für WAL mit pgBackRest vor Stufe 3“, bestätigt 05.12.2026)
+und `adr/0043` §7.5 (I11): pgBackRest mit WAL-Archiv **vor der Öffnung für fremde Konten (Stufe 3)**. Auftrag Otto
+18.12.2026, **Stufe B**: dieser Plan im Draft-PR, danach höchstens zwei Bau-PRs.
+
+**Grundlage:** `adr/0042` §5.2, §5.3, §6.3 (K3, K4), §6.4 (F9 „Teil 2: pgBackRest mit WAL“, G2); `adr/0043` §5.2 (Bedingungen
+für Stufe 3), §7.3 (Löschliste), §7.4 („mit WAL Minuten“), §7.5 (I11); `docs/plans/m6/m6-server-und-konten.md` §4.4 (Vergleich
+der Werkzeuge, Stand 30.11.2026) und F9; `docs/plans/m6/m6-08-sicherung.md` (ganz: Dump mit age zu Scaleway, Object Lock,
+Restore-Test, Sperre, Herzschlag, Kosten §8); `docs/plans/m6/m6-14-datenschutz.md` K8, E5, D3; `docs/plans/m6/m6-17a-idp-betrieb.md`
+§3.2 (zweiter Dump `keycloak`, „der zweite Dump bleibt bis dahin“); `docs/plans/m6/m6-17b-konten-backend.md` A11 (Ausnahme von
+„kein up/down“), A12 (Löschliste); `docs/plans/m6/m6-09-ueberwachung.md`; `KLAERUNGEN.md` B8 mit den Nachträgen I13–I15;
+`compose.prod.yaml` (Dienst `postgres`, Netze, `secrets:`); `compose/postgres/Dockerfile`; `deploy/backup/`, `deploy/setup.sh`,
+`deploy/check-secrets.sh`, `deploy/monitoring/watch.sh`, `deploy/firewall/docker-user.sh`, `deploy/systemd/`;
+`docs/betrieb.md` §6, §9, §10.3, §12, §13; `docs/go-live.md` P0.10, P3, P5, P8; `docs/lokale-pruefung.md`.
+Gelesen, nicht geändert: `.github/workflows/release.yml` (Bau von `compose/postgres`), `.github/workflows/ci.yml`
+(Platzhalter der Secrets), `backend/tests/test_release_workflow.py`.
+
+**Grenzen:** Modulgrenzen laut `architekturplan.md` 3.1: Es ändern sich nur `compose/postgres/`, `compose.prod.yaml`,
+`deploy/`, Tests und Doku, kein Modul des Backends. Keine Secrets, IPs, Hostnamen, Domains, Konto-IDs, Bucket-Namen oder
+E-Mail-Adressen im Repo oder PR, nur Variablen. Kein Konto, kein Bucket, kein kostenpflichtiger Dienst aus der Sitzung.
+Keine realen Quellen (`adr/0002`). Keine Änderung an `.github/` (wo nötig: Frage W12).
+
+**Belegstufen** wie in `adr/0042` und M6-08: **M** in dieser Sitzung gemessen, **P** im Repo gelesen, **P\*** Primärquelle
+selbst gelesen (hier: Quelltext und Doku-Quellen auf GitHub, Paketlisten von Debian), **S** Suchtreffer oder Vorwissen,
+nicht selbst gelesen, **A** eigene Ableitung. `pgbackrest.org`, `postgresql.org`, `apt.postgresql.org` und
+`security.debian.org` sind aus der Sitzung nicht erreichbar; die Doku von pgBackRest und PostgreSQL liegt als Quelltext im
+jeweiligen Repo auf GitHub und ist dort gelesen (P\*), die Sicherheits-Updates von Debian über den Spiegel
+`deb.debian.org/debian-security`.
+
+---
+
+## 0. Kurzfassung
+
+1. **Werkzeug: pgBackRest 2.60.1** (16.11.2026) [P\*]. Das Projekt war vom 27.04. bis 18.05.2026 eingestellt und wird seither
+   von einer Gruppe von Sponsoren getragen; seitdem fünf Releases. Es unterstützt PostgreSQL 9.6 bis 19, also unser 16 [P\*].
+   **Mindestens 2.59.3**: Ältere Fassungen konnten in seltenen Fällen schwache Schlüssel für die Verschlüsselung erzeugen
+   (Meldung vom 04.10.2026) [P\*]. Debian trixie hat nur 2.55.1, die Paketquelle von PostgreSQL (PGDG), die das Image schon
+   eingetragen hat, die aktuelle Fassung [P\*, S]. WAL-G und Barman sind Alternativen, passen aber schlechter (§2).
+2. **Ort: im Postgres-Image** (`compose/postgres/Dockerfile`, Paket aus PGDG mit fester Fassung). Der Workflow `release`
+   baut das Image schon aus diesem Ordner und pinnt es per Digest (`EARTHX_IMAGE_POSTGRES`); er muss nicht geändert werden
+   [P]. `archive_command` ruft pgBackRest im Container als Benutzer `postgres` auf. Die Secrets schreibt ein kleiner
+   Einstieg beim Start als root in ein `tmpfs` (Muster `deploy/auth/start.sh`), nie in die Umgebung (§3).
+3. **Zwei Ziele:** `repo1` lokal auf dem Server (Volume, schnelle Zeitpunkt-Wiederherstellung nach Bedienfehlern),
+   `repo2` bei Scaleway in einem **neuen Bucket** mit Versionierung und Object Lock COMPLIANCE 30 Tage, aber **ohne**
+   Ablaufregel für aktuelle Versionen. pgBackRests `expire` setzt dort nur Löschmarken (Recht `s3:DeleteObject`, nicht
+   `s3:DeleteObjectVersion`); die gesperrten Versionen bleiben 30 Tage lesbar, und `--repo-target-time` liest das Repo wie zu
+   einem früheren Zeitpunkt [P\*]. Verschlüsselung in `repo2` mit pgBackRest selbst (`aes-256-cbc`, eigene Passphrase im
+   Notfallpaket); age geht mit pgBackRest nicht (§4).
+4. **Plan:** je Ziel sonntags voll, sonst täglich differentiell; `repo1` hält 2, `repo2` 4 Vollsicherungen. `archive_timeout`
+   60 s. **RPO ≤ rund 2 min**, solange beide Ziele erreichbar sind; **RTO der Datenbank** geschätzt 10–20 min heute,
+   20–45 min bei 15 GB, ohne Neubau der Indizes [A]. **Kosten** bei Scaleway geschätzt 0,30–1,10 € je Monat heute und
+   0,95–3,00 € bei 15 GB Datenbank, zusätzlich zum Dump; das WAL-Volumen ist der unsichere Teil und wird im ersten Monat
+   gemessen (§5).
+5. **Der nächtliche Dump bleibt** als zweiter, logischer Weg (anderes Werkzeug, unabhängig von der Fassung der Dateien) und
+   für die Wiederherstellung einzelner Datenbanken aus einem festen Stand (§6).
+6. **Restore-Test monatlich zusätzlich mit Zeitpunkt-Wiederherstellung** aus `repo2` in einen Wegwerf-Container: Marke A
+   vor dem Ziel-Zeitpunkt muss da sein, Marke B danach nicht; dazu `pg_amcheck`, Prüfsummen, RTO. **Totalverlust:**
+   `pgbackrest restore` aus `repo2` in das leere Volume, dann Wiederherstellung bis zum Ende des Archivs. **Nur `keycloak`:**
+   Zeitpunkt-Wiederherstellung mit `--db-include=keycloak` in einen Wegwerf-Container, dann Dump und Einspielen nur dieser
+   Datenbank, danach die Löschliste (§7).
+7. **Sperre, Herzschlag, Alarm:** Sicherungen halten `/run/lock/earthx.lock` geteilt wie der Dump. Der Wächter meldet
+   kritisch, wenn die älteste nicht archivierte WAL-Datei älter als 15 min ist; `archive-push-queue-max` begrenzt `pg_wal`,
+   wenn Scaleway ausfällt, damit Postgres nie an einer vollen Platte stehen bleibt (§8).
+8. **Lokale Prüfung bei Otto** in einem Wegwerf-Projekt `earthx-wal-check` mit MinIO (Versionierung, Object Lock) statt
+   Scaleway, ohne veröffentlichte Ports; braucht wie A11 in M6-17b eine Ausnahme von „kein up/down“ (W13, §9).
+9. **Zwei Bau-PRs:** PR 1 Archiv und Sicherung, PR 2 Restore-Test, Wiederherstellung und `local-check` (§12).
+10. **Neu entschieden werden muss außer den Werkzeugfragen:** eine vierte, eng begrenzte Ausnahme von „nur über `gateway`“
+    für den Weg des Postgres-Containers zu Scaleway (W9, Muster I13), und eine Zeile in `.github/workflows/ci.yml` für die
+    Platzhalter der neuen Secrets (W12).
+
+## 1. Ausgangslage [P]
+
+| Teil | Stand |
+|---|---|
+| Postgres | `postgis/postgis:16-3.7` (Debian trixie, PGDG eingetragen) plus pgvector, gebaut aus `compose/postgres/Dockerfile`; auf dem Server per Digest `EARTHX_IMAGE_POSTGRES` aus GHCR (M6-07 H2). Cluster mit Prüfsummen (`POSTGRES_INITDB_ARGS`, G3), `shared_buffers=12GB`, `maintenance_work_mem=2GB`, `shm_size` 3 GB, Grenze 28 GB und 8 Threads, Volume `postgres-data` |
+| Datenbanken im Cluster | `POSTGRES_DB` (pgstac, eigene Tabellen, ab M6-17b Schema `identity` mit Konten und Löschliste) und `keycloak` (M6-17a) |
+| Sicherung heute | nächtlich 01:15 UTC `pg_dumpall --globals-only` plus `pg_dump -Fc` je Datenbank, mit age verschlüsselt, zu Scaleway (`fr-par`, Multi-AZ, Object Lock COMPLIANCE 30 Tage, Lebenszyklus 31 Tage); Restore-Test am ersten Sonntag im Monat 05:15 mit Zählung, `pg_amcheck`, `catalog-load`; Herzschläge S16, S17; Sperre geteilt |
+| RPO heute | bis 24 h (Dump nächtlich); bei Konten heißt das: Konten und Löschungen eines Tages können verloren gehen (`adr/0043` §7.4) |
+| Netz | `postgres` in `default` und `auth` (intern); Ausgang aus `default` zu öffentlichen Adressen technisch offen, Regeln für `gateway` im Code (B8); Keycloak hat ein eigenes Ausgangsnetz `auth-out` mit Liste erlaubter Ziele (I13) |
+| Wächter | alle 5 min, prüft u. a. Platte (80 %, 40 GiB frei), Prüfsummen, fehlgeschlagene Units; liest Postgres über `docker exec … psql` |
+| Zeiten | Harvest 20:15 UTC, Dump 01:15, Neustart-Fenster 04:00, Restore-Test erster Sonntag 05:15 |
+
+Was mit Stufe 3 neu wird: Konten fremder Personen in `identity` und `keycloak`, die nur eine Sicherung zurückbringt
+(`adr/0042` §5.5). Ein Verlust von bis zu 24 h hieße verlorene Registrierungen, Passwortwechsel und, schlimmer, verlorene
+Löschungen (die die Löschliste nur teilweise auffängt, A12). Mit WAL-Archiv schrumpft das auf Minuten (`adr/0043` §7.4).
+
+## 2. Stand der Technik (Auftrag Punkt 1)
+
+### 2.1 pgBackRest
+
+| Punkt | Befund | Beleg |
+|---|---|---|
+| Fassung | **2.60.1 vom 16.11.2026** ist aktuell; davor 2.60.0 (18.10.), 2.59.3 (04.10.), 2.59.2 (27.09.), 2.59.1 (17.08.), 2.59.0 (20.07.2026). Im Repo ist 2.61.0 angelegt | P\*, `doc/xml/news.xml`, `doc/xml/release.xml`, README |
+| Pflege | 27.04.2026 „Is No Longer Being Maintained“ (der Hauptautor fand nach dem Verkauf von Crunchy Data keine Finanzierung); 04.05. „Maintenance Update“; **18.05.2026 „Will Continue!“**: Finanzierung durch eine Gruppe von Sponsoren (AWS, Supabase, pgEdge, Tiger Data, Percona, Eon; später dazu Xata, Dalibo, Data Egret), „no longer reliant on a single sponsor“, ein zweiter Maintainer ist angekündigt | P\*, `news.xml` |
+| Lizenz | MIT | P\*, README |
+| PostgreSQL | 2.60.1 kennt 9.6 bis 19 (`PG_VERSION_MAX` = 19), also auch 16 und ein späteres 18 | P\*, `src/postgres/version.auto.h` am Tag `release/2.60.1` |
+| Sicherheitsmeldung | **„Weak Encryption Subkeys and Salts“ (04.10.2026):** Vor 2.59.3 prüfte pgBackRest nicht, ob OpenSSL Zufall bekam; dann entstanden Unterschlüssel aus Speicherinhalt. Betroffen nur verschlüsselte Repos, Ursachen selten (z. B. seccomp blockt `getrandom()`). Ein schwacher Unterschlüssel in `archive.info` oder `backup.info` legt WAL bzw. Sicherungen offen, auch nach einem Update, weil er bei `stanza-create` einmal entsteht. Abhilfe: ≥ 2.59.3 schon beim Anlegen | P\*, `news.xml` |
+| Prüfsummen der Seiten | Prüft beim Sichern jede Seite, wenn der Cluster Prüfsummen hat; ab 2.60.0 bricht `restore` bei einer ungültigen Seite ab, und `expire` löscht nicht, wenn die älteste behaltene Sicherung Fehler hätte; Option `checksum-page-error` lässt auch die Sicherung abbrechen | P\*, README, `news.xml`, `doc/xml/reference.xml` |
+| S3 | jede Anfrage mit Inhalt trägt `Content-MD5` (auch die Teile eines Multipart-Uploads); Löschen über `DeleteObjects` ohne Versions-ID; kein `AbortMultipartUpload` beim Fehler | P\*, `src/storage/s3/storage.c` Z. 584–590, `write.c` |
+| Object Lock | „Ransomware & Malware Protection“: auf versioniertem Speicher liest `--repo-target-time` das Repo wie zu einem früheren Zeitpunkt; Object Lock wird dafür empfohlen | P\*, README, `reference.xml` (`repo-target-time`), User Guide §„Target Time for Repository“ |
+| Mehrere Ziele | `archive-push` schickt jedes WAL an alle Ziele; ist eines nicht erreichbar, bekommt Postgres trotzdem einen Fehler und behält die Datei in `pg_wal` („It is important that PostgreSQL receives an error so it does not remove the WAL“); mit `archive-async=y` laufen die anderen Ziele weiter. Sicherungen plant man je Ziel | P\*, `src/command/archive/push/file.c`, User Guide §„Multiple Repositories“ |
+| Pakete | Debian **trixie: 2.55.1-1** (ohne Korrektur aus 2.59.3; keine Sicherheits-Updates in `trixie-security`); forky und sid: 2.60.1-1. PGDG nennt pgBackRest als Bezugsweg; die Fassung dort für `trixie-pgdg` ist aus der Sitzung nicht prüfbar | P\*, Paketlisten auf `deb.debian.org`; S für PGDG |
+| Sonst | Voll-, Differential- und Inkrementalsicherungen, Block-Inkrement, Bündeln kleiner Dateien, Kompression zstd, parallel, Fortsetzen abgebrochener Sicherungen, Wiederherstellung nur ausgewählter Datenbanken (`--db-include`); ab 2.59.0 laufen nur `restore` als root | P\*, README, `reference.xml`, `news.xml` |
+
+### 2.2 WAL-G
+
+- Ein Go-Binary; Voll- und Delta-Sicherungen, WAL-Archiv, Ziele S3 u. a. Getestet mit PostgreSQL 14–19 [P\*, `docs/PostgreSQL.md`].
+- Verschlüsselung mit libsodium nur in einem Build mit `USE_LIBSODIUM`, alternativ OpenPGP oder Yandex KMS [P\*, `docs/README.md`].
+  Ein Build ohne libsodium speicherte früher bei gesetztem Schlüssel still Klartext (CVE-2021-38599) [S, M6-Plan §4.4].
+- Kein Paket in Debian [P\*, `deb.debian.org`]; Releases auf GitHub [S]. Die aktuelle Fassung ist aus der Sitzung nicht lesbar.
+- Ein Ziel je Konfiguration; zwei Ziele heißen zwei Läufe mit eigener Konfiguration oder `wal-g copy` [P\*].
+- Warnung der Doku: `retain` kann nach einem Major-Upgrade die neuen statt der alten Sicherungen löschen; Empfehlung
+  eigenes Präfix je Major-Version [P\*, `docs/PostgreSQL.md`].
+
+### 2.3 Barman
+
+- Reif, von EDB gepflegt; Release-Notes im Repo bis **3.19.1 (26.05.2026)**, Debian forky und sid führen **3.21.0** [P\*].
+- Der Server-Betrieb (`barman`) braucht einen eigenen Sicherungs-Host und SSH oder Streaming; seit 3.14 (05/2025) verschlüsselt
+  er Tar-Sicherungen und WAL mit GPG [P\*, `RELNOTES.md`].
+- `barman-cloud-*` (direkt aus dem Postgres-Host zu S3) verschlüsselt nur serverseitig beim Anbieter (`aws_encryption`) [P\*,
+  `RELNOTES.md`; M6-Plan §4.4 S]. Für einen zweiten Anbieter mit Chiffrat auf unserer Seite passt das nicht.
+- Python mit Abhängigkeiten im Postgres-Image (boto3) [S].
+
+### 2.4 Vergleich
+
+| Kriterium | pgBackRest 2.60.1 | WAL-G | Barman |
+|---|---|---|---|
+| Pflege | Sponsoren-Gruppe seit 05/2026, häufige Releases | aktiv [S] | EDB, aktiv |
+| Zwei Ziele (lokal + S3) | eingebaut, ein Archiv-Befehl | zwei Konfigurationen | Server + Cloud getrennt |
+| Verschlüsselung beim Client | AES-256-CBC eingebaut, ≥ 2.59.3 | libsodium (Build) oder PGP | Cloud: nein |
+| Object Lock, Lesen früherer Stände | `repo-target-time` | nein [S] | nein [S] |
+| Prüfsummen der Seiten | prüft, bricht Restore ab | prüft beim Sichern [S] | nein [S] |
+| Paket für unser Image | PGDG (im Image eingetragen) | Binary von GitHub | PGDG/Debian |
+| Nur eine Datenbank zurück | `--db-include` | nein [S] | nein [S] |
+
+### 2.5 Empfehlung
+
+**pgBackRest ab 2.60.1 aus PGDG, mit fester Fassung im Dockerfile und Prüfung ≥ 2.59.3 im Bau** (W1 = 1). Es ist das Werkzeug, das
+`adr/0042` F9 schon nennt; die Unsicherheit der Pflege aus dem M6-Plan §4.4 ist mit der Finanzierung seit Mai und fünf
+Releases seither kleiner geworden. Restrisiko [A]: ein Hauptautor; bei einem erneuten Ende bleiben die Fassung im Image und
+das Repo-Format lesbar, und der Dump (§6) ist ein unabhängiger Weg.
+
+## 3. Wo pgBackRest läuft (Auftrag Punkt 2)
+
+| Option | `archive_command` | Rechte | Updates | Bewertung |
+|---|---|---|---|---|
+| **1. Im Postgres-Image** | `pgbackrest --stanza=earthx archive-push %p` im Container, als `postgres` (UID 999) | Konfiguration ohne Secrets aus `deploy/pgbackrest/pgbackrest.conf` (nur lesend eingebunden); Secrets über Compose `secrets:`, beim Start von einem Einstieg als root nach `/run/earthx-pgbackrest/` (`tmpfs`, `postgres`, 0600) geschrieben; Repo und Spool als Volumes | Fassung im Dockerfile gepinnt wie pgvector; neue Fassung = PR, CI baut, `release` pinnt den neuen Digest; Postgres startet dabei neu (Sekunden) | **Empfehlung**: ein Prozessraum mit Postgres, kein Netz zwischen Archiv und Datenbank, gleiche Fassung im Restore-Test (Image des laufenden `postgres`) |
+| 2. Eigener Dienst | pgBackRest braucht trotzdem ein Binary im Postgres-Container für `archive-push` (es läuft immer auf dem Datenbank-Host); der Dienst wäre ein „Repo-Host“ mit TLS-Server und Zertifikaten | zwei Stellen mit Secrets | zwei Images im Gleichschritt | mehr Teile, kein Gewinn |
+| 3. Auf dem Rechner | aus dem Container nicht aufrufbar; nur über einen Repo-Host per SSH/TLS wie 2 | Ubuntu 24.04 hat eine eigene, ältere Fassung [S] | `apt` des Rechners, andere Fassung als im Restore-Container | verworfen |
+
+**Folgen von Option 1:**
+
+- **Image:** `compose/postgres/Dockerfile` bekommt `apt-get install pgbackrest=<fassung>` aus der PGDG-Quelle, die das Basis-Image
+  schon einträgt (`trixie-pgdg main 16` [P\*, `docker-library/postgres` `16/trixie/Dockerfile`]), und eine Prüfung wie bei
+  pgvector: der Bau bricht ab unter 2.59.3. CI („Build images“) und `release` bauen denselben Ordner; **kein Workflow ändert sich**
+  [P, `release.yml` `context: compose/postgres`]. Lokal bekommt Ottos Image pgBackRest mit, ohne es zu benutzen.
+- **Einstieg:** `deploy/pgbackrest/start.sh` als `entrypoint` von `postgres` in `compose.prod.yaml`: liest die Secret-Dateien unter
+  `/run/secrets/`, schreibt sie als INI-Zeilen nach `/run/earthx-pgbackrest/secrets.conf` und ruft dann `docker-entrypoint.sh`
+  des Images mit dem bisherigen `command` auf. Nichts in der Umgebung, in `docker inspect` oder einer Befehlszeile
+  (Regel aus M6-06). Nicht geheime Einstellungen (Bucket, Region, Endpunkt) kommen als `PGBACKREST_REPO2_…` aus `compose.env`.
+- **Postgres-Einstellungen** in `compose.prod.yaml` (`command`): `archive_mode=${EARTHX_WAL_ARCHIVE:-off}` (Schalter W10),
+  `archive_command`, `archive_timeout=60` (W5), `wal_compression=zstd` (komprimiert die ganzen Seiten im WAL, die mit
+  Prüfsummen öfter anfallen, `adr/0042` §5.2 [P\*, `config.sgml` 16]; ob das PGDG-Postgres mit zstd gebaut ist, prüft der Test).
+  `archive_mode` wirkt nur beim Start; `release.sh` startet `postgres` neu, wenn sich der `command` ändert [A].
+- **Sicherungen** startet ein systemd-Timer auf dem Rechner mit `docker exec -u postgres <postgres> pgbackrest …` (wie der
+  Dump über die Labels von Compose gefunden). Sie laufen in den Grenzen des Containers (28 GB, 8 Threads), `process-max` 2.
+- **Restore** braucht einen gestoppten Postgres: über `docker compose run --rm --no-deps` mit demselben Einstieg und denselben
+  Volumes (§7).
+- **Updates:** wie jede Änderung am Image. Sicherheitsmeldungen von pgBackRest abonniert Otto auf GitHub (*Watch → Custom →
+  Releases*), wie bei Keycloak (P8.1). Dependabot sieht Pakete aus `apt` nicht [S].
+- **`.github/`:** Für den Bau nichts. Die neuen Secret-Dateien brauchen aber Platzhalter in `ci.yml` (Schritt „Production overlay
+  resolves“), sonst ist `test_release_workflow.py` (`h4_problems`) rot: Frage W12.
+
+## 4. Ziele, Ablauf mit Object Lock, Verschlüsselung (Auftrag Punkt 3)
+
+### 4.1 `repo1` lokal
+
+- Named Volume `pgbackrest-repo` des Projekts `earthx`, im Container unter `/var/lib/pgbackrest`; Spool für `archive-async` im
+  Volume `pgbackrest-spool` (pgBackRest rät, ihn nicht in `pg_wal` zu legen [P\*]).
+- Schützt gegen Bedienfehler, fehlerhafte Migrationen und kaputte Daten (Zeitpunkt-Wiederherstellung in Minuten ohne Download),
+  **nicht** gegen den Verlust des Servers: Es liegt auf demselben RAID 1.
+- **Unverschlüsselt** (W4 = 1): Es liegt neben `PGDATA`, das selbst unverschlüsselt ist; wer die Platte hat, hat beides [A].
+- Platz: §5.3.
+
+### 4.2 `repo2` bei Scaleway
+
+**Neuer Bucket** im Projekt `earthx-sicherung` (M6-08), `fr-par`, Multi-AZ, Versionierung und Object Lock beim Anlegen, Standard-
+Aufbewahrung COMPLIANCE 30 Tage wie beim Dump. **Nicht** der Bucket des Dumps, weil dessen Lebenszyklus aktuelle Versionen nach
+31 Tagen ablaufen lässt: `archive.info` schreibt pgBackRest nur bei `stanza-create` und `stanza-upgrade` [P\*, Meldung vom
+04.10.2026], es bekäme nach 31 Tagen eine Löschmarke, und das Archiv wäre kaputt [A]. Eigener Lebenszyklus:
+
+```json
+{"Rules": [
+  {"ID": "noncurrent-after-lock", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "orphaned-delete-markers", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "Expiration": {"ExpiredObjectDeleteMarker": true}},
+  {"ID": "incomplete-uploads", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}
+]}
+```
+
+Die dritte Regel räumt abgebrochene Multipart-Uploads auf; pgBackRest bricht sie selbst nicht ab [P\*, `write.c`], und der Schlüssel
+bekommt `AbortMultipartUpload` nicht. Alle drei Elemente nennt Scaleway [P\*, `lifecycle-rules-reference.mdx`, 03.11.2026].
+
+**Eigene Application `earthx-wal`** (nicht `earthx-backup`; W3): ihr Schlüssel liegt im Postgres-Container, der des Dumps auf dem
+Rechner; so legt ein Einbruch in einen Teil nicht beide offen [A]. Bucket Policy, nur dieser Bucket:
+
+| Recht | wofür | Beleg |
+|---|---|---|
+| `s3:ListBucket` | Liste der Dateien (Info, Restore, `expire`) | P\* |
+| `s3:GetObject` | Lesen | P\* |
+| `s3:PutObject` | Schreiben, auch Multipart-Teile | P\* |
+| `s3:DeleteObject` | `expire` über `DeleteObjects` **ohne** Versions-ID: setzt nur Löschmarken | P\*, `s3-iam-permissions-equivalence.mdx`: `DeleteObjects` ohne `versionId` → `s3:DeleteObject`, mit → `s3:DeleteObjectVersion` |
+| `s3:ListBucketVersions` | nur für `--repo-target-time`: listet die Versionen | P\*, `storage.c` Z. 801–980 (`?versions`); `s3-iam-permissions-equivalence.mdx`: `ListObjectVersions` → `s3:ListBucketVersions` |
+| `s3:GetObjectVersion` | nur für `--repo-target-time`: liest eine alte Version | P\*, `storage.c` Z. 1097–1103 (`versionId`); dieselbe Quelle: `GetObject` mit `versionId` → `s3:GetObjectVersion` |
+
+Ausdrücklich nicht: `s3:DeleteObjectVersion`, `PutObjectRetention`, `PutObjectLegalHold`, `BypassGovernanceRetention`,
+`AbortMultipartUpload`, alles an Bucket, Lock, Policy und Lebenszyklus. Proben beim Anlegen wie M6-08 mit einem erweiterten
+`probe-bucket.sh` (PR 1): zusätzlich „DELETE ohne Version geht und setzt eine Löschmarke“, „DELETE der Version wird abgelehnt“,
+„Multipart-Upload mit `Content-MD5` je Teil geht“.
+
+### 4.3 Ablauf und Löschen (`expire`) mit Object Lock
+
+| Schritt | was passiert | Beleg |
+|---|---|---|
+| Sicherung oder WAL hochgeladen | jede Datei ist eine Version, 30 Tage COMPLIANCE gesperrt | P\*, M6-08 §7 |
+| `backup.info` neu geschrieben | neue aktuelle Version; die alte ist nicht aktuell, aber 30 Tage gesperrt, danach entfernt sie Regel 1 nach einem Tag | P\*, A |
+| `expire` nach einer Sicherung | pgBackRest löscht abgelaufene Sicherungen und das WAL, das keine behaltene Sicherung braucht, über `DeleteObjects` ohne Versions-ID → **Löschmarke**; die Datei ist für pgBackRest weg, die Version bleibt bis zum Ende der Sperre und wird dann von Regel 1 entfernt; die verwaiste Löschmarke von Regel 2 | P\* (`versioning.mdx`: „deleting without a version ID adds a delete marker … prior versions remain intact“), A |
+| Angreifer mit dem Schlüssel | kann Löschmarken setzen und neue Dateien schreiben, aber keine Version löschen oder die Sperre kürzen; Wiederherstellung mit `--repo-target-time=<vor dem Angriff>` | P\*, User Guide |
+| `expire` läuft nicht mehr (Fehler) | nichts läuft ab, der Bucket wächst (Kosten, Datenschutz); darum meldet der Restore-Test das Alter der ältesten Sicherung in `repo2` (§7.1) | A |
+
+**Wie lange etwas in `repo2` liegt [A]:** höchstens Aufbewahrung von pgBackRest oder 30 Tage Sperre, je nachdem, was länger ist, plus
+ein bis zwei Tage Lebenszyklus. Mit 4 wöchentlichen Vollsicherungen (W5 = 1) läuft die älteste mit rund 28 Tagen ab; ihre Versionen
+bleiben bis Tag 30 gesperrt und gehen bis Tag 32. Das entspricht dem Dump (31 + 1 Tage) und der Zusage „Sicherungen laufen nach
+spätestens 30 Tagen ab“ in `/privacy` (E5, D3) im selben Maß wie heute. Für K8 (M6-14) heißt das: Frist 30 Tage wie P19, Löschliste
+bei jeder Wiederherstellung (§7.4).
+
+### 4.4 Verschlüsselung, Schlüssel, Notfallpaket (K3, K4)
+
+- **`repo2`: `repo2-cipher-type=aes-256-cbc`** mit eigener Passphrase (S27, 64 Zeichen Base64 aus `openssl rand -base64 48`).
+  pgBackRest verschlüsselt immer beim Client [P\*, `reference.xml`]; Bucket, Region und Anbieter sehen nur Chiffrat.
+- **age geht nicht:** pgBackRest kennt nur seinen eigenen Cipher; age müsste jede Datei einzeln umhüllen, was `archive-push`,
+  Bündel, Block-Inkrement und `restore` nicht vorsehen [A]. Die Folge ist ein zweites Schlüsselpaar neben S7; beides gehört ins
+  Notfallpaket.
+- **K3 gilt gleich:** Die Passphrase muss auf dem Server liegen, weil `archive-push` laufend verschlüsselt; wer den Server übernimmt,
+  liest auch `repo2`. Wie bei age hingenommen; die neue Bewertung „mit Teil 2“ (`adr/0042` §6.3) steht damit an: Ein Angreifer
+  auf dem Server hat die Live-Datenbank ohnehin, Object Lock schützt vor dem Löschen, nicht vor dem Lesen [A].
+- **Weak-Subkey-Prüfung:** `stanza-create` erst mit ≥ 2.59.3 (Bau bricht sonst ab); zusätzlich prüft `earthx-wal info` die
+  Unterschlüssel nach dem Verfahren der Meldung (Nullbytes je Schlüssel < 6) und gibt nur `subkeys ok` oder `subkeys weak` aus [P\*].
+- **Notfallpaket (K4):** S26 (Schlüssel der Application) und S27 (Passphrase) kommen in Paket 6; ohne S27 ist `repo2` nicht
+  lesbar. Prüfung des Pakets wie §9.4 im Handbuch, zusätzlich `pgbackrest info --repo=2` aus der Probe-Umgebung von §9.4.
+- **Rotation:** Die Passphrase des Repos lässt sich nicht tauschen, ohne ein neues Repo (neue Stanza) anzulegen [S]. Rotation
+  heißt also: neuer Pfad im Bucket, neue Stanza, Vollsicherung, das alte Präfix läuft mit der Sperre ab. Jährlich wie S6 ist dafür
+  zu teuer; Vorschlag: nur bei Verdacht (W4).
+
+### 4.5 Ausgehende Verbindung des Postgres-Containers (B8)
+
+`archive-push` und Sicherungen verbinden **aus dem Postgres-Container** zu Scaleway. Heute verbindet nur der Rechner selbst (rclone)
+dorthin. B8 kennt drei Ausnahmen von „nur über `gateway`“ (eigener Objektspeicher, I13 Keycloak zum Relay, I14/I15 `identity`).
+Postgres ist wie Keycloak „kein Code der Plattform, sondern ein fremder Dienst“; der Endpunkt kommt nur aus der Konfiguration.
+Vorschlag **I16** (W9 = 1): eigenes Netz `backup-out` (Brücke `br-earthx-bk`) für `postgres` mit `gw_priority`, damit sein
+Standardweg dort hinaus geht (Muster `edge` in `compose.prod.yaml`, Docker ≥ 28); in `docker-user.sh` eine Kette
+`EARTHX-BACKUP`: aus `br-earthx-bk` nur TCP 443 zu den Adressen von `s3.<region>.scw.cloud` und DNS zu den Resolvern, aufgelöst
+wie das Relay alle 15 min (`--relay` wird zu einem gemeinsamen Lauf); alles andere wird protokolliert und abgewiesen. Damit hat
+`postgres` keinen anderen Weg nach außen mehr als heute aus `default` [A].
+
+## 5. Sicherungsplan, Aufbewahrung, RPO, RTO, Kosten (Auftrag Punkt 4)
+
+### 5.1 Plan (W5 = 1)
+
+| | `repo1` lokal | `repo2` Scaleway |
+|---|---|---|
+| Vollsicherung | sonntags 02:15 UTC | sonntags 02:45 UTC |
+| Differential | Mo–Sa 02:15 | Mo–Sa 02:45 |
+| Inkrementell | nein | nein |
+| Aufbewahrung | `repo1-retention-full=2` (Anzahl) | `repo2-retention-full=4` (Anzahl) |
+| WAL | so lange, wie eine behaltene Sicherung es braucht (Standard) | ebenso |
+| Fenster der Zeitpunkt-Wiederherstellung | 7–14 Tage | 21–28 Tage (mit `--repo-target-time` bis 30) |
+| `expire` | nach jeder Sicherung (`expire-auto`) | ebenso |
+
+- **Warum differentiell statt inkrementell [A]:** Eine Wiederherstellung braucht höchstens Voll + eine Differential + WAL eines Tages;
+  mit Block-Inkrement (`repo-block=y`, `repo-bundle=y`) bleibt die Differential klein. Inkrementelle Ketten sparen wenig Platz und
+  verlängern das RTO.
+- **Warum zwei getrennte Sicherungen:** pgBackRest plant Sicherungen je Ziel [P\*]; jede liest die Datenbank einmal (heute 4,2 GB,
+  Minuten). Zeiten nach dem Dump (01:15), vor dem Neustart-Fenster (04:00) und weit nach dem Harvest-Start (20:15) [A].
+- **`archive_timeout=60`:** PostgreSQL wechselt die WAL-Datei spätestens nach 60 s, wenn es Aktivität gab; „a minute or so is usually
+  reasonable“, sehr kurze Werte blähen das Archiv, weil auch früh geschlossene Dateien 16 MB groß sind [P\*, `config.sgml` 16].
+  Ob diese Dateien gut komprimieren, hängt davon ab, was hinter dem Wechsel in der Datei steht; das misst der `local-check` (§9).
+- **Weitere Einstellungen:** `compress-type=zst`, `archive-async=y`, `archive-push-queue-max` (W11), `start-fast=y`,
+  `checksum-page-error=y` (eine Seite mit falscher Prüfsumme lässt die Sicherung scheitern wie den Dump, Herzschlag bleibt aus, G4),
+  `log-level-console=info` ohne Werte, `repo-retention-history` 30 Tage.
+
+### 5.2 RPO und RTO
+
+| Fall | RPO | RTO der Datenbank | Beleg |
+|---|---|---|---|
+| Bedienfehler, kaputte Migration, falsch gelöschte Daten | Zeitpunkt frei wählbar im Fenster; ab Ziel-Zeitpunkt alles danach verloren | 5–15 min aus `repo1` (kein Download) | A |
+| Totalverlust, beide Ziele liefen | ≤ ~2 min (60 s `archive_timeout` + Upload) | 10–20 min heute, 20–45 min bei 15 GB (Download von Voll + Differential, Schreiben, WAL eines Tages abspielen; **kein Neubau der Indizes**, auch nicht HNSW) | A; Vergleich Dump: 9 min lokal ohne Download und ohne `catalog-load` (M6-08 §4d) |
+| Totalverlust während Scaleway nicht erreichbar war | Zeit seit Beginn des Ausfalls; Alarm nach 15 min (§8) | wie oben | A |
+| nur `keycloak` | Zeitpunkt frei wählbar | 15–30 min (Wegwerf-Restore mit `--db-include`, Dump, Einspielen) | A |
+
+Hinzu kommt beim Totalverlust wie bisher der Server selbst (`setup.sh`, Secrets, Deploy): 2–4 h aktive Arbeit plus Lieferung
+(M6-08 §4). Der Restore-Test misst das RTO der Datenbank aus `repo2` jeden Monat (§7.1) und ersetzt die Schätzung.
+
+### 5.3 Größen und Kosten
+
+Annahmen [A], weil es auf dem Server noch kein WAL gibt: Vollsicherung mit zstd 35–50 % der Clustergröße (Indizes sind dabei,
+Vektoren komprimieren schlecht; der Dump ohne Indizes war 28,5 %, M6-08 §8); Differentiale einer Woche zusammen 0,6 × Voll;
+**WAL komprimiert 0,3–2 GB je Tag** heute, 1–5 GB bei 15 GB (Harvest schreibt nachts viel, Prüfsummen erzeugen ganze Seiten im WAL,
+`wal_compression` senkt das). Speicherzeit in `repo2` rund 31 Tage (§4.3). Preis Multi-AZ 0,0146 €/GB im Monat vor Steuern
+(M6-08 §8, Ottos Zahl).
+
+| Datenbank | Voll | `repo2` (4 Voll + Differentiale + 31 Tage WAL) | Kosten `repo2` je Monat | `repo1` auf der Platte (2 Voll + 14 Tage WAL) |
+|---|---|---|---|---|
+| **heute, 4,2 GB** (M6-08 §4d) | 1,5–2,1 GB | 19–75 GB | **0,28–1,10 €** | 9–35 GB |
+| 10 GB [A] | 3,5–5 GB | 40–145 GB | 0,58–2,12 € | 20–65 GB |
+| 15 GB (M6-Plan §3) [A] | 5,3–7,5 GB | 65–205 GB | **0,95–3,00 €** | 30–95 GB |
+
+- **Zusammen mit dem Dump** (0,56 € heute, 2,00 € bei 15 GB, M6-08 §8): rund **0,85–1,65 €** heute, **2,95–5,00 €** bei 15 GB.
+- **Ausgang:** Der monatliche Restore-Test lädt eine Voll, eine Differential und das WAL bis zum Ziel (heute 2–5 GB, bei 15 GB
+  7–15 GB) plus den Dump (1,2–4,3 GB); die Freimenge ist 75 GB [S, M6-08 §8]. **`pgbackrest verify --repo=2` liest das ganze Repo**
+  und läuft darum nicht monatlich, nur `--repo=1` (lokal) [A].
+- **Anfragen:** frei [S]; mit 60 s und async bis ~1 500 PUT je Tag.
+- **Platte:** 470 GB; `repo1` und `pg_wal` zusammen bleiben auch bei 15 GB unter ~130 GB, der Wächter meldet bei 80 % (§8).
+- **Unsicher ist nur das WAL.** Nach dem ersten Monat zeigt `pgbackrest info` die Größe des Archivs; der Restore-Test gibt sie aus
+  (`repo2: … GB, oldest backup … d`), und §5.3 wird mit dem Messwert neu gerechnet, wie M6-08 §8 nach dem `local-check`.
+
+## 6. Verhältnis zum nächtlichen Dump (Auftrag Punkt 5)
+
+| | Dump (M6-08) | pgBackRest |
+|---|---|---|
+| Art | logisch, je Datenbank | physisch, ganzer Cluster |
+| Stand | nächtlich | jeder Zeitpunkt im Fenster |
+| Abhängig von | nur `pg_restore` und gleichen Extensions | gleicher Major-Version, gleichem Image-Stand der Dateien |
+| Fehlerbild | ein Bug in pgBackRest oder ein Fehler im Repo-Format trifft ihn nicht | eine logische Beschädigung (z. B. falsch geschriebene Zeilen) trifft beide; nur Zeitpunkt-Wiederherstellung hilft |
+| einzelne Datenbank | direkt (`keycloak.dump`) | über Wegwerf-Restore |
+| Kosten | 0,56–2,00 € | 0,30–3,00 € |
+
+**Empfehlung W6 = 1: Der Dump bleibt** als zweiter, unabhängiger Weg mit anderem Werkzeug, anderem Schlüssel (age) und eigenem
+Restore-Test; ebenso der zweite Dump `keycloak` (M6-17a §3.2 „bis dahin“ wird damit „dauerhaft“, Nachtrag dort). Der Aufwand ist
+gebaut und läuft; die Kosten sind klein. Neu bewerten, wenn die Datenbank so groß wird, dass der Dump das Fenster der Nacht sprengt.
+
+## 7. Restore-Test und Wiederherstellung (Auftrag Punkt 6)
+
+### 7.1 Monatlicher Restore-Test mit Zeitpunkt-Wiederherstellung
+
+`earthx-backup restore-test` (erster Sonntag, 05:15, nach der Vollsicherung von 02:15/02:45) prüft erst wie heute den Dump, dann,
+wenn `EARTHX_WAL_ARCHIVE=on`, den neuen Teil `earthx-wal restore-test`. Ein Herzschlag (S17) für beides: nur wenn beide grün sind.
+
+1. **Marken setzen** (W7 = 1): In einer kleinen Datenbank `earthx_pitr` (vom Test beim ersten Lauf angelegt, eine Tabelle
+   `marker(id uuid, at timestamptz)`; nicht im Dump, nicht in pgstac) schreibt der Test Marke A, dann `pgbackrest check`
+   (wechselt die WAL-Datei und wartet, bis sie in beiden Zielen liegt [P\*, `archive-timeout`]). Ziel-Zeitpunkt T = jetzt,
+   2 s warten, Marke B schreiben, wieder `check`. Marken älter als 40 Tage löscht der Test.
+2. **RTO beginnt.** Wegwerf-Container aus dem Image des laufenden `postgres`, Label `earthx.restore-test`, eigenes Volume, nur im Netz
+   `backup-out` (er braucht `archive-get` aus `repo2` während der Wiederherstellung), `listen_addresses=''` (kein TCP; geprüft wird
+   über `docker exec` und den Socket).
+3. `pgbackrest --repo=2 --type=time --target=T --target-action=promote --archive-mode=off restore`: neueste passende Sicherung,
+   dann WAL bis T. `--archive-mode=off`, damit die Kopie nie in die Stanza der Produktion schreibt [P\*, Option `archive-mode` von
+   `restore`].
+4. Postgres starten, warten bis `pg_is_in_recovery()` = `false`. **RTO endet.**
+5. **Prüfen:** Marke A da, Marke B nicht; `pg_amcheck --install-missing --heapallindexed` über alle Datenbanken; `SHOW data_checksums`
+   = `on`; Zahl der Tabellen und Zeilen je Datenbank (nur Zahlen); Abstand zwischen Marke A und letztem abgespieltem Commit.
+6. **`repo1`:** `pgbackrest verify --repo=1` (liest alle Dateien des lokalen Repos und prüft ihre Prüfsummen) [P\*].
+7. **Ausgabe:** RPO (Alter der letzten WAL-Datei in `repo2` zu Beginn), RTO, Phasen (Download und Schreiben, Abspielen), Größe
+   von `repo1` und `repo2`, Alter der ältesten Sicherung je Ziel (über 35 Tage in `repo2` → `WARNING`: `expire` läuft nicht),
+   Unterschlüssel `ok`/`weak` (§4.4).
+8. **Aufräumen** über `trap` wie heute: Container, Volume, Arbeitsdateien; danach kein Container mit dem Label.
+
+Der Dump-Teil prüft weiter `catalog-load` gegen seine Kopie; der Teil mit pgBackRest nicht, weil sein Container kein TCP hat und
+die Dateien physisch gleich sind [A].
+
+### 7.2 Wiederherstellung nach Totalverlust (`docs/betrieb.md` §6, §12.4)
+
+Schritt 5 im Handbuch wird zweigeteilt: **5a pgBackRest (Regel)**, 5b Dump (Rückfall, wie heute).
+
+1. Neuer Server, `setup.sh`, Secrets aus dem Notfallpaket (mit S26, S27), `check-secrets.sh`; Volume `postgres-data` leer.
+2. `earthx-wal restore [--time <UTC>]` (exklusive Sperre): verweigert, wenn ein Container des Projekts läuft oder `PGDATA` nicht
+   leer ist; `stanza` und `repo2` aus der Konfiguration; ohne `--time` bis zum Ende des Archivs (`--type=default`), mit `--time`
+   bis dahin und dann `promote`. Läuft über `docker compose run --rm --no-deps` mit dem Einstieg von §3, also mit denselben Secrets.
+3. `up -d postgres`: Postgres spielt das WAL aus `repo2` ab (`restore_command`, von pgBackRest gesetzt), beendet die Recovery,
+   wechselt die Timeline und archiviert weiter in dieselbe Stanza [P\*, S]. **Der alte Server darf dann nicht mehr laufen**;
+   pgBackRest erkennt zwei Schreiber an abweichenden Prüfsummen derselben WAL-Datei und meldet einen Fehler [P\*, `file.c`] —
+   das Handbuch sagt es vorher.
+4. `SHOW data_checksums` = `on` (physisch übernommen), Deploy (M6-07), danach sofort eine Vollsicherung in beide Ziele
+   (`repo1` ist auf dem neuen Server leer).
+5. Löschliste abspielen (§7.4).
+
+### 7.3 Nur die Datenbank `keycloak` (W8 = 1)
+
+Zum Beispiel nach einem fehlerhaften Update von Keycloak, wenn der lokale Dump vor dem Wechsel (§4.2 im Handbuch) nicht passt.
+
+1. `earthx-wal restore-db keycloak --time <UTC>`: Wegwerf-Container wie §7.1, aber `--db-include=keycloak` (die übrigen
+   Datenbanken entstehen als leere Dateien, Postgres kann trotzdem abspielen [P\*, User Guide §„Restore Selected Databases“]).
+2. Darin `pg_dump -Fc keycloak` in den Strom; nichts unverschlüsselt auf der Platte außerhalb des Wegwerf-Volumes.
+3. In der Produktion, unter exklusiver Sperre: `auth` stoppen, `DROP DATABASE keycloak WITH (FORCE)`, Einspielen über
+   `pg-steps.sh restore` (der Weg mit gesetztem `search_path`, M6-08 §3a), `deploy/auth/db.sh` (Passwort der Rolle), `auth` starten.
+4. Zählen gegen den Wegwerf-Container, dann Container weg.
+5. **Folgen für Konten [A]:** Konten, die nach T in Keycloak entstanden, fehlen dort, stehen aber in `identity`; gelöschte Konten
+   kommen in Keycloak zurück. Darum direkt danach `account_sweep` (Löschliste, `docs/betrieb.md` §12.4) und die Liste der Konten
+   in `identity` ohne Benutzer im IdP (nur Zahl ausgeben; Behandlung von Hand nach Handbuch).
+
+Rückfall: der zweite Dump `keycloak.dump` aus dem Satz der Nacht (gebaut in M6-17a für den Totalverlust, für diesen Weg fehlt nur
+der Befehl).
+
+### 7.4 Löschliste und Zeitpunkt-Wiederherstellung
+
+`identity.deletion` liegt im selben Cluster; nach einer Zeitpunkt-Wiederherstellung kommt sie im Stand von T zurück. Was nach T
+gelöscht wurde, steht nicht darin. Neu gegenüber dem Dump ist nur, dass die Lücke Minuten statt Stunden ist (A12). Der Ablauf im
+Handbuch (§12.4: Löschanfragen seit dem Zeitpunkt prüfen, Konto erneut löschen, `account_sweep`) gilt für jede Wiederherstellung,
+jetzt „seit dem Ziel-Zeitpunkt“ statt „seit dem Zeitpunkt des Satzes“.
+
+## 8. Sperre, Herzschlag, Alarm, Platte (Auftrag Punkt 7)
+
+- **Sperre:** `earthx-wal backup` und `restore-test` halten `/run/lock/earthx.lock` **geteilt** wie der Dump (N4 = 1): kein Neustart
+  und kein Deploy mittendrin, ein Harvest-Lauf darf parallel laufen. `restore` und `restore-db` halten sie exklusiv. pgBackRest hat
+  daneben eigene Sperren je Stanza und Ziel, die zwei gleichzeitige Sicherungen verhindern [S]. `archive-push` läuft dauernd aus
+  Postgres und nimmt die Sperre nicht.
+- **Herzschlag S28** `monitoring/wal_heartbeat_url` nach jeder erfolgreichen Sicherung (beide Ziele, `expire`, `check`); leer = aus.
+  Bei healthchecks.io Periode 1 Tag, Gnade 2 h (Otto, wie S16).
+- **Wächter** (`watch.sh`, alle 5 min), nur wenn `SHOW archive_mode` = `on`:
+
+| Befund | Klasse | Abfrage |
+|---|---|---|
+| älteste nicht archivierte WAL-Datei älter als 15 min | **kritisch**: „WAL not archived for n min“ | `pg_ls_archive_statusdir()`: ältestes `*.ready` nach `modification` [P\*, `func.sgml` 16] |
+| `pg_wal` größer als 8 GB | Warnung | `pg_ls_waldir()`, Summe |
+| `archive_mode` `on`, aber Stanza fehlt oder `failed_count` steigt ohne Erfolg | kritisch, im ersten Befund enthalten | `pg_stat_archiver` |
+
+  Kein `pgbackrest check` im Wächter: Es erzwingt einen WAL-Wechsel [P\*] und würde alle 5 min eine 16-MB-Datei erzeugen.
+- **Platte bei Ausfall des Ziels:** Solange Scaleway fehlt, bleibt jede WAL-Datei in `pg_wal` (§2.1). `archive-push-queue-max=32GB`
+  (W11): Darüber meldet pgBackRest Postgres die Dateien als archiviert, **verwirft sie** und schreibt eine Warnung; die Kette in
+  dem Ziel ist dann unterbrochen, bis zur nächsten Vollsicherung [P\*, `reference.xml`]. „Better to lose the backup than have
+  PostgreSQL go down“ [P\*]. Ob `repo1` dabei lückenlos bleibt (dort kam jede Datei an), prüft der `local-check` [A]. Bei 0,3–5 GB
+  WAL je Tag reichen 32 GB für eine bis mehrere Wochen; der Alarm kommt nach 15 min.
+- **Platte allgemein:** `repo1`, Spool und `pg_wal` liegen auf dem Root-Dateisystem; der Wächter meldet dort ab 80 % oder unter
+  40 GiB frei (P6 = 1). Der Restore-Test prüft vorher freien Platz für eine Kopie (Größe × 1,5 + 2 GB wie M6-08 §4c).
+
+## 9. Lokale Prüfung bei Otto (Auftrag Punkt 8)
+
+Ein eigenes Compose-Projekt **`earthx-wal-check`** aus `deploy/pgbackrest/compose.check.yaml` (PR 2), getrennt von Ottos Stack:
+eigene Volumes und Netze, **keine veröffentlichten Ports**; Compose nur über eine Variable `$dc` mit festem Projektnamen wie in M6-17b
+§5.1. Dienste: `pg` (gebaut aus `compose/postgres` des Branches, also mit pgBackRest; Prüfsummen an), `s3` (MinIO mit Versionierung
+und Object Lock COMPLIANCE, Bucket mit einer kurzen Sperre von 1 Tag; Image per Digest aus Ottos Pull, wie Keycloak K10 [S: die Pflege
+der Community-Images von MinIO ist seit 2025 unsicher; für eine lokale Probe genügt ein fester Stand]). Garage aus `docker-compose.yml`
+kennt weder Versionierung noch Object Lock [S] und reicht darum nicht. Wegwerf-Secrets nur in `$out`.
+
+Geplante Blöcke (geschrieben mit PR 2, dann mit Aufruf `-Pr <n> -Name …`):
+
+| Block | Schritte | erwartet |
+|---|---|---|
+| `m6-23-wal-start` | `up -d`; Bucket mit Lock; `stanza-create`; `check`; Vollsicherung in `repo1` und `repo2`; Last mit `pgbench` (im Image) plus Marken | `stanza ok`, zwei `full backup`, Unterschlüssel `ok` |
+| `m6-23-wal-pitr` | Wegwerf-Restore aus `repo2` und aus `repo1` auf einen Zeitpunkt zwischen zwei Marken; `--db-include` für eine Probe-Datenbank `keycloak` mit Dump und Einspielen; `pg_amcheck`, Prüfsummen | Marke A ja, B nein; `amcheck ok`, `checksums on`; Zeiten |
+| `m6-23-wal-ausfall` | `s3` stoppen, Last erzeugen: Abfrage des Wächters meldet nach Ablauf der (im Test kurzen) Frist; `pg_wal` wächst; mit kleiner `archive-push-queue-max` verwirft pgBackRest; `s3` starten, Archiv holt auf; `expire` unter Lock setzt nur Löschmarken (Versionen bleiben, `mc ls --versions`); ein „Angriff“ mit dem Schlüssel löscht ohne Version, Restore mit `--repo-target-time` geht | Befund kritisch, dann `ok`; Lücke nur in `repo2`; Löschmarken > 0, Versionen unverändert; Restore ok |
+| `m6-23-wal-groesse` | Größe der WAL-Dateien nach erzwungenem Wechsel mit `archive_timeout=60` (10 min, eine Schreibung je 30 s): komprimierte Größe je Datei | Zahl in MB je Datei (geht in §5.3) |
+| `m6-23-wal-ende` | `down -v` nur für `earthx-wal-check`; prüft, dass kein Container, Volume oder Netz des Projekts übrig ist | nichts übrig |
+
+Die Blöcke lesen Ottos Datenbank **nicht** und starten nichts aus Ottos Stack. Die Ausnahme von „kein up/down“ (nur dieses Projekt,
+nur diese Aufgabe) steht im Kopf jedes Blocks und ist Frage W13. Optional (W13 Option 2): Größe einer Vollsicherung mit Ottos Daten,
+über denselben Weg wie `m6-08-rundlauf` (Dump in eine Kopie im Wegwerf-Projekt, dann Vollsicherung der Kopie); das ersetzt die
+Annahme „35–50 %“ in §5.3 durch einen Messwert.
+
+## 10. Neue Secrets und Einstellungen
+
+| # | Secret | Datei unter `EARTHX_SECRETS_DIR` | Liest | Form (`check-secrets.sh`) |
+|---|---|---|---|---|
+| S26 | Schlüssel der Application `earthx-wal` bei Scaleway | `wal/s3_access_key`, `wal/s3_secret_key` | `postgres` (Einstieg, Compose-Secret) | wie S6; verschieden von S6 und von allen Schlüsseln bei Hetzner |
+| S27 | Passphrase von `repo2` | `wal/cipher_pass` | `postgres` | eine Zeile, 64+ Zeichen `A-Za-z0-9+/=` |
+| S28 | Herzschlag der Sicherung mit WAL | `monitoring/wal_heartbeat_url` | `earthx-wal` (Rechner) | wie S16; leer = aus |
+
+S26 und S27 dürfen leer sein, solange `EARTHX_WAL_ARCHIVE` nicht `on` ist (W10, Muster `CLIENT_FILES` bei `EARTHX_ACCESS`).
+
+**Einstellungen** (`compose.env`, `.env.prod.example`): `EARTHX_WAL_ARCHIVE` (`on`/`off`, Standard `off`), `EARTHX_WAL_BUCKET`
+(Pflicht bei `on`), Region aus `EARTHX_BACKUP_REGION` (dasselbe Projekt). In `compose.prod.yaml` als `${…:-}` statt `${…:?}`, damit
+`ci.yml` keine neuen Variablen braucht; die Pflicht prüft `check-secrets.sh`. **Neu in `check-secrets.sh`:** `EARTHX_SIGNUP=open`
+nur mit `EARTHX_WAL_ARCHIVE=on` (die Bedingung „Sicherung mit WAL“ aus `adr/0043` §5.2 wird so maschinell geprüft) [A].
+
+Wie verlangt für jedes neue Secret: `check-secrets.sh` (Listen, Formen, Leer-Regeln), `.env.prod.example`, `test_release_workflow.py`
+(prüft den Gleichlauf der Platzhalter) und Platzhalter in `ci.yml` (W12).
+
+## 11. Tests
+
+**In der CI (pytest, ohne Server, ohne Scaleway):**
+
+| Datei | Fälle |
+|---|---|
+| `backend/tests/test_deploy_wal.py` (neu) | Attrappen für `docker` und `pgbackrest` wie `test_deploy_backup.py`: Sicherung voll/differential je nach Tag, beide Ziele, Herzschlag nur bei Erfolg; Fehler in einem Ziel → kein Herzschlag, Exit 1; Sperre geteilt, exklusiv gehalten → Exit 4; kein Wert (Schlüssel, Passphrase, Bucket, URL) in Ausgabe oder Befehlszeilen der Attrappen; `restore` verweigert bei laufendem Container oder nicht leerem Volume; `restore-db` nur `keycloak`; Unterschlüssel mit ≥ 6 Nullbytes → `weak`; falsche Argumente → Exit 2 |
+| `test_deploy_wal.py`, mit Docker (sonst übersprungen, wie `test_the_copy_builds_an_index…`) | im Image `earthx-postgres:ci`: `pgbackrest version` ≥ 2.59.3; PG-Version unterstützt; `wal_compression=zstd` geht; echter Rundlauf mit `repo1` als Verzeichnis: `stanza-create`, Vollsicherung, Marken, Zeitpunkt-Wiederherstellung, Marke A ja, B nein; `--db-include`; ein Restore mit falscher Passphrase scheitert |
+| `test_deploy_check_secrets.py` | S26–S28: fehlt, leer bei `on`, leer bei `off` erlaubt, Form, gleich S6; `EARTHX_WAL_ARCHIVE` nur `on`/`off`; `EARTHX_SIGNUP=open` ohne `on` → `FAIL` |
+| `backend/tests/compose/test_compose_prod.py` | `postgres`: Einstieg, `archive_mode` aus der Variable, Volumes, Secrets, Netz `backup-out` mit `gw_priority`; kein Secret in `environment` |
+| `test_deploy_watch.py` | ältestes `.ready` 16 min → kritisch, 14 min → ok; `pg_wal` 9 GB → Warnung; `archive_mode` aus → keine Prüfung |
+| `test_deploy_setup.py` | Units `earthx-wal*` installiert und aktiviert; Firewall-Kette `EARTHX-BACKUP` mit 443 nur zu den aufgelösten Adressen, Rest geloggt und abgewiesen; kein Host und keine Adresse in den neuen Dateien |
+| `test_release_workflow.py` | Platzhalter der neuen Dateien in `ci.yml` (bestehender Gleichlauf) |
+| `test_deploy_backup.py` | `probe-bucket.sh` mit den neuen Proben (§4.2) |
+
+**In der Sitzung [M] mit PR 1 und PR 2:** Rundlauf mit pgBackRest gegen den Postgres 16 der Sitzung (Verzeichnis als `repo1`, ein
+lokaler S3-Ersatz als `repo2`, falls ein Image erreichbar ist), Gegenproben (Herzschlag trotz Fehler, Sperre nicht gehalten,
+`archive-mode` nicht `off` in der Kopie). Die genaue Fassung aus PGDG zeigt erst der Bau in der CI, weil `apt.postgresql.org` aus der
+Sitzung nicht erreichbar ist.
+
+**Läufe vor „fertig“** (sortiert, nie zwei gleichzeitig): `backend/tests/compose/`, `backend/tests/test_decision_log_format.py`,
+`test_deploy_backup.py`, `test_deploy_check_secrets.py`, `test_deploy_setup.py`, `test_deploy_wal.py`, `test_deploy_watch.py`,
+`test_module_boundaries.py`, `test_plans_layout.py`, `test_release_workflow.py`; `ruff check backend`; `lint-imports`. Kein Frontend.
+
+## 12. Schnitt (Auftrag Punkt 9)
+
+| PR | Inhalt | Schätzung [A] |
+|---|---|---|
+| **Plan-PR** (dieser) | dieser Plan, Zeile im Entscheidungslog | — |
+| **PR 1 Archiv und Sicherung** | `compose/postgres/Dockerfile`; `compose.prod.yaml` (`postgres`: Einstieg, `command`, Volumes, Secrets, Netz `backup-out`); `deploy/pgbackrest/` (`pgbackrest.conf`, `start.sh`), `deploy/backup/earthx-wal.sh` (`backup`, `check`, `info`), `deploy/systemd/earthx-wal.{service,timer}`; `setup.sh`; `check-secrets.sh`; `.env.prod.example`; `docker-user.sh` (Kette `EARTHX-BACKUP`); `watch.sh` (Archiv); `probe-bucket.sh`; Tests; `docs/betrieb.md` §9 (S26–S28), §10.6 (Go-Live WAL), §17 (Betrieb); `docs/go-live.md` (Phase P9 „Vor Stufe 3: WAL“); Nachträge `adr/0042` §6.4, `adr/0043` §7.5, `KLAERUNGEN.md` B8 (I16), M6-14 K8, M6-17a §3.2; Log; `ci.yml` nur nach W12 | ~450 Zeilen ohne Tests und Doku; über dem Richtwert, weil Firewall und Wächter dazukommen. Rückfall: Firewall in PR 2 |
+| **PR 2 Wiederherstellung und Prüfung** | `earthx-wal.sh` (`restore-test`, `restore`, `restore-db`), Aufruf aus `earthx-backup restore-test`; `deploy/pgbackrest/compose.check.yaml`; Tests; `docs/betrieb.md` §6 (5a/5b), §12.3, §12.4; dieser Plan (§9 Blöcke, Befunde); Log | ~300 Zeilen ohne Tests und Doku |
+
+**Reihenfolge am Server** (Go-Live, nach PR 1 und 2; nur Otto, Stufe 3 erst danach): Bucket, Application, Policy, Lebenszyklus,
+Proben (Scaleway); S26–S28; Notfallpaket 6; `EARTHX_WAL_ARCHIVE=on`, Release (Neustart von Postgres); `earthx-wal stanza-create`;
+`check`; Vollsicherungen in beide Ziele; Herzschlag S28 bei healthchecks.io; erster Restore-Test von Hand; erst dann
+`EARTHX_SIGNUP=open` (Stufe 3).
+
+## 13. Fragen an Otto
+
+**W1 — Werkzeug?** (§2)
+1. pgBackRest ≥ 2.60.1 aus PGDG im Image, Fassung fest, Bau bricht unter 2.59.3 ab **(Empfehlung)**
+2. WAL-G (Binary von GitHub, libsodium); zwei Ziele als zwei Konfigurationen
+3. Barman (Server-Betrieb mit GPG), `barman-cloud` nur mit serverseitiger Verschlüsselung
+
+**W2 — Wo läuft es?** (§3)
+1. Im Postgres-Image; `archive_command` im Container; Secrets über einen Einstieg ins `tmpfs`; `release.yml` unverändert **(Empfehlung)**
+2. Eigener Dienst als Repo-Host mit TLS (braucht trotzdem pgBackRest im Image)
+3. Auf dem Rechner (nur über Repo-Host per SSH erreichbar)
+
+**W3 — Ziele und Schlüssel?** (§4.1, §4.2)
+1. `repo1` lokal (Volume) und `repo2` in einem **neuen** Bucket im Projekt `earthx-sicherung` (Lock COMPLIANCE 30 Tage, Lebenszyklus ohne Ablauf aktueller Versionen, Abbruch unvollständiger Uploads), eigene Application `earthx-wal` mit `ListBucket`, `GetObject`, `PutObject`, `DeleteObject` sowie zum Lesen alter Versionen (`--repo-target-time`) `ListBucketVersions` und `GetObjectVersion` (nicht `DeleteObjectVersion`) **(Empfehlung)**
+2. Nur `repo2` (kein lokales Repo; jede Zeitpunkt-Wiederherstellung lädt aus Scaleway)
+3. Derselbe Bucket wie der Dump, eigenes Präfix; der Lebenszyklus wird je Präfix geteilt, dieselbe Application bekommt `DeleteObject`
+
+**W4 — Verschlüsselung?** (§4.4)
+1. `repo2` mit `aes-256-cbc` und eigener Passphrase S27 im Notfallpaket, `repo1` unverschlüsselt wie `PGDATA`; Rotation nur bei Verdacht (neue Stanza) **(Empfehlung)**
+2. Beide verschlüsselt (gleiche Passphrase)
+3. Beide verschlüsselt, Rotation jährlich mit neuer Stanza
+
+**W5 — Plan, Aufbewahrung, RPO?** (§5)
+1. Je Ziel sonntags voll, sonst täglich differentiell; `repo1` 2, `repo2` 4 Vollsicherungen (Fenster 7–14 bzw. 21–28 Tage, Daten in `repo2` höchstens ~32 Tage); `archive_timeout` 60 s, RPO ≤ ~2 min **(Empfehlung)**
+2. Wie 1, aber `archive_timeout` 300 s (RPO ≤ ~6 min, weniger früh geschlossene WAL-Dateien)
+3. `repo2` nach Zeit, 30 Tage (Fenster immer ≥ 30 Tage, Daten bis ~39 Tage; `/privacy` müsste das sagen)
+
+**W6 — Nächtlicher Dump?** (§6)
+1. Bleibt als zweiter Weg, auch der Dump `keycloak` **(Empfehlung)**
+2. Fällt nach dem ersten grünen Restore-Test mit pgBackRest weg
+3. Nur noch wöchentlich
+
+**W7 — Nachweis der Zeitpunkt-Wiederherstellung im Restore-Test?** (§7.1)
+1. Kleine Datenbank `earthx_pitr` mit zwei Marken vor und nach dem Ziel-Zeitpunkt; die Kopie muss A haben und B nicht **(Empfehlung)**
+2. Nur ein benannter Wiederherstellungspunkt (`pg_create_restore_point`) ohne Daten; geprüft wird nur, dass die Recovery dort anhielt
+3. Keine Zeitpunkt-Wiederherstellung im Test, nur bis zum Ende des Archivs
+
+**W8 — Nur `keycloak` zurück?** (§7.3)
+1. Zeitpunkt-Wiederherstellung mit `--db-include=keycloak` im Wegwerf-Container, dann Dump und Einspielen nur dieser Datenbank, danach `account_sweep` **(Empfehlung)**
+2. Nur aus dem nächtlichen Dump `keycloak.dump` (Stand der Nacht), Befehl `earthx-backup restore-db keycloak`
+3. Beides
+
+**W9 — Ausnahme von „nur über `gateway`“ für den Weg zu Scaleway?** (§4.5)
+1. **I16:** `postgres` (pgBackRest) nur zum S3-Endpunkt der Sicherung aus der Konfiguration, über ein eigenes Netz `backup-out` mit Liste erlaubter Adressen in `docker-user.sh` (Muster I13), Nachtrag in B8 **(Empfehlung)**
+2. Ausnahme ohne eigene Firewall-Regel; `postgres` geht wie heute über `default` hinaus
+3. Keine Ausnahme: pgBackRest nur mit `repo1`, ein Prozess auf dem Rechner kopiert `repo1` mit rclone zu Scaleway (selbst gebaute Konsistenz, RPO = Takt der Kopie)
+
+**W10 — Einführung ohne Sperre der Deploys?** (§10)
+1. Schalter `EARTHX_WAL_ARCHIVE` (`off` bis zum Go-Live); S26/S27 dürfen bei `off` leer sein; `EARTHX_SIGNUP=open` nur mit `on` **(Empfehlung)**
+2. Ab Merge von PR 1 Pflicht wie bei M6-08 (Deploys brauchen dann Bucket und Schlüssel)
+
+**W11 — Schwellen?** (§8)
+1. Kritisch nach 15 min ohne Archivierung, Warnung ab 8 GB `pg_wal`, `archive-push-queue-max` 32 GB, Herzschlag S28 täglich **(Empfehlung)**
+2. Kritisch nach 30 min, Warnung ab 16 GB, Queue 64 GB
+3. Andere Werte (bitte nennen)
+
+**W12 — Platzhalter in `.github/workflows/ci.yml`?** Der Schritt „Production overlay resolves“ legt für jede Secret-Datei aus `compose.prod.yaml` einen Platzhalter an; ohne die drei neuen Pfade (`wal/s3_access_key`, `wal/s3_secret_key`, `wal/cipher_pass`) ist `test_release_workflow.py` in PR 1 rot.
+1. Freigabe für PR 1, genau diese drei Pfade in der Liste der Schleife zu ergänzen, sonst nichts unter `.github/` **(Empfehlung)**
+2. Otto ergänzt die Zeile selbst im Branch von PR 1
+3. Anderer Weg (bitte nennen)
+
+**W13 — Lokale Prüfung?** (§9)
+1. Ausnahme von „kein up/down“ nur für das Projekt `earthx-wal-check` und nur diese Aufgabe (wie A11 in M6-17b), mit MinIO per Digest aus Ottos Pull, ohne veröffentlichte Ports; Blöcke start, pitr, ausfall, groesse, ende **(Empfehlung)**
+2. Wie 1, dazu ein Block mit der Größe einer Vollsicherung von Ottos Daten (Dump in eine Kopie im Wegwerf-Projekt, ~15 min)
+3. Keine lokale Prüfung; nur Sitzung und erster Lauf am Server
+
+**W14 — Schnitt?** (§12)
+1. Zwei Bau-PRs: PR 1 Archiv und Sicherung, PR 2 Wiederherstellung, Restore-Test und `local-check` **(Empfehlung)**
+2. Ein Bau-PR mit getrennten Commits (~750 Zeilen ohne Tests und Doku)
+
+## 14. Reihenfolge
+
+1. Dieser Plan im Draft-PR, Fragen W1–W14.
+2. Nach den Antworten: Nachträge (`adr/0042` §6.4, `adr/0043` §7.5, B8, M6-14 K8, M6-17a §3.2), Log-Zeile mit den Antworten.
+3. PR 1, Läufe nach §11.
+4. PR 2 mit den `local-check`-Blöcken, Läufe nach §11.
+5. Otto: `local-check`; Befunde in diesen Plan.
+6. Go-Live am Server (§12), vor Stufe 3.
+
+## 15. Quellen
+
+**Im Repo (P):** wie unter „Grundlage“.
+
+**P\* (pgBackRest, `https://raw.githubusercontent.com/pgbackrest/pgbackrest/…`, gelesen 18.12.2026):** `main/README.md`,
+`main/doc/xml/news.xml` (Abschnitte `release-2-60-1`, `release-2-60-0`, `weak-encryption`, `release-2-59-0`, `will-continue`,
+`maintenance-update`, `no-longer-maintained`), `main/doc/xml/release.xml`, `main/doc/xml/user-guide.xml` (Abschnitte `multi-repo`,
+`repo-target-time`, Restore Selected Databases), `release/2.60.1/doc/xml/reference.xml`, `release/2.60.1/src/postgres/version.auto.h`,
+`release/2.60.1/src/storage/s3/storage.c`, `release/2.60.1/src/storage/s3/write.c`,
+`release/2.60.1/src/command/archive/push/push.c`, `release/2.60.1/src/command/archive/push/file.c`.
+
+**P\* (Pakete):** `https://deb.debian.org/debian/pool/main/p/pgbackrest/`, `…/pool/main/b/barman/`;
+`https://deb.debian.org/debian/dists/{trixie,trixie-updates,trixie-backports,forky,sid}/main/binary-amd64/Packages.xz`,
+`https://deb.debian.org/debian-security/dists/trixie-security/main/binary-amd64/Packages.xz`; Changelog in
+`pgbackrest_2.55.1-1.debian.tar.xz`; `https://raw.githubusercontent.com/docker-library/postgres/master/16/trixie/Dockerfile`.
+
+**P\* (WAL-G, Barman):** `https://raw.githubusercontent.com/wal-g/wal-g/master/docs/PostgreSQL.md`, `…/docs/README.md`;
+`https://raw.githubusercontent.com/EnterpriseDB/barman/master/RELNOTES.md`.
+
+**P\* (Scaleway, `https://raw.githubusercontent.com/scaleway/docs-content/main/pages/object-storage/…`):**
+`access-control/bucket-policies.mdx` (30.07.2025), `access-control/s3-iam-permissions-equivalence.mdx`,
+`data-protection/object-lock.mdx` (21.05.2026), `data-protection/versioning.mdx` (20.05.2026),
+`storage-classes/lifecycle-rules-reference.mdx` (03.11.2026), `faq.mdx`.
+
+**P\* (PostgreSQL 16, `https://raw.githubusercontent.com/postgres/postgres/REL_16_STABLE/doc/src/sgml/…`):** `config.sgml`
+(`archive_mode`, `archive_timeout`, `wal_compression`), `func.sgml` (`pg_ls_archive_statusdir`).
+
+**S:** Fassung von pgBackRest in PGDG für `trixie-pgdg`; aktuelle Fassung von WAL-G; CVE-2021-38599 (M6-Plan §4.4); Pflege der
+Community-Images von MinIO; Object Lock in Garage; Sperren von pgBackRest; Rotation der Passphrase nur mit neuer Stanza; Preise
+und Freimenge bei Scaleway (M6-08 §8).
