@@ -67,6 +67,18 @@
       ]
     }
   ],
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "earthx-admin-api",
+        "roles": [
+          "manage-users",
+          "view-users",
+          "view-events"
+        ]
+      }
+    ]
+  },
   "clients": [
     {
       "clientId": "earthx-api",
@@ -118,6 +130,13 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "service_account",
+        "kc-admin-api"
+      ],
+      "optionalClientScopes": [],
       "redirectUris": [],
       "webOrigins": []
     }
