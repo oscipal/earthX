@@ -1256,9 +1256,20 @@ Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vol
     zählt sie als `renewed`.
 - **F13, Option 3 (`PageBudget`):** Hosts auf einer geteilten Adresse bekommen höchstens **einen** Dienst-Auftrag je Adresse
   und Lauf (`address_shared` zählt die anderen); der Rest folgt im nächsten Lauf. Ein Host allein auf seiner Adresse
-  ist nur durch das Seitenbudget begrenzt. Hosts mit längerem Abstand in `hosts.yaml` bleiben zurückgehalten
-  (`host_interval`, bis QS-2). Der Worker hat einen Import-Faden, die Aufträge laufen also nacheinander. Offene
-  Aufträge früherer Läufe sieht die Prüfung weiter nicht (Grenze aus PR 1).
+  ist nur durch das Seitenbudget begrenzt. Der Worker hat einen Import-Faden, die Aufträge laufen also nacheinander.
+  Offene Aufträge früherer Läufe sieht die Prüfung weiter nicht (Grenze aus PR 1).
+- **`host_interval` aufgehoben (Otto, 18.12.2026, QS-2 erledigt):** Hosts mit eigener Zeile und längerem `interval_s` in
+  `hosts.yaml` bekommen wieder Dienst-Aufträge; `PageBudget` kennt `slower` und `host_interval` nicht mehr.
+  Geprüft am Code von `main` (nach #571 und #572, hier eingemerged):
+  - `jobs/source_hosts.py` `display_turns`: der Abstand einer Kopie ist der längere aus dem Worker-Abstand (`SPACING_S`,
+    1 s) und dem `interval_s` der Zeile des Hosts oder seines nächsten Elternteils; `jobs/display_import.py`
+    `DisplayImporter.turns` nimmt ihn für jeden Import.
+  - `readers/vector_source.py` `_turn`: jede Seitenanfrage (und `robots.txt`, Download) wartet über den Aufseher auf
+    diesen Takt, bevor sie die Verbindung öffnet; ein Host ohne Zeile hält zusätzlich den Takt seiner Adresse
+    (`keeps_address_turn`, Takt je Adresse §3.3).
+  - `address_shared` bleibt. Die Zeitgrenze des Kindes (`ImportLimits.seconds`, 1 800 s) gilt weiter: Bei `interval_s` 16
+    schafft ein Import rund 110 Seiten, größere enden als `time_limit` (ein Fehler des Laufs, nach `retry_days` neu
+    angefragt; der Bericht zählt ihn je Host unter `failed:time_limit`). Ob das für einen Host zu eng ist, zeigt der Harvest.
 - **F16 und F19, Objekte ohne Geometrie (`processing/vector_import.py`):**
   - Bei Diensten und bei Dateien. Scheitert `ogr2ogr` mit `cause:null-geometry`, wiederholt der Import das Wandeln einmal
     mit `-skipfailures`; die Objekte, die der Treiber nicht annimmt (null oder leere Geometrie), fallen weg. Ein
@@ -1275,7 +1286,7 @@ Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vol
     bei bestandenen wie bei gescheiterten (`paging_unstable`, `truncated`) Importen, und als Felder der Logzeile des
     Kindes. **Keine Adresse, keine Kennung, kein Hash** in Zeilen oder Logs; die Tests prüfen die Felder einzeln.
   - Der Bericht des Laufs (`anzeige.md`, Fenster, Log) hat zwei neue Abschnitte: die Aufträge des Laufs (`requested`,
-    `confirmed`, `renewed`, `kept`, `taken`, `pages_held`, `address_shared`, `host_interval`, `store_full`) und je Host
+    `confirmed`, `renewed`, `kept`, `taken`, `pages_held`, `address_shared`, `store_full`) und je Host
     die Importe nach Zustand (`done`, `queued`, `failed:paging_unstable`, `failed:truncated` …) mit den Summen
     Seiten, gelesen, **Lücke** (Zahl des Dienstes minus gelesen), Doppelte und verworfene Objekte. Die Zahlen aus `detail`
     kommen nicht mehr als „Einzelheiten der Notizen“ vor.
@@ -1349,7 +1360,7 @@ Get-Content (Join-Path $out 'dauer.txt')
 - Bitte `dienste.txt`, `seiten-probe.json` und `seiten.json` anhängen.
 
 **Im nächsten Harvest nach dem Merge** (kein Prüfblock): `anzeige.md` zeigt die Abschnitte „Vektor-Importe: Aufträge des
-Laufs“ und „Vektor-Dienste je Host“. Erwartet: `address_shared` und `host_interval` zählen Dienste, die warten; `renewed`
+Laufs“ und „Vektor-Dienste je Host“. Erwartet: `address_shared` zählt Dienste, die warten; `renewed`
 bleibt 0, bis ein Import 180 Tage alt ist (erster Fall frühestens Mitte 2027). Nach den ersten echten Läufen über mehr als
 2 Seiten lesen wir je Host Seiten, Lücke und Doppelte ab und entscheiden über `sortBy` (F14) als Folgeaufgabe.
 

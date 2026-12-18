@@ -227,15 +227,16 @@ def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_fo
     assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
 
 
-def test_a_host_with_a_longer_spacing_than_the_worker_keeps_holds_its_imports(conn: psycopg.Connection,
-                                                                               tmp_path: Path) -> None:
+def test_a_host_with_a_longer_spacing_in_its_line_gets_its_import_like_any_other(conn: psycopg.Connection,
+                                                                                  tmp_path: Path) -> None:
+    """QS-2 is done (Otto, 18.12.2026): the worker keeps the interval of the line, so the step no longer holds the host."""
     from earthx.catalog.hosts import HostLimit
 
     _entry(conn, "slow", host="slow.example.org")
     run = run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(),
                       hosts={"slow.example.org": HostLimit(1, 16.0, "rule")}, approvals=tmp_path, day=DAY,
                       dry_run=False, open_gateway=_open(_Services()))
-    assert _imports(conn) == {} and run.imports["host_interval"] == 1
+    assert list(_imports(conn)) == ["slow"] and run.imports["requested"] == 1 and "host_interval" not in run.imports
 
 
 def _worker_done(conn: psycopg.Connection, dataset_id: str) -> None:

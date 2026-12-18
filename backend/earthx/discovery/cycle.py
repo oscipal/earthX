@@ -501,11 +501,11 @@ def _raster_section(display: Mapping[str, Any]) -> list[str]:
 
 def _service_section(display: Mapping[str, Any]) -> list[str]:
     """The section "Vektor-Dienste" of ``anzeige.md`` (A4b F14): what the step asked of the worker (``requested``,
-    ``confirmed``, ``renewed`` after the longest age, held by ``pages_held``, ``address_shared`` or ``host_interval``) and
+    ``confirmed``, ``renewed`` after the longest age, held by ``pages_held`` or ``address_shared``) and
     per host where the imports of the services stand: their states and failures (``paging_unstable``, ``truncated``) and the
     sums of pages, features read, gaps against the count of the service, duplicates and dropped objects."""
     lines = ["", "## Vektor-Importe: Aufträge des Laufs (renewed: nach der Höchstdauer neu; pages_held, address_shared,"
-             " host_interval: gehalten)", ""]
+             " gehalten)", ""]
     lines += [f"- {name}: {n}" for name, n in sorted((display.get("imports") or {}).items())] or ["- keine"]
     lines += ["", "## Vektor-Dienste je Host: Importe nach Zustand, Seiten, gelesen, Lücke, Doppelte, verworfen", ""]
     for host, counts in sorted((display.get("service_hosts") or {}).items()):

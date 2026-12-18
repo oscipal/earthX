@@ -200,14 +200,6 @@ def test_an_address_found_later_holds_its_second_host_from_then_on() -> None:
     assert budget.refuses("a.example.org", 1) == "address_shared"
 
 
-def test_an_import_held_for_its_pages_or_its_spacing_does_not_use_up_the_address() -> None:
-    budget = PageBudget(2, {"a.example.org": "one", "b.example.org": "one", "slow.example.org": "one"},
-                        slower=frozenset({"slow.example.org"}))
-    assert budget.refuses("slow.example.org", 1) == "host_interval"
-    assert budget.refuses("a.example.org", 5) is None
-    assert budget.refuses("b.example.org", 1) == "address_shared"
-
-
 def test_a_service_block_is_probed_as_a_service_and_a_block_of_an_unknown_profile_waits() -> None:
     profiles = read_display_profiles()
     service = DueBlock("lakes", "src-1", "vector-service",
@@ -228,19 +220,16 @@ def test_a_service_block_is_probed_as_a_service_and_a_block_of_an_unknown_profil
     assert "REQUEST=GetCapabilities" in asked[0][0]
 
 
-def test_hosts_that_ask_for_more_than_the_workers_spacing_hold_their_service_imports() -> None:
-    from earthx.catalog.hosts import HostLimit
-    from earthx.discovery.display_vector import WORKER_SPACING_S, slower_hosts
+def test_the_worker_keeps_the_longer_spacing_of_a_hosts_line_for_every_page() -> None:
+    """The step no longer holds hosts with a longer ``interval_s`` (Otto, 18.12.2026, QS-2): this is where the worker keeps
+    it (``earthx.jobs.source_hosts.display_turns``, used by ``DisplayImporter.turns`` for each import)."""
     from earthx.jobs.display_import import SPACING_S
+    from earthx.jobs.source_hosts import HostTurns, display_turns
 
-    assert WORKER_SPACING_S == SPACING_S
-    hosts = {"slow.example.org": HostLimit(1, 16.0, "rule"), "one.example.org": HostLimit(1, 1.0, "rule"),
-             "free.example.org": HostLimit(2, None, "rule")}
-    slower = slower_hosts(hosts)
-    assert slower == frozenset({"slow.example.org"})
-    budget = PageBudget(10, slower=slower)
-    assert budget.refuses("slow.example.org", 1) == "host_interval"
-    assert budget.refuses("one.example.org", 1) is None
+    limits = {"slow.example.org": HostTurns(1, 16.0), "one.example.org": HostTurns(2, 0.25)}
+    assert display_turns(limits, "slow.example.org", SPACING_S).interval_s == 16.0
+    assert display_turns(limits, "one.example.org", SPACING_S).interval_s == SPACING_S, "never below its own spacing"
+    assert display_turns(limits, "free.example.org", SPACING_S) == HostTurns(1, SPACING_S)
 
 
 # --- The longest age of a feature service's import (A4b F6) ----------------------------------------------------------

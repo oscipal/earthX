@@ -39,7 +39,6 @@ from earthx.catalog.display_imports import (
 )
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import Bounds
-from earthx.catalog.hosts import HostLimit
 from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
@@ -83,16 +82,14 @@ class PageBudget:
 
     * ``address_shared``: hosts that share an address with another host of the run take one import of a service per
       address and run (F13, Otto 17.12.2026, option 3); ``shared`` maps each such host to its address;
-    * ``host_interval``: the host's line in ``hosts.yaml`` asks for more than the worker's spacing of
-      :data:`WORKER_SPACING_S` (the worker does not read it yet; ``slower``; QS-2 brings that);
+    * a host with a longer ``interval_s`` in ``hosts.yaml`` is held no more (Otto, 18.12.2026, QS-2): the worker keeps
+      the longer of its own spacing and the line's for every page (``earthx.jobs.source_hosts.display_turns``);
     * ``pages_held``: the pages of the host are used up.
     """
 
-    def __init__(self, pages_per_host: int, shared: Mapping[str, Hashable] | None = None,
-                 slower: frozenset[str] = frozenset()) -> None:
+    def __init__(self, pages_per_host: int, shared: Mapping[str, Hashable] | None = None) -> None:
         self._limit = pages_per_host
         self._shared = dict(shared or {})
-        self._slower = slower
         self._taken: Counter[str] = Counter()
         self._addresses: set[Hashable] = set()
 
@@ -103,10 +100,8 @@ class PageBudget:
 
     def refuses(self, host: str, pages: int) -> str | None:
         """``None`` where the import may be asked for (its pages are then taken, and the address of a shared host is
-        used for this run), else what holds it: ``host_interval``, ``address_shared`` or ``pages_held``. A first import
+        used for this run), else what holds it: ``address_shared`` or ``pages_held``. A first import
         of a host always fits, even one above the budget."""
-        if host in self._slower:
-            return "host_interval"
         address = self._shared.get(host)
         if address is not None and address in self._addresses:
             return "address_shared"
@@ -116,17 +111,6 @@ class PageBudget:
         if address is not None:
             self._addresses.add(address)
         return None
-
-
-#: The spacing the worker keeps per host for the pages of an import (`earthx.jobs.display_import.SPACING_S`; `discovery`
-#: may not import `jobs`, a test holds the two together).
-WORKER_SPACING_S = 1.0
-
-
-def slower_hosts(hosts: Mapping[str, HostLimit]) -> frozenset[str]:
-    """The hosts whose line in ``hosts.yaml`` asks for more than the worker's spacing, or for fewer than one connection."""
-    return frozenset(host for host, limit in hosts.items()
-                     if (limit.interval_s or 0.0) > WORKER_SPACING_S or limit.connections < 1)
 
 
 def share_inside(data: Bounds, extent: Bounds, growth: float = GROWTH) -> float:

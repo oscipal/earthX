@@ -125,7 +125,6 @@ from earthx.discovery.display_vector import (
     check_vectors,
     head_vectors,
     needs_head,
-    slower_hosts,
     take_passed,
 )
 from earthx.discovery.map_capabilities import InfoOffer
@@ -733,7 +732,7 @@ def run_display(
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
-        budget = PageBudget(rules.service_pages_per_host, _shared(plans), slower_hosts(hosts))
+        budget = PageBudget(rules.service_pages_per_host, _shared(plans))
         held_now: set[str] = set()
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
                                                        rules.max_crawl_delay, refused, rules, plans)):
