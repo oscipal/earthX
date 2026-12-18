@@ -661,3 +661,177 @@ Proben (Scaleway); S26–S28; Notfallpaket 6; `EARTHX_WAL_ARCHIVE=on`, Release (
 **S:** Fassung von pgBackRest in PGDG für `trixie-pgdg`; aktuelle Fassung von WAL-G; CVE-2021-38599 (M6-Plan §4.4); Pflege der
 Community-Images von MinIO; Object Lock in Garage; Sperren von pgBackRest; Rotation der Passphrase nur mit neuer Stanza; Preise
 und Freimenge bei Scaleway (M6-08 §8).
+
+**P\* (Docker, für §16):** `https://raw.githubusercontent.com/docker/docs/main/content/reference/compose-file/container-spec.md`
+(`gw_priority`), `…/content/manuals/engine/release-notes/28.md` (28.0.0: `gw-priority`, `GwPriority`);
+`https://raw.githubusercontent.com/docker/compose/v2.32.4/go.mod` und `…/v2.33.0/go.mod` (compose-go 2.4.7 und 2.4.8),
+`https://raw.githubusercontent.com/compose-spec/compose-go/v2.4.8/schema/compose-spec.json` (`gw_priority`, in 2.4.7 nicht).
+
+## 16. Bau PR 1 (18.12.2026)
+
+Gebaut im selben Draft-PR #582 wie der Plan: Die Sitzung darf nur ihren eigenen Branch pushen, ein zweiter PR aus ihm ginge nicht.
+PR 2 kommt in eine neue Sitzung oder auf Ottos Wunsch auf diesen Branch nach dem Merge.
+
+### 16.1 Was gebaut ist
+
+| Teil | Dateien |
+|---|---|
+| Image | `compose/postgres/Dockerfile`: pgBackRest und `ca-certificates` aus PGDG; der Bau bricht unter 2.59.3 ab (Meldung vom 04.10.2026) und legt Repo, Spool und Log für `postgres` an |
+| Compose | `compose.prod.yaml` (`postgres`): Einstieg `deploy/pgbackrest/start.sh`, `archive_mode` aus `EARTHX_WAL_ARCHIVE` (Standard `off`), `archive_command`, `archive_timeout=60`, `wal_compression=zstd`; Volumes `pgbackrest-repo`, `pgbackrest-spool`; tmpfs `/etc/pgbackrest/conf.d`; Secrets S26, S27; Netz `backup-out` (Bridge `br-earthx-bk`) mit `gw_priority` |
+| pgBackRest | `deploy/pgbackrest/pgbackrest.conf` (`repo1`, Async, Warteschlange 32 GiB, zst, `[global:backup]`); `deploy/pgbackrest/start.sh` (schreibt die Rolle und mit `on` `repo2` samt Schlüsseln ins tmpfs, nur für `postgres` lesbar, dann `docker-entrypoint.sh`) |
+| Rechner | `deploy/backup/earthx-wal.sh` (`backup`, `check`, `info`, `stanza-create`), `deploy/systemd/earthx-wal.{service,timer}` (02:15 UTC), `setup.sh` (Installation, Timer, Mindestfassungen), `check-secrets.sh` (S26–S28, Schalter, `EARTHX_SIGNUP=open` nur mit `on`), `.env.prod.example` |
+| Firewall | `deploy/firewall/docker-user.sh`: Kette `EARTHX-BACKUP` (nur 443 zum Endpunkt und DNS, nichts bei `off`), aufgefrischt mit `--relay` (Timer `earthx-auth-egress`) |
+| Wächter | `deploy/monitoring/watch.sh`: kritisch ab 15 min ohne Archivierung und bei `on` ohne `archive_mode`, Warnung ab 8 GiB `pg_wal` |
+| CI | `.github/workflows/ci.yml`: nur die drei Pfade in der Schleife der Platzhalter (W12) |
+| Doku | `docs/betrieb.md` §9.1 (S26–S28), §9.4, §10.6, §17; `docs/go-live.md` P9; Nachträge `adr/0042` §6.4, `adr/0043` §7.5, `KLAERUNGEN.md` B8 (I16), M6-14 K8, M6-17a §3.2; Log |
+
+### 16.2 Abweichungen vom Plan
+
+1. **Fassung nicht exakt gepinnt:** PGDG hält je Paket nur die neueste Fassung; ein Pin auf `2.60.1-…` bräche den Bau beim nächsten
+   Update. Fest sind die Untergrenze 2.59.3 im Bau und der Digest von `EARTHX_IMAGE_POSTGRES` auf dem Server (M6-07).
+2. **Ein Timer** um 02:15 UTC für beide Ziele nacheinander statt zweier Zeiten (§5.1): Ein Ziel, das ausfällt, hält das andere nicht
+   auf, und beide liegen sicher hinter dem Dump (01:15).
+3. **`repo2` nur in `start.sh`:** Jede Option `repo2-*` lässt pgBackRest ein `repo2` erwarten; darum steht in `pgbackrest.conf` nur
+   `repo1`, und `repo2` schreibt `start.sh` erst mit `on` in `/etc/pgbackrest/conf.d` (tmpfs, statt `/run/earthx-pgbackrest`).
+4. **`probe-bucket.sh` kommt mit PR 2,** zusammen mit dem Restore-Test; der Bucket wird ohnehin erst nach PR 2 angelegt (`go-live.md` P9).
+5. **Keine Statusdatei für `EARTHX-BACKUP`:** Anders als beim Relay hält `release.sh` nicht an, wenn die Kette fehlt; ohne Kette fehlt
+   `postgres` nur der Weg zu Scaleway, und der Wächter meldet das Archiv nach 15 min. Ohne die Kette greift für `br-earthx-bk` wie für
+   jede Bridge `EARTHX-EGRESS` (keine privaten Netze).
+6. **Mindestfassungen:** `gw_priority` gibt es ab Compose 2.33.0 (compose-go 2.4.8) und Docker 28.0 [P\*]. `setup.sh` verlangt jetzt
+   Compose 2.33.0 (statt 2.24.4) und prüft Docker 28.1, das das Image-Mount des Proxys schon brauchte.
+7. **`.env.prod.example`:** `EARTHX_WAL_ARCHIVE=` leer (der Test erlaubt dort keine Werte); leer heißt `off`, überall.
+8. **`EARTHX_WAL_OWNER`** nimmt `user:group` (Standard `postgres:postgres`), damit der Test als beliebiger Nutzer läuft.
+
+### 16.3 Befunde in der Sitzung [M]
+
+Gemessen mit Postgres 16.16 aus `postgis/postgis:16-3.7` und pgBackRest 2.60.1, das die Sitzung selbst gebaut hat, weil
+`apt.postgresql.org` aus ihr nicht erreichbar ist (Quelltext `pgbackrest_2.60.1.orig.tar.gz` aus `deb.debian.org`). Ob der Bau aus PGDG
+geht, zeigt erst die CI (Job mit `earthx-postgres:ci`) und Ottos Block unten.
+
+- **`repo1`:** `stanza-create`, `check`, Voll- und Differentialsicherung mit `start.sh` und `pgbackrest.conf` des Branches; Wiederherstellung
+  auf einen Zeitpunkt zwischen zwei Marken: die erste da, die zweite nicht, Cluster aus der Recovery. Derselbe Lauf ist jetzt
+  `test_the_image_archives_with_start_sh_and_restores_to_a_point_in_time` (76 s).
+- **`repo2` gegen ein Wegwerf-S3** mit Versionierung und Object Lock COMPLIANCE (1 Tag), TLS, einem Schlüssel nur mit den sechs Rechten
+  aus §4.2: `stanza-create` in beiden Zielen, Voll- und Differentialsicherung, Cipher `aes-256-cbc` nur in `repo2`; Unterschlüssel:
+  2 gefunden, 0 schwach; Zeitpunkt-Wiederherstellung aus `repo2` (`--repo=2 --type=time`) mit derselben Prüfung der Marken. `expire`
+  unter der Sperre: 11 Löschmarken, 73 Versionen bleiben, **ohne** `DeleteObjectVersion`. Der erste `check` dauerte 60 s (WAL aus der
+  Zeit vor der Stanza in der Warteschlange).
+- **`earthx-wal`** gegen diesen Container: `check`, `info` (`subkeys repo2: ok`), `backup` (beide Ziele, `check`, `heartbeat: off`),
+  je Exit 0; pgBackRest gibt Schlüssel als `<redacted>` aus, das Skript den Bucket als `<bucket>`.
+- **`gw_priority`:** Container an `default`, einem internen Netz und `out` (`gw_priority: 1`): genau ein Standardweg, über `out`.
+- **Wächter:** Die Abfrage läuft gegen Postgres 16 (`on|-1|117440886`); Ziel gestoppt, WAL-Wechsel: die älteste `.ready` war nach 75 s
+  79 s alt; nach dem Start des Ziels holte das Archiv auf (`-1`).
+- **MinIO:** `minio/minio` gibt es auf Docker Hub nicht mehr („repository does not exist“). Die Sitzung nahm den Fork `pgsty/minio`;
+  das Image für Ottos Prüfung in PR 2 ist Frage P1 unten.
+
+### 16.4 Lokale Prüfung von PR 1
+
+Der Block baut das Postgres-Image des Branches unter eigenem Namen, startet daraus einen Wegwerf-Container **ohne Netz und ohne Ports**
+mit `start.sh` und `pgbackrest.conf` des Branches und prüft `repo1`: Fassung, Stanza, Voll- und Differentialsicherung, Zeitpunkt-
+Wiederherstellung, Prüfsummen, `pg_amcheck`. Kein `docker compose`, nichts aus Ottos Stack, keine Datenbank Ottos; Image und Container
+heißen `earthx-wal-check…` und werden am Ende entfernt (Ausnahme W13 = 1, nur für dieses Projekt). `repo2` gegen MinIO, Ausfall und
+Größe kommen mit PR 2 (§9).
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 582 -Name m6-23-wal-repo1`
+
+<!-- local-check:m6-23-wal-repo1 -->
+```powershell
+# M6-23 PR 1 (Plan 16.4): pgBackRest im Postgres-Image des Branches; repo1, Voll- und Differentialsicherung, Zeitpunkt.
+# Ausnahme W13 = 1: ein Wegwerf-Image earthx-wal-check/postgres:pr1 und ein Wegwerf-Container earthx-wal-check-pg, ohne
+# Netz, ohne Ports, ohne compose; Ottos Stack und seine Datenbank bleiben unberuehrt. Am Ende wird beides entfernt.
+# Ausgabe nur feste Woerter, Zahlen und Zeiten.
+$image = 'earthx-wal-check/postgres:pr1'
+$name = 'earthx-wal-check-pg'
+$repo = (Get-Location).Path
+$script = @'
+set -euo pipefail
+q() { psql -X -A -t -q -v ON_ERROR_STOP=1 -U t -d t -c "$1"; }
+r() { psql -X -A -t -q -h /tmp -p 5499 -U t -d t -c "$1"; }
+pgbr() { pgbackrest --stanza=earthx "$@"; }
+pgbackrest version
+echo "checksums $(q 'SHOW data_checksums')"
+echo "archive $(q 'SHOW archive_mode') compression $(q 'SHOW wal_compression')"
+t=$(date +%s); pgbr stanza-create >/dev/null; pgbr check >/dev/null; echo "stanza: ok, $(( $(date +%s) - t )) s"
+t=$(date +%s); pgbr --repo=1 --type=full backup >/dev/null; echo "backup full: ok, $(( $(date +%s) - t )) s"
+q 'CREATE TABLE marker (word text)'
+q "INSERT INTO marker SELECT 'A' || g FROM generate_series(1, 100000) g"
+sleep 1
+target=$(q "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
+sleep 1
+q "INSERT INTO marker VALUES ('B')"
+t=$(date +%s); pgbr check >/dev/null; echo "archive: B archived, $(( $(date +%s) - t )) s"
+t=$(date +%s); pgbr --repo=1 --type=diff backup >/dev/null; echo "backup diff: ok, $(( $(date +%s) - t )) s"
+echo "backups $(pgbr --repo=1 info | grep -c 'backup: ')"
+t=$(date +%s)
+pgbr --repo=1 --type=time "--target=$target" --target-action=promote --pg1-path=/tmp/pitr restore >/dev/null
+pg_ctl -D /tmp/pitr -l /tmp/pitr.log -w start -o "-c port=5499 -c listen_addresses='' -k /tmp -c archive_mode=off" >/dev/null
+for _ in $(seq 1 120); do [ "$(r 'SELECT pg_is_in_recovery()')" = f ] && break; sleep 1; done
+echo "restore: ok, $(( $(date +%s) - t )) s"
+echo "recovery $(r 'SELECT pg_is_in_recovery()')"
+echo "markers A $(r "SELECT count(*) FROM marker WHERE word LIKE 'A%'") B $(r "SELECT count(*) FROM marker WHERE word = 'B'")"
+echo "checksums restored $(r 'SHOW data_checksums')"
+pg_amcheck -h /tmp -p 5499 -U t -d t --install-missing >/dev/null && echo 'amcheck: ok'
+pg_ctl -D /tmp/pitr -m fast -w stop >/dev/null
+'@
+[IO.File]::WriteAllText((Join-Path $out 'pitr.sh'), $script.Replace("`r`n", "`n"))
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+  Write-Host 'build: Image des Branches mit pgBackRest (einige Minuten)'
+  $t = Get-Date
+  & docker build -t $image .\compose\postgres 2>&1 | ForEach-Object { "$_" } | Set-Content -Path (Join-Path $out 'build.txt') -Encoding UTF8
+  if ($LASTEXITCODE -ne 0) { throw "build mit Exit $LASTEXITCODE; Einzelheiten in build.txt" }
+  Write-Host ('build: ok, {0:N0} s' -f ((Get-Date) - $t).TotalSeconds)
+  & docker rm -f -v $name 2>&1 | Out-Null
+  & docker run -d --name $name --network none -e POSTGRES_USER=t -e POSTGRES_PASSWORD=t -e POSTGRES_DB=t -e POSTGRES_INITDB_ARGS=--data-checksums -v "${repo}\deploy\pgbackrest\start.sh:/earthx/pgbackrest-start.sh:ro" -v "${repo}\deploy\pgbackrest\pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro" -v "${out}:/p:ro" --tmpfs /etc/pgbackrest/conf.d:mode=0700 --entrypoint bash $image /earthx/pgbackrest-start.sh postgres -c archive_mode=on -c 'archive_command=pgbackrest --stanza=earthx archive-push %p' -c archive_timeout=60 -c wal_compression=zstd | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "docker run mit Exit $LASTEXITCODE" }
+  $ready = $false
+  for ($i = 0; $i -lt 120; $i++) {
+    $logs = & docker logs $name 2>&1 | Out-String
+    if ($logs -match 'PostgreSQL init process complete') {
+      & docker exec $name pg_isready -q -U t -d t
+      if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+    }
+    Start-Sleep -Seconds 1
+  }
+  if (-not $ready) { throw 'postgres startet nicht; Einzelheiten in postgres.txt' }
+  if ($logs -match 'postgres start: WAL archive off') { Write-Host 'start: ok, WAL archive off (repo2 aus)' } else { throw 'start.sh lief nicht' }
+  $lines = & docker exec -u postgres $name bash /p/pitr.sh 2>&1 | ForEach-Object { "$_" }
+  $code = $LASTEXITCODE
+  $lines | Set-Content -Path (Join-Path $out 'pitr.txt') -Encoding UTF8
+  $lines | Where-Object { $_ -match '^(pgBackRest|checksums|archive|stanza|backup|restore|recovery|markers|amcheck)' } | ForEach-Object { Write-Host $_ }
+  if ($code -ne 0) { throw "pitr mit Exit $code; Einzelheiten in pitr.txt" }
+} finally {
+  & docker logs $name 2>&1 | ForEach-Object { "$_" } | Set-Content -Path (Join-Path $out 'postgres.txt') -Encoding UTF8
+  & docker rm -f -v $name 2>&1 | Out-Null
+  & docker image rm $image 2>&1 | Out-Null
+  $ErrorActionPreference = $previous
+}
+$left = & docker ps -a -q --filter "name=$name"
+if ($left) { throw 'Container ist noch da' }
+Write-Host 'ende: Container und Image entfernt'
+```
+<!-- /local-check -->
+
+Erwartet: `pgBackRest 2.59.3` oder neuer, `checksums on`, `archive on compression zstd`, `stanza: ok`, `backup full: ok`,
+`archive: B archived`, `backup diff: ok`, `backups 2`, `restore: ok`, `recovery f`, `markers A 100000 B 0`, `checksums restored on`,
+`amcheck: ok`, `ende: …`. Die Sekunden gehen als Messwert in §5.2. Zurück an die Sitzung: das Fenster oder `lauf.txt` (keine Werte).
+
+### 16.5 Was lief
+
+Einzeln, nacheinander, je die betroffenen Tests: `backend/tests/compose/` (526 bestanden),
+`backend/tests/test_deploy_check_secrets.py` (207), `backend/tests/test_deploy_setup.py` (siehe Bericht im PR),
+`backend/tests/test_deploy_wal.py` (62, der Test mit dem Image übersprungen ohne `earthx-postgres:ci`; mit dem Image der Sitzung
+bestanden), `backend/tests/test_deploy_watch.py` (114), `backend/tests/test_release_workflow.py` (58); `ruff check backend` ohne
+Befund; `shellcheck` 0.12 nur mit den drei SC2337 aus `main` in `setup.sh` (die CI hat eine ältere Fassung ohne diese Regel).
+
+### 16.6 Fragen zu PR 2
+
+**P1 — Image von MinIO für die lokale Prüfung (Auflage c):** `minio/minio` ist auf Docker Hub nicht mehr zu holen [M].
+1. `pgsty/minio` (gepflegter Fork, Stand `RELEASE.2026-08-04`, mit `mc`), Digest aus Ottos Pull wie K10 **(Empfehlung)**
+2. `quay.io/minio/minio`, falls Otto es noch holen kann (aus der Sitzung nicht erreichbar), Digest aus Ottos Pull
+3. ein anderes S3 mit Object Lock (z. B. `versity/versitygw`), erst nach einer Probe in der Sitzung
+
+**P2 — `CLAUDE.md`:** Dort stehen unter „Unverrückbar“ die Ausnahmen I13 bis I15; I16 steht nur in `KLAERUNGEN.md` B8 (Rang höher).
+1. Otto ergänzt die Zeile selbst oder gibt sie frei („I13 bis I16“) **(Empfehlung)**
+2. bleibt, wie es ist; B8 genügt
