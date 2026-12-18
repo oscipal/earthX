@@ -71,9 +71,8 @@ class _Pages:
         target.write_bytes(body)
 
 
-def _pages(session: _Pages, source: str = WFS, limits: ImportLimits = ImportLimits(), folder: Path | None = None,  # noqa: B008
-           tmp: Path | None = None):
-    return _service_pages(source, folder or (tmp or Path("/nonexistent")) / "pages", session, limits,
+def _pages(session: _Pages, source: str = WFS, limits: ImportLimits = ImportLimits(), *, tmp: Path):  # noqa: B008
+    return _service_pages(source, tmp / "pages", session, limits,
                           deadline=float("inf"), beat=lambda _: None)
 
 
@@ -169,13 +168,13 @@ def test_a_feature_twice_is_an_unstable_order_and_names_the_numbers_up_to_there(
     assert len(session.asked) == 3, "the third page is never asked: the provider is not asked for what cannot be used"
 
 
-def test_a_page_that_repeats_one_feature_counts_each_repeat() -> None:
+def test_a_page_that_repeats_one_feature_counts_each_repeat(tmp_path: Path) -> None:
     page = _features(0, 2)
     document = json.loads(page)
     document["features"].append(document["features"][0])
     document["features"].append(document["features"][1])
     with pytest.raises(ImportFailed) as failed:
-        _pages(_Pages({"0": json.dumps(document).encode()}), tmp=Path("/nonexistent"))
+        _pages(_Pages({"0": json.dumps(document).encode()}), tmp=tmp_path)
     assert failed.value.detail == ("pages:1", "read:4", "dup:2")
 
 
