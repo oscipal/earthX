@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -18,6 +19,8 @@ from earthx.discovery.display_vector import (
     PageBudget,
     head_vectors,
     needs_head,
+    renewed_version,
+    service_fassung,
     share_inside,
     vector_verdict,
 )
@@ -238,3 +241,87 @@ def test_hosts_that_ask_for_more_than_the_workers_spacing_hold_their_service_imp
     budget = PageBudget(10, slower=slower)
     assert budget.refuses("slow.example.org", 1) == "host_interval"
     assert budget.refuses("one.example.org", 1) is None
+
+
+# --- The longest age of a feature service's import (A4b F6) ----------------------------------------------------------
+
+NOW = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
+SERVICE_HREF = "https://wfs.example.org/wfs?SERVICE=WFS&REQUEST=GetFeature&TYPENAMES=seen"
+FASSUNG = "0123456789abcdef"
+
+
+def _service_block(version: str = FASSUNG) -> DueBlock:
+    address = BlockAddress(DisplayKind.VECTOR, SERVICE_HREF, version, legend="style", bounds=(11.2, 48.2, 11.8, 48.8))
+    return DueBlock("seen", "src-1", "vector-service", address, BOX, "display_visible")
+
+
+def _service_row(age_days: float, version: str = FASSUNG, **values) -> ImportRow:
+    return _row(version=version, **{"requested_at": NOW - timedelta(days=age_days), **values})
+
+
+SERVICE_FOUND = Draft(BlockAddress(DisplayKind.VECTOR, SERVICE_HREF, FASSUNG, legend="style"))
+
+
+@pytest.mark.parametrize(
+    ("age_days", "action"),
+    [(10, "take"), (180, "take"), (180.1, "renew"), (400, "renew")],
+)
+def test_a_service_import_older_than_the_longest_age_is_made_anew_also_with_the_same_version(age_days, action) -> None:
+    verdict, done = vector_verdict(_service_block(), SERVICE_FOUND, _service_row(age_days), max_age_days=180, now=NOW)
+    assert done == action
+    assert (verdict.outcome, verdict.reason) == (("unchecked", "import_pending") if action == "renew" else ("passed", "ok"))
+
+
+def test_a_service_block_renews_from_a_renewed_version_too_and_a_changed_description_is_a_new_version() -> None:
+    renewed = f"{FASSUNG}r2"
+    verdict, action = vector_verdict(_service_block(renewed), SERVICE_FOUND, _service_row(200, renewed),
+                                     max_age_days=180, now=NOW)
+    assert action == "renew"
+    changed = Draft(BlockAddress(DisplayKind.VECTOR, SERVICE_HREF, "fedcba9876543210", legend="style"))
+    assert vector_verdict(_service_block(renewed), changed, _service_row(10, renewed),
+                          max_age_days=180, now=NOW)[1] == "request"
+    assert vector_verdict(_service_block(renewed), SERVICE_FOUND, _service_row(10, renewed),
+                          max_age_days=180, now=NOW)[1] == "take", "the mark of a renewal is not a new version"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "no limit given", "no clock", "an import that was never requested", "a failed check", "a block on older files",
+        "a file, not a service", "a failed import", "an import that runs", "expired files",
+    ],
+)
+def test_nothing_is_renewed_where_the_age_does_not_say_so(case: str) -> None:
+    block, row, found, kwargs = _service_block(), _service_row(400), SERVICE_FOUND, {"max_age_days": 180, "now": NOW}
+    if case == "no limit given":
+        kwargs["max_age_days"] = None
+    elif case == "no clock":
+        kwargs["now"] = None
+    elif case == "an import that was never requested":
+        row = _service_row(400, requested_at=None)
+    elif case == "a failed check":
+        row = _service_row(400, outcome="failed", check_reason="empty")
+    elif case == "a block on older files":
+        block = _service_block("aaaaaaaaaaaaaaaa")
+    elif case == "a file, not a service":
+        block = _block(bounds=BOX, version="aaaa1111")
+        row, found = _row(requested_at=NOW - timedelta(days=400)), FOUND
+    elif case == "a failed import":
+        row = _service_row(400, status="failed", reason="http_404")
+    elif case == "an import that runs":
+        row = _service_row(400, status="running", outcome=None, check_reason=None)
+    else:
+        row = _service_row(400, status="expired")
+    _, action = vector_verdict(block, found, row, **kwargs)
+    assert action != "renew"
+
+
+@pytest.mark.parametrize(
+    ("version", "renewed"),
+    [(FASSUNG, f"{FASSUNG}r1"), (f"{FASSUNG}r1", f"{FASSUNG}r2"), (f"{FASSUNG}r9", f"{FASSUNG}r10"),
+     (f"{FASSUNG}rx", f"{FASSUNG}r1"), (f"{FASSUNG}r", f"{FASSUNG}r1")],
+)
+def test_a_renewed_version_counts_the_renewals_and_keeps_the_description(version: str, renewed: str) -> None:
+    assert renewed_version(version) == renewed and service_fassung(renewed) == FASSUNG
+    import re
+    assert re.fullmatch(r"[a-z0-9]{4,64}", renewed), "the table of the imports takes it"

@@ -25,12 +25,18 @@ import asyncio
 from collections import Counter
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import psycopg
 
 from earthx.catalog.display_checks import DueBlock
-from earthx.catalog.display_imports import TRANSIENT_IMPORT, ImportRow, request_import, take_import
+from earthx.catalog.display_imports import (
+    SERVICE_VERSION_LENGTH,
+    TRANSIENT_IMPORT,
+    ImportRow,
+    request_import,
+    take_import,
+)
 from earthx.catalog.display_profiles import DisplayProfile
 from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.hosts import HostLimit
@@ -50,6 +56,8 @@ __all__ = [
     "check_vectors",
     "head_vectors",
     "needs_head",
+    "renewed_version",
+    "service_fassung",
     "share_inside",
     "take_passed",
     "vector_verdict",
@@ -140,21 +148,45 @@ def share_inside(data: Bounds, extent: Bounds, growth: float = GROWTH) -> float:
     return inside_x * inside_y
 
 
+def service_fassung(version: str) -> str:
+    """The version a probe of a feature service names (16 hex digits) from the version of an import, which may have the
+    mark of a renewal after it (:func:`renewed_version`)."""
+    return version[:SERVICE_VERSION_LENGTH]
+
+
+def renewed_version(version: str) -> str:
+    """The version of the next renewal of a feature service's import: its version and ``r`` and the number of the
+    renewal (A4b F6). A new import of the same description must not write into the files the visible block stands on: the
+    worker deletes the files of a version before it uploads them."""
+    done = version[SERVICE_VERSION_LENGTH + 1:] if version[SERVICE_VERSION_LENGTH:SERVICE_VERSION_LENGTH + 1] == "r" else ""
+    return f"{service_fassung(version)}r{int(done) + 1 if done.isdigit() else 1}"
+
+
 def needs_head(block: DueBlock, row: ImportRow | None) -> bool:
     """Whether the step asks the file again: not while an import of the block's version waits or runs."""
     return not (row is not None and row.status in ("queued", "running") and row.version == block.address.version)
 
 
-def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) -> tuple[Verdict, str]:
+def vector_verdict(
+    block: DueBlock, found: Draft | Note, row: ImportRow | None, *, max_age_days: int | None = None,
+    now: datetime | None = None,
+) -> tuple[Verdict, str]:
     """The verdict on a vector block and what the step does with the import: ``request`` (a new version, expired files,
-    a failure of the run to try again), ``confirm`` (the same version done: its files are extended), ``take`` (confirm,
-    and after the guard the passed import goes into the block), ``none``."""
+    a failure of the run to try again), ``renew`` (a feature service whose passed import is older than ``max_age_days``,
+    where its version did not change: A4b F6), ``confirm`` (the same version done: its files are extended), ``take``
+    (confirm, and after the guard the passed import goes into the block), ``none``.
+
+    The version of a service is its description, its number and its first page; a change in the middle of the data shows in
+    none of them. So its import is made anew after ``max_age_days`` (its ``requested_at``, which a confirmation does not
+    move), under a version of its own (:func:`renewed_version`); the block keeps its old files until the new import passed.
+    Only a block that already stands on the files of its import is renewed: a passed import comes first."""
     if isinstance(found, Note):
         if found.reason in UNANSWERED:
             return Verdict("unchecked", found.reason), "none"
         return Verdict("failed", found.reason), "none"
     version = found.address.version
-    if row is None or row.version != version or row.status == "expired":
+    service = block.profile == SERVICE
+    if row is None or (service_fassung(row.version) if service else row.version) != version or row.status == "expired":
         return PENDING, "request"
     if row.status in ("queued", "running"):
         return PENDING, "none"
@@ -163,6 +195,10 @@ def vector_verdict(block: DueBlock, found: Draft | Note, row: ImportRow | None) 
             # A failure of our run (time, memory, a host that rested): no finding about the file; asked again later.
             return Verdict("unchecked", row.reason or "import_failed"), "request"
         return Verdict("failed", row.reason or "import_failed"), "none"
+    if (service and row.outcome == "passed" and max_age_days is not None and now is not None
+            and row.requested_at is not None and now - row.requested_at > timedelta(days=max_age_days)
+            and block.address.version == row.version):
+        return PENDING, "renew"
     if row.outcome != "passed" or row.bounds is None:
         # Nothing was uploaded for a failed check: there are no files to extend.
         return Verdict("failed", row.check_reason or "import_failed"), "none"
@@ -221,10 +257,12 @@ async def head_vectors(
 def check_vectors(
     conn: psycopg.Connection, blocks: Sequence[DueBlock], found: Mapping[str, Draft | Note],
     rows: Mapping[str, ImportRow], *, retry_days: int, budget: PageBudget | None = None,
+    max_age_days: int | None = None, now: datetime | None = None,
 ) -> tuple[dict[str, BlockCheck], dict[str, ImportRow], Counter[str]]:
     """The checks of the vector blocks, the passed imports to take after the guard, and what was asked of the worker
-    (counted by answer). A block without a ``HEAD`` waits for its import, or for the next run (the budget ran out). A new
-    import of a feature service that ``budget`` holds is not asked for: the block waits (counted by what held it)."""
+    (counted by answer; ``renewed`` counts the imports of services asked for anew after ``max_age_days``). A block without
+    a ``HEAD`` waits for its import, or for the next run (the budget ran out). A new import of a feature service that
+    ``budget`` holds is not asked for: the block waits (counted by what held it)."""
     checks: dict[str, BlockCheck] = {}
     takes: dict[str, ImportRow] = {}
     actions: Counter[str] = Counter()
@@ -235,22 +273,29 @@ def check_vectors(
             if not needs_head(block, row):
                 checks[block.dataset_id] = BlockCheck(PENDING)
             continue
-        verdict, action = vector_verdict(block, answer, row)
+        verdict, action = vector_verdict(block, answer, row, max_age_days=max_age_days, now=now)
         if action == "none":
             checks[block.dataset_id] = BlockCheck(verdict)
             continue
-        version = answer.address.version if action == "request" and isinstance(answer, Draft) else (
-            row.version if row is not None else "")
-        if (action == "request" and budget is not None and block.profile == SERVICE and isinstance(answer, Draft)
-                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):
+        asking = action in ("request", "renew") and isinstance(answer, Draft)
+        if action == "renew" and row is not None:
+            version = renewed_version(row.version)
+        elif action == "request" and isinstance(answer, Draft):
+            version = answer.address.version
+        else:
+            version = row.version if row is not None else ""
+        if (asking and budget is not None and block.profile == SERVICE
+                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):  # type: ignore[union-attr]
             actions[held] += 1
             checks[block.dataset_id] = BlockCheck(PENDING)
             continue
         # A service may page through another address by now (a new format); a file's address is the block's.
-        source = answer.address.endpoint if action == "request" and isinstance(answer, Draft) else block.address.endpoint
+        source = answer.address.endpoint if asking and isinstance(answer, Draft) else block.address.endpoint
         asked = request_import(conn, block.dataset_id, profile=block.profile, version=version, source=source,
                                host=block.host, retry_days=retry_days)
         actions[asked] += 1
+        if action == "renew" and asked == "requested":
+            actions["renewed"] += 1
         if action == "take" and asked == "confirmed" and row is not None:
             takes[block.dataset_id] = row
         elif action == "take":

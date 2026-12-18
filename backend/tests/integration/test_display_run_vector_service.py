@@ -236,3 +236,73 @@ def test_a_host_with_a_longer_spacing_than_the_worker_keeps_holds_its_imports(co
                       hosts={"slow.example.org": HostLimit(1, 16.0, "rule")}, approvals=tmp_path, day=DAY,
                       dry_run=False, open_gateway=_open(_Services()))
     assert _imports(conn) == {} and run.imports["host_interval"] == 1
+
+
+def _worker_done(conn: psycopg.Connection, dataset_id: str) -> None:
+    conn.execute(
+        "UPDATE public.earthx_display_import SET status = 'done', outcome = 'passed', check_reason = 'ok',"
+        " geometry = 'point', features = 40, west = 11.25, south = 48.22, east = 11.55, north = 48.38, min_zoom = 0,"
+        " max_zoom = 14, checked_at = now() WHERE dataset_id = %s", (dataset_id,))
+
+
+def test_a_service_import_older_than_the_longest_age_is_renewed_under_its_own_version(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """A4b F6: the version of a service does not see a change in the middle of its data; its import is made anew after
+    ``service_max_age_days``. The visible block stands on its old files until the new import passed."""
+    _entry(conn, "schutz")
+    services = _Services()
+    _run(conn, tmp_path, services)
+    old = conn.execute("SELECT version FROM public.earthx_display_import WHERE dataset_id = 'schutz'").fetchone()[0]
+    _worker_done(conn, "schutz")
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    assert conn.execute("SELECT version FROM public.earthx_listed_display").fetchone()[0] == old
+    # 25 days since its files were last confirmed (due), 200 days since the import was made.
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '200 days'")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["renewed"] == 1 and run.imports["requested"] == 1
+    row = conn.execute("SELECT version, status FROM public.earthx_display_import").fetchone()
+    assert row == (f"{old}r1", "queued")
+    block = conn.execute("SELECT version, state FROM public.earthx_listed_display").fetchone()
+    assert block == (old, "display_visible"), "the block keeps its files until the new import passed"
+    assert conn.execute("SELECT outcome, reason FROM public.earthx_display_check").fetchone() == (
+        "unchecked", "import_pending")
+    # The worker passes it; the next run takes it and asks for nothing more.
+    _worker_done(conn, "schutz")
+    run = _run(conn, tmp_path, services)
+    assert conn.execute("SELECT version FROM public.earthx_listed_display").fetchone()[0] == f"{old}r1"
+    assert run.imports["renewed"] == 0
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["renewed"] == 0 and run.imports["confirmed"] == 1, "the renewed version is the same description"
+
+
+def test_a_service_import_below_the_longest_age_is_only_confirmed(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "schutz")
+    services = _Services()
+    _run(conn, tmp_path, services)
+    _worker_done(conn, "schutz")
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '170 days'")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["confirmed"] == 1 and run.imports["renewed"] == 0
+
+
+def test_a_renewal_waits_for_the_pages_of_its_host_like_a_new_import(conn: psycopg.Connection, tmp_path: Path) -> None:
+    for name in ("schutz-a", "schutz-b"):
+        _entry(conn, name)
+    services = _Services()
+    rules = replace(RULES, service_pages_per_host=4)
+    _run(conn, tmp_path, services, rules)
+    first = next(iter(_imports(conn)))
+    _worker_done(conn, first)
+    _run(conn, tmp_path, services, rules)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()"
+                 " WHERE dataset_id = %s", (first,))
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '200 days' WHERE dataset_id = %s", (first,))
+    run = _run(conn, tmp_path, services, rules)
+    assert run.imports["renewed"] + run.imports["pages_held"] >= 1

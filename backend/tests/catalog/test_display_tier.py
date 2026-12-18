@@ -134,6 +134,8 @@ def test_the_rules_of_the_check_are_read_as_written(tmp_path: Path) -> None:
     assert rules.min_spread == 3.0 and isinstance(rules.min_spread, float)
     assert (rules.guard_min_checked, rules.guard_failed_share) == (20, 0.25)
     assert (rules.sample_random, rules.sample_targeted, rules.sample_max_failed) == (15, 15, 1)
+    assert read_display_rules(_rules_file(tmp_path, "service_max_age_days: 180", "service_max_age_days: 90")
+                              ).service_max_age_days == 90
 
 
 @pytest.mark.parametrize(
@@ -150,6 +152,9 @@ def test_the_rules_of_the_check_are_read_as_written(tmp_path: Path) -> None:
         ("recheck_days: 30", "recheck_days: null"),
         ("min_spread: 2.0", "min_spread: -1"),
         ("sample_max_failed: 1", ""),
+        ("service_max_age_days: 180", "service_max_age_days: 7"),
+        ("service_max_age_days: 180", "service_max_age_days: 3651"),
+        ("service_max_age_days: 180", "service_max_age_days: 90.5"),
     ],
 )
 def test_a_rule_of_the_check_out_of_range_is_refused(tmp_path: Path, old: str, new: str) -> None:

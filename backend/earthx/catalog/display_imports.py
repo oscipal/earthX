@@ -23,6 +23,8 @@ from earthx.catalog.display_tiles import Bounds
 __all__ = [
     "CONFIRM_AFTER_DAYS",
     "MIN_DAYS_BETWEEN_VERSIONS",
+    "COUNT_DETAILS",
+    "SERVICE_VERSION_LENGTH",
     "TRANSIENT_IMPORT",
     "ImportRow",
     "artifact_of",
@@ -50,6 +52,16 @@ TRANSIENT_IMPORT = frozenset(
 )
 
 
+#: The numbers of the pages of a feature service and of what the conversion dropped, as details of an import
+#: (``earthx.jobs.display_imports`` takes only these as whole numbers; a test holds the two together): the report counts
+#: them per host and does not list them as notes (A4b F14, F16).
+COUNT_DETAILS = frozenset({"pages", "read", "matched", "dup", "dropped"})
+#: The version of a feature service is 16 hex digits (``discovery.feature_capabilities.service_version``); a renewal of
+#: its import after the longest age (F6) adds ``r`` and a number: new files at the same description, so that the files of
+#: the visible block stay until the new import passed (the worker deletes the files of a version before it uploads them).
+SERVICE_VERSION_LENGTH = 16
+
+
 def artifact_of(dataset_id: str, version: str) -> str:
     """The prefix of a version's files in the object store, as ``earthx.objectstore.display`` writes it and the check of
     ``earthx_listed_display.artifact`` (migration 042) wants it."""
@@ -68,8 +80,14 @@ class ImportRow:
     bounds: Bounds | None
     min_zoom: int | None
     max_zoom: int | None
-    #: What the worker counted of a failure (``ext:.gdb``, ``ctype:text/html``, ``rule:root`` …).
+    #: What the worker counted of a failure (``ext:.gdb``, ``ctype:text/html``, ``rule:root`` …), and of a feature service
+    #: the numbers of its pages and of what was dropped (``pages:12``, ``read:1200``, ``matched:1200``, ``dup:2``,
+    #: ``dropped:5``; ``COUNT_DETAILS``).
     detail: tuple[str, ...] = ()
+    #: When the import was last asked for: not moved by a confirmation, so the age of the files' content (A4b F6).
+    requested_at: datetime | None = None
+    #: The host of the source, for the report of the pages per host (A4b F14).
+    host: str = ""
 
 
 _RESET = """
@@ -127,7 +145,7 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
     rows = conn.execute(
         """
         SELECT dataset_id, version, status, reason, outcome, check_reason, west, south, east, north, min_zoom, max_zoom,
-               detail
+               detail, requested_at, host
         FROM public.earthx_display_import WHERE dataset_id = ANY(%s)
         """,
         (list(dataset_ids),),
@@ -136,7 +154,8 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
     for row in rows:
         box = row[6:10]
         bounds = None if any(value is None for value in box) else (box[0], box[1], box[2], box[3])
-        found[row[0]] = ImportRow(row[1], row[2], row[3], row[4], row[5], bounds, row[10], row[11], tuple(row[12] or ()))
+        found[row[0]] = ImportRow(row[1], row[2], row[3], row[4], row[5], bounds, row[10], row[11], tuple(row[12] or ()),
+                                  row[13], row[14])
     return found
 
 

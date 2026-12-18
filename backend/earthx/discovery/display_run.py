@@ -794,7 +794,8 @@ def run_display(
                                        and b.dataset_id not in held_now], profiles, rules, open_gateway, hosts,
                                       deadline, clock, plans))
         budget.share(_shared(plans))  # the hosts of the due blocks are resolved by now
-        checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget)
+        checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget,
+                                               max_age_days=rules.service_max_age_days, now=started)
         run.imports.update(actions)
         if waiting := held_by_store(conn):
             # Waiting for room under `display/`, not for the host (F11 of the A4b plan).
