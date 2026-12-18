@@ -793,7 +793,7 @@ Vereinheitlichung (Gemeinden der Suche aus den neuen Sätzen) ist möglich, aber
 | Format | Leser | Bemerkung |
 |---|---|---|
 | CSV/TSV | Standardbibliothek `csv`; GENESIS-CSV ausdrücklich nach §5.6 | Kodierung: UTF-8 (mit BOM), sonst cp1252, sonst Abbruch `encoding`; Trenner `;`, `,`, Tab per `csv.Sniffer` über die ersten 64 KB; Dezimalkomma und Tausenderpunkt bzw. Hochkomma (CH) je Spalte erkannt; Kopfzeilen über mehrere Zeilen (GENESIS) |
-| XLSX | `openpyxl` im Modus `read_only` (neue Abhängigkeit, nur Worker-Kern); gebaut mit `zipfile` und `defusedxml` ohne neue Abhängigkeit (§16.7) | erstes Blatt mit Schlüsselspalte; Formeln nur mit gespeichertem Wert; verbundene Zellen im Kopf aufgelöst; ZIP-Grenzen wie A4 (Größe je Mitglied) |
+| XLSX | gebaut mit `zipfile` und `defusedxml` ohne neue Abhängigkeit statt `openpyxl` (§16.7) | erstes Blatt mit Schlüsselspalte; Formeln bleiben Text, ihr gespeicherter Wert wird nicht gelesen (Auftrag, F27); verbundene Zellen im Kopf aufgelöst; ZIP-Grenzen wie A4, entpackte Bytes beim Lesen gezählt (§16.7) |
 | PX | eigener Leser, rund 200 Zeilen [A] | Schlüsselwörter `STUB`, `HEADING`, `VALUES`, `CODES`, `UNITS`, `DATA`, `CODEPAGE`, `LANGUAGE`; `pyaxis` nicht, weil es `requests` mitbringt (Netz außerhalb von `gateway`) |
 | JSON-stat 2.0 | eigener Leser | nur Datensätze mit Dimension `geo`/Gebiet; anderes JSON: Notiz `json_shape` |
 | XLS, ODS | ruhen (F7 = 1) | mit Ebene: govdata XLS 280, opendata-swiss XLS 200 (§2.5); Bayern führt dieselben Tabellen auch als CSV |
@@ -1871,33 +1871,44 @@ Gebietsstand (F15, F23, F26), Zuordnung und Klassen bleiben die von PR 1.
 | JSON-stat | Zahl mit `status` `c` oder `z` | `confidential` bzw. `not_applicable`, der Wert wird nicht gezeigt |
 | JSON-stat | Text, `NaN`, über 1e15 | Text wie in einer CSV; `NaN` `missing`, zu groß `text` |
 
-**Schlüssel nicht auf ARS/AGS festgelegt:** Ein Würfel nimmt als Gebiet nur eine Dimension mit Rolle `geo` oder mit
-einem Namen wie `Gemeinde`, `Kanton`, `Kreis`, `geo`, `NUTS` (ein Alter 1–99 oder `TOTAL` hätte die Form eines
-Schlüssels). Die Schlüssel kommen aus den Beschriftungen, wenn die meisten mit einer Nummer beginnen (BFS:
+**Schlüssel nicht auf ARS/AGS festgelegt:** Ein Würfel nimmt als Gebiet die Dimension mit Rolle `geo`; hat keine diese
+Rolle, eine, deren Name ein ganzes Wort für Gebiete trägt (`Gemeinde`, `Kanton`, `Kreis`, `geo`, `NUTS`) und keines für
+eine Klasse von Gebieten (`Gemeindegrößenklasse`, `Kreistyp`, `Land use`, `Partner region`); ein Alter 1–99 oder `TOTAL`
+hätte die Form eines Schlüssels. Eine Schweizer Nummer ist nur in einer Dimension der Gemeinden ein Schlüssel (Kantone
+1–26 und Bezirksnummern haben dieselbe Form; Kantone kommen mit A21e). Die Schlüssel kommen aus den Beschriftungen, wenn die meisten mit einer Nummer beginnen (BFS:
 `......0261 Zürich`; die Summe `Schweiz` hat dann keine, gleich welcher Code), sonst aus den Codes. Jeder Schlüssel hat
-ein **Schema**: `DE` (ARS/AGS nach §3.1), `CH` (BFS-Nummer), `EU` (NUTS-Code wie `DE111`, `AT130`) oder das Land der
+ein **Schema**: `DE` (ARS/AGS nach §3.1), `CH` (BFS-Nummer), `EU` (NUTS-Code wie `DE111`, `AT130`, nicht Aggregate wie `EU27_2020`, `EA20` oder Wörter wie `TOTAL`) oder das Land der
 Quelle für andere Ziffern (z. B. `AT` für die GKZ). Das Schema steht in `Table.country`; zugeordnet wird nur gegen Sätze
 desselben Schemas, heute also nur DE-Tabellen gegen DE 31.12.2025. Alles andere endet ohne Karte: `no_boundaries`
 (kein Satz des Schemas) oder, wenn die Tabelle einen anderen Gebietsstand nennt, `stand_missing` wie in PR 1. Andere
 Schemata und Summen (`EU27_2020`, `Schweiz`) zählen als Zeilen ohne Schlüssel.
 
-**Grenzen gegen Rechenzeit und Speicher** (§5.5, wie PR 1) [M, in der Sitzung gemessen]:
+**Grenzen gegen Rechenzeit und Speicher** (§5.5, wie PR 1) [M, in der Sitzung gemessen, nach dem Review §16.9]:
 
 | Fall | Grenze | gemessen |
 |---|---|---|
 | XLSX, Blatt entpackt 1 GB, gepackt 1 MB | 200 MB entpackt, beim Lesen gezählt (die Größen im ZIP gelten nicht) | `too_large` nach 0,6 s |
-| XLSX, viele Mitglieder | 1000, gelesen aus dem Ende des ZIP, bevor `zipfile` das Verzeichnis liest | `zip_too_large` |
-| XLSX, DTD, Entitäten, Tiefe über 32, kaputtes XML | `defusedxml` mit `forbid_dtd`, eigene Tiefe | `xlsx_invalid` |
-| XLSX, Zelle `XFD1` oder Zeile 2 Mio. | 500 Spalten, 1 Mio. Zeilen, 5 Mio. Zellen (alle Blätter zusammen) | `too_large` |
-| XLSX, Verbund über das ganze Blatt | nur Zellen, die das Blatt hat; Zahlen werden nicht kopiert | gelesen |
-| XLSX, Makro (`vbaProject.bin`) als Bombe | wird nie geöffnet | gelesen |
+| XLSX, Mitglied mit bzip2 oder LZMA (entpackt ganze Blöcke vor dem Zählen) | nur gespeichert oder Deflate | `xlsx_invalid` sofort |
+| XLSX, viele Mitglieder; Zentralverzeichnis größer als angesagt | 1000 Mitglieder und 1 KB je Mitglied, aus dem Ende des ZIP, bevor `zipfile` das Verzeichnis liest; ZIP64 | `zip_too_large`, 1 Mio. Einträge sofort |
+| XLSX, DTD, Entitäten, Tiefe über 32, kaputtes XML, Zellbezug `B0` | `defusedxml` mit `forbid_dtd`, eigene Tiefe | `xlsx_invalid` |
+| XLSX, 10 Mio. Kinder in einer Zelle, einem Text oder den Zellformaten | 1000 Elemente je Zelle und Text, 64 000 Zellformate | `xlsx_invalid` nach 0,01–0,2 s |
+| XLSX, Elemente insgesamt | dreimal die Zellgrenze (15 Mio.) | 10 Mio. leere Elemente: gelesen nach 40 s; darüber `too_large` |
+| XLSX, ein langer gemeinsamer Text in vielen Zellen | 32 767 Zeichen je Zelle (Grenze von Excel), alle Texte des Rasters zusammen 50 MB, kopierte Verbünde eingeschlossen | 1000 Zellen mit 4 MB Text: gelesen, 4,3 s, 540 MB |
+| XLSX, Zelle `XFD1` oder Zeile 2 Mio. mit Wert | 500 Spalten, 1 Mio. Zeilen, 5 Mio. Zellen (alle Blätter zusammen); leere Zellen zählen nicht | `too_large` |
+| XLSX, 10 000 Verbünde über das ganze Blatt | Bereich über 10 000 Zellen bleibt unverändert, doppelte zählen einmal; Zahlen werden nicht kopiert | gelesen, 1,7 s |
+| XLSX, Makro (`vbaProject.bin`) als Bombe, auch als Blatt verlinkt | nur `.xml`-Teile werden geöffnet | gelesen bzw. `xlsx_invalid` |
 | XLSX, 11 000 Gemeinden × 10 Merkmale | | 3,1 s |
-| XLSX, 400 000 Zeilen × 2 Spalten | | 17,7 s (XML-Parser in Python); 1 Mio. Zeilen bleiben unter der Zeitgrenze der Hülle (A21c, 5 min) [A] |
+| XLSX, 5 Mio. Zahlzellen (9,6 MB) | | 51 s, 783 MB (vor dem Review 2,8 GB) |
 | JSON, eine Million verschachtelte Klammern | Pythons Parser (`RecursionError`) | `json_invalid` nach 0,01 s |
+| JSON, 45 MB aus leeren Listen | 100 000 Objekte und Listen, auf den Bytes gezählt | `too_large` nach 0,07 s |
 | JSON-stat `size` 100 000 × 100 000, 25 Dimensionen | Produkt gegen 5 Mio. Zellen, höchstens 20 Dimensionen, vor jedem Wert | `too_large` sofort |
 | JSON-stat, 5 Mio. Werte (25 MB) | | gelesen, 5,8 s unter Speichermessung, Spitze 190 MB |
 | PX, 3000 × 3000 Ausprägungen | Produkt vor `DATA` | `too_large` sofort |
+| PX, Text aus 400 000 Stücken (1,6 MB) | Stücke als Liste, am Ende verbunden; Einträge des Kopfs gegen die Zellgrenze | 0,3 s (vor dem Review 4,6 s, quadratisch) |
 | PX, 5 Mio. Werte | | gelesen, 7,3 s unter Speichermessung, Spitze 70 MB |
+
+Die langsamsten Fälle innerhalb der Grenzen (rund 40–60 s) liegen unter der Zeitgrenze der Hülle (A21c, 5 min); der
+Speicher bleibt unter 2 GB (§5.5).
 
 Gelesen wird je Würfel nur, was die Tabelle behält (30 Messgrößen, 50 Zeitpunkte, die Gebiete).
 
@@ -1915,7 +1926,7 @@ Gelesen wird je Würfel nur, was die Tabelle behält (30 Messgrößen, 50 Zeitpu
   `count` (Einheiten von Eurostat).
 - **Die Probe liest `.px` als Schweiz**, die übrigen Dateien wie bisher mit `--country` (DE). In A21c kommt das Land aus
   der Quelle.
-- **Größe:** rund 1 140 Zeilen Code (mit Docstrings) und rund 760 Zeilen Tests und Hilfen, nicht 400. Grund: drei Formate
+- **Größe:** rund 1 250 Zeilen Code (mit Docstrings) und rund 950 Zeilen Tests und Hilfen, nicht 400. Grund: drei Formate
   mit je eigenen Grenzen gegen Bomben und ein gemeinsamer Würfel-Baustein; sie hängen an `Table` und lassen sich ohne
   Tests nicht schneiden. Migration: keine.
 
@@ -1951,3 +1962,31 @@ eine `.json` von Eurostat (NUTS) `no_boundaries`.
 1. Alle Punkte und der Strich sind `missing` („No data“), bis die Probe von A21c an echten Dateien des BFS zeigt, welche
    Bedeutung sie dort haben **(Empfehlung, so gebaut)**.
 2. Wie bei Destatis: `.` ist `confidential`, `..` und `...` `missing`.
+
+### 16.9 Review (`reviewer`, Opus, 18.12.2026) und was daraus wurde
+
+Befunde, belegt mit synthetischen Eingaben (Reproduzierer in der Sitzung), und ihre Behebung (je mit Test):
+
+| Befund | Behebung |
+|---|---|
+| B1: Mitglieder mit bzip2 oder LZMA entpacken ganze Blöcke, bevor das Budget zählt (2 KB → 2,3 GB, `MemoryError`) | nur gespeicherte und Deflate-Mitglieder, sonst `xlsx_invalid` |
+| B2: ein gemeinsamer Text bis 200 MB in beliebig vielen Zellen und Verbünden (11 KB → `MemoryError`) | 32 767 Zeichen je Zelle; alle Texte des Rasters zusammen höchstens 50 MB, Kopien aus Verbünden eingeschlossen |
+| B3: Unterbäume von Zelle, Text und Zellformaten ohne Grenze (40 KB → 1,1 GB) | 1000 Elemente je Zelle und Text, 64 000 Zellformate; Elemente insgesamt dreimal die Zellgrenze |
+| B4: 10 000 gleiche Verbünde über das ganze Blatt, je 0,17 s | doppelte einmal; Bereiche über 10 000 Zellen bleiben unverändert |
+| B5: PX-Kopf verband Textstücke quadratisch (1,6 MB: 4,6 s) | Stücke als Liste, ein `join`; Einträge des Kopfs zählen gegen die Zellgrenze |
+| B6: `Gemeindegrößenklasse` mit Codes 01–11 wurde als Länder gelesen und dem Satz der Länder zugeordnet (falsche Karte) | Gebiet nur über ganze Wörter für Gebiete, nie mit `klasse`, `typ`, `gruppe`, `größe`, `art`, `partner`, `use` |
+| S1: Mit Rolle `geo` (oft nur ein Land) wurde eine andere Dimension Gebiet; `TOTAL`, `EA20` galten als NUTS | gibt es die Rolle `geo`, gilt nur sie; NUTS ohne Wörter über drei Buchstaben und ohne Aggregate |
+| S2: Codes 1–26 einer Dimension „Kanton“ wären BFS-Gemeindenummern (latent bis A21e) | Schweizer Nummern nur in einer Dimension der Gemeinden |
+| S3: JSON-stat stürzte ab (`"²"` als Position, gemischter `index`, Ganzzahl mit 400 Stellen) | `json_shape` bzw. `text` |
+| S4: Status `c` bei einem Wert als Text zeigte den Wert | `c` und `z` gehen jedem Wert vor |
+| S5: 45 MB aus leeren Listen → 1,35 GB vor der Formprüfung | höchstens 100 000 Objekte und Listen, auf den Bytes gezählt |
+| S6: `zipfile` las ein Verzeichnis mit 1 Mio. Einträgen, obwohl das Ende 1 nannte | Größe des Verzeichnisses aus dem Ende (1 KB je Mitglied); ZIP64 `zip_too_large` |
+| S7: 5 Mio. Zahlzellen → 2,8 GB | `Number` ohne eigene Attribute, Zeilen als Listen: 783 MB; Elementgrenze |
+| S8: Zeilennummern wirkten erst auf die nächste Zeile; `B0` überschrieb still die letzte Zeile | Zeile beim Anfang des Elements; ungültiger Bezug `xlsx_invalid` |
+| H1, H2, H3, H4, H5, H7, H8, H9, H10 | §5.1 berichtigt; Docstrings; JSON mit führendem Leerraum und Arrays gehen an JSON-stat (`json_shape`); Wochen mit zwei Ziffern, `Q5` ist kein Zeitpunkt; `AREA_SHARE`; leere Zelle weit außen zählt nicht; nur `.xml`-Teile werden geöffnet; `ValueError` aus `read_grid` wird nicht mehr zu `xlsx_invalid`; Testnamen und Zeitgrenzen (5 s) |
+
+Offen gelassen:
+- **H6:** Die Zuordnung behandelt jedes Schema außer DE wie BFS-Nummern. Für `EU` und `AT` gibt es heute keinen Satz
+  (`no_boundaries`); NUTS 0 bis 3 stehen in einer Tabelle nebeneinander. Mitnahme in A21f.
+- **H11:** Die Probe liest `.json` als DE. Eine österreichische JSON-stat mit fünfstelliger GKZ hätte die Form deutscher
+  Kreisschlüssel; es schützt nur die Schwelle von 90 %. In A21c kommt das Land aus der Quelle.
