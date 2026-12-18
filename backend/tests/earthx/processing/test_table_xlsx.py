@@ -13,7 +13,7 @@ from earthx.processing.table_keys import match_regions
 from earthx.processing.table_layout import TableLimits
 from earthx.processing.table_xlsx import read_xlsx
 from earthx.processing.vector_import import ImportFailed
-from tests.earthx.processing.tables import NAMES, FIXTURES, districts, sheet_xml, workbook, xlsx_kreise
+from tests.earthx.processing.tables import FIXTURES, NAMES, districts, sheet_xml, workbook, xlsx_kreise
 
 
 def _code(data: bytes, limits: TableLimits | None = None, country: str = "DE") -> str:

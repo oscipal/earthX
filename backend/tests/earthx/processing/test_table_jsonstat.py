@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
+from earthx.processing.table_jsonstat import read_jsonstat
 from earthx.processing.table_keys import BoundaryKeys, match_regions
 from earthx.processing.table_layout import TableLimits
-from earthx.processing.table_jsonstat import read_jsonstat
 from earthx.processing.vector_import import ImportFailed
 from tests.earthx.processing.tables import NAMES, districts, fixture, municipalities, states, swiss
 
