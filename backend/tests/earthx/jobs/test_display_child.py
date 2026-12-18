@@ -55,3 +55,17 @@ def test_a_failure_without_a_tool_is_logged_with_its_code_only(
     (record,) = [record for record in caplog.records if record.name == display_child.__name__]
     assert record.code == "paging_unstable"
     assert not any(hasattr(record, key) for key in ("step", "tool", "exit", "gdal", "cause"))
+
+
+def test_the_numbers_of_the_pages_are_logged_field_by_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # F14: the log of the worker names how many pages and features were read and what the service named.
+    detail = ("pages:7", "read:640", "matched:700", "dup:3", "head:json")
+    monkeypatch.setattr(display_child, "run_import", _failing("paging_unstable", detail))
+    with caplog.at_level(logging.WARNING, logger=display_child.__name__):
+        display_child._run(tmp_path, _Conn())
+    (record,) = [record for record in caplog.records if record.name == display_child.__name__]
+    assert (record.pages, record.read, record.matched, record.dup) == ("7", "640", "700", "3")
+    assert not hasattr(record, "head")
+    assert not any(hasattr(record, key) for key in ("step", "tool", "dropped"))

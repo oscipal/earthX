@@ -48,7 +48,7 @@ import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
@@ -878,12 +878,31 @@ def _matched(session: Pages, source: str) -> int | None:
     return _whole(root.get("numberMatched") or root.get("numberOfFeatures"))
 
 
+class _Read(NamedTuple):
+    """What the pages of a feature service gave: the files with features, their bytes, the number the service named, the
+    features read, whether the pages ended on a full page without a next one being asked (OGC API Features without a
+    ``next`` link; where the service names no number, that is a server's limit), and the pages asked for."""
+
+    files: list[Path]
+    bytes: int
+    matched: int | None
+    features: int
+    cut: bool
+    pages: int
+
+
+def _counts(**values: int | None) -> tuple[str, ...]:
+    """The numbers of an import as details (``pages:12``, ``read:1200``, ``matched:1200``, ``dup:2``, ``dropped:5``): what
+    the report of the harvest counts per host (A4b F14, F16); a number that is not known stays out."""
+    return tuple(f"{name}:{value}" for name, value in values.items() if value is not None)
+
+
 def _service_pages(
     source: str, folder: Path, session: Pages, limits: ImportLimits, *, deadline: float, beat: Callable[[float], None],
-) -> tuple[list[Path], int, int | None, int, bool]:
-    """Fetch the pages of a feature service into ``folder``; the files with features, their bytes, the number the
-    service named, the features read, and whether the pages ended on a full page without a next one being asked (OGC
-    API Features without a ``next`` link): where the service names no number, that is a server's limit."""
+) -> _Read:
+    """Fetch the pages of a feature service into ``folder`` (:class:`_Read`). A feature that comes twice ends the
+    pages as ``paging_unstable``, with the numbers up to there as details: more pages would only ask the provider for
+    what cannot be used."""
     oapif = "request=getfeature" not in source.lower()
     page_size = _count_of(source) if not oapif else next(
         (_whole(value) for key, value in split_query(source)[1] if key.lower() == "limit"), None)
@@ -915,11 +934,14 @@ def _service_pages(
             matched = page.matched
             if matched is not None and matched > limits.max_service_features:
                 raise ImportFailed("too_many")
+        twice = 0
         for found in page.ids:
             if found is not None:
-                if found in seen:
-                    raise ImportFailed("paging_unstable")
+                twice += found in seen
                 seen.add(found)
+        if twice:
+            raise ImportFailed("paging_unstable", _counts(
+                pages=number, read=features + page.features, matched=matched, dup=twice))
         features += page.features
         if features > limits.max_service_features:
             raise ImportFailed("too_many")
@@ -934,20 +956,21 @@ def _service_pages(
             url = _page_url(source, features)
         else:
             url = None
-    return files, total_bytes, matched, features, cut
+    return _Read(files, total_bytes, matched, features, cut, number)
 
 
-def _complete(matched: int | None, features: int, cut: bool) -> None:
+def _complete(matched: int | None, features: int, cut: bool, pages: int = 0) -> None:
     """The pages are the whole collection (§4.3): as many features as the service named; where it named none, an end on
     a full page without a next one is taken for a limit of the server that cut the rest off silently (``truncated``). A
-    full page followed by an empty one shows that the service pages."""
+    full page followed by an empty one shows that the service pages. A failure names the pages and the features read
+    and, where the service named it, the number (:func:`_counts`): the gap or the surplus is their difference."""
     if features <= 0:
         raise ImportFailed("no_features")
     if matched is not None:
         if features != matched:
-            raise ImportFailed("paging_unstable")
+            raise ImportFailed("paging_unstable", _counts(pages=pages, read=features, matched=matched))
     elif cut:
-        raise ImportFailed("truncated")
+        raise ImportFailed("truncated", _counts(pages=pages, read=features))
 
 
 def _merge(runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path]) -> Path:
@@ -1040,6 +1063,7 @@ def run_import(
     job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
     dataset_id, url = str(job["dataset_id"]), str(job["source"])
     runner = _Runner(limits, time.monotonic() + limits.seconds, beat)
+    counts: tuple[str, ...] = ()
 
     if job.get("profile") == SERVICE:
         if pages is None:
@@ -1048,10 +1072,11 @@ def run_import(
         if isinstance(bound, int) and not isinstance(bound, bool) and 0 < bound < limits.max_pages:
             limits = replace(limits, max_pages=bound)  # a trial bounds its pages (A4b §10a); the worker never does
         with pages(url) as session:
-            files, source_bytes, matched, features, cut = _service_pages(
-                url, workdir / "pages", session, limits, deadline=runner.deadline, beat=beat)
-        _complete(matched, features, cut)
-        path = _merge(runner, tools, workdir, files)
+            read = _service_pages(url, workdir / "pages", session, limits, deadline=runner.deadline, beat=beat)
+        _complete(read.matched, read.features, read.cut, read.pages)
+        source_bytes = read.bytes
+        counts = _counts(pages=read.pages, read=read.features, matched=read.matched)
+        path = _merge(runner, tools, workdir, read.files)
         shutil.rmtree(workdir / "pages", ignore_errors=True)
     else:
         source = workdir / "source.bin"
@@ -1078,16 +1103,28 @@ def run_import(
     columns_dropped = len(fields) - len(selected)
     has_crs = bool(layer["geometryFields"][0].get("coordinateSystem"))
     # Arcs (a `gml:Arc` of a WFS, curves of a GeoPackage) become segments: `tippecanoe` reads no curve of a FlatGeobuf.
-    arguments = [tools.ogr2ogr, "-f", "FlatGeobuf", *_input_drivers(path), DATA_NAME, str(path.relative_to(workdir)),
-                 name, "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "CONVERT_TO_LINEAR", "-nlt",
+    arguments = [tools.ogr2ogr, "-f", "FlatGeobuf", *_input_drivers(path), DATA_NAME, str(path.relative_to(workdir))]
+    translate = ["-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "CONVERT_TO_LINEAR", "-nlt",
                  "PROMOTE_TO_MULTI"]
     if not has_crs:
         # Without a CRS only coordinates in degrees are taken as EPSG:4326 (GeoJSON, abort rule 11 for the rest).
         _bounds(layer)
-        arguments += ["-s_srs", "EPSG:4326"]
-    if len(selected) < len(fields):
-        arguments += ["-select", ",".join(selected)]
-    runner.run(arguments, cwd=workdir, step="convert")
+        translate += ["-s_srs", "EPSG:4326"]
+    without_geometry = False
+    try:
+        select = ["-select", ",".join(selected)] if len(selected) < len(fields) else []
+        runner.run([*arguments, name, *translate, *select], cwd=workdir, step="convert")
+    except ImportFailed as failed:
+        if "cause:null-geometry" not in failed.detail:
+            raise
+        # F16 and F19 (Otto, 17.12. and 18.12.2026): a feature without a geometry (null or empty) is dropped and
+        # counted, in a service and in a file; FlatGeobuf takes none. The import goes on with those that have one:
+        # `-skipfailures` skips the features the driver refuses, and what is missing in the result is counted. Only
+        # after the failure, so that a source without such features is read once. (An SQL filter on the geometry does
+        # not catch empty geometries.)
+        (workdir / DATA_NAME).unlink(missing_ok=True)
+        runner.run([*arguments, name, *translate, *select, "-skipfailures"], cwd=workdir, step="convert")
+        without_geometry = True
     if path.is_dir():
         shutil.rmtree(path, ignore_errors=True)  # a FileGDB is a folder
     else:
@@ -1097,8 +1134,13 @@ def run_import(
 
     data = _the_layer(_info(runner, tools, workdir / DATA_NAME, workdir))
     features = int(data.get("featureCount") or 0)
+    if without_geometry:
+        total = layer.get("featureCount")
+        counts += _counts(dropped=max(0, total - features) if isinstance(total, int) and not isinstance(total, bool)
+                          else None)
     if features <= 0:
-        raise ImportFailed("no_features")
+        # Where every feature lacked a geometry, the layer has none, as one without a geometry field does (F19).
+        raise ImportFailed("no_geometry" if without_geometry else "no_features", counts)
     if features > limits.max_features:
         raise ImportFailed("too_many")
     geometry = _family(str(data["geometryFields"][0].get("type") or ""))
@@ -1151,6 +1193,7 @@ def run_import(
         "max_zoom": header.max_zoom,
         "tiles": header.addressed_tiles,
         "peak_mb": round(runner.peak_bytes / 1024**2, 1),
+        "detail": list(counts),
     }
     (workdir / RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
     return result

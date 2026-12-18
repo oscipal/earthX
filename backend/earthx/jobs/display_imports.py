@@ -88,11 +88,14 @@ _DETAIL = re.compile(
     r"^(ext|dir|ctype|head|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal|cause)"
     r":(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$"
 )
+#: The numbers of the pages of a feature service and of what the conversion dropped (``processing.vector_import``;
+#: A4b F14, F16), as details of a failure and of a passed import: whole numbers, never a name.
+_COUNT_DETAIL = re.compile(r"^(pages|read|matched|dup|dropped):[0-9]{1,12}$")
 
 
 def is_detail(value: object) -> bool:
     """Whether ``value`` has the shape of a detail of a failure: never an address (no ``:`` after the prefix)."""
-    return isinstance(value, str) and bool(_DETAIL.match(value))
+    return isinstance(value, str) and bool(_DETAIL.match(value) or _COUNT_DETAIL.match(value))
 
 
 def is_code(value: str) -> bool:
@@ -188,7 +191,9 @@ _DONE_FIELDS = (
 
 
 def finish_done(conn: psycopg.Connection, job: Import, result: Mapping[str, object], *, checked_at: datetime) -> bool:
-    """Close the import as ``done`` with the numbers of its result; ``False`` if this attempt no longer owns it.
+    """Close the import as ``done`` with the numbers of its result; ``False`` if this attempt no longer owns it. The
+    ``detail`` of the result (pages, features read, the number the service named, features dropped) goes into the row's
+    ``detail``, which a failure of an earlier attempt must not leave behind.
 
     ``checked_at`` is the time the source was read, the ``checked-at`` of the uploaded files. The check constraints of the
     table refuse a result that misses a number or names a code of the wrong shape.
@@ -198,14 +203,17 @@ def finish_done(conn: psycopg.Connection, job: Import, result: Mapping[str, obje
     missing = [name for name in _DONE_FIELDS if name not in result]
     if missing:
         raise ValueError(f"the result of an import misses {', '.join(missing)}")
+    counts = result.get("detail") or ()
+    if not isinstance(counts, (list, tuple)) or len(counts) > MAX_DETAIL or not all(_COUNT_DETAIL.match(str(c)) for c in counts):
+        raise ValueError("a passed import names its numbers as details of whole numbers, at most 16 of them")
     assignments = ", ".join(f"{name} = %({name})s" for name in _DONE_FIELDS)
     return _own(
         conn,
         job,
-        f"status = 'done', worker = NULL, lease_until = NULL, claim = NULL, reason = NULL, detail = NULL, "
+        f"status = 'done', worker = NULL, lease_until = NULL, claim = NULL, reason = NULL, detail = %(detail)s, "
         f"checked_at = %(checked_at)s, "
         f"confirmed_at = NULL, {assignments}",
-        {"checked_at": checked_at, **{name: result[name] for name in _DONE_FIELDS}},
+        {"checked_at": checked_at, "detail": list(counts) or None, **{name: result[name] for name in _DONE_FIELDS}},
     )
 
 

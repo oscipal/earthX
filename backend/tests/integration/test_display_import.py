@@ -122,6 +122,47 @@ def test_done_keeps_the_numbers_and_the_time_the_source_was_read(conn: psycopg.C
     assert not display_imports.heartbeat(conn, job, 60), "a closed import has no lease to renew"
 
 
+def test_done_keeps_the_numbers_of_the_pages_and_leaves_no_detail_of_an_earlier_failure(
+        conn: psycopg.Connection, entry: str) -> None:
+    # A4b F14, F16: what the report counts per host stands in `detail`, of a passed import as of a failed one.
+    _request(conn, entry, profile="vector-service")
+    job = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert job is not None and display_imports.finish_failed(conn, job, "tool_failed", ("step:convert", "exit:1"))
+    assert _row(conn, entry)["detail"] == ["step:convert", "exit:1"]
+    conn.execute("UPDATE public.earthx_display_import SET requested_at = now() - interval '1 hour'")
+    job = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert job is not None
+    result = {**RESULT, "detail": ["pages:12", "read:1200", "matched:1200", "dropped:3"]}
+    assert display_imports.finish_done(conn, job, result, checked_at=READ_AT)
+    assert _row(conn, entry)["detail"] == ["pages:12", "read:1200", "matched:1200", "dropped:3"]
+
+
+def test_a_passed_import_without_numbers_has_no_detail(conn: psycopg.Connection, entry: str) -> None:
+    _request(conn, entry)
+    job = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert job is not None and display_imports.finish_done(conn, job, {**RESULT, "detail": []}, checked_at=READ_AT)
+    assert _row(conn, entry)["detail"] is None
+
+
+@pytest.mark.parametrize("detail", [["pages:x"], ["pages:12345678901234"], ["host:example.org"], ["ext:.gdb"], ["dup:1"] * 17])
+def test_a_passed_import_names_only_whole_numbers_as_details(conn: psycopg.Connection, entry: str, detail: list) -> None:
+    _request(conn, entry)
+    job = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert job is not None
+    with pytest.raises(ValueError, match="whole numbers"):
+        display_imports.finish_done(conn, job, {**RESULT, "detail": detail}, checked_at=READ_AT)
+
+
+def test_a_failure_names_its_numbers_as_details(conn: psycopg.Connection, entry: str) -> None:
+    _request(conn, entry, profile="vector-service")
+    job = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert job is not None
+    assert display_imports.finish_failed(conn, job, "paging_unstable", ("pages:3", "read:90", "matched:100", "dup:2"))
+    row = _row(conn, entry)
+    assert (row["status"], row["reason"], row["detail"]) == ("failed", "paging_unstable",
+                                                             ["pages:3", "read:90", "matched:100", "dup:2"])
+
+
 def test_a_result_that_misses_a_number_is_refused(conn: psycopg.Connection, entry: str) -> None:
     _request(conn, entry)
     job = display_imports.claim(conn, worker="w1", lease_seconds=60)
