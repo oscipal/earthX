@@ -722,7 +722,11 @@ def test_docker_comes_from_dockers_repository_with_a_checked_key() -> None:
     assert re.search(r"^DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88$", source, re.M)
     assert "Signed-By: /etc/apt/keyrings/docker.asc" in source
     assert "get.docker.com" not in source
-    assert "docker-compose-plugin" in source and "COMPOSE_MIN=2.24.4" in source
+    assert "docker-compose-plugin" in source and "COMPOSE_MIN=2.33.0" in source
+    # gw_priority makes backup-out the only way out of postgres (M6-23, I16): Compose 2.33.0; the proxy's image mount
+    # needs Docker 28.1.
+    assert re.search(r"^DOCKER_MIN=28\.1\.0$", source, re.M)
+    assert '"$DOCKER_MIN" "$engine"' in source
 
 
 def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:

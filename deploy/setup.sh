@@ -28,7 +28,10 @@ REPO_URL=https://github.com/oscipal/earthX.git
 LOCK=/run/lock/earthx.lock
 # The signing key of Docker's apt repository (download.docker.com/linux/ubuntu/gpg, checked 30.11.2026).
 DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
-COMPOSE_MIN=2.24.4
+# compose.prod.yaml needs !reset (Compose 2.24.4), the image mount of the proxy (Docker 28.1) and gw_priority, the only
+# way out of postgres (M6-23, I16: Compose 2.33.0 with compose-go 2.4.8, Docker 28.0).
+COMPOSE_MIN=2.33.0
+DOCKER_MIN=28.1.0
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 ADMIN=""
@@ -317,9 +320,12 @@ fi
 systemctl enable -q --now docker.service
 compose=$(docker compose version --short)
 [ "$(printf '%s\n%s\n' "$COMPOSE_MIN" "${compose#v}" | sort -V | head -n1)" = "$COMPOSE_MIN" ] \
-  || die "Docker Compose $compose is older than $COMPOSE_MIN (compose.prod.yaml needs !reset)"
+  || die "Docker Compose $compose is older than $COMPOSE_MIN (compose.prod.yaml needs !reset and gw_priority)"
+engine=$(docker version --format '{{.Server.Version}}')
+[ "$(printf '%s\n%s\n' "$DOCKER_MIN" "$engine" | sort -V | head -n1)" = "$DOCKER_MIN" ] \
+  || die "Docker $engine is older than $DOCKER_MIN (image mount of the proxy, gw_priority of postgres)"
 usermod -aG docker "$SERVICE_USER"
-note "Docker $(docker version --format '{{.Server.Version}}'), Compose $compose"
+note "Docker $engine, Compose $compose"
 
 # --- 10. Egress and ingress of containers: DOCKER-USER ----------------------------------------------------------
 step "10/12 containers: no private networks, blocked networks, inbound only 80 and 443, Keycloak out only to the relay, postgres only to the backup (DOCKER-USER)"
