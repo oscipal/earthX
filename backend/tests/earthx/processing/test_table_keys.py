@@ -22,53 +22,53 @@ from tests.earthx.processing.tables import NAMES, districts, fixture, municipali
 D = datetime.date
 
 
-def _stands(text_: str) -> list[tuple[str, datetime.date | None, int | None]]:
-    return [(s.kind, s.date, s.year) for s in stated_stands(text_)]
+def _stands(text_: str) -> list[tuple[str, datetime.date | None]]:
+    return [(s.kind, s.date) for s in stated_stands(text_)]
 
 
 @pytest.mark.parametrize(
     ("title", "expected"),
     [
         # 01.01.JJJJ and "GS ab 01.01.JJ" are the VG250 of the 31.12. before (F15)
-        ("Kreise (Gebietsstand 01.01.2023) – Jahr", [("date", D(2022, 12, 31), None)]),
-        ("Gemeinden (GS ab 01.01.23) – Jahr", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand: 31.12.2022", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand 31.12. 2008", [("date", D(2008, 12, 31), None)]),
-        ("Gebietsstand am 1.1.2024", [("date", D(2023, 12, 31), None)]),
+        ("Kreise (Gebietsstand 01.01.2023) – Jahr", [("date", D(2022, 12, 31))]),
+        ("Gemeinden (GS ab 01.01.23) – Jahr", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand: 31.12.2022", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand 31.12. 2008", [("date", D(2008, 12, 31))]),
+        ("Gebietsstand am 1.1.2024", [("date", D(2023, 12, 31))]),
         # a stand in the middle of a year is the 31.12. of that year (Kreisreform Sachsen 01.08.2008)
-        ("Kreise (Gebietsstand 01.08.2008)", [("date", D(2008, 12, 31), None)]),
-        ("Kreise (Gebietsstand 01.01.97) – Jahr (1996)", [("date", D(1996, 12, 31), None)]),
+        ("Kreise (Gebietsstand 01.08.2008)", [("date", D(2008, 12, 31))]),
+        ("Kreise (Gebietsstand 01.01.97) – Jahr (1996)", [("date", D(1996, 12, 31))]),
         # the correction of plan §2.6: a day without a year is not the year 2031
-        ("Gebietsstand 31.12.", [("annual", None, None)]),
-        ("jeweiliger Gebietsstand", [("annual", None, None)]),
+        ("Gebietsstand 31.12.", [("annual", None)]),
+        ("jeweiliger Gebietsstand", [("annual", None)]),
         # "Gebietsstand JJJJ" is the 31.12. of the year before (F15, Otto 18.12.2026); a bare year is no stand
-        ("Gebietsstand 2023", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand: 2025", [("date", D(2024, 12, 31), None)]),
-        ("Gemeinden (GS 2023)", [("date", D(2022, 12, 31), None)]),
-        # a year after "Stand" alone may be the Gebietsstand, nothing says so: unclear (Otto, 18.12.2026)
-        ("Kreise, Stand: 2023", [("year", None, 2023)]),
-        ("Stand 2023", [("year", None, 2023)]),
-        # a year in the title or a stand with a day names no Gebietsstand
+        ("Gebietsstand 2023", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand: 2025", [("date", D(2024, 12, 31))]),
+        ("Gemeinden (GS 2023)", [("date", D(2022, 12, 31))]),
+        ("Gemeinden (GS)", [("undated", None)]),
+        # "Stand: 2023" without "Gebietsstand" or "GS" names no Gebietsstand, like a year in the title (Otto, 18.12.2026)
+        ("Kreise, Stand: 2023", []),
+        ("Stand 2023", []),
         ("Kreise 2023", []),
         ("Bevölkerungsstand 2023", []),
         ("Stand: 31.12.2023", []),
         ("Stand 2023,5", []),
         # review of A21b: the full stop that ends a sentence, a date in words and in ISO form are read, not dropped
-        ("Gebietsstand: 01.01.2023.", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand 31.12.2022.", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand 2023.", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand 1. Januar 2023", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand 31. Dezember 2025", [("date", D(2025, 12, 31), None)]),
-        ("Gebietsstand 31. März 2024", [("date", D(2024, 12, 31), None)]),
-        ("Gebietsstand 2022-12-31", [("date", D(2022, 12, 31), None)]),
-        ("Gebietsstand 2026-06-30", [("date", D(2026, 12, 31), None)]),
-        ("Gebietsstand 2023,5", [("undated", None, None)]),
-        ("Gebietsstand unbekannt", [("undated", None, None)]),
+        ("Gebietsstand: 01.01.2023.", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand 31.12.2022.", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand 2023.", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand 1. Januar 2023", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand 31. Dezember 2025", [("date", D(2025, 12, 31))]),
+        ("Gebietsstand 31. März 2024", [("date", D(2024, 12, 31))]),
+        ("Gebietsstand 2022-12-31", [("date", D(2022, 12, 31))]),
+        ("Gebietsstand 2026-06-30", [("date", D(2026, 12, 31))]),
+        ("Gebietsstand 2023,5", [("undated", None)]),
+        ("Gebietsstand unbekannt", [("undated", None)]),
         ("Bevölkerung 2031", []),
-        ("Gebietsstand 31.02.2023", [("undated", None, None)]),
+        ("Gebietsstand 31.02.2023", [("undated", None)]),
     ],
 )
-def test_the_stand_a_text_names(title: str, expected: list[tuple[str, datetime.date | None, int | None]]) -> None:
+def test_the_stand_a_text_names(title: str, expected: list[tuple[str, datetime.date | None]]) -> None:
     assert _stands(title) == expected
 
 
@@ -132,14 +132,16 @@ def test_the_title_names_the_stand_too() -> None:
     assert match_regions(older, [districts("1996-12-31"), districts("2025-12-31")]).stand == "1996-12-31"
 
 
-def test_a_stand_from_title_and_file_that_disagree_or_a_bare_year_is_unclear() -> None:
+def test_a_stand_from_title_and_file_that_disagree_or_without_a_readable_stand_is_unclear() -> None:
     flat = fixture("genesis_sachsen_kreise_flat.csv")
     assert match_regions(read_csv(flat, country="DE", title="Gebietsstand 31.12.2022"), [districts()]).note == "stand_missing"
     destatis = read_csv(fixture("genesis_destatis_kreise.csv"), country="DE", title="Kreise (GS ab 01.01.2022)")
     assert match_regions(destatis, [districts("2023-12-31")]).note == "stand_unclear"  # 2021-12-31 against 2023-12-31
-    assert match_regions(read_csv(flat, country="DE", title="Kreise, Stand: 2023"), [districts()]).note == "stand_unclear"
-    both = match_regions(read_csv(flat, country="DE", title="Kreise 2023"), [districts()])
-    assert both.ok  # the year of the title is the time of the values, not a stand
+    # F26: the word without a readable stand is no map; "Stand: 2023" and a year in the title name no Gebietsstand
+    for title in ("Gebietsstand unbekannt", "Kreise (GS)", "Gebietsstand 31.02.2023"):
+        assert match_regions(read_csv(flat, country="DE", title=title), [districts()]).note == "stand_unclear", title
+    for title in ("Kreise, Stand: 2023", "Kreise 2023", "Kreise (jeweiliger Gebietsstand)"):
+        assert match_regions(read_csv(flat, country="DE", title=title), [districts()]).ok, title
     gs = match_regions(read_csv(flat, country="DE", title="Gemeinden (GS 2023)"), [districts()])
     assert (gs.note, gs.wanted) == ("stand_missing", D(2022, 12, 31))
 

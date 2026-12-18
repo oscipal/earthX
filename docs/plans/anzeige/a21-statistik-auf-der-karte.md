@@ -1648,7 +1648,7 @@ den es nicht gibt (`stand_missing`, nie eine falsche Zuordnung).
 
 **Stand gegen 31.12.2025 (Auftrag):** Gebaut ist nur dieser Stand. Eine Tabelle, die einen anderen Gebietsstand nennt
 (Datum nach F15 abgebildet), endet als `stand_missing` mit dem verlangten Datum in `wanted`, selbst wenn alle Schlüssel
-auch im Satz 2025 stünden. Nennt sie nichts oder „jeweiligen Gebietsstand“, wählt der Kern den Stand mit den meisten
+auch im Satz 2025 stünden. Nennt sie nichts, „jeweiligen Gebietsstand“ oder „Stand: JJJJ“ (Zeitpunkt der Werte), wählt der Kern den Stand mit den meisten
 Treffern (§3.4); mit einem Satz heißt das 2025, sofern 90 % der Schlüssel treffen.
 
 **Abweichungen vom Plan:**
@@ -1656,7 +1656,7 @@ Treffern (§3.4); mit einem Satz heißt das 2025, sofern 90 % der Schlüssel tre
 - Fisher-Jenks ab 3000 verschiedenen Werten gewichtet nach verschiedenen Werten (`exact=False`), damit 11 000 Gemeinden
   in unter einer Sekunde klassiert sind; darunter exakt.
 - Dass `-` als `0` gilt (§5.4), schaltet nur „GENESIS in DE“ ein (Tabellencode, Wort „GENESIS“ oder „Zeichenerklärung“).
-  Ob das für Bayern und IT.NRW stimmt, ist F24.
+  Ob das für Bayern und IT.NRW stimmt, war F24 (= 1: Strich ist 0 nur bei Destatis-Zeichenschlüssel).
 - Der Schlüssel „CH“ nimmt nur BFS-Nummern; Kantonskürzel und die Sätze der Schweiz kommen mit A21e.
 - PR 1 hat rund 1 600 Zeilen Code und rund 1 000 Zeilen Tests und Fixtures, nicht 500 (Richtwert 400). Grund: Heuristiken
   für vier GENESIS-Hosts und die Excel-Fehlerbilder; die Teile hängen aneinander (Raster ↔ Schlüssel ↔ Zeichen) und
@@ -1671,12 +1671,16 @@ XLSX (`openpyxl`, ZIP-Grenzen), PX und JSON-stat kommen in PR 2; XLS, ODS und SD
 **Antworten (Otto, 18.12.2026):** F23 wie unten, F24 = 1, F25 = 1 (PR 2 nach dem Merge von PR 1, in neuer Sitzung von `main`).
 Vor „fertig“ ein `reviewer`-Durchgang (Opus) über den ganzen PR (§16.5).
 
-**F23 — „Gebietsstand JJJJ“ (Otto: F15 gilt; Nachtrag 18.12.2026):** „Gebietsstand 2023“ und „GS 2023“ (Abkürzung desselben)
+**F23 — „Gebietsstand JJJJ“ (Otto: F15 gilt; Nachträge 18.12.2026):** „Gebietsstand 2023“ und „GS 2023“ (Abkürzung desselben)
 heißen 31.12.2022 (31.12. des Vorjahrs), mit dem Stand 31.12.2025 allein also bis A21e meist `stand_missing`, nicht
-`stand_unclear`. `stand_unclear`, keine Karte, gilt nur, wenn ein Jahr als Gebietsstand in Frage kommt, aber nicht als
-solcher bezeichnet ist: gebaut für ein Jahr hinter „Stand“ allein („Stand: 2023“, auch als eigene Kopfzeile oder
-Spalte, ohne Tag). Jahre im Titel („Kreise 2023“) und „Bevölkerungsstand 2023“ sind der Zeitpunkt der Werte und nennen
-keinen Gebietsstand; „Stand: 31.12.2023“ mit Tag auch nicht. Tests für alle Fälle in `test_table_keys.py`.
+`stand_unclear`. „Stand: 2023“ ohne „Gebietsstand“ oder „GS“ nennt keinen Gebietsstand: Es ist der Zeitpunkt der Werte,
+wie das Jahr im Titel („Kreise 2023“) oder „Bevölkerungsstand 2023“ (auch als eigene Kopfzeile oder Spalte). Tests für
+alle Fälle in `test_table_keys.py`.
+
+**F26 = keine Karte (Otto, 18.12.2026):** `stand_unclear` gibt es nur, wenn „Gebietsstand“ oder „GS“ ohne lesbaren Stand
+steht („Gebietsstand unbekannt“, ein Tag, den es nicht gibt) oder die Tabelle zwei verschiedene Stände nennt. „Gebietsstand
+31.12.“ ohne Jahr und „jeweiliger Gebietsstand“ gelten wie bisher als der Stand der Zeitpunkte (§3.4, Stand mit den
+meisten Treffern).
 
 **F24 — Strich als `0` oder als fehlend bei Bayern und IT.NRW:** Bei Destatis steht `-` für „nichts vorhanden“ (also 0).
 1. Der Strich ist 0 nur, wenn die Quelle als Destatis-Zeichenschlüssel bekannt ist; die Kennung kommt je Host aus dem
@@ -1694,7 +1698,7 @@ keinen Gebietsstand; „Stand: 31.12.2023“ mit Tag auch nicht. Tests für alle
 Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 577 -Name a21-tabellen`
 (Draft-PR von A21b PR 1).
 
-Der Block baut das Image `worker` des Branches und liest die `.csv`-Dateien eines Ordners nur lesend. **Lauf 1** nimmt die
+Der Block baut zuerst das Image `worker` des Branches (die Ausgabe des Baus steht nur im Fehlerfall im Protokoll, nicht in `tabellen-fixtures.txt`) und liest die `.csv`-Dateien eines Ordners nur lesend. **Lauf 1** nimmt die
 synthetischen Fixtures des Repos und kein Postgres. **Lauf 2** entfällt, wenn neben dem Checkout kein Ordner
 `earthx-tabellen` liegt; sonst liest er dessen `.csv`-Dateien (deine eigenen Downloads, bis zu einigen Dutzend; der Ordner
 bleibt unverändert, er ist schreibgeschützt eingehängt) und ordnet sie den **gebauten** Sätzen der lokalen Datenbank zu
@@ -1713,9 +1717,16 @@ $start = Get-Date
 $repo = (Get-Location).Path
 $fix = Join-Path $repo 'backend\tests\fixtures\display\table'
 if (-not (Test-Path -LiteralPath $fix)) { throw 'Ordner der Fixtures fehlt' }
+Write-Host 'Image worker bauen (Ausgabe nur bei einem Fehler) ...'
+$build = docker compose build worker 2>&1
+$codeBuild = $LASTEXITCODE
+if ($codeBuild -ne 0) {
+    $build | Select-Object -Last 30 | ForEach-Object { "$_" }
+    throw "docker compose build worker endete mit Exit-Code $codeBuild"
+}
 Write-Host 'Lauf 1: synthetische Tabellen, nur Lesen ...'
 $log1 = Join-Path $out 'tabellen-fixtures.txt'
-docker compose run --rm --no-deps -T --build -v "${fix}:/in:ro" -v "${out}:/run" worker python -m earthx.jobs.table_trial --in /in --out /run --result fixtures.json --no-boundaries 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+docker compose run --rm --no-deps -T -v "${fix}:/in:ro" -v "${out}:/run" worker python -m earthx.jobs.table_trial --in /in --out /run --result fixtures.json --no-boundaries 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"
     [System.IO.File]::AppendAllText($log1, $text + "`n", $utf8)
     $text
@@ -1765,8 +1776,8 @@ Weicht eine Zahl ab, ist das ein Fehler des Bildes oder des Branches, nicht der 
   Ebene (Summenzeile Land, Deutschland) getrennt gezählt.
 - Eine Tabelle mit anderem Gebietsstand, etwa 31.12.2023: `keine Karte stand_missing (verlangt 2023-12-31)`, 0 Treffer.
   Das ist gewollt (A21e bringt die Stände).
-- Eine Tabelle mit „Gebietsstand JJJJ“ (z. B. 2023): `stand_missing (verlangt 2022-12-31)`, F15; nur mit „GS JJJJ“ ohne
-  Tag: `stand_unclear` (F23).
+- Eine Tabelle mit „Gebietsstand JJJJ“ (z. B. 2023): `stand_missing (verlangt 2022-12-31)`, F15, ebenso „GS JJJJ“;
+  „Gebietsstand“ oder „GS“ ohne lesbaren Stand: `stand_unclear` (F26); „Stand: JJJJ“ nennt keinen Gebietsstand (F23).
 - Eine Tabelle ohne Schlüsselspalte, Namen eindeutig: `über Namen`; mehrdeutig: `names_ambiguous`.
 - `not_a_table`, `encoding`, `layout_unknown`, `too_large`: die Datei ist keine CSV-Tabelle, hat eine unbekannte
   Kodierung bzw. ein Layout, das der Leser nicht erkennt. Bei `layout_unknown` bitte die Nummer der Datei nennen,
@@ -1797,16 +1808,10 @@ Befunde, belegt mit synthetischen Eingaben, und ihre Behebung (je mit Test):
 | Tote Reste, ein falsch benannter Test, Log-Zeile mit drei Spalten, README zu den Schlüsseln | bereinigt |
 
 Offen gelassen:
-- **F26 — „Gebietsstand“ ohne lesbaren Stand (`undated`, z. B. „Gebietsstand unbekannt“):** Heute wählt der Kern den Stand mit
-  den meisten Treffern (§3.4); mit einem gebauten Stand ist das 2025, auch wenn die Tabelle einen anderen meint. Auf
-  Gemeinde-Ebene reicht die Überschneidung der Schlüssel zweier Stände oft für 90 %, ein Fehltreffer ist also möglich.
-  (1) `undated` ist `stand_unclear`, keine Karte: sicher, kostet Tabellen, bis A21e die Stände bringt **(Empfehlung, Reviewer)**;
-  (2) bleibt wie gebaut: „nennt keinen Stand“ gilt wie „nichts genannt“ (Plan §2.6).
+- **F26** ist entschieden (siehe oben): `undated` ist `stand_unclear`.
 - **„GS“ als Abkürzung** steht auch für Grundschule: „Schüler an Grundschulen (GS) 2023“ wird als Gebietsstand 31.12.2022
-  gelesen (also meist `stand_missing`) und nennt keinen Zeitpunkt. Es entsteht keine falsche Karte, aber ein Verlust;
-  Mitnahme in die Probe von A21c.
-- **„Stand: JJJJ“ als Zeitpunkt der Werte:** Eine Tabelle, die so den Zeitpunkt ihrer Werte nennt („Bevölkerung, Stand:
-  2023“), wird nach Ottos Regel `stand_unclear`. Ob das zu viele Tabellen kostet, zeigt die Probe von A21c.
+  gelesen (also meist `stand_missing`), „(GS)“ ohne Jahr als `stand_unclear`, und beide nennen keinen Zeitpunkt. Es
+  entsteht keine falsche Karte, aber ein Verlust; Mitnahme in die Probe von A21c.
 - Formeln in Messgrößen-Namen (`=cmd|…`) bleiben stehen (bewusst, §5.4). Ein Export oder die Hülle in A21c muss sie
   escapen: vorgemerkt.
 
@@ -1821,9 +1826,10 @@ gleich); der Lauf hat den Zeilenende-Fix und das Image des Branches erprobt.
 
 **Lauf 2** (eigene Tabellen gegen die gebauten Grenzen) entfiel: Es gab keinen Ordner `earthx-tabellen`. Damit ist die
 Zuordnung gegen die echten Sätze (16 Länder, 400 Kreise, 10 949 Gemeinden) und gegen echte GENESIS-Dateien noch nicht
-erprobt, nur gegen synthetische Sätze. Sie ist die offene Probe von A21b PR 1; sie lässt sich nachholen, wenn ein paar
-echte `.csv`-Tabellen in `..\earthx-tabellen` liegen (je eine Tabelle von Destatis, Bayern, Sachsen und IT.NRW genügt,
-auf Kreis- und auf Gemeinde-Ebene). Die Ausgabe nennt keine Dateinamen.
+erprobt, nur gegen synthetische Sätze. **Lauf 2 ist keine Bedingung für den Merge** (Otto, 18.12.2026): Echte Tabellen prüft die Probe von A21c (`a21-probe`,
+§11). Der Block bleibt für den, der ein paar echte `.csv`-Tabellen in `..\earthx-tabellen` legt (je eine von Destatis,
+Bayern, Sachsen und IT.NRW, auf Kreis- und auf Gemeinde-Ebene); die Ausgabe nennt keine Dateinamen.
 
-**Nachtrag zum Block:** Das Protokoll `tabellen-fixtures.txt` enthält vor den sieben Zeilen rund 830 Zeilen Ausgabe des
-Image-Baus (`--build`); lesbar bleibt es, aber der Block filtert sie nicht. Das ist kein Fehler des Lesers.
+**Nachtrag zum Block:** Das Protokoll `tabellen-fixtures.txt` enthielt vor den sieben Zeilen rund 830 Zeilen Ausgabe des
+Image-Baus (`--build`). Seitdem baut der Block das Image vorher mit `docker compose build worker`, zeigt dessen Ausgabe nur
+bei einem Fehler und startet den Lauf ohne `--build`. Dieser geänderte Block ist nicht gelaufen.

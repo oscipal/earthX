@@ -7,8 +7,9 @@ Regierungsbezirk and Gemeindeverband, which rest, A21f), a Swiss one a BFS numbe
 **Stand:** a table belongs to the boundaries of its Gebietsstand and is never converted to another (F3). ``Gebietsstand
 01.01.2023`` and ``GS ab 01.01.23`` are the VG250 of 31.12.2022, a stand in the middle of a year the 31.12. of that year
 (F15, Otto 17.12.2026). A table that *names* a stand the platform does not hold is ``stand_missing``, even if another
-stand would hit 90 %: ``Gebietsstand 2023`` and ``GS 2023`` are the 31.12.2022 (F23); a year after ``Stand`` alone
-(``Stand: 2023``) may be a Gebietsstand but is not called so, and is ``stand_unclear`` (Otto, 18.12.2026).
+stand would hit 90 %: ``Gebietsstand 2023`` and ``GS 2023`` are the 31.12.2022 (F23); the word without a readable stand
+(``Gebietsstand unbekannt``) is ``stand_unclear`` (F26); ``Stand: 2023`` and ``Kreise 2023`` name none, they are the time of
+the values (Otto, 18.12.2026).
 Without a stated stand the one with the most hits wins; on a tie the youngest stand that is not after the youngest
 period of the data (§3.4).
 
@@ -68,21 +69,17 @@ _STAND_DATE = re.compile(r"(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?!\d|[.,]\d
 _STAND_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _STAND_NAMED = re.compile(r"(\d{1,2})\.?\s?([a-z]{3,9})\.?\s?(\d{4})(?!\d|[.,]\d)")
 _STAND_YEAR = re.compile(r"(19\d{2}|20\d{2})(?!\d|[.,]\d)")
-# A year after "Stand" alone (a head or column "Stand: 2023"): it may be the Gebietsstand, but nothing says so.
-_STAND_BARE = re.compile(r"(?<![a-z])stand\W{0,3}(19\d{2}|20\d{2})(?!\d|[.,]\d)")
 _STAND_DAY = re.compile(r"\d{1,2}\.\d{1,2}\.(?!\s?\d)")
 
 
 @dataclass(frozen=True, slots=True)
 class StatedStand:
     """What a text says of its Gebietsstand. ``kind``: ``date`` (``date`` is the reference date of the VG250 it means,
-    F15; ``Gebietsstand JJJJ`` and ``GS JJJJ`` are the 31.12. of the year before), ``year`` (a year after ``Stand`` alone, ``Stand: 2023``,
-    that may be the Gebietsstand but is not called so: ``year`` set), ``annual`` (a day without a year, or ``jeweiliger Gebietsstand``: the
-    stand changes with the period) or ``undated`` (the word without a stand)."""
+    F15; ``Gebietsstand JJJJ`` and ``GS JJJJ`` are the 31.12. of the year before), ``annual`` (a day without a year, or
+    ``jeweiliger Gebietsstand``: the stand changes with the period) or ``undated`` (the word without a readable stand: ``stand_unclear``, F26)."""
 
     kind: str
     date: datetime.date | None = None
-    year: int | None = None
 
 
 def _day_of(rest: str) -> tuple[int, int, int] | None:
@@ -126,7 +123,6 @@ def stated_stands(text: str) -> tuple[StatedStand, ...]:
             found.append(StatedStand("annual"))
         else:
             found.append(StatedStand("undated"))
-    found.extend(StatedStand("year", year=int(bare.group(1))) for bare in _STAND_BARE.finditer(low))
     return tuple(found)
 
 
@@ -286,7 +282,7 @@ def match_regions(table: Table, sets: Sequence[BoundaryKeys]) -> Match:
     if not own:
         return Match("no_boundaries")
     targets = {stated.date for stated in table.stated if stated.kind == "date"}
-    if len(targets) > 1 or any(stated.kind == "year" for stated in table.stated):
+    if len(targets) > 1 or any(stated.kind == "undated" for stated in table.stated):
         return Match("stand_unclear")
     wanted = next(iter(targets), None)
     if wanted is not None:
