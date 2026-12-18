@@ -1,0 +1,380 @@
+<#
+.SYNOPSIS
+The stack probe of M6-35 on Otto's computer: proxy, Keycloak, api and the built frontend together under
+https://earthx.localhost (docs/plans/m6/m6-35-lokale-gesamtprobe.md; docs/lokale-pruefung.md, "Gesamtprobe").
+
+.DESCRIPTION
+Called from the local-check blocks of a plan, with the $out of the block:
+
+    & .\scripts\stack-probe.ps1 -Action start -Out $out
+
+ca         makes the certificate of the probe in ..\earthx-ausgaben\probe-ca\ (deploy/probe/tls.py: the key of the root
+           is never written) and trusts the root in Cert:\CurrentUser\Root; again when it ends within 30 days, then the
+           old root goes from the store (Auflage a)
+ca-remove  takes every root of the probe from Cert:\CurrentUser\Root and deletes ..\earthx-ausgaben\probe-ca\
+start      first checks that nothing listens on port 443 (Auflage b), then builds the images of the branch, copies
+           deploy/ to $out\probe, writes throwaway secrets and starts the project earthx-stack-probe
+end        reads counts and logs, then removes the project, its volumes, networks and images and the copy
+
+The exception of F7 (Otto, 18.12.2026): this script starts and removes the project earthx-stack-probe, builds and
+removes its images earthx-stack-probe-*:local and writes ..\earthx-ausgaben\probe-ca\; nothing else outside $out.
+Nothing of the local stack, no source: the services of the probe have no way out. Windows PowerShell 5.1.
+#>
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('ca', 'ca-remove', 'start', 'end')]
+    [string]$Action,
+    [Parameter(Mandatory = $true)]
+    [string]$Out,
+    # A task's addition to the base, deploy/probe/compose.<name>.yaml (plan 2.8); the end finds them by the project.
+    [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
+    [string[]]$Overlay = @()
+)
+
+$ErrorActionPreference = 'Stop'
+
+$Project = 'earthx-stack-probe'
+$HostName = 'earthx.localhost'
+$ImagePrefix = 'earthx-stack-probe-'
+$RootSubject = 'CN=EarthX stack probe root*'
+$Origin = "https://$HostName"
+$Mailpit = 'http://127.0.0.1:18026'
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$Utf8 = New-Object System.Text.UTF8Encoding $false
+$script:Fails = 0
+$script:Lines = @()
+$script:Code = 0
+
+function Port-Users {
+    # Who listens on 443 on the loopback or on every address; another address does not keep 127.0.0.1:443 from us.
+    $found = @(Get-NetTCPConnection -LocalPort 443 -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { @('127.0.0.1', '0.0.0.0', '::') -contains $_.LocalAddress })
+    foreach ($item in $found) {
+        $process = Get-Process -Id $item.OwningProcess -ErrorAction SilentlyContinue
+        if ($process) { "$($process.ProcessName) (PID $($process.Id), $($item.LocalAddress))" } else { "PID $($item.OwningProcess) ($($item.LocalAddress))" }
+    }
+}
+
+if ($Action -eq 'start') {
+    # Auflage b: before anything else, nothing built and nothing started if the port is taken.
+    $users = @(Port-Users | Sort-Object -Unique)
+    if ($users.Count) {
+        throw "Port 443 ist belegt von: $($users -join ', '). Nichts gebaut, nichts gestartet. Laeuft die Probe noch, erst der Block end."
+    }
+    Write-Host 'ok      Port 127.0.0.1:443 ist frei'
+}
+
+$OutFull = [System.IO.Path]::GetFullPath($Out)
+$OutRoot = Split-Path -Parent $OutFull
+if ((Split-Path -Leaf $OutRoot) -ne 'earthx-ausgaben') { throw "-Out muss in ..\earthx-ausgaben\ liegen (der Ordner des Blocks): $OutFull" }
+if ($OutFull.StartsWith($Repo + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw "-Out liegt im Repo: $OutFull" }
+New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
+$CaDir = Join-Path $OutRoot 'probe-ca'
+$DockerLog = Join-Path $OutFull 'docker.txt'
+
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $head = "> $($Cmd[0..([Math]::Min(3, $Cmd.Count - 1))] -join ' ') ..."
+    [System.IO.File]::AppendAllText($DockerLog, ((@($head) + $script:Lines) -join "`r`n") + "`r`n", $Utf8)
+}
+function Must([string[]]$Cmd, [string]$What) {
+    Run $Cmd
+    if ($script:Code -ne 0) { throw "$What ist gescheitert (Exit $($script:Code), siehe docker.txt)." }
+}
+function Line([bool]$Good, [string]$Text) {
+    if ($Good) { Write-Host "ok      $Text" } else { Write-Host "FEHLER  $Text"; $script:Fails++ }
+}
+function Write-File([string]$Path, [string]$Text) { [System.IO.File]::WriteAllText($Path, $Text, $Utf8) }
+function Hex {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    -join ($bytes | ForEach-Object { $_.ToString('x2') })
+}
+function Cert([string]$Path) { New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $Path }
+function Probe-Roots { @(Get-ChildItem -Path Cert:\CurrentUser\Root | Where-Object { $_.Subject -like $RootSubject }) }
+function Remove-Root([string]$Thumbprint) {
+    # Windows asks itself before it takes a root from the store; certutil ends with an error if Otto says no.
+    Run @('certutil', '-user', '-delstore', 'Root', $Thumbprint)
+    Line (-not (Test-Path -LiteralPath "Cert:\CurrentUser\Root\$Thumbprint")) "Wurzel $Thumbprint aus Cert:\CurrentUser\Root entfernt"
+}
+function Label-Count([string[]]$Kind) {
+    Run (@('docker') + $Kind + @('--filter', "label=com.docker.compose.project=$Project"))
+    if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
+    @($script:Lines | Where-Object { $_ }).Count
+}
+function Probe-Images {
+    Run @('docker', 'images', '--format', '{{.Repository}}:{{.Tag}}')
+    if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
+    @($script:Lines | Where-Object { $_ -like "$ImagePrefix*" })
+}
+# Not `Curl`: in Windows PowerShell 5.1 the alias curl (Invoke-WebRequest) goes before a function of that name.
+function Fetch([string[]]$Arguments) {
+    Run (@('curl.exe', '--silent', '--show-error', '--ssl-no-revoke', '--max-time', '30', '--resolve', "${HostName}:443:127.0.0.1") + $Arguments)
+}
+
+function Set-Prod-Images {
+    # The images of auth and proxy as compose.prod.yaml pins them (one place for the digests, watched by Dependabot).
+    $service = $null
+    $images = @{}
+    foreach ($row in [System.IO.File]::ReadAllLines((Join-Path $Repo 'compose.prod.yaml'))) {
+        if ($row -match '^  ([a-z0-9-]+):\s*$') { $service = $Matches[1] }
+        elseif ($row -match '^    image: (\S+@sha256:[0-9a-f]{64})\s*$' -and @('auth', 'proxy') -contains $service) { $images[$service] = $Matches[1] }
+    }
+    if ($images.Count -ne 2) { throw 'compose.prod.yaml nennt die Images von auth und proxy nicht mit Digest.' }
+    $env:EARTHX_PROBE_IMAGE_AUTH = $images['auth']
+    $env:EARTHX_PROBE_IMAGE_PROXY = $images['proxy']
+}
+
+# --- ca, ca-remove ---------------------------------------------------------------------------------------------------
+
+function Make-Ca {
+    $leafFile = Join-Path $CaDir "$HostName.crt"
+    $rootFile = Join-Path $CaDir 'root.crt'
+    $old = $null
+    if ((Test-Path -LiteralPath $leafFile) -and (Test-Path -LiteralPath $rootFile)) {
+        $old = Cert $rootFile
+        $ends = (Cert $leafFile).NotAfter
+        $trusted = Test-Path -LiteralPath "Cert:\CurrentUser\Root\$($old.Thumbprint)"
+        if ($ends -gt (Get-Date).AddDays(30) -and $trusted) {
+            Write-Host "ok      Zertifikat gilt bis $($ends.ToString('yyyy-MM-dd')), Wurzel $($old.Thumbprint) vertraut; nichts zu tun"
+            return
+        }
+        if ($ends -gt (Get-Date).AddDays(30)) {
+            Write-Host "Wurzel $($old.Thumbprint) ist nicht im Speicher; neu wie beim ersten Mal."
+        } else {
+            Write-Host "Zertifikat endet $($ends.ToString('yyyy-MM-dd')); neue Wurzel."
+        }
+    }
+    $new = Join-Path $OutFull 'tls'
+    if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $new | Out-Null
+    $image = "${ImagePrefix}app:local"
+    Must @('docker', 'build', '--target', 'app', '-t', $image, (Join-Path $Repo 'backend')) 'Bau des Images app'
+    $said = @()
+    try {
+        Must @('docker', 'run', '--rm', '--network', 'none', '-v', "${new}:/out", '-v', "$(Join-Path $Repo 'deploy\probe\tls.py'):/probe/tls.py:ro", $image, 'python', '/probe/tls.py', '--out', '/out', '--name', $HostName) 'tls.py'
+        $said = @($script:Lines | Where-Object { $_ -match '^tls: ' })
+    } finally {
+        Run @('docker', 'image', 'rm', $image)
+    }
+    $said | ForEach-Object { Write-Host $_ }
+    $root = Cert (Join-Path $new 'root.crt')
+    $named = @($said | Where-Object { $_ -eq "tls: root $($root.Thumbprint)" }).Count
+    if ($named -ne 1) { throw 'tls.py nennt einen anderen Fingerabdruck als root.crt.' }
+    # Windows shows the thumbprint and asks; certutil ends with an error if Otto says no.
+    Run @('certutil', '-user', '-addstore', 'Root', (Join-Path $new 'root.crt'))
+    if (-not (Test-Path -LiteralPath "Cert:\CurrentUser\Root\$($root.Thumbprint)")) {
+        Remove-Item -LiteralPath $new -Recurse -Force
+        throw 'Die neue Wurzel ist nicht im Speicher (abgelehnt?); nichts geaendert.'
+    }
+    Write-Host "ok      Wurzel $($root.Thumbprint) in Cert:\CurrentUser\Root"
+    foreach ($stale in Probe-Roots) {
+        if ($stale.Thumbprint -ne $root.Thumbprint) { Remove-Root $stale.Thumbprint }
+    }
+    if (Test-Path -LiteralPath $CaDir) { Remove-Item -LiteralPath $CaDir -Recurse -Force }
+    Move-Item -LiteralPath $new -Destination $CaDir
+    $me = "$env:USERDOMAIN\$env:USERNAME"
+    Run @('icacls', $CaDir, '/inheritance:r', '/grant:r', "${me}:(OI)(CI)F")
+    Line ($script:Code -eq 0) "$CaDir nur fuer $me lesbar"
+    Write-Host "ok      Zertifikat fuer $HostName gilt bis $((Cert (Join-Path $CaDir "$HostName.crt")).NotAfter.ToString('yyyy-MM-dd'))"
+}
+
+function Remove-Ca {
+    foreach ($root in Probe-Roots) { Remove-Root $root.Thumbprint }
+    Line ((Probe-Roots).Count -eq 0) 'keine Wurzel der Probe mehr in Cert:\CurrentUser\Root'
+    if (Test-Path -LiteralPath $CaDir) { Remove-Item -LiteralPath $CaDir -Recurse -Force }
+    Line (-not (Test-Path -LiteralPath $CaDir)) "$CaDir geloescht"
+}
+
+# --- start -----------------------------------------------------------------------------------------------------------
+
+function Start-Probe {
+    foreach ($kind in @(@('ps', '-aq'), @('volume', 'ls', '-q'), @('network', 'ls', '-q'))) {
+        if ((Label-Count $kind) -gt 0) { throw "Vom Projekt $Project ist noch etwas da ($($kind[0])); erst der Block end." }
+    }
+    $leafFile = Join-Path $CaDir "$HostName.crt"
+    $rootFile = Join-Path $CaDir 'root.crt'
+    if (-not ((Test-Path -LiteralPath $leafFile) -and (Test-Path -LiteralPath $rootFile))) { throw 'Kein Zertifikat der Probe; erst der Block ca.' }
+    $ends = (Cert $leafFile).NotAfter
+    if ($ends -lt (Get-Date).AddDays(1)) { throw "Das Zertifikat endet $($ends.ToString('yyyy-MM-dd')); erst der Block ca." }
+    $thumb = (Cert $rootFile).Thumbprint
+    if (-not (Test-Path -LiteralPath "Cert:\CurrentUser\Root\$thumb")) { throw 'Die Wurzel der Probe ist nicht in Cert:\CurrentUser\Root; erst der Block ca.' }
+    Write-Host "ok      Zertifikat bis $($ends.ToString('yyyy-MM-dd')), Wurzel $thumb vertraut"
+    if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) { throw 'curl.exe fehlt (Teil von Windows 10 ab 1803).' }
+
+    $probe = Join-Path $OutFull 'probe'
+    if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Recurse -Force }
+    $deploy = Join-Path $probe 'deploy'
+    foreach ($dir in @('proxy', 'identity')) { New-Item -ItemType Directory -Force -Path (Join-Path $deploy $dir) | Out-Null }
+    New-Item -ItemType Directory -Force -Path (Join-Path $probe 'catalog') | Out-Null
+    Copy-Item -Recurse -Path (Join-Path $Repo 'deploy\probe') -Destination (Join-Path $deploy 'probe')
+    Copy-Item -Recurse -Path (Join-Path $Repo 'deploy\auth') -Destination (Join-Path $deploy 'auth')
+    Copy-Item -Path (Join-Path $Repo 'deploy\identity\db.sh') -Destination (Join-Path $deploy 'identity')
+    Copy-Item -Path (Join-Path $Repo 'deploy\proxy\Caddyfile') -Destination (Join-Path $deploy 'proxy')
+    Copy-Item -Recurse -Path (Join-Path $Repo 'deploy\proxy\about') -Destination (Join-Path $deploy 'proxy\about')
+    Copy-Item -Path (Join-Path $Repo 'backend\catalog\hosts.yaml') -Destination (Join-Path $probe 'catalog')
+    $tls = Join-Path $deploy 'probe\tls'
+    New-Item -ItemType Directory -Force -Path $tls | Out-Null
+    Copy-Item -Path (Join-Path $CaDir "$HostName.crt"), (Join-Path $CaDir "$HostName.key") -Destination $tls
+    $file = Join-Path $deploy 'probe\compose.yaml'
+    $files = @($file)
+    foreach ($name in $Overlay) {
+        $extra = Join-Path $deploy "probe\compose.$name.yaml"
+        if (-not (Test-Path -LiteralPath $extra)) { throw "Kein deploy\probe\compose.$name.yaml in diesem Stand." }
+        $files += $extra
+    }
+    Set-Prod-Images
+
+    $started = Get-Date
+    Must @('docker', 'build', '-t', "${ImagePrefix}postgres:local", (Join-Path $Repo 'compose\postgres')) 'Bau von postgres'
+    Must @('docker', 'build', '--target', 'search', '-t', "${ImagePrefix}search:local", (Join-Path $Repo 'backend')) 'Bau von search'
+    Must @('docker', 'build', '--output', "type=local,dest=$(Join-Path $probe 'web')", (Join-Path $Repo 'frontend')) 'Bau des Frontends'
+    Line (Test-Path -LiteralPath (Join-Path $probe 'web\srv\index.html')) "Bau der Images und des Frontends: $([int]((Get-Date) - $started).TotalSeconds) s"
+
+    $secrets = Join-Path $deploy 'probe\probe-secrets'
+    New-Item -ItemType Directory -Force -Path $secrets | Out-Null
+    $postgres = Hex
+    $identity = Hex
+    foreach ($name in @('auth_db_password', 'auth_admin_password', 'client_secret', 'service_secret', 's3_access_key', 's3_secret_key')) {
+        Write-File (Join-Path $secrets $name) (Hex)
+    }
+    Write-File (Join-Path $secrets 'postgres_password') $postgres
+    Write-File (Join-Path $secrets 'identity_db_password') $identity
+    Write-File (Join-Path $secrets 'pgpass') "postgres:5432:earthx:earthx:$postgres`n"
+    Write-File (Join-Path $secrets 'identity_pgpass') "postgres:5432:earthx:earthx_identity:$identity`n"
+    Write-File (Join-Path $secrets 'auth_smtp_password') ''
+    Must @('docker', 'run', '--rm', '--network', 'none', $env:EARTHX_PROBE_IMAGE_PROXY, 'caddy', 'hash-password', '--plaintext', 'probe') 'caddy hash-password'
+    $hash = @($script:Lines | Where-Object { $_ -match '^\$2[aby]\$' })[0]
+    if (-not $hash) { throw 'caddy hash-password gab keinen Hash.' }
+    Write-File (Join-Path $secrets 'proxy_basic_auth') "probe $hash`n"
+
+    $dc = @('docker', 'compose', '-p', $Project) + @($files | ForEach-Object { '-f'; $_ })
+    $started = Get-Date
+    Must ($dc + @('up', '-d', '--wait', '--wait-timeout', '180', 'postgres')) 'Start von postgres (danach der Block end)'
+    Must ($dc + @('exec', '-T', 'postgres', 'bash', '/earthx/auth-db.sh')) 'deploy/auth/db.sh'
+    Must ($dc + @('exec', '-T', 'postgres', 'bash', '/earthx/identity-db.sh')) 'deploy/identity/db.sh'
+    # The migrations of pgstac and our own, only in the database of this project (F5 = 1).
+    foreach ($step in @('secrets-init', 'pgstac-migrate', 'catalog-load')) {
+        Must ($dc + @('run', '--rm', '--no-deps', $step)) "Schritt $step (danach der Block end)"
+    }
+    Line $true "Datenbank der Probe bereit: $([int]((Get-Date) - $started).TotalSeconds) s"
+    Must ($dc + @('up', '-d', '--wait', '--wait-timeout', '600', 'auth', 'api', 'proxy', 'mailpit')) 'Start von auth, api, proxy, mailpit (danach der Block end)'
+    Line $true "Start bis gesund: $([int]((Get-Date) - $started).TotalSeconds) s"
+
+    Run ($dc + @('exec', '-T', 'auth', 'bash', '/probe/setup.sh'))
+    $script:Lines | Where-Object { $_ -match '^(ok|FEHLER|setup:)' } | ForEach-Object { Write-Host $_ }
+    if ($script:Code -ne 0) { $script:Fails++ }
+    Run ($dc + @('exec', '-T', 'auth', 'bash', '/probe/clients.sh'))
+    $script:Lines | Where-Object { $_ -match '^(ok|FEHLER|clients:)' } | ForEach-Object { Write-Host $_ }
+    if ($script:Code -ne 0) { $script:Fails++ }
+
+    # Through Windows' own trust (curl.exe uses Schannel): no --cacert, so a check passes only with the root in the store.
+    Fetch @('-o', 'NUL', '-w', '%{http_code}', "$Origin/health")
+    Line (($script:Code -eq 0) -and ($script:Lines -contains '200')) "TLS ueber den Speicher von Windows, /health: $($script:Lines -join ' ')"
+    Fetch @('-o', 'NUL', '-w', '%{http_code}', '-u', 'probe:probe', "$Origin/account")
+    Line ($script:Lines -contains '401') "Stufe accounts, /account abgemeldet: $($script:Lines -join ' ') (erwartet 401)"
+    Fetch @("$Origin/auth/realms/earthx/.well-known/openid-configuration")
+    $issuer = $null
+    try { $issuer = (($script:Lines -join "`n") | ConvertFrom-Json).issuer } catch { $issuer = $null }
+    Line ($issuer -eq "$Origin/auth/realms/earthx") "Issuer von Keycloak: $issuer"
+    Fetch @('-D', '-', '-o', 'NUL', '-u', 'probe:probe', "$Origin/")
+    Line (@($script:Lines | Where-Object { $_ -match "^content-security-policy: default-src 'self'; script-src 'self';" }).Count -eq 1) 'CSP der App auf /'
+    Line (@($script:Lines | Where-Object { $_ -match '^HTTP/\S+ 200' }).Count -eq 1) 'Oberflaeche des Branches unter /'
+
+    $urls = @(
+        "App:         $Origin/",
+        "Mailpit:     $Mailpit",
+        'Basic Auth:  probe / probe',
+        'Adressen:    konto@probe.invalid (D2), konto-neu@probe.invalid (D6)'
+    )
+    Write-File (Join-Path $OutFull 'urls.txt') (($urls -join "`r`n") + "`r`n")
+    $urls | ForEach-Object { Write-Host $_ }
+    if ($script:Fails -gt 0) { throw "$($script:Fails) Schritt(e) mit FEHLER; das Projekt laeuft weiter, Ende mit dem Block end." }
+}
+
+# --- end -------------------------------------------------------------------------------------------------------------
+
+function End-Probe {
+    Run @('docker', 'ps', '-a', '--filter', "label=com.docker.compose.project=$Project", '--format', '{{.Label "com.docker.compose.project.config_files"}}')
+    # Compose labels every container with its files, the base first, separated by commas.
+    $files = @(@($script:Lines | Where-Object { $_ } | Select-Object -Unique)[0] -split ',' | Where-Object { $_ })
+    $file = $null
+    if ($files.Count -and @($files | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) { $file = $files[0] }
+    $probe = $null
+    if ($file) { $probe = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $file)) }
+    $dc = @('docker', 'compose', '-p', $Project) + @($files | ForEach-Object { '-f'; $_ })
+    try {
+        if (-not $file) { throw 'Kein laufendes Projekt mit Dateien gefunden; es wird nur aufgeraeumt.' }
+        Set-Prod-Images
+        try {
+            $list = Invoke-RestMethod -Uri "$Mailpit/api/v1/messages?limit=200" -TimeoutSec 20
+            Write-Host "mails: $($list.messages_count)"
+        } catch {
+            Line $false 'Mailpit antwortet nicht'
+        }
+        Run ($dc + @('exec', '-T', 'postgres', 'psql', '-X', '-At', '-U', 'earthx', '-d', 'earthx', '-c', 'SELECT count(*) FROM identity.account'))
+        Write-Host "konten in identity: $($script:Lines -join ' ') (nach D9: 0)"
+
+        Run ($dc + @('logs', '--no-color', 'api', 'auth', 'proxy'))
+        $logs = $script:Lines
+        Run ($dc + @('exec', '-T', 'proxy', 'cat', '/var/log/caddy/access.log'))
+        $access = $script:Lines
+        Write-File (Join-Path $OutFull 'logs.txt') ((@($logs) + @($access)) -join "`r`n")
+        $patterns = [ordered]@{
+            'Mail-Adresse' = '@probe\.invalid'
+            'code=' = 'code='
+            'session_state' = 'session_state'
+            'Cookie von Keycloak' = 'KEYCLOAK_(SESSION|IDENTITY)|AUTH_SESSION_ID|KC_RESTART'
+            'Wert der Basic Auth' = 'cHJvYmU6cHJvYmU'
+            'Query im Pfad' = '"uri":"[^"]*\?[^"]'
+        }
+        foreach ($source in @(@{ Name = 'logs api+auth+proxy'; Lines = $logs }, @{ Name = 'access.log'; Lines = $access })) {
+            foreach ($key in $patterns.Keys) {
+                $hits = @($source.Lines | Where-Object { $_ -match $patterns[$key] }).Count
+                Line ($hits -eq 0) "$($source.Name): $key $hits Treffer"
+            }
+        }
+    } catch {
+        if ($file) { Line $false $_.Exception.Message } else { Write-Host $_.Exception.Message }
+    } finally {
+        if ($file) {
+            Run ($dc + @('--profile', 'setup', 'down', '-v', '--remove-orphans'))
+            Line ($script:Code -eq 0) "down -v $Project"
+        }
+        # Whatever is still there (a start that stopped half way, or the copy is gone): by the label of the project.
+        Run @('docker', 'ps', '-aq', '--filter', "label=com.docker.compose.project=$Project")
+        foreach ($id in @($script:Lines | Where-Object { $_ })) { Run @('docker', 'rm', '-f', '-v', $id) }
+        Run @('docker', 'volume', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Project")
+        foreach ($id in @($script:Lines | Where-Object { $_ })) { Run @('docker', 'volume', 'rm', $id) }
+        Run @('docker', 'network', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Project")
+        foreach ($id in @($script:Lines | Where-Object { $_ })) { Run @('docker', 'network', 'rm', $id) }
+        foreach ($image in Probe-Images) { Run @('docker', 'image', 'rm', $image) }
+
+        $containers = Label-Count @('ps', '-aq')
+        $volumes = Label-Count @('volume', 'ls', '-q')
+        $networks = Label-Count @('network', 'ls', '-q')
+        $images = @(Probe-Images).Count
+        $left = $containers + $volumes + $networks + $images
+        Line ($left -eq 0) "nichts uebrig: Container $containers, Volumes $volumes, Netze $networks, Images $images"
+        if ($left -eq 0 -and $probe -and (Split-Path -Leaf $probe) -eq 'probe' -and (Test-Path -LiteralPath $probe)) {
+            Remove-Item -LiteralPath $probe -Recurse -Force
+        }
+        if ($probe) { Line (-not (Test-Path -LiteralPath $probe)) 'Kopie mit Wegwerf-Secrets geloescht' }
+        Write-Host 'Build-Cache bleibt (docker builder prune); Zertifikat und Wurzel bleiben (Block ca-remove).'
+    }
+    if ($script:Fails -gt 0) { throw "$($script:Fails) Pruefung(en) mit FEHLER." }
+}
+
+switch ($Action) {
+    'ca' { Make-Ca }
+    'ca-remove' { Remove-Ca }
+    'start' { Start-Probe }
+    'end' { End-Probe }
+}
+if ($script:Fails -gt 0) { throw "$($script:Fails) Schritt(e) mit FEHLER." }
+Write-Host "stack-probe ${Action}: fertig."
