@@ -1,8 +1,8 @@
 # M6-32 — robots.txt: Gruppen früherer Crawler-Tokens beachten
 
-**Stand:** 18.12.2026, **Fassung 1, Plan; wartet auf Antworten zu F1–F6 (§6).** **Aufgabe:** M6-32, Folgeaufgabe aus
+**Stand:** 18.12.2026, **Fassung 2, gebaut** im Draft-PR [#579](https://github.com/oscipal/earthX/pull/579). Antworten Otto in §6a (F1–F6 = 1), Bau und Abweichungen in §6b, Prüfungen in §8. **Aufgabe:** M6-32, Folgeaufgabe aus
 `docs/plans/m6/m6-11-ausgehende-ip.md` Q1, §7f und §9; fällig vor dem ersten Harvest vom Server (`docs/betrieb.md` §10.2
-N1, `docs/go-live.md` V3). **Stufe B.** Kein Produktivcode vor den Antworten.
+N1, `docs/go-live.md` V3). **Stufe B.**
 
 **Grundlage:** `backend/earthx/gateway/policy.py` (`product_token`, `Policy.robots_waived`, `user_agent_from_env`),
 `backend/earthx/gateway/robots.py` (`RobotsRules.parse`), `backend/earthx/gateway/client.py` (`_check_robots`,
@@ -172,7 +172,7 @@ sperrt, ändert daran nichts.
 | `deploy/check-secrets.sh` | in `OPTIONAL_SETTINGS` (leer: `ok … empty, off`); sonst Form je Token wie §2.1, Höchstzahl, Doppelte, nicht gleich `EARTHX_CRAWLER_AGENT`; Meldungen ohne Wert |
 | `backend/tests/test_release_workflow.py` | **keine Änderung:** prüft Images, Secret-Dateien und die Schritte des Workflows, keine Einstellungen von `compose.env` |
 | `.github/workflows/ci.yml` (Platzhalter) | **keine Änderung:** der Schritt „Production overlay resolves“ braucht nur Platzhalter für `${…:?}`; die neue Variable hat `:-` und ist optional. Der Abgleich in `test_compose_prod.py` bleibt grün |
-| `deploy/proxy/compose.check.yaml`, `check.sh`, `Caddyfile` (Kommentarzeile 8) | Variable für die Prüfung der Seite; `check.sh` rendert mit zwei früheren Tokens und, für die Maskierung, mit einem Wert voller `<`, `>`, `"`, `'` und `&` (Caddy prüft keine Form) |
+| `deploy/proxy/compose.check.yaml`, `check.sh`, `Caddyfile` (Kommentarzeile 8) | Variable für die Prüfung der Seite; `check.sh` rendert mit zwei früheren Tokens und, für die Maskierung, mit einem Wert voller `<`, `>`, `"` und `&` (Caddy prüft keine Form) |
 | Secrets | keine |
 
 ### 2.7 Handbuch
@@ -264,6 +264,70 @@ volle Suite prüft die CI. Der Prüflauf für Otto (Caddy-Seite) kommt als `loca
 1. Einer **(Empfehlung)**
 2. Zwei: erst `gateway` mit Tests, dann Konfiguration, Seite und Doku
 
-## 7. Log-Zeile (Entwurf, nach den Antworten)
+## 6a. Antworten Otto (18.12.2026)
 
-`| <Datum> | **M6-32 robots.txt beachtet frühere Crawler-Tokens (Plan …):** <Antworten F1–F6 in einem Satz> | fest (Otto, <Datum>) | docs/plans/m6/m6-32-robots-fruehere-tokens.md; docs/plans/m6/m6-11-ausgehende-ip.md §9 |`
+F1 = 1, F2 = 1, F3 = 1, F4 = 1, F5 = 1, F6 = 1: alle Empfehlungen. Bau in einem PR, hier in #579 mit dem Plan.
+
+## 6b. Bau und Abweichungen
+
+- **`gateway`:** `Policy.former_tokens` (Vorgabe aus `EARTHX_CRAWLER_AGENT_FORMER`, Leser `former_tokens_from_env`,
+  Prüfung `check_crawler_token`). Das Token der lokalen Vorgabe kommt in `__post_init__` dazu, das aktuelle Token fällt
+  dort weg. `RobotsRules` hält je Token mit Gruppe einen Regelsatz (`rulesets`), dazu `refusal(path)` mit der Art der
+  ablehnenden Gruppe; `group` ist jetzt eine abgeleitete Eigenschaft. `robots.robots_fingerprint(content, tokens)` und
+  `client._fetch_robots` übergeben die Liste; `_check_robots` meldet `group:<art>` der ablehnenden Gruppe.
+- **Abweichung 1:** Eine zweite Schreibweise desselben Tokens lehnt die Variable ab; eine `Policy`, der ein Aufrufer die
+  Liste direkt gibt, lässt sie still weg. So bricht kein Test oder Aufrufer an einer Doppelung, der Server aber schon
+  beim Start. Die Höchstzahl 8 gilt in beiden.
+- **Abweichung 2:** Kein neuer Test in `display_run`: Der Schritt vergleicht nur Fingerabdrücke als Text, und der
+  bestehende Test in `tests/integration/test_display_run_maps.py` deckt „anderer Fingerabdruck → neu prüfen“ ab. Neu
+  ist nur, dass sich der Fingerabdruck mit der Liste ändert; das prüft `test_robots.py`
+  (`test_the_fingerprint_changes_with_the_list_not_with_its_spelling`).
+- **Abweichung 3:** In `check-secrets.sh` und in der Vorlage der Seite heißen die Schleifenvariablen `agent`, nicht
+  `token`: Der Scanner in `test_deploy_setup.py` liest `token=` und `token :=` als Secret.
+- **Seite:** Caddy setzt die früheren Tokens je auf eine eigene Zeile; `check.sh` prüft sie zeilenweise. Ein leeres
+  Element der Liste fügt nichts ein.
+- **Umfang** (`git diff --numstat` ohne Plan): Code rund 200 Zeilen (`gateway` 150, Konfiguration und Seite 70), Tests
+  rund 260, Doku rund 10; zusammen etwa 490, über dem Richtwert, vor allem durch die Tests der Fehlerfälle.
+
+## 7. Log-Zeilen
+
+Zwei Zeilen in `docs/ENTSCHEIDUNGSLOG.md` vom 18.12.2026: die Antworten und der Bau.
+
+## 8. Prüfungen in der Sitzung (Fassung 2, gebaut)
+
+Nacheinander, nie zwei Läufe gleichzeitig:
+
+| Lauf | Ergebnis |
+|---|---|
+| `pytest backend/tests/compose backend/tests/earthx/discovery backend/tests/earthx/gateway backend/tests/earthx/readers backend/tests/integration/test_display_run_maps.py backend/tests/test_deploy_check_secrets.py backend/tests/test_deploy_setup.py backend/tests/test_module_boundaries.py` | 4243 passed, 2 skipped |
+| `ruff check backend` | ohne Befund |
+| `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`) | 19 kept, 0 broken |
+| `shellcheck` 0.9.0: `check-secrets.sh` | ohne Befund; `check.sh` nur die drei Hinweise SC2016, die schon auf `main` stehen |
+| `docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check` (Caddy 2.11.9, gepinnt) | 111 × `ok`, `alles ok`; neu: `Seite: fruehere Tokens genannt und maskiert` |
+| `docker compose -f docker-compose.yml -f compose.prod.yaml config` mit den Platzhaltern der CI und `EARTHX_CRAWLER_AGENT_FORMER=Alt` | löst auf; die Variable steht in 14 Diensten |
+
+Die volle Suite prüft die CI.
+
+**Prüflauf für Otto** (die Seite mit Caddy gegen Stand-ins, ohne Domain, Server und Stack; wie `m6-11-proxy`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 579 -Name m6-32-proxy
+```
+
+<!-- local-check:m6-32-proxy -->
+```powershell
+# M6-32: Caddyfile und Infoseite des Branches mit Caddy gegen Stand-ins, mit zwei frueheren Tokens.
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = & docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+$lines | Set-Content -Path (Join-Path $out 'proxy-check.txt') -Encoding UTF8
+$lines | Where-Object { $_ -match '^(ok|FEHLER) ' -or $_ -match '^alles ok|Abweichung' } | ForEach-Object { Write-Host $_ }
+if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in proxy-check.txt" }
+```
+<!-- /local-check -->
+
+Erwartet: 111 Zeilen `ok`, darunter elf `Seite: …` (neu: `Seite: fruehere Tokens genannt und maskiert`) und sieben
+`/about/crawler …`, zuletzt `alles ok`. Die Ausgabe in `..\earthx-ausgaben\579-m6-32-proxy\proxy-check.txt` enthält
+keine Adressen.

@@ -280,8 +280,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 
 | Punkt | Wofür |
 |---|---|
-| `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich das Token je ändert; seit §7f gilt das für `EARTHX_CRAWLER_AGENT`, nicht für den Anzeigenamen | Q1; `gateway` |
-| Die `robots.txt`-Prüfung beachtet beim Wechsel des Tokens auch Gruppen für das bisherige Token. **Folgeaufgabe, nicht gebaut;** betrifft den Code der A-Reihe (`gateway`, `client.py`) | §7f |
+| `robots.txt`-Regeln auch für frühere Namen beachten (Liste früherer Tokens), bevor sich das Token je ändert; seit §7f gilt das für `EARTHX_CRAWLER_AGENT`, nicht für den Anzeigenamen. **Gebaut mit M6-32** (`EARTHX_CRAWLER_AGENT_FORMER`, `plans/m6/m6-32-robots-fruehere-tokens.md`) | Q1; `gateway` |
+| Die `robots.txt`-Prüfung beachtet beim Wechsel des Tokens auch Gruppen für das bisherige Token. **Gebaut mit M6-32** | §7f |
 | Ein Schalter, der einen Host sofort von allen Abrufen ausnimmt (heute nur über `hosts.yaml` mit bis zu 300 s Abstand) | Beschwerde eines Betreibers, `docs/betrieb.md` §11 |
 | Warnung in `policy_from_registry` nur für Hosts der Allowlist (heute Fehlalarm für GeoSphere bei 2 Instanzen) | §7d |
 | Takt je Adresse für Hosts, die sich eine Adresse teilen: gebaut für Harvest, Link-Prüfung und Kartenbild (QS-1b). **Gebaut mit M6-26 PR 2:** Anzeige-Aufträge des `worker` halten den Takt der Adresse über den Aufseher; die Politik des `tiler` gruppiert (heute ohne Wirkung, alle Hosts voller Einträge haben eine Zeile) | `plans/querschnitt/takt-je-adresse.md` §3.7, §12 (F19) |
