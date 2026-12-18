@@ -1,0 +1,134 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: govdata
+source_key: 8e15f72c-941d-4806-8437-d122ac2d67a9
+listed_id: govdata.8e15f72c-941d-4806-8437-d122ac2d67a9
+listed_state: published
+first_proposed: 2026-12-17
+proposed_id: b-plan-855-nassacker
+takeover:
+  via: also_listed_as
+  key: also:govdata:f6ba84f9-2c33-4f28-bda7-875138b54943
+  also_listed_as:
+  - govdata:f6ba84f9-2c33-4f28-bda7-875138b54943
+harvested:
+  title: B-Plan 855 NASSACKER
+  description: Der Bebauungsplan enthält die rechtsverbindlichen Festsetzungen für
+    die städtebauliche Ordnung.
+  publisher: Stadt Lahr - Stadtplanungsamt
+  keywords:
+  - bauleitplan
+  - bauleitplanung
+  - bauplatz
+  - bauvorschrift
+  - bebauungsplan
+  - bodennutzung
+  - bplan
+  - inspireidentifiziert
+  - planungsrecht
+  - xplangml
+  - xplanung
+  doi: null
+  licence_statements:
+  - http://dcat-ap.de/def/licenses/dl-by-de/2.0
+  bbox:
+  - 7.9008
+  - 48.339
+  - 7.9025
+  - 48.3403
+  extent_basis: source
+  temporal:
+  - null
+  - null
+  source_url: https://www.govdata.de/suche/daten/b-plan-855-nassacker
+  landing_url: https://www.govdata.de/suche/daten/b-plan-855-nassacker
+  distributions:
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_BG_x238.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 3. Begründung
+  - href: https://lahr.terragis.de/inspire/bplan/ows/855?SERVICE=WMS&REQUEST=GetCapabilities
+    format: http://publications.europa.eu/resource/authority/file-type/WMS_SRVC
+    media_type: null
+    title: B-Plan 855 NASSACKER (WMS)
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_SA_x489.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 4. Satzung
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_RE_x127.pdf
+    format: PDF
+    media_type: application/pdf
+    title: Nutzungsplan
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj855_08317065_4873_402_00_SF_x826.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 1.Schriftliche Festsetzungen
+  - href: https://lahr.terragis.de/inspire/bplan/georef/08317065_4873_402_00_RE.tif
+    format: TIFF
+    media_type: image/tiff
+    title: Geltungsbereich - GeoTIFF
+  - href: https://lahr.terragis.de/inspire/bplan/xml/xplan/08317065_4873_402_00.gml
+    format: application/gml+xml
+    media_type: application/gml+xml
+    title: NASSACKER - XPlanung
+  - href: https://lahr.terragis.de/inspire/bplan/xml/inspire/inspire_08317065_4873_402_00.gml
+    format: application/gml+xml
+    media_type: application/gml+xml
+    title: NASSACKER - INSPIRE
+licence:
+  license_ref:
+  - dl-de-by-2.0
+  license_rule: govdata/Stadt Lahr - Stadtplanungsamt/dl-de-by-2.0
+  license:
+    spdx_id: DL-DE-BY-2.0
+    name: Datenlizenz Deutschland – Namensnennung – Version 2.0
+    url: https://www.govdata.de/dl-de/by-2-0
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland –
+      Namensnennung – Version 2.0 (modified)
+    attribution_unmodified: Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland
+      – Namensnennung – Version 2.0
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-17
+verify:
+  checked_on: 2026-12-17
+  files:
+  - href: https://lahr.terragis.de/inspire/bplan/georef/08317065_4873_402_00_RE.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 1258426
+    accept_ranges: bytes
+    partial: true
+    cors: none
+    final_host: lahr.terragis.de
+    format:
+      format: geotiff
+      tiff:
+        width: 1735
+        height: 1920
+        bands: 4
+        data_type: uint8
+        tiled: false
+        tile_size: null
+        overviews: 0
+        epsg: 25832
+        nodata: null
+        geo_keys_read: true
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

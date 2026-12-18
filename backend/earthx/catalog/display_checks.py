@@ -1,7 +1,7 @@
 """The display check in Postgres: results, guard, recheck, stack, approval, change, and what may be served (migration
 ``043``; adr/0039 §8.4, §8.6; A2 plan §6).
 
-- :func:`record_checks` keeps the latest result per entry and art of block (migration ``057``: an entry has a block and
+- :func:`record_checks` keeps the latest result per entry and art of block (migration ``058``: an entry has a block and
   a result for each of ``map``, ``vector`` and ``raster``); :func:`guard_checks` guards every result of a host or a
   profile that failed for a large share in this run (rule 2): such a result approves nothing and hides nothing.
 - :func:`apply_rechecks` hides a visible block that failed its recheck (``check_failed``) and brings one back that
@@ -59,7 +59,6 @@ __all__ = [
     "servable_block",
     "servable_blocks",
     "servable_hosts",
-    "keys_are_wide",
     "servable_sql",
     "stack_rows",
     "used_stems",
@@ -90,8 +89,8 @@ _RECORD = """
                 (dataset_id, art, profile, host, version, outcome, reason, margin, checked_at, license_ref, publisher)
             SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, e.license_ref, e.publisher
             FROM public.earthx_listed_entry e WHERE e.dataset_id = %s
-            ON CONFLICT {conflict} DO UPDATE SET
-                {art}attempts = CASE
+            ON CONFLICT (dataset_id, art) DO UPDATE SET
+                attempts = CASE
                     WHEN c.version IS DISTINCT FROM EXCLUDED.version THEN 1
                     WHEN EXCLUDED.outcome IN ('failed', 'noted') AND c.outcome IN ('failed', 'noted')
                         THEN least(c.attempts + 1, 32767)
@@ -114,15 +113,11 @@ def record_checks(conn: psycopg.Connection, results: Iterable[CheckResult], chec
     """Keep the latest result per entry and art. ``attempts`` counts notes and failures of the same version (abort rule 17); a
     version that changes starts again, and so does a pass. The stack stays while the version does, and with it the
     licence and publisher the entry had when it went into the stack (:func:`assign_batch`); before that, those of
-    now. While the key is the entry alone (before migration A23b, :func:`keys_are_wide`) the check of an entry is one
-    row, whatever its art: the new result takes the place of the old one and its art, as before A23."""
-    wide = keys_are_wide(conn)
+    now. An entry has one result for each art (``art_of_profile``): a result of another art leaves the others alone."""
     rows = [(r.dataset_id, art_of_profile(r.profile), r.profile, r.host, r.version, r.outcome, r.reason, r.margin,
              checked_at, r.dataset_id) for r in results]
-    statement = _RECORD.format(conflict="(dataset_id, art)" if wide else "(dataset_id)",
-                               art="" if wide else "art = EXCLUDED.art,\n                ")
     with conn.cursor() as cur:
-        cur.executemany(statement, rows)
+        cur.executemany(_RECORD, rows)
     return len(rows)
 
 
@@ -758,18 +753,3 @@ def _hosts(blocks: Iterable[BlockAddress], blocked_hosts: Collection[str]) -> fr
         legend = _host(block.legend) if block.legend and block.legend != "style" else None
         hosts.update(h for h in (_host(block.endpoint), legend) if h)
     return frozenset(hosts - set(blocked_hosts))
-
-
-_NARROW_KEY = """
-    SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-    WHERE i.indrelid = ANY(ARRAY['public.earthx_listed_display'::regclass, 'public.earthx_display_check'::regclass])
-      AND i.indisunique AND i.indnkeyatts = 1 AND a.attname = 'dataset_id'
-"""
-
-
-def keys_are_wide(conn: psycopg.Connection) -> bool:
-    """Whether an entry may hold a block and a check per art: ``False`` while the keys of ``earthx_listed_display`` and
-    ``earthx_display_check`` are still ``dataset_id`` alone (migration ``057`` adds the art, ``A23b`` takes the old keys
-    away, A23 F4). The code that plans or writes a second block asks first."""
-    row = conn.execute(_NARROW_KEY).fetchone()
-    return row is not None and row[0] == 0

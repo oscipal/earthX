@@ -1,0 +1,134 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: govdata
+source_key: 7ce633be-0bbc-4285-9b6d-2b32e1e0eb77
+listed_id: govdata.7ce633be-0bbc-4285-9b6d-2b32e1e0eb77
+listed_state: published
+first_proposed: 2026-12-17
+proposed_id: b-plan-665-eichholz
+takeover:
+  via: also_listed_as
+  key: also:govdata:a06572a5-8c50-4c83-887a-0a0d19c4a94d
+  also_listed_as:
+  - govdata:a06572a5-8c50-4c83-887a-0a0d19c4a94d
+harvested:
+  title: B-Plan 665 EICHHOLZ
+  description: Der Bebauungsplan enthält die rechtsverbindlichen Festsetzungen für
+    die städtebauliche Ordnung.
+  publisher: Stadt Lahr - Stadtplanungsamt
+  keywords:
+  - bauleitplan
+  - bauleitplanung
+  - bauplatz
+  - bauvorschrift
+  - bebauungsplan
+  - bodennutzung
+  - bplan
+  - inspireidentifiziert
+  - planungsrecht
+  - xplangml
+  - xplanung
+  doi: null
+  licence_statements:
+  - http://dcat-ap.de/def/licenses/dl-by-de/2.0
+  bbox:
+  - 7.8178
+  - 48.3304
+  - 7.8246
+  - 48.3322
+  extent_basis: source
+  temporal:
+  - null
+  - null
+  source_url: https://www.govdata.de/suche/daten/b-plan-665-eichholz
+  landing_url: https://www.govdata.de/suche/daten/b-plan-665-eichholz
+  distributions:
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_BG.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 3. Begründung
+  - href: https://lahr.terragis.de/inspire/bplan/xml/xplan/08317065_4874_502_00.gml
+    format: application/gml+xml
+    media_type: application/gml+xml
+    title: EICHHOLZ - XPlanung
+  - href: https://lahr.terragis.de/inspire/bplan/xml/inspire/inspire_08317065_4874_502_00.gml
+    format: application/gml+xml
+    media_type: application/gml+xml
+    title: EICHHOLZ - INSPIRE
+  - href: https://lahr.terragis.de/inspire/bplan/ows/665?SERVICE=WMS&REQUEST=GetCapabilities
+    format: http://publications.europa.eu/resource/authority/file-type/WMS_SRVC
+    media_type: null
+    title: B-Plan 665 EICHHOLZ (WMS)
+  - href: https://lahr.terragis.de/inspire/bplan/georef/08317065_4874_502_00_RE.tif
+    format: TIFF
+    media_type: image/tiff
+    title: Geltungsbereich - GeoTIFF
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_UP.pdf
+    format: PDF
+    media_type: application/pdf
+    title: Übersichtsplan
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_SA.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 4. Satzung
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj665_08317065_4874_502_00_RE.pdf
+    format: PDF
+    media_type: application/pdf
+    title: Nutzungsplan
+licence:
+  license_ref:
+  - dl-de-by-2.0
+  license_rule: govdata/Stadt Lahr - Stadtplanungsamt/dl-de-by-2.0
+  license:
+    spdx_id: DL-DE-BY-2.0
+    name: Datenlizenz Deutschland – Namensnennung – Version 2.0
+    url: https://www.govdata.de/dl-de/by-2-0
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland –
+      Namensnennung – Version 2.0 (modified)
+    attribution_unmodified: Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland
+      – Namensnennung – Version 2.0
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-17
+verify:
+  checked_on: 2026-12-17
+  files:
+  - href: https://lahr.terragis.de/inspire/bplan/georef/08317065_4874_502_00_RE.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 9572554
+    accept_ranges: bytes
+    partial: true
+    cors: none
+    final_host: lahr.terragis.de
+    format:
+      format: geotiff
+      tiff:
+        width: 7589
+        height: 4292
+        bands: 4
+        data_type: uint8
+        tiled: false
+        tile_size: null
+        overviews: 1
+        epsg: 25832
+        nodata: null
+        geo_keys_read: true
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
