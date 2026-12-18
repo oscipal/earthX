@@ -284,6 +284,13 @@ F1 = 1, F2 = 1, F3 = 1, F4 = 1, F5 = 1, F6 = 1: alle Empfehlungen. Bau in einem 
   (`test_the_fingerprint_changes_with_the_list_not_with_its_spelling`).
 - **Abweichung 3:** In `check-secrets.sh` und in der Vorlage der Seite heißen die Schleifenvariablen `agent`, nicht
   `token`: Der Scanner in `test_deploy_setup.py` liest `token=` und `token :=` als Secret.
+- **Aus dem Review (Subagent `reviewer`):** (a) Bei 8 Tokens in der Variablen hielt die fertige `Policy` mit dem Token
+  der lokalen Vorgabe 9, und `dataclasses.replace` (Weiterleitung einer `robots.txt`, Rasterkopie, Proben) brach an der
+  Höchstzahl ab. Jetzt zählt die Höchstzahl ohne dieses Token; Test mit `replace`. (b) `gateway` entfernt um ein Komma
+  nur Leerzeichen wie `check-secrets.sh`, ein Tab ist in beiden ungültig. (c) `check-secrets.sh` lehnt das Token der
+  lokalen Läufe in der Liste ab (es zählt von selbst und stünde sonst doppelt auf der Seite); ein Test hält den Text im
+  Skript gleich `product_token(DEFAULT_USER_AGENT)`. Bleibt: Ist das aktuelle Token selbst das der lokalen Vorgabe
+  (nur lokal, die Seite läuft nur auf dem Server), nennte die Seite es auch als früheres.
 - **Seite:** Caddy setzt die früheren Tokens je auf eine eigene Zeile; `check.sh` prüft sie zeilenweise. Ein leeres
   Element der Liste fügt nichts ein.
 - **Umfang** (`git diff --numstat` ohne Plan): Code rund 200 Zeilen (`gateway` 150, Konfiguration und Seite 70), Tests
@@ -299,7 +306,7 @@ Nacheinander, nie zwei Läufe gleichzeitig:
 
 | Lauf | Ergebnis |
 |---|---|
-| `pytest backend/tests/compose backend/tests/earthx/discovery backend/tests/earthx/gateway backend/tests/earthx/readers backend/tests/integration/test_display_run_maps.py backend/tests/test_deploy_check_secrets.py backend/tests/test_deploy_setup.py backend/tests/test_module_boundaries.py` | 4243 passed, 2 skipped |
+| `pytest backend/tests/compose backend/tests/earthx/discovery backend/tests/earthx/gateway backend/tests/earthx/readers backend/tests/integration/test_display_run_maps.py backend/tests/test_deploy_check_secrets.py backend/tests/test_deploy_setup.py backend/tests/test_module_boundaries.py` | 4248 passed, 2 skipped (nach dem Review) |
 | `ruff check backend` | ohne Befund |
 | `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`) | 19 kept, 0 broken |
 | `shellcheck` 0.9.0: `check-secrets.sh` | ohne Befund; `check.sh` nur die drei Hinweise SC2016, die schon auf `main` stehen |
