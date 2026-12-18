@@ -938,6 +938,7 @@ def test_a_postgres_with_another_default_route_is_caught(networks: dict[str, Any
 
 def test_postgres_starts_through_the_start_script_and_archives_after_the_switch() -> None:
     assert POSTGRES["entrypoint"] == ["bash", "/earthx/pgbackrest-start.sh"]
+    assert POSTGRES["init"] is True, "an orphan of archive-async must not be reaped by the postmaster"
     volumes = _plain(POSTGRES["volumes"])
     assert "./deploy/pgbackrest/start.sh:/earthx/pgbackrest-start.sh:ro" in volumes
     assert "./deploy/pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro" in volumes

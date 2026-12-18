@@ -535,7 +535,7 @@ def test_the_image_archives_with_start_sh_and_restores_to_a_point_in_time(contai
     """repo1 only, with the switch off for start.sh and archive_mode on by hand: the path of every WAL file, the
     backup and the restore are those of the server, without Scaleway."""
     run = subprocess.run(
-        ["docker", "run", "-d", "--name", container, "--network", "none",
+        ["docker", "run", "-d", "--name", container, "--init", "--network", "none",
          "-e", "POSTGRES_USER=t", "-e", "POSTGRES_PASSWORD=t", "-e", "POSTGRES_DB=t",
          "-e", "POSTGRES_INITDB_ARGS=--data-checksums",
          "-v", f"{START}:/earthx/pgbackrest-start.sh:ro", "-v", f"{CONF}:/etc/pgbackrest/pgbackrest.conf:ro",
@@ -566,3 +566,20 @@ def test_the_image_archives_with_start_sh_and_restores_to_a_point_in_time(contai
     assert "compression zstd" in result.stdout
     assert "recovery f" in result.stdout
     assert "markers before\n" in result.stdout, result.stdout
+
+    # A target that fails: archive-async leaves an orphan that ends with an error. Under Docker's init (compose
+    # `init: true`) nothing happens to Postgres; reaped by the postmaster as PID 1, it restarted every process.
+    subprocess.run(["docker", "exec", container, "chmod", "000", "/var/lib/pgbackrest/archive"], check=True)
+    subprocess.run(["docker", "exec", "-u", "postgres", container, "psql", "-X", "-q", "-U", "t", "-d", "t", "-c",
+                    "INSERT INTO marker VALUES ('later'); SELECT pg_switch_wal()"], capture_output=True, check=True)
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        logs = subprocess.run(["docker", "logs", container], capture_output=True, text=True, check=False)
+        if (logs.stdout + logs.stderr).count("archive command failed") >= 3:
+            break
+        time.sleep(1)
+    else:
+        pytest.fail("the archive did not fail")
+    time.sleep(2)
+    logs = subprocess.run(["docker", "logs", container], capture_output=True, text=True, check=False)
+    assert "terminating any other active server processes" not in logs.stdout + logs.stderr

@@ -161,6 +161,10 @@ services:
     # archive_timeout 60 s bounds the loss to about two minutes (W5 = 1); wal_compression=zstd shrinks the full pages
     # the data checksums put into the WAL.
     entrypoint: ["bash", "/earthx/pgbackrest-start.sh"]
+    # Docker's init as PID 1, not the postmaster: archive-async forks a process of pgBackRest that outlives its parent.
+    # Orphaned, it would be reaped by the postmaster, which takes any exit code but 0 and 1 of a child for a crash and
+    # restarts every process; a target that fails would restart Postgres each time (plan §16.3, measured).
+    init: true
     command:
       - postgres
       - -c
