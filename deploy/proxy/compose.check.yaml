@@ -19,6 +19,8 @@ services:
       # token may not have; contact and server name full of what HTML must escape.
       EARTHX_PUBLIC_NAME: Probe.Name
       EARTHX_CRAWLER_AGENT: ProbeToken
+      # Two tokens used before (M6-32), one full of what HTML must escape, and an empty element that adds nothing.
+      EARTHX_CRAWLER_AGENT_FORMER: OldProbe, ,x<b>&"y
       EARTHX_CONTACT: a"b<c>&d@probe.invalid
       EARTHX_SERVER_NAME: srv'<i>&.probe.invalid
     extra_hosts:

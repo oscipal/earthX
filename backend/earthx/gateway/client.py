@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import asyncio
 import errno
-import hashlib
 import json
 import logging
 import random
@@ -82,7 +81,7 @@ from earthx.gateway.guard import (
 )
 from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
-from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe
+from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe, robots_fingerprint
 from earthx.gateway.slots import ReadSlots
 
 LOGGER = logging.getLogger("earthx.gateway")
@@ -421,8 +420,9 @@ class Gateway:
         return AddressGroup(address_key(self._check(None, url, self._policy, 0).address))
 
     def robots_fingerprint(self, host: str) -> str | None:
-        """SHA-256 (hex) of the robots.txt of ``host`` this object read; ``None`` before, or where it gave no rules (a
-        4xx allows all, an unreadable one lets the host rest). The display step remembers a refusing one (A3b F17)."""
+        """SHA-256 (hex) of the robots.txt of ``host`` this object read, with our tokens (``robots.robots_fingerprint``);
+        ``None`` before, or where it gave no rules (a 4xx allows all, an unreadable one lets the host rest). The display
+        step remembers a refusing one (A3b F17)."""
         return self._robots_fingerprints.get(host.strip().lower().rstrip("."))
 
     async def read_robots(self, host: str) -> str | None:
@@ -743,16 +743,16 @@ class Gateway:
             return
         rules = await self._robots_for(checked.host)
         target = url.raw_path.decode("ascii", errors="replace")
-        if rules.allows(target):
+        refused = rules.refusal(target)
+        if refused is None:
             return
         # A documented metadata API the source's file names (Otto, 18.11.2026): the Disallow is waived for its path
         # only; robots.txt was read all the same, so its Crawl-delay still spaces the requests.
         if self._policy.robots_waived(checked.host, url.path):
             self.robots_waived.add(checked.host)
             return
-        decided = rules.deciding(target)
-        raise RobotsDisallowed(host=checked.host,
-                               rule=(f"group:{rules.group}", *(describe(decided) if decided is not None else ())))
+        whose, decided = refused
+        raise RobotsDisallowed(host=checked.host, rule=(f"group:{whose}", *describe(decided)))
 
     async def _robots_for(self, host: str) -> RobotsRules:
         lock = self._robots_locks.setdefault(host, asyncio.Lock())
@@ -790,8 +790,9 @@ class Gateway:
             _KIND.reset(token)
         if not 200 <= response.status_code < 300:
             return HostResting(f"robots.txt answered {response.status_code}", host=host)
-        rules = RobotsRules.parse(response.content, product_token(self._policy.user_agent))
-        self._robots_fingerprints[host] = hashlib.sha256(response.content).hexdigest()
+        product = product_token(self._policy.user_agent)
+        rules = RobotsRules.parse(response.content, product, self._policy.former_tokens)
+        self._robots_fingerprints[host] = robots_fingerprint(response.content, (product, *self._policy.former_tokens))
         if rules.crawl_delay is not None and rules.crawl_delay > MAX_CRAWL_DELAY_S:
             return HostResting("robots.txt asks for a longer crawl delay than we wait", host=host)
         return rules

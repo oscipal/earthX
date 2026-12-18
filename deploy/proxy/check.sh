@@ -250,6 +250,13 @@ if [ "$hosts" -gt 0 ] && [ "$rows" = "$hosts" ]; then ok "Seite: eine Zeile je H
 if grep -qF '<h1>About the Probe.Name crawler</h1>' "$B"; then ok 'Seite: Name eingesetzt'; else bad 'Seite: Name fehlt'; fi
 if grep -q 'ProbeToken/&lt;release&gt; (+https://localhost/about/crawler)' "$B"; then ok 'Seite: User-Agent mit dem Token'; else bad 'Seite: User-Agent'; fi
 if grep -q '^<pre><code>User-agent: ProbeToken</code></pre>' "$B"; then ok 'Seite: Zeile fuer robots.txt mit dem Token'; else bad 'Seite: Zeile fuer robots.txt'; fi
+# M6-32: the token of the local default, then each token of EARTHX_CRAWLER_AGENT_FORMER on a line of its own.
+if grep -qx '<code><span data-from="robots.default_token">EarthX</span></code>,' "$B" && grep -qx '<code>OldProbe</code>,' "$B" \
+  && grep -qF '<code>x&lt;b&gt;&amp;&#34;y</code>. When groups' "$B" && ! grep -qF '<code></code>' "$B"; then
+  ok 'Seite: fruehere Tokens genannt und maskiert'
+else
+  bad 'Seite: fruehere Tokens'
+fi
 if grep -qF -e 'Probe.Name/' -e 'User-agent: Probe.Name' "$B"; then bad 'Seite: der Name steht als Token'; else ok 'Seite: der Name steht nirgends als Token'; fi
 if grep -qF 'mailto:a&#34;b&lt;c&gt;&amp;d@probe.invalid' "$B" && grep -qF 'srv&#39;&lt;i&gt;&amp;.probe.invalid' "$B"; then
   ok 'Seite: Werte aus der Umgebung maskiert'
