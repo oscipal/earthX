@@ -1623,3 +1623,152 @@ Datei 67,4 MB, Dauer 119 s, Spitze 349 MB (bei allen drei Ebenen gleich, siehe u
 
 Die Schweiz ruht bis A21e (F17), die älteren Stände 2019, 2023, 2024, 2008 und 1998 ebenso (F14, F20). F21 = 1:
 `terms.yaml` bleibt. F22: Der Vermerk trägt „(Daten verändert)“. Keine Frage zu A21a offen.
+
+## 16. A21b: Tabellen lesen (Stand 18.12.2026)
+
+### 16.1 Umsetzung PR 1
+
+Alles im Worker-Kern als reine Funktionen (kein Postgres, kein Objektspeicher, kein Abruf; `test_table_import_is_pure.py`
+hält das). Die Hülle im Worker (Datei holen, Block schreiben) kommt mit A21c.
+
+| Teil | Ort |
+|---|---|
+| Zelle mit Zustand statt `NaN`: `value`, `zero`, `confidential`, `not_applicable`, `unreliable`, `missing`, `text` und Vermerke `p r s e`; Dezimalzeichen je Spalte aus den Zellen bewiesen (nicht geraten); Formeln (`=…`) bleiben Text; Einheit aus Klammer, „in …“ oder GENESIS `CODE__Label__Einheit`; Zeitpunkt aus Jahr, Datum, Monat (§5.4) | `earthx/processing/table_cells.py` |
+| Raster zur Tabelle: Vorspann, mehrzeilige Köpfe (Zellen nach rechts nur bei gleichem Pfad darüber), Fuß (`___`, `Stand:`, `©`, `Zeichenerklärung`, alleinstehende Fußnoten), Summenzeilen, Schlüsselspalte (≥ 10 verschiedene Schlüssel, ≥ 90 % gültig; verlorene führende Null nur mit Kopfhinweis oder als linkeste Spalte), breit, breit über die Zeit, lang, GENESIS-Tabellenausgabe und Flat-File (`_Code`/`_Label`), Schlüssel und Name in einer Zelle, Namenspfad ohne Schlüssel; Grenzen (50 MB, 1 Mio. Zeilen, 500 Spalten, 5 Mio. Zellen, 30 Messgrößen, 50 Zeitpunkte) | `earthx/processing/table_layout.py` |
+| CSV: UTF-8 mit/ohne BOM, sonst cp1252; UTF-16 und NUL als `encoding`; HTML, XML, JSON, ZIP, PDF, gzip als `not_a_table`; Trenner `;` `,` Tab `\|` nach eigener Zählung | `earthx/processing/table_csv.py` |
+| Schlüssel und Gebietsstand: `key_cell` (DE: ARS 2/3/5/8/9/12 Stellen, AGS; CH: BFS-Nummer), Reparatur der führenden Null (4→5, 7→8, 11→12 Stellen; einstellig nie), Namen normalisiert, `stated_stands` (F15), `match_regions` gegen die gebauten Sätze: die Notizen `no_region_key`, `key_duplicate`, `no_boundaries`, `stand_unclear`, **`stand_missing`**, `too_few_areas`, `keys_unmatched`, `names_ambiguous` | `earthx/processing/table_keys.py` |
+| Klassen: Quantile, Fisher-Jenks (exakt bis 3000 verschiedene Werte, darüber gewichtet gruppiert, `exact=False`), gleiche Abstände, divergierend um 0; `rounded_bounds` nur für die Anzeige | `earthx/processing/table_classes.py` |
+| Probe-Hülle ohne Schreiben (§16.4) | `earthx/jobs/table_trial.py` |
+| Synthetische Tabellen (Schlüssel `99…`, ein Land, das es nicht gibt): Destatis-Tabellenausgabe, Bayern (cp1252, Schlüssel und Name in einer Zelle), Sachsen (Flat-File), IT.NRW, BFS-Art, von Excel (führende Null verloren), lang | `tests/fixtures/display/table/`, `tests/earthx/processing/tables.py` |
+
+Tests: Zellen, CSV, Raster, Schlüssel und Stand, Klassen, Reinheit, Hülle der Probe; Fehlerfälle: HTML statt CSV,
+Formel-Injektion als Text, abgeschnittener Kopf, Zeichen in jeder Spalte, falsche Kodierung, Summenzeile, doppelter
+Schlüssel, leere Spalte, Bombe von Zeilen, verlorene Null ohne Treffer (wird nicht repariert), Tabelle mit Gebietsstand,
+den es nicht gibt (`stand_missing`, nie eine falsche Zuordnung).
+
+**Stand gegen 31.12.2025 (Auftrag):** Gebaut ist nur dieser Stand. Eine Tabelle, die einen anderen Gebietsstand nennt
+(Datum nach F15 abgebildet), endet als `stand_missing` mit dem verlangten Datum in `wanted`, selbst wenn alle Schlüssel
+auch im Satz 2025 stünden. Nennt sie nichts oder „jeweiligen Gebietsstand“, wählt der Kern den Stand mit den meisten
+Treffern (§3.4); mit einem Satz heißt das 2025, sofern 90 % der Schlüssel treffen.
+
+**Abweichungen vom Plan:**
+- Trenner nach eigener Zählung statt `csv.Sniffer` (der Sniffer rät bei Köpfen mit Texten falsch).
+- Fisher-Jenks ab 3000 verschiedenen Werten gewichtet nach verschiedenen Werten (`exact=False`), damit 11 000 Gemeinden
+  in unter einer Sekunde klassiert sind; darunter exakt.
+- Dass `-` als `0` gilt (§5.4), schaltet nur „GENESIS in DE“ ein (Tabellencode, Wort „GENESIS“ oder „Zeichenerklärung“).
+  Ob das für Bayern und IT.NRW stimmt, ist F24.
+- Der Schlüssel „CH“ nimmt nur BFS-Nummern; Kantonskürzel und die Sätze der Schweiz kommen mit A21e.
+- PR 1 hat rund 1 600 Zeilen Code und rund 1 000 Zeilen Tests und Fixtures, nicht 500 (Richtwert 400). Grund: Heuristiken
+  für vier GENESIS-Hosts und die Excel-Fehlerbilder; die Teile hängen aneinander (Raster ↔ Schlüssel ↔ Zeichen) und
+  lassen sich ohne Tests nicht schneiden. Migration: keine.
+
+### 16.2 Nicht gelesen in PR 1
+
+XLSX (`openpyxl`, ZIP-Grenzen), PX und JSON-stat kommen in PR 2; XLS, ODS und SDMX ruhen (§5.1). Die Probe liest nur `.csv`.
+
+### 16.3 Fragen an Otto
+
+**F23 — Gebietsstand nur als Jahr („Gebietsstand 2023“, ohne Tag):**
+1. Die Tabelle wird `stand_unclear`, keine Karte; so ist es gebaut **(Empfehlung)**: Ein Jahr ohne Tag kann der 01.01.
+   oder der 31.12. sein, F15 deckt nur ganze Daten.
+2. Das Jahr zählt wie „31.12. dieses Jahres“ (F15 für „Stand mitten im Jahr“): mehr Karten, aber ein Teil davon
+   gegen den falschen Stand.
+
+**F24 — Strich als `0` oder als fehlend bei Bayern und IT.NRW:** Bei Destatis steht `-` für „nichts vorhanden“ (also 0).
+1. Der Strich ist 0 nur, wenn die Quelle als Destatis-Zeichenschlüssel bekannt ist; die Kennung kommt je Host aus dem
+   Harvest (A21c), bis dahin erkennt der Kern ihn am Tabellencode und am Wort „GENESIS“ **(Empfehlung)**.
+2. Strich ist überall fehlend; keine falsche 0, aber Lücken bei Zählungen mit echter Null.
+3. Strich ist überall 0 (BFS: `-` heißt dort „nicht verfügbar“).
+
+**F25 — PR 2 (XLSX, PX, JSON-stat):**
+1. Nach dem Merge von PR 1 in einer eigenen Sitzung von `main` aus **(Empfehlung)**: sonst stapelt er auf
+   ungemergtem Code, und ein Review-Punkt zu PR 1 verschiebt seine Basis.
+2. Sofort auf einem zweiten Branch, der auf PR 1 aufbaut.
+
+### 16.4 Prüflauf `a21-tabellen` (Otto)
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a21-tabellen`
+(`<n>` ist die Nummer des Draft-PR von A21b PR 1).
+
+Der Block baut das Image `worker` des Branches und liest die `.csv`-Dateien eines Ordners nur lesend. **Lauf 1** nimmt die
+synthetischen Fixtures des Repos und kein Postgres. **Lauf 2** entfällt, wenn neben dem Checkout kein Ordner
+`earthx-tabellen` liegt; sonst liest er dessen `.csv`-Dateien (deine eigenen Downloads, bis zu einigen Dutzend; der Ordner
+bleibt unverändert, er ist schreibgeschützt eingehängt) und ordnet sie den **gebauten** Sätzen der lokalen Datenbank zu
+(nur `SELECT`, in einer Sitzung `read_only`). Der Block ruft keine Quelle ab, schreibt nichts in Datenbank oder
+Objektspeicher und braucht keine Migration. Die Ausgabe nennt Dateien nur mit Nummer (Reihenfolge nach Dateiname), dazu
+Codes und Zahlen: keinen Schlüssel, keinen Namen, keine Adresse.
+
+<!-- local-check:a21-tabellen -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('tabellen-fixtures.txt', 'tabellen-eigene.txt', 'fixtures.json', 'eigene.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$start = Get-Date
+$repo = (Get-Location).Path
+$fix = Join-Path $repo 'backend\tests\fixtures\display\table'
+if (-not (Test-Path -LiteralPath $fix)) { throw 'Ordner der Fixtures fehlt' }
+Write-Host 'Lauf 1: synthetische Tabellen, nur Lesen ...'
+$log1 = Join-Path $out 'tabellen-fixtures.txt'
+docker compose run --rm --no-deps -T --build -v "${fix}:/in:ro" -v "${out}:/run" worker python -m earthx.jobs.table_trial --in /in --out /run --result fixtures.json --no-boundaries 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log1, $text + "`n", $utf8)
+    $text
+}
+$code1 = $LASTEXITCODE
+$own = Join-Path (Split-Path $repo -Parent) 'earthx-tabellen'
+$code2 = 0
+if (Test-Path -LiteralPath $own) {
+    Write-Host 'Lauf 2: eigene Tabellen, Zuordnung zu den gebauten Grenzen (nur lesen) ...'
+    $log2 = Join-Path $out 'tabellen-eigene.txt'
+    docker compose run --rm --no-deps -T -v "${own}:/in:ro" -v "${out}:/run" worker python -m earthx.jobs.table_trial --in /in --out /run --result eigene.json 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+        $text = "$_"
+        [System.IO.File]::AppendAllText($log2, $text + "`n", $utf8)
+        $text
+    }
+    $code2 = $LASTEXITCODE
+} else {
+    Write-Host 'Kein Ordner earthx-tabellen neben dem Checkout: Lauf 2 entfaellt.'
+}
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+Get-Content (Join-Path $out 'dauer.txt')
+if (-not (Test-Path -LiteralPath $log1) -or (Get-Item -LiteralPath $log1).Length -eq 0) { throw 'tabellen-fixtures.txt fehlt oder ist leer' }
+if ($code1 -ne 0) { throw "Lauf 1 endete mit Exit-Code $code1; Zeilen in tabellen-fixtures.txt" }
+if ($code2 -notin 0, 1) { throw "Lauf 2 endete mit Exit-Code $code2; Zeilen in tabellen-eigene.txt" }
+```
+<!-- /local-check -->
+
+**Erwartung Lauf 1** [M: dieselbe Hülle in der Sitzung gegen die Fixtures gemessen]: Exit-Code 0, sieben Zeilen
+`Tabelle 1` bis `Tabelle 7` (Dateien nach Name sortiert), jede gelesen, keine mit `nicht gelesen`:
+
+| Nr. | Datei | Layout | Gebiete | Messgrößen × Zeitpunkte | Zellen |
+|---|---|---|---|---|---|
+| 1 | BFS-Art | `wide_time`, Schlüssel `repairable` | 12 | 2 × 2 | `value` 46, `missing` 2 |
+| 2 | Excel, Null verloren | `wide`, `repairable` | 12 | 1 × 1 | `value` 12 |
+| 3 | Bayern | `wide`, `strict`, Gebietsstand `date` | 12 | 3 × 1 | `value` 36 |
+| 4 | Destatis | `wide` GENESIS, `strict`, `date` | 13 (1 Zeile ohne Schlüssel) | 3 × 1 | `value` 34, `confidential`, `not_applicable`, `unreliable`, `missing`, `zero` je 1 |
+| 5 | IT.NRW | `wide`, `strict`, `date` | 12 | 2 × 2 | `value` 48 |
+| 6 | Sachsen (Flat-File) | `wide_time` GENESIS, `strict` | 12 | 2 × 2 | `value` 48 |
+| 7 | lang | `long`, `strict` | 12 | 2 × 2 | `value` 48 |
+
+Weicht eine Zahl ab, ist das ein Fehler des Bildes oder des Branches, nicht der Quelle.
+
+**Erwartung Lauf 2** [A]: Die erste Zeile nennt die gebauten Sätze mit Stand und Zahl der Gebiete: `de-state 2025-12-31
+(16)`, `de-district 2025-12-31 (400)`, `de-municipality 2025-12-31 (10949)`, falls sie lokal gebaut sind. Je Datei:
+- Eine Tabelle, die den Stand 31.12.2025 nennt oder keinen Stand, und deren Schlüssel auf einer Ebene stehen:
+  `Zuordnung: de-… 2025-12-31 über Schlüssel`, `Treffer` nahe der Zahl der Zeilen dieser Ebene, Zeilen einer anderen
+  Ebene (Summenzeile Land, Deutschland) getrennt gezählt.
+- Eine Tabelle mit anderem Gebietsstand, etwa 31.12.2023: `keine Karte stand_missing (verlangt 2023-12-31)`, 0 Treffer.
+  Das ist gewollt (A21e bringt die Stände).
+- Eine Tabelle nur mit Jahr („Gebietsstand 2023“): `stand_unclear` (F23).
+- Eine Tabelle ohne Schlüsselspalte, Namen eindeutig: `über Namen`; mehrdeutig: `names_ambiguous`.
+- `not_a_table`, `encoding`, `layout_unknown`, `too_large`: die Datei ist keine CSV-Tabelle, hat eine unbekannte
+  Kodierung bzw. ein Layout, das der Leser nicht erkennt. Bei `layout_unknown` bitte die Nummer der Datei nennen,
+  dann sehe ich mir den Kopf an (du schickst ihn nicht; ich brauche nur die Struktur: Zahl der Kopfzeilen, Trenner, ob
+  Schlüssel und Name in einer Zelle stehen).
+- `keys_unmatched`: unter 90 % der Schlüssel treffen den gebauten Satz; häufig ein Gebietsstand nach 2025 oder eine
+  falsche Ebene.
+
+Was ich danach brauche: `tabellen-fixtures.txt`, `tabellen-eigene.txt` (falls Lauf 2 lief) und `dauer.txt`. Die
+JSON-Dateien enthalten nur dieselben Zahlen.
