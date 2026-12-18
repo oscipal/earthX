@@ -50,6 +50,10 @@ x-app: &app
 # docker-compose.yml gets it here, through the Postgres settings below or the measurements;
 # backend/tests/compose/test_compose_prod.py keeps it so.
 x-user-agent: &user-agent ${EARTHX_CRAWLER_AGENT:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}/${EARTHX_RELEASE_COMMIT:-dev} (+https://${EARTHX_DOMAIN:?the public name of the platform, without scheme (M6-04)}/about/crawler)
+# M6-32: the tokens the platform fetched under before, comma separated; their robots.txt groups count as ours, so
+# the rules operators wrote for an old token hold after a switch. Optional: the gateway adds the token of its local
+# default itself.
+x-former-agents: &former-agents ${EARTHX_CRAWLER_AGENT_FORMER:-}
 
 # M6-06 (H3 = 1, adr/0042 §6.3): the password of Postgres as a file, never in the environment. libpq, and asyncpg in
 # api, read PGPASSFILE (`postgres:5432:<db>:<user>:<password>`, mode 0600) when PGPASSWORD is unset. Every service that
@@ -58,6 +62,7 @@ x-db-env: &db-env
   PGPASSWORD: !reset null
   PGPASSFILE: /run/secrets/pgpass
   EARTHX_USER_AGENT: *user-agent
+  EARTHX_CRAWLER_AGENT_FORMER: *former-agents
 
 x-db-secret: &db-secret
   source: pgpass
@@ -109,6 +114,7 @@ x-measure: &measure
   <<: *app
   environment:
     EARTHX_USER_AGENT: *user-agent
+    EARTHX_CRAWLER_AGENT_FORMER: *former-agents
   deploy:
     resources:
       limits: {memory: 2g, cpus: "2"}
@@ -432,6 +438,8 @@ services:
       EARTHX_CRAWLER_AGENT: ${EARTHX_CRAWLER_AGENT:?the crawler token of the platform, the name robots.txt groups are matched against (M6-11)}
       EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
       EARTHX_SERVER_NAME: ${EARTHX_SERVER_NAME:?the DNS name of the server, its reverse DNS (M6-11)}
+      # The tokens the crawler used before (M6-32), named on the page next to the current one.
+      EARTHX_CRAWLER_AGENT_FORMER: *former-agents
       # The stage of the lock (M6-17b A3 = 1): `locked` or `accounts`, the same value as for api.
       EARTHX_ACCESS: ${EARTHX_ACCESS:-locked}
     volumes:

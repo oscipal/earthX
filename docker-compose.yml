@@ -92,6 +92,9 @@ services:
     environment:
       # M5-18: the one User-Agent of this instance, on every outgoing request; empty = the built-in one.
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      # M6-32: tokens fetched under before, comma separated; their robots.txt groups count as ours. Empty = only the
+      # token of the built-in User-Agent.
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       # M5-13: the profile of this instance (local, ci, cloud; empty = none); only `local` lets prototype entries load
       # (adr/0024 R5), and their path comes with an override file of its own, not here.
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
@@ -116,6 +119,7 @@ services:
     entrypoint: ["python", "-m", "earthx.discovery.harvest"]
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
@@ -217,6 +221,7 @@ services:
     entrypoint: ["python", "-m", "earthx.discovery.schedule"]
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
@@ -245,6 +250,7 @@ services:
       - ./backend/catalog/linkcheck.yaml:/app/catalog/linkcheck.yaml:ro
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
@@ -277,6 +283,7 @@ services:
       - ./backend/catalog/blocked.yaml:/app/catalog/blocked.yaml:ro
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
@@ -307,6 +314,7 @@ services:
     environment:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
@@ -334,6 +342,7 @@ services:
     environment:
       HOME: /tmp
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_GATEWAY_LOG_PATHS: "on"
       EARTHX_HARVEST_RUN: ${EARTHX_HARVEST_RUN:-}
       PGHOST: postgres
@@ -395,6 +404,7 @@ services:
     entrypoint: ["python", "-m", "earthx.api.measure_tiles"]
     environment:
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       EARTHX_PROFILE: ${EARTHX_PROFILE:-}
       PGHOST: postgres
       PGPORT: "5432"
@@ -419,6 +429,7 @@ services:
     environment:
       PYTHONPATH: /app
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
 
   # One-off, run by hand (M5-21 plan §8): raw answers of the STAC Index, the GeoSphere Dataset API and the ATOM feed of
   # the BEV through the gateway, written unchanged to ../earthx-ausgaben/m5-21/ next to the checkout; the console shows
@@ -436,6 +447,7 @@ services:
     environment:
       PYTHONPATH: /app
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
 
   # One-off, run by hand (M5-11 plan §2.2, §7): the archive of the MeteoSwiss climate grids and the layout of its
   # files. The script stays out of the image and is mounted read-only; it needs only `earthx.gateway` and
@@ -452,6 +464,7 @@ services:
     environment:
       PYTHONPATH: /app
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
 
   # M3-23 (adr/0012): Garage replaces MinIO. Three parts, because Garage's
   # image has no shell (see below) and its `--default-bucket` flag reads the
@@ -584,6 +597,7 @@ services:
       EARTHX_GEOCODER_URL: ${EARTHX_GEOCODER_URL:-}
       # M5-18: the one User-Agent of this instance, on every outgoing request; empty = the built-in one.
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       # M5-36: how many processes api and tiler run together; each reads a source with its share of the cap.
       EARTHX_SOURCE_INSTANCES: ${EARTHX_SOURCE_INSTANCES:-}
       # M5-13: the profile of this instance (local, ci, cloud; empty = none); only `local` lets prototype entries load
@@ -637,6 +651,7 @@ services:
     environment:
       # M5-18: the one User-Agent of this instance, on every outgoing request; empty = the built-in one.
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       # M5-36: how many processes api and tiler run together; each reads a source with its share of the cap.
       EARTHX_SOURCE_INSTANCES: ${EARTHX_SOURCE_INSTANCES:-}
       # M5-13: the profile of this instance (local, ci, cloud; empty = none); only `local` lets prototype entries load
@@ -705,6 +720,7 @@ services:
     environment:
       # M5-18: the one User-Agent of this instance, on every outgoing request; empty = the built-in one.
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       # F10 of the A4b plan (Otto, 03.12.2026): at most this many GB under `display/` in the object store, for all of
       # it (vector imports, later the raster copies of A14); at the cap the worker holds the imports back (`store_full`).
       EARTHX_DISPLAY_STORE_CAP_GB: ${EARTHX_DISPLAY_STORE_CAP_GB:-10}
@@ -751,6 +767,7 @@ services:
       # "EarthX Harvest" runs one pass of it (`harvest-tick`).
       EARTHX_HARVESTER_SCHEDULE: ${EARTHX_HARVESTER_SCHEDULE:-off}
       EARTHX_USER_AGENT: ${EARTHX_USER_AGENT:-}
+      EARTHX_CRAWLER_AGENT_FORMER: ${EARTHX_CRAWLER_AGENT_FORMER:-}
       # M6-16 E2 (L9 = 1): the harvest fetches for no one, so its gateway lines name the path; api, tiler
       # and worker log an HMAC of it instead. The same in every harvest step below and in compose.prod.yaml.
       EARTHX_GATEWAY_LOG_PATHS: "on"
