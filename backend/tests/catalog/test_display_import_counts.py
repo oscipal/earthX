@@ -18,7 +18,7 @@ def test_the_imports_of_a_host_are_counted_by_state_and_failure_with_the_sums_of
     counts = count_service_rows(rows)
     assert counts["a.example.org"] == {
         "done": 2, "failed:truncated": 1, "failed:paging_unstable": 1, "queued": 1, "pages": 12, "read": 950,
-        "matched": 1450, "dup": 3, "dropped": 4, "gap": 100 + 400,
+        "matched": 1450, "dup": 3, "dropped": 4, "gap": 100,
     }
     assert counts["b.example.org"] == {"failed:import_failed": 1}
     assert counts["unknown"] == {"running": 1, "pages": 1}, "a row without a host is no host"
@@ -37,3 +37,12 @@ def test_items_that_are_no_numbers_of_the_import_are_not_counted() -> None:
         ("a.example.org", "failed", "robots", ["rule:root", "pages:x", "read:-3", "ext:.gdb", "pages:2"]),
     ])
     assert counts["a.example.org"] == {"failed:robots": 1, "pages": 2}
+
+
+def test_an_import_that_stopped_at_duplicates_has_no_gap_and_a_unicode_digit_is_no_number() -> None:
+    counts = count_service_rows([
+        ("a.example.org", "failed", "paging_unstable", ["pages:2", "read:200", "matched:600", "dup:3"]),
+        ("a.example.org", "failed", "robots", ["pages:\u00b2", "read:\u0663"]),
+    ])
+    assert counts["a.example.org"] == {"failed:paging_unstable": 1, "failed:robots": 1, "pages": 2, "read": 200,
+                                       "matched": 600, "dup": 3}

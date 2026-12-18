@@ -12,6 +12,7 @@ version, and only once per :data:`MIN_DAYS_BETWEEN_VERSIONS`.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
@@ -180,11 +181,12 @@ def count_service_rows(rows: Iterable[tuple[str, str, str | None, Sequence[str] 
         numbers: dict[str, int] = {}
         for item in detail or ():
             name, _, value = item.partition(":")
-            if name in COUNT_DETAILS and value.isdigit():
+            if name in COUNT_DETAILS and re.fullmatch(r"[0-9]{1,12}", value):
                 numbers[name] = int(value)
         for name, value in numbers.items():
             counts[name] += value
-        if "matched" in numbers and "read" in numbers:
+        # An import that stopped at duplicates read only the pages up to them: what it did not read is no gap.
+        if "matched" in numbers and "read" in numbers and "dup" not in numbers:
             counts["gap"] += max(0, numbers["matched"] - numbers["read"])
     return hosts
 
