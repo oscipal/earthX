@@ -94,11 +94,14 @@ class HostPacer:
         pending = self._pending()
         pending[name] = pending.get(name, 0) + 1
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None:
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None,
+    ) -> None:
         """Charge the ``requests`` GDAL made for the file that :meth:`wait` let start; the next start moves back.
 
-        ``failed`` and ``retry_after`` (how the read ended) are taken and left aside: this pacer keeps no breaker, the
-        one across instances lives with the pyramid build's supervisor (M5-37).
+        ``failed``, ``retry_after`` and ``kind`` (how the read ended) are taken and left aside: this pacer keeps no
+        breaker and no guard, those across instances live with the supervisor of a job (M5-37, M6-26).
         """
         if isinstance(requests, bool) or not isinstance(requests, int) or requests < 0:
             raise ValueError("requests is a whole number, 0 or more")

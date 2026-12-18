@@ -25,12 +25,20 @@ class Turns:
     def __init__(self) -> None:
         self.waited: list[str] = []
         self.accounts: list[tuple[str, int, bool, float | None]] = []
+        #: The key of the address each turn named; ``(kind, address_failed, crawl_delay)`` of each account (M6-26).
+        self.addresses: list[str | None] = []
+        self.ends: list[tuple[str | None, bool | None, float | None]] = []
 
-    def wait(self, host: str) -> None:
+    def wait(self, host: str, *, address: str | None = None) -> None:
         self.waited.append(host)
+        self.addresses.append(address)
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None:
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None, address_failed: bool | None = None, crawl_delay: float | None = None,
+    ) -> None:
         self.accounts.append((host, requests, failed, retry_after))
+        self.ends.append((kind, address_failed, crawl_delay))
 
 
 def _factory(handler: Callable[[httpx.Request], httpx.Response], seen: list[Policy]) -> Callable[[Policy], Gateway]:
@@ -62,9 +70,18 @@ def test_the_file_comes_through_the_gateway_on_the_hosts_turn(tmp_path: Path) ->
     assert (tmp_path / "s.bin").read_bytes() == b"PK\x03\x04data"
     assert (facts.bytes, facts.content_type) == (8, "application/zip")
     assert turns.waited == [HOST] and turns.accounts == [(HOST, 2, False, None)]
+    assert turns.addresses == ["addr:93.184.216.34"], "the key of the address, for the supervisor (M6-26 §2.5)"
+    assert turns.ends == [(None, False, None)]
     policy = policies[0]
     assert policy.allowed_hosts == frozenset({HOST}) and policy.obey_robots and not policy.log_paths
     assert policy.min_interval_s == 1.0 and not policy.retry_rate_limited
+
+
+#: What the breaker of the address makes of each end: a failure, a success, or nothing (``None``).
+_ADDRESS_FAILED = {
+    "robots": False, "http_404": False, "http_503": True, "http_429": True, "too_large": False,
+    "redirect_offhost": None, "address": None, "crawl_delay": False,
+}
 
 
 @pytest.mark.parametrize(
@@ -87,7 +104,10 @@ def test_a_refusal_is_a_code_and_still_accounted(tmp_path: Path, site: Callable,
         fetch_source(URL, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(site, []))
     assert caught.value.code == code
     assert turns.accounts[0][:3] == (HOST, 2, failed)
+    assert turns.ends[0][1] is _ADDRESS_FAILED[code], "Takt je Adresse §3.4: what tells of the server, nothing unsent"
     assert not (tmp_path / "s.bin").exists()
+    if code == "crawl_delay":
+        assert turns.ends[0][2] == 5.0, "the supervisor spaces the host's next turn by it, in Postgres (M6-26 §2.5)"
     if code == "http_429":
         assert turns.accounts[0][3] == 120.0
     if code == "robots":
@@ -104,6 +124,29 @@ def test_no_answer_is_unreachable(tmp_path: Path) -> None:
     with pytest.raises(SourceFailed, match="unreachable"):
         fetch_source(URL, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(handler, []))
     assert turns.accounts[0][2] is True
+    assert turns.ends[0][:2] == ("unreachable", True), "a failed connection, for the guard and the address (M6-26)"
+
+
+@pytest.mark.parametrize(
+    ("robots", "kind", "address_failed"),
+    [("refused", "unreachable", True), (503, None, True), (500, None, None)],
+)
+def test_a_robots_txt_that_cannot_be_read_tells_the_guard_and_the_address_why(
+    tmp_path: Path, robots: str | int, kind: str | None, address_failed: bool | None
+) -> None:
+    """The host rests, and the supervisor still learns that the server did not answer (M6-26, Takt je Adresse §3.4):
+    every file of a copy asks for robots.txt on a gateway of its own, so a dead server is seen there first."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt" and isinstance(robots, int):
+            return httpx.Response(robots)
+        raise httpx.ConnectError("refused", request=request)
+
+    turns = Turns()
+    with pytest.raises(SourceFailed, match="host_resting"):
+        fetch_source(URL, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(handler, []))
+    assert turns.accounts[0][2] is True
+    assert turns.ends[0][:2] == (kind, address_failed)
 
 
 @pytest.mark.parametrize("url", ["https:///nohost", "not a url"])
@@ -142,6 +185,7 @@ def test_the_pages_come_on_the_hosts_turn_with_accept_and_the_first_counts_robot
     assert (status, body) == (200, b'<FeatureCollection numberMatched="2"/>')
     assert facts.content_type == "application/geo+json" and (tmp_path / "p.part").exists()
     assert turns.waited == [HOST, HOST] and [a[1] for a in turns.accounts] == [2, 1]
+    assert turns.addresses == ["addr:93.184.216.34"] * 2, "resolved once, named with every turn (M6-26 §2.5)"
     assert all(request.headers["accept"] == "application/geo+json" for request in seen)
     assert policies[0].allowed_hosts == frozenset({HOST}) and policies[0].obey_robots and not policies[0].log_paths
 
