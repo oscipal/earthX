@@ -278,17 +278,29 @@ def check_vectors(
             checks[block.dataset_id] = BlockCheck(verdict)
             continue
         asking = action in ("request", "renew") and isinstance(answer, Draft)
+        if (asking and budget is not None and block.profile == SERVICE
+                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):  # type: ignore[union-attr]
+            actions[held] += 1
+            if action == "request":
+                checks[block.dataset_id] = BlockCheck(PENDING)
+                continue
+            # A renewal the budget holds must not leave the block's files unconfirmed: it goes on as if it were not due.
+            verdict, action = vector_verdict(block, answer, row)
+            asking = False
+            if action == "none":
+                checks[block.dataset_id] = BlockCheck(verdict)
+                continue
         if action == "renew" and row is not None:
             version = renewed_version(row.version)
+        elif (action == "request" and isinstance(answer, Draft) and block.profile == SERVICE and row is not None
+              and service_fassung(row.version) == answer.address.version):
+            # The same description again (a renewal that failed for a reason of the run, files that expired): asked under
+            # the version of the row, never under the plain one, whose files the visible block may stand on.
+            version = row.version
         elif action == "request" and isinstance(answer, Draft):
             version = answer.address.version
         else:
             version = row.version if row is not None else ""
-        if (asking and budget is not None and block.profile == SERVICE
-                and (held := budget.refuses(block.host, answer.pages or 1)) is not None):  # type: ignore[union-attr]
-            actions[held] += 1
-            checks[block.dataset_id] = BlockCheck(PENDING)
-            continue
         # A service may page through another address by now (a new format); a file's address is the block's.
         source = answer.address.endpoint if asking and isinstance(answer, Draft) else block.address.endpoint
         asked = request_import(conn, block.dataset_id, profile=block.profile, version=version, source=source,

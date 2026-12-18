@@ -330,3 +330,53 @@ def test_the_run_reports_where_the_imports_of_a_host_stand_and_keeps_their_numbe
     assert not any(item.startswith(("pages:", "read:", "matched:", "dropped:")) for *_, item in run.note_details), (
         "the numbers are no notes")
     assert "schutz-a" not in text and "schutz-b" not in text
+
+
+def _passed_and_visible(conn: psycopg.Connection, tmp_path: Path, services: _Services, *names: str) -> str:
+    """Entries with a passed import taken into a visible block; the version they stand on."""
+    for name in names:
+        _entry(conn, name, host=f"{name}.example.org")
+    _run(conn, tmp_path, services)
+    for name in names:
+        _worker_done(conn, name)
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()"
+                 " WHERE dataset_id = ANY(%s)", (list(names),))
+    return conn.execute("SELECT version FROM public.earthx_listed_display WHERE dataset_id = %s", (names[0],)).fetchone()[0]
+
+
+def _due_for_renewal(conn: psycopg.Connection, *names: str) -> None:
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL,"
+                 " requested_at = now() - interval '200 days' WHERE dataset_id = ANY(%s)", (list(names),))
+
+
+def test_a_renewal_that_failed_for_a_reason_of_the_run_is_asked_again_under_its_own_version(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """The plain version names the files the visible block stands on; the worker deletes the files of a version before it
+    uploads them, so a retry of the renewal must never ask for it."""
+    services = _Services()
+    old = _passed_and_visible(conn, tmp_path, services, "schutz")
+    _due_for_renewal(conn, "schutz")
+    assert _run(conn, tmp_path, services).imports["renewed"] == 1
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'time_limit',"
+                 " updated_at = now() - interval '8 days', requested_at = now() - interval '8 days'"
+                 " WHERE dataset_id = 'schutz'")
+    run = _run(conn, tmp_path, services)
+    row = conn.execute("SELECT version, status FROM public.earthx_display_import WHERE dataset_id = 'schutz'").fetchone()
+    assert row == (f"{old}r1", "queued") and run.imports["requested"] == 1
+    assert conn.execute("SELECT version FROM public.earthx_listed_display WHERE dataset_id = 'schutz'").fetchone()[0] == old
+
+
+def test_a_renewal_the_budget_holds_still_confirms_the_files_of_the_block(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Two services on one address are due for a renewal; one is asked, the other waits for the next run, and its files
+    are extended meanwhile, so they do not run out under the visible block."""
+    services = _Services()
+    _passed_and_visible(conn, tmp_path, services, "schutz-a", "schutz-b")
+    _due_for_renewal(conn, "schutz-a", "schutz-b")
+    services.address = {"schutz-a.example.org": "one", "schutz-b.example.org": "one"}
+    run = _run(conn, tmp_path, services)
+    assert run.imports["renewed"] == 1 and run.imports["address_shared"] == 1 and run.imports["confirmed"] == 1
+    held = conn.execute("SELECT dataset_id, version, confirmed_at IS NOT NULL FROM public.earthx_display_import"
+                        " WHERE version NOT LIKE '%%r1'").fetchall()
+    assert len(held) == 1 and held[0][2], "the held import is confirmed, not renewed"
