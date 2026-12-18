@@ -1241,7 +1241,7 @@ Harvest mit A4b PR 2 real. Lücken und Doppelte fängt dort die Prüfung der Vol
 
 ## 10c. Stand A4b PR 2 (18.12.2026)
 
-**Gebaut** (Branch `claude/compassionate-goldberg-09rvoa`, Draft-PR `#NNN`; keine Migration, `059` bleibt frei):
+**Gebaut** (Branch `claude/compassionate-goldberg-09rvoa`, Draft-PR [#578](https://github.com/oscipal/earthX/pull/578); keine Migration, `059` bleibt frei):
 
 - **F6, Höchstdauer (`display_vector.py`, `service_max_age_days: 180` in `display_rules.yaml`):**
   - Die Fassung eines Dienstes (Beschreibung, Zahl, erste Seite) sieht eine Änderung mitten in den Daten nicht. Ein
@@ -1326,7 +1326,7 @@ einem anderen Seed (`a4b-pr2`), also anderen Diensten. Das Kind zeigt je Dienst 
 `dup` und `dropped`. Datenbank nur lesend, kein Upload; die Entwürfe mit Adressen bleiben im Container. Die Ausgabe
 nennt Hosts, Codes und Zahlen, keine Adresse, keinen Typ und keine Kennung.
 
-Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr NNN -Name a4b-seiten`
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 578 -Name a4b-seiten`
 
 <!-- local-check:a4b-seiten -->
 ```powershell
