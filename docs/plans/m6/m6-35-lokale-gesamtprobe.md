@@ -545,5 +545,11 @@ Jobs am Konto (drei Stand-ins, „Usage“ mit Minuten) folgen mit PR 2 (§3).
   `kcadm … -f -` (stdin).
 - **PowerShell 5.1:** Der Alias `curl` geht einer Funktion gleichen Namens vor (Funktion heißt `Fetch`, Aufruf von
   `curl.exe` mit `--resolve`); `Invoke-WebRequest` löst `.localhost` nicht sicher auf [S].
+- **Erster Lauf (18.12.2026, Stand `96c10b59`):** `m6-35-ca` ok; `m6-35-probe-start` scheiterte an `deploy/auth/db.sh`
+  mit „the database system is shutting down“ [M, Otto]. `pg_isready` ohne `-h` meldete schon den Zwischenserver des
+  Entrypoints (nur Socket) als bereit. Der Healthcheck fragt jetzt über TCP (`-h 127.0.0.1`), wo der Zwischenserver
+  nicht lauscht; keine Wartezeit im Skript. Gleich mitgezogen: `deploy/auth/compose.probe.yaml` und
+  `docker-compose.yml` (den erbt `compose.prod.yaml`). Die Service-Container in `.github/workflows/` haben dasselbe
+  Muster; dort ohne Rückfrage keine Änderung (bisher dort kein Fehler bekannt).
 - **Nicht in der Sitzung geprüft** (kein Docker, kein Windows): Schannel mit der Wurzel, Dialog von `certutil`,
   `Get-NetTCPConnection`, Bau und Start der Images. Das prüft der erste Lauf von `m6-35-ca` und `m6-35-probe-start`.
