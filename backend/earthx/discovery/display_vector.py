@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import nullcontext
 from datetime import datetime
 
@@ -70,33 +70,43 @@ SERVICE = "vector-service"
 
 class PageBudget:
     """The pages the imports of feature services may take per host in one run (A4b F4: at most ``service_pages_per_host``,
-    reckoned from the probe), and the hosts whose imports wait: those whose address other hosts share (F13 of the A4b
-    plan, open: the worker keeps the turn of the host, not of the address) and those whose line in ``hosts.yaml`` asks for
-    more than the worker's spacing of :data:`WORKER_SPACING_S` (the worker does not read it yet). What does not fit waits
-    for a later run without a note."""
+    reckoned from the probe), and who waits for a later run. What waits, waits without a note and is counted by what held
+    it (:meth:`refuses`):
 
-    def __init__(self, pages_per_host: int, shared: frozenset[str] = frozenset(),
+    * ``address_shared``: hosts that share an address with another host of the run take one import of a service per
+      address and run (F13, Otto 17.12.2026, option 3); ``shared`` maps each such host to its address;
+    * ``host_interval``: the host's line in ``hosts.yaml`` asks for more than the worker's spacing of
+      :data:`WORKER_SPACING_S` (the worker does not read it yet; ``slower``; QS-2 brings that);
+    * ``pages_held``: the pages of the host are used up.
+    """
+
+    def __init__(self, pages_per_host: int, shared: Mapping[str, Hashable] | None = None,
                  slower: frozenset[str] = frozenset()) -> None:
         self._limit = pages_per_host
-        self._shared = shared
+        self._shared = dict(shared or {})
         self._slower = slower
         self._taken: Counter[str] = Counter()
+        self._addresses: set[Hashable] = set()
 
-    def share(self, hosts: frozenset[str]) -> None:
-        """Also hold the imports of ``hosts``, found to share an address once more hosts of the run were resolved."""
+    def share(self, hosts: Mapping[str, Hashable]) -> None:
+        """Also take the hosts of ``hosts`` with their address, found to share one once more hosts of the run were
+        resolved."""
         self._shared |= hosts
 
     def refuses(self, host: str, pages: int) -> str | None:
-        """``None`` where the import may be asked for (its pages are then taken), else what holds it:
-        ``address_shared``, ``host_interval`` or ``pages_held``. A first import of a host always fits, even one above the
-        budget."""
-        if host in self._shared:
-            return "address_shared"
+        """``None`` where the import may be asked for (its pages are then taken, and the address of a shared host is
+        used for this run), else what holds it: ``host_interval``, ``address_shared`` or ``pages_held``. A first import
+        of a host always fits, even one above the budget."""
         if host in self._slower:
             return "host_interval"
+        address = self._shared.get(host)
+        if address is not None and address in self._addresses:
+            return "address_shared"
         if self._taken[host] and self._taken[host] + pages > self._limit:
             return "pages_held"
         self._taken[host] += pages
+        if address is not None:
+            self._addresses.add(address)
         return None
 
 

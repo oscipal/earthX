@@ -162,14 +162,28 @@ def test_the_first_import_of_a_host_fits_even_above_the_budget(conn: psycopg.Con
     assert run.imports["requested"] == 1 and "schutz" in _imports(conn)
 
 
-def test_hosts_on_one_address_hold_their_imports(conn: psycopg.Connection, tmp_path: Path) -> None:
+def test_hosts_on_one_address_take_one_import_per_run(conn: psycopg.Connection, tmp_path: Path) -> None:
+    # F13 (Otto, 17.12.2026), option 3: one import per shared address and run; a host alone on its address is not held.
     _entry(conn, "a", host="a.example.org")
     _entry(conn, "b", host="b.example.org")
     _entry(conn, "c", host="c.example.org")
     services = _Services(address={"a.example.org": "one", "b.example.org": "one"})
     run = _run(conn, tmp_path, services)
-    assert set(_imports(conn)) == {"c"}
-    assert run.imports["address_shared"] == 2
+    imports = _imports(conn)
+    assert "c" in imports and len(imports) == 2 and len(set(imports) & {"a", "b"}) == 1
+    assert run.imports["address_shared"] == 1 and run.imports["requested"] == 2
+
+
+def test_the_held_import_of_a_shared_address_comes_in_the_next_run(conn: psycopg.Connection, tmp_path: Path) -> None:
+    _entry(conn, "a", host="a.example.org")
+    _entry(conn, "b", host="b.example.org")
+    services = _Services(address={"a.example.org": "one", "b.example.org": "one"})
+    _run(conn, tmp_path, services)
+    (first,) = _imports(conn)
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'http_404'")
+    run = _run(conn, tmp_path, services)
+    assert set(_imports(conn)) == {"a", "b"} and run.imports["requested"] == 1
+    assert first in _imports(conn)
 
 
 def test_the_next_run_checks_a_service_block_as_a_service_and_a_held_one_gets_its_import(

@@ -179,11 +179,29 @@ def test_the_budget_takes_pages_per_host_and_the_first_import_of_a_host_always_f
     assert budget.refuses("b.example.org", 1) == "pages_held"
 
 
-def test_the_budget_holds_hosts_that_share_an_address_also_once_found_later() -> None:
-    budget = PageBudget(10, frozenset({"a.example.org"}))
+def test_hosts_that_share_an_address_take_one_import_per_address_and_run() -> None:
+    # F13 (Otto, 17.12.2026), option 3: the first import of the address fits, every other one of its hosts waits.
+    budget = PageBudget(10, {"a.example.org": "one", "b.example.org": "one", "c.example.org": "two"})
+    assert budget.refuses("a.example.org", 1) is None
+    assert budget.refuses("b.example.org", 1) == "address_shared"
+    assert budget.refuses("a.example.org", 1) == "address_shared", "also another import of the same host"
+    assert budget.refuses("c.example.org", 1) is None, "another address has its own import"
+    assert budget.refuses("d.example.org", 1) is None and budget.refuses("d.example.org", 1) is None, "alone: no limit"
+
+
+def test_an_address_found_later_holds_its_second_host_from_then_on() -> None:
+    budget = PageBudget(10)
+    assert budget.refuses("a.example.org", 1) is None
+    budget.share({"a.example.org": "one", "b.example.org": "one"})
+    assert budget.refuses("b.example.org", 1) is None, "the import a took before it was known to share is not counted"
     assert budget.refuses("a.example.org", 1) == "address_shared"
-    assert budget.refuses("b.example.org", 1) is None
-    budget.share(frozenset({"b.example.org"}))
+
+
+def test_an_import_held_for_its_pages_or_its_spacing_does_not_use_up_the_address() -> None:
+    budget = PageBudget(2, {"a.example.org": "one", "b.example.org": "one", "slow.example.org": "one"},
+                        slower=frozenset({"slow.example.org"}))
+    assert budget.refuses("slow.example.org", 1) == "host_interval"
+    assert budget.refuses("a.example.org", 5) is None
     assert budget.refuses("b.example.org", 1) == "address_shared"
 
 

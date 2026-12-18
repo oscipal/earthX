@@ -508,11 +508,11 @@ async def _head_all(
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
 
 
-def _shared(plans: AddressPlans) -> frozenset[str]:
-    """The hosts of this run whose address another host of the run shares (Takt je Adresse §3.6)."""
+def _shared(plans: AddressPlans) -> dict[str, Hashable]:
+    """The hosts of this run whose address another host of the run shares, with that address (Takt je Adresse §3.6)."""
     groups = plans.groups()
     hosts_of = Counter(group for group in groups.values() if group is not None)
-    return frozenset(host for host, group in groups.items() if group is not None and hosts_of[group] > 1)
+    return {host: group for host, group in groups.items() if group is not None and hosts_of[group] > 1}
 
 
 async def _head_raster_all(
