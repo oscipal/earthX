@@ -11,7 +11,7 @@ from earthx.jobs import table_trial
 from tests.earthx.processing.tables import FIXTURES, districts, fixture
 
 #: What a line of the output must never carry: a key, an area name or a path of the fixtures.
-FORBIDDEN = ("99001", "Alphakreis", "kreise.csv", "genesis_", str(FIXTURES))
+FORBIDDEN = ("99001", "Alphakreis", "Alphawil", "ZZ101", "kreise.csv", "genesis_", ".px", ".xlsx", str(FIXTURES))
 
 
 def _run(source: Path, out: Path, *extra: str) -> int:
@@ -23,7 +23,16 @@ def test_the_fixtures_are_read_and_only_tabellen_json_is_written(tmp_path: Path,
     shown = capsys.readouterr().out
     assert sorted(path.name for path in tmp_path.iterdir()) == ["tabellen.json"]
     results = json.loads((tmp_path / "tabellen.json").read_text(encoding="utf-8"))
-    assert len(results) == len(list(FIXTURES.glob("*.csv"))) and {item["outcome"] for item in results} == {"read"}
+    tables = [path for path in FIXTURES.iterdir() if path.suffix in table_trial.SUFFIXES]
+    assert len(results) == len(tables) and {item["outcome"] for item in results} == {"read"}
+    assert {item["layout"] for item in results} >= {"cube", "wide"}
+    assert [item["scheme"] for item in results if item["layout"] == "cube"] == ["EU", "CH"]  # a .px file is Swiss
+    assert {item["scheme"] for item in results if item["layout"] != "cube"} == {"DE"}
+    assert "Schlüssel strict CH" in shown and "Schlüssel strict DE" in shown
+    assert [item["symbols"] for item in results if item["symbols"]] == [
+        [["DATASYMBOL2", "Angabe nicht verfügbar (synthetisch)"], ["DATASYMBOLNIL", "Keine Angabe (synthetisch)"]]
+    ]
+    assert shown.count("Zeichen im Kopf (nicht ausgewertet): 2: DATASYMBOL2 ") == 1
     assert shown.count("Tabelle ") == len(results)
     assert not [text for text in FORBIDDEN if text in shown]
 
@@ -40,8 +49,22 @@ def test_a_file_that_is_no_table_ends_the_run_with_its_code_and_the_others_are_s
     assert "nicht gelesen not_a_table" in shown and "Tabelle 2:" in shown and "a.csv" not in shown
 
 
+def test_the_meaning_of_a_sign_is_shown_on_one_line_without_a_link(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source, out = tmp_path / "in", tmp_path / "out"
+    source.mkdir(), out.mkdir()
+    px = fixture("px_bfs_gemeinden.px").replace(
+        b'DATASYMBOLNIL="Keine Angabe (synthetisch)";',
+        b'DATASYMBOLNIL="Siehe https://example.invalid/a?b=1 oder\n www.example.invalid\tjetzt";',
+    )
+    (source / "a.px").write_bytes(px)
+    assert _run(source, out) == 0
+    shown = capsys.readouterr().out
+    assert 'DATASYMBOLNIL "Siehe [Link] oder [Link] jetzt"' in shown
+    assert "example" not in shown and "\t" not in shown
+
+
 @pytest.mark.parametrize("files", [[], ["notes.txt"]])
-def test_a_folder_without_csv_is_refused(tmp_path: Path, files: list[str]) -> None:
+def test_a_folder_without_tables_is_refused(tmp_path: Path, files: list[str]) -> None:
     source, out = tmp_path / "in", tmp_path / "out"
     source.mkdir(), out.mkdir()
     for name in files:
@@ -89,7 +112,7 @@ def test_a_file_the_reader_did_not_foresee_ends_that_file_not_the_run(
     source.mkdir(), out.mkdir()
     (source / "a.csv").write_bytes(fixture("long_kreise.csv"))
     (source / "b.csv").write_bytes(fixture("long_kreise.csv"))
-    real = table_trial.read_csv
+    real = table_trial.read_table
     calls: list[int] = []
 
     def once_broken(data: bytes, **kwargs: object):  # type: ignore[no-untyped-def]
@@ -98,7 +121,7 @@ def test_a_file_the_reader_did_not_foresee_ends_that_file_not_the_run(
             raise RuntimeError("secret detail 99001")
         return real(data, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(table_trial, "read_csv", once_broken)
+    monkeypatch.setattr(table_trial, "read_table", once_broken)
     assert _run(source, out) == 1
     shown = capsys.readouterr().out
     assert "crashed_RuntimeError" in shown and "secret detail" not in shown and "Tabelle 2: " in shown

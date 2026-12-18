@@ -1,0 +1,138 @@
+{
+ "version": "2.0",
+ "class": "dataset",
+ "label": "Population density by NUTS 3 region (synthetic)",
+ "source": "synthetic",
+ "updated": "2026-01-01",
+ "note": [
+  "Synthetic values, no source."
+ ],
+ "id": [
+  "freq",
+  "unit",
+  "geo",
+  "time"
+ ],
+ "size": [
+  1,
+  1,
+  14,
+  2
+ ],
+ "role": {
+  "time": [
+   "time"
+  ],
+  "geo": [
+   "geo"
+  ]
+ },
+ "dimension": {
+  "freq": {
+   "label": "Time frequency",
+   "category": {
+    "index": {
+     "A": 0
+    },
+    "label": {
+     "A": "Annual"
+    }
+   }
+  },
+  "unit": {
+   "label": "Unit of measure",
+   "category": {
+    "index": {
+     "PER_KM2": 0
+    },
+    "label": {
+     "PER_KM2": "Persons per square kilometre"
+    }
+   }
+  },
+  "geo": {
+   "label": "Geopolitical entity (reporting)",
+   "category": {
+    "index": {
+     "EU27_2020": 0,
+     "ZZ": 1,
+     "ZZ101": 2,
+     "ZZ102": 3,
+     "ZZ103": 4,
+     "ZZ104": 5,
+     "ZZ105": 6,
+     "ZZ106": 7,
+     "ZZ107": 8,
+     "ZZ108": 9,
+     "ZZ109": 10,
+     "ZZ110": 11,
+     "ZZ111": 12,
+     "ZZ112": 13
+    },
+    "label": {
+     "EU27_2020": "European Union (synthetic)",
+     "ZZ": "Zedland (synthetic)",
+     "ZZ101": "Alpha region",
+     "ZZ102": "Beta region",
+     "ZZ103": "Gamma region",
+     "ZZ104": "Delta region",
+     "ZZ105": "Epsilon region",
+     "ZZ106": "Zeta region",
+     "ZZ107": "Eta region",
+     "ZZ108": "Theta region",
+     "ZZ109": "Iota region",
+     "ZZ110": "Kappa region",
+     "ZZ111": "Lambda region",
+     "ZZ112": "My region"
+    }
+   }
+  },
+  "time": {
+   "label": "Time",
+   "category": {
+    "index": {
+     "2022": 0,
+     "2023": 1
+    },
+    "label": {
+     "2022": "2022",
+     "2023": "2023"
+    }
+   }
+  }
+ },
+ "value": {
+  "0": 100.0,
+  "1": 100.25,
+  "2": 103.5,
+  "3": 103.75,
+  "4": 107.0,
+  "5": 107.25,
+  "6": 110.5,
+  "7": 110.75,
+  "8": 114.0,
+  "10": 117.5,
+  "11": 117.75,
+  "13": 121.25,
+  "14": 124.5,
+  "15": 124.75,
+  "16": 128.0,
+  "17": 128.25,
+  "18": 131.5,
+  "19": 131.75,
+  "20": 135.0,
+  "21": 135.25,
+  "22": 138.5,
+  "23": 138.75,
+  "24": 142.0,
+  "25": 142.25,
+  "26": 145.5,
+  "27": 145.75
+ },
+ "status": {
+  "9": "c",
+  "12": ":",
+  "17": "p",
+  "19": "e"
+ }
+}
