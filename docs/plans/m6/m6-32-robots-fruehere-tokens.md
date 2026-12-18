@@ -310,7 +310,7 @@ Nacheinander, nie zwei Läufe gleichzeitig:
 | `ruff check backend` | ohne Befund |
 | `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`) | 19 kept, 0 broken |
 | `shellcheck` 0.9.0: `check-secrets.sh` | ohne Befund; `check.sh` nur die drei Hinweise SC2016, die schon auf `main` stehen |
-| `docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check` (Caddy 2.11.9, gepinnt) | 111 × `ok`, `alles ok`; neu: `Seite: fruehere Tokens genannt und maskiert` |
+| `docker compose -f deploy/proxy/compose.check.yaml run --rm --no-deps check` (Caddy 2.11.9, gepinnt) | 121 × `ok`, `alles ok` (nach dem Merge von `main` mit M6-34; vorher 111); neu: `Seite: fruehere Tokens genannt und maskiert` |
 | `docker compose -f docker-compose.yml -f compose.prod.yaml config` mit den Platzhaltern der CI und `EARTHX_CRAWLER_AGENT_FORMER=Alt` | löst auf; die Variable steht in 14 Diensten |
 
 Die volle Suite prüft die CI.
@@ -335,6 +335,6 @@ if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in pr
 ```
 <!-- /local-check -->
 
-Erwartet: 111 Zeilen `ok`, darunter elf `Seite: …` (neu: `Seite: fruehere Tokens genannt und maskiert`) und sieben
+Erwartet: 121 Zeilen `ok`, darunter elf `Seite: …` (neu: `Seite: fruehere Tokens genannt und maskiert`) und acht
 `/about/crawler …`, zuletzt `alles ok`. Die Ausgabe in `..\earthx-ausgaben\579-m6-32-proxy\proxy-check.txt` enthält
 keine Adressen.
