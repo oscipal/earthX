@@ -15,7 +15,8 @@ NAMES = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "
 
 
 def fixture(name: str) -> bytes:
-    return (FIXTURES / name).read_bytes()
+    """The file with CRLF line ends, whatever the checkout did to them (the files are stored with LF)."""
+    return (FIXTURES / name).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
 
 
 def text(name: str, encoding: str = "utf-8-sig") -> str:
