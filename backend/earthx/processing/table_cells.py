@@ -82,15 +82,18 @@ _TEXT = Cell(None, "text")
 
 class Number(str):
     """A cell a spreadsheet stored as a number (A21b PR 2): its text is the plain form of the value, and it is read as
-    that value whatever the decimal sign of its column, so ``1.234`` of a German workbook stays 1.234."""
+    that value whatever the decimal sign of its column, so ``1.234`` of a German workbook stays 1.234. No attributes, so
+    it costs no more memory than its text."""
 
-    value: float
+    __slots__ = ()
 
     def __new__(cls, value: float) -> Number:
         text = str(int(value)) if math.isfinite(value) and value.is_integer() and abs(value) < MAX_VALUE else repr(value)
-        cell = super().__new__(cls, text)
-        cell.value = value
-        return cell
+        return super().__new__(cls, text)
+
+    @property
+    def value(self) -> float:
+        return float(self)
 
 
 def plain(text: object) -> str:

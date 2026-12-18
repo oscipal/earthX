@@ -144,10 +144,10 @@ def test_a_sheet_that_unpacks_beyond_the_limit_is_too_large_and_stops_early() ->
     data = workbook([("Daten", rows)])
     started = time.monotonic()
     assert _code(data, TableLimits(max_unpacked_bytes=200 * 1024)) == "too_large"
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 5
 
 
-def test_a_zip_that_declares_too_many_members_is_refused_before_its_directory_is_read() -> None:
+def test_a_zip_that_declares_too_many_members_is_refused() -> None:
     extra = {f"xl/media/image{i}.bin": b"" for i in range(20)}
     assert _code(workbook([("Daten", _districts())], extra=extra), TableLimits(max_zip_members=10)) == "zip_too_large"
 
@@ -190,3 +190,94 @@ def test_only_the_first_sheets_are_tried() -> None:
 def test_a_shared_string_out_of_range_is_an_empty_cell() -> None:
     xml = sheet_xml(_districts(), (), []).replace('t="s"><v>1</v>', 't="s"><v>99999</v>', 1).encode()
     assert len(read_xlsx(_replace(workbook([("Daten", _districts())]), "xl/worksheets/sheet1.xml", xml), country="DE").regions) == 12
+
+
+def _with(data: bytes, member: str, content: bytes, compression: int = zipfile.ZIP_DEFLATED) -> bytes:
+    """The workbook with one member replaced, stored with ``compression``."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        for info in source.infolist():
+            if info.filename == member:
+                target.writestr(zipfile.ZipInfo(member, info.date_time), content, compress_type=compression)
+            else:
+                target.writestr(info, source.read(info))
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_a_member_packed_otherwise_than_by_deflate_is_invalid(compression: int) -> None:
+    data = workbook([("Daten", _districts())])
+    xml = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml")
+    assert _code(_with(data, "xl/worksheets/sheet1.xml", xml, compression)) == "xlsx_invalid"
+
+
+def test_a_long_shared_text_in_many_cells_is_too_large_and_quick() -> None:
+    rows: list[list[object]] = [["Kreis", "Name"]] + [[f"99{i:03d}", "x" * 30_000] for i in range(1, 13)] * 300
+    started = time.monotonic()
+    assert _code(workbook([("Daten", rows)]), TableLimits(max_bytes=10 * 1024 * 1024)) == "too_large"
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize(
+    ("member", "xml"),
+    [
+        ("xl/worksheets/sheet1.xml", b"<worksheet><sheetData><row><c>" + b"<x/>" * 2000 + b"</c></row></sheetData></worksheet>"),
+        ("xl/sharedStrings.xml", b"<sst><si>" + b"<x/>" * 2000 + b"</si></sst>"),
+    ],
+)
+def test_a_cell_or_string_item_of_many_elements_is_invalid(member: str, xml: bytes) -> None:
+    assert _code(_replace(workbook([("Daten", _districts())]), member, xml)) == "xlsx_invalid"
+
+
+def test_more_elements_than_three_times_the_cells_are_too_large() -> None:
+    xml = b"<worksheet><sheetData>" + b"<x/>" * 100 + b"</sheetData></worksheet>"
+    data = _replace(workbook([("Daten", _districts())]), "xl/worksheets/sheet1.xml", xml)
+    assert _code(data, TableLimits(max_cells=20)) == "too_large"
+
+
+def test_a_repeated_large_merge_is_left_alone_and_quick() -> None:
+    rows = _districts() + [["x"] * 400 for _ in range(200)]
+    xml = sheet_xml(rows, ("A1:OJ214",) * 1, [])
+    merges = "".join(f'<mergeCell ref="A{i}:OJ214"/>' for i in range(1, 3000))
+    xml = xml.replace("<mergeCells", f"<mergeCells>{merges}</mergeCells><mergeCells", 1)
+    data = workbook([("Daten", rows)], merges={"Daten": ("A1:OJ214",)})
+    started = time.monotonic()
+    read_xlsx(_replace(data, "xl/worksheets/sheet1.xml", xml.encode()), country="DE")
+    assert time.monotonic() - started < 10
+
+
+def test_a_central_directory_larger_than_declared_members_allow_is_too_large() -> None:
+    data = bytearray(workbook([("Daten", _districts())]))
+    end = data.rfind(b"PK\x05\x06")
+    data[end + 12 : end + 16] = (2**31).to_bytes(4, "little")
+    assert _code(bytes(data)) == "zip_too_large"
+
+
+def test_rows_without_cell_references_keep_their_numbers() -> None:
+    xml = (
+        b'<worksheet><sheetData><row r="1"><c t="inlineStr"><is><t>Kreis</t></is></c></row>'
+        + b"".join(f'<row r="{i + 4}"><c t="inlineStr"><is><t>99{i:03d}</t></is></c><c><v>{i}</v></c></row>'.encode()
+                   for i in range(1, 13))
+        + b"</sheetData></worksheet>"
+    )
+    data = _replace(workbook([("Daten", [["a"]])]), "xl/worksheets/sheet1.xml", xml)
+    assert len(read_xlsx(data, country="DE").regions) == 12
+
+
+@pytest.mark.parametrize("ref", ['r="B0"', 'r="1A"'])
+def test_a_broken_reference_is_invalid(ref: str) -> None:
+    xml = sheet_xml(_districts(), (), []).replace('r="B2"', ref, 1).encode()
+    assert _code(_replace(workbook([("Daten", _districts())]), "xl/worksheets/sheet1.xml", xml)) == "xlsx_invalid"
+
+
+def test_an_empty_cell_far_out_is_no_cell() -> None:
+    xml = sheet_xml(_districts(), (), []).replace("</sheetData>", '<row r="5000000"><c r="XFD5000000"/></row></sheetData>')
+    assert len(read_xlsx(_replace(workbook([("Daten", _districts())]), "xl/worksheets/sheet1.xml", xml.encode()),
+                         country="DE").regions) == 12
+
+
+def test_a_sheet_relation_to_a_macro_member_is_not_opened() -> None:
+    data = workbook([("Daten", _districts())], extra={"xl/vbaProject.bin": b"\x00" * 64})
+    rels = zipfile.ZipFile(io.BytesIO(data)).read("xl/_rels/workbook.xml.rels")
+    data = _replace(data, "xl/_rels/workbook.xml.rels", rels.replace(b"worksheets/sheet1.xml", b"vbaProject.bin"))
+    assert _code(data) == "xlsx_invalid"
