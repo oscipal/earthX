@@ -19,7 +19,7 @@ sample:
   title: Schiffsliegeplätze
   source_url: https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e
   license_rule: govdata/Hanse- und Universitätsstadt Rostock/cc0-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: robots
@@ -28,7 +28,7 @@ sample:
   title: Winterdienst Auto
   source_url: https://mobilithek.info//offers/-1610048488755486185
   license_rule: govdata/Digitale Mobilität/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -47,7 +47,7 @@ sample:
   title: A57 AS Dormagen FR Nord - TLS-Daten LVE/SVE
   source_url: https://mobilithek.info//offers/607892385222778880
   license_rule: govdata/GETRASOL - Ingenieurbüro für das Verkehrswesen/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
