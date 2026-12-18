@@ -511,6 +511,8 @@ def test_a_second_build_at_the_same_time_ends_before_it_reads(command: _Child, r
         assert boundaries.main(["--retry-failed"]) == 4
         assert "läuft schon" in capsys.readouterr().out
         assert command.jobs == []
+        # Unlock explicitly: close() returns before the backend has freed a session lock, so a check right after it is racy.
+        assert other.execute("SELECT pg_advisory_unlock(%s, %s)", boundaries._LOCK).fetchone()[0]
     finally:
         other.close()
     assert rows.execute("SELECT pg_try_advisory_lock(%s, %s)", boundaries._LOCK).fetchone()[0]
