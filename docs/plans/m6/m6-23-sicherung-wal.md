@@ -840,3 +840,20 @@ wie auf `main` (die CI hat eine ältere Fassung ohne diese Regel).
 **P2 — `CLAUDE.md`:** Dort stehen unter „Unverrückbar“ die Ausnahmen I13 bis I15; I16 steht nur in `KLAERUNGEN.md` B8 (Rang höher).
 1. Otto ergänzt die Zeile selbst oder gibt sie frei („I13 bis I16“) **(Empfehlung)**
 2. bleibt, wie es ist; B8 genügt
+
+### 16.7 Antworten Ottos zu P1, P2 (18.12.2026)
+
+- **P1:** `pgsty/silo`, der Nachfolger von `pgsty/minio`, mit dem Digest aus Ottos Pull. Der Block von PR 2 holt das Image per Digest,
+  nur im Wegwerf-Projekt `earthx-wal-check`, ohne veröffentlichte Ports. Bedingung: Fehlen Versionierung oder Object Lock, meldet die
+  Sitzung das vor PR 2.
+  **Probe in der Sitzung [M]** (`pgsty/silo`, `RELEASE.2026-12-16T00-00-00Z`, Wegwerf-Container ohne Ports, danach entfernt): Bucket mit
+  `mc mb --with-lock` hat Versionierung an; Standard-Aufbewahrung COMPLIANCE 1 Tag gesetzt und gelesen; zwei PUT ergeben zwei Versionen,
+  jede COMPLIANCE gesperrt; DELETE ohne Version setzt eine Löschmarke; DELETE der gesperrten Version scheitert („WORM protected“), auch
+  mit `--bypass` und mit dem Root-Zugang; eine alte Version ist mit `--version-id` lesbar (Weg von `--repo-target-time`); die Regeln
+  „alte Versionen nach 1 Tag“ und „verwaiste Löschmarken“ nimmt der Lebenszyklus an. **Versionierung und Object Lock sind da;** PR 2
+  kann auf Silo bauen. Das Image enthält `mc`. Offen für PR 2: Rechte eines eigenen Nutzers mit den sechs Aktionen aus §4.2 und TLS für
+  pgBackRest (in der Sitzung mit `pgsty/minio` geprüft, §16.3).
+- **P2 = 1:** Freigabe, in `CLAUDE.md` unter „Unverrückbar“ nur „I13 bis I15“ zu „I13 bis I16“ zu ändern, mit Verweis auf B8; sonst
+  nichts an `CLAUDE.md`. Umgesetzt.
+- **Wackler** `test_deploy_backup.py::test_the_dump_uses_the_snapshot_of_the_count`: im PR-Text als Beobachtung vermerkt; wird er in
+  der CI rot, sichert Otto das Log vor einem neuen Lauf.
