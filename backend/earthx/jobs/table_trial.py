@@ -8,13 +8,16 @@ store, calls no source, and needs no migration of this branch; its only output b
 ``--result`` (``tabellen.json``) in ``--out``. Without a database (``--no-boundaries``) it only reads.
 
 The output names a file by its number in the sorted folder, never by its name, and gives codes and numbers only: no key,
-no area name, no address (``CLAUDE.md``, Unverrückbar).
+no area name, no address (``CLAUDE.md``, Unverrückbar). Each line names the scheme of the keys (``DE``, ``CH``, ``EU``).
+The one text it shows is what a PX head says its signs mean (``DATASYMBOL…``, F28): counted and shown, never applied,
+on one line, a link replaced by ``[Link]``.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -35,6 +38,7 @@ SUFFIXES = (".csv", ".xlsx", ".px", ".json")
 _SETS = """
 SELECT set_id, to_char(stand, 'YYYY-MM-DD') FROM public.earthx_boundary_set WHERE status = 'built' ORDER BY set_id, stand
 """
+_LINK = re.compile(r"(?:https?|ftp)://\S+|www\.\S+", re.IGNORECASE)
 _KEYS = "SELECT key, name FROM public.earthx_boundary_key WHERE set_id = %s AND stand = %s::date"
 
 
@@ -57,10 +61,11 @@ def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None) -> 
         return {"bytes": len(data), "outcome": "failed", "code": f"crashed_{type(error).__name__}"}
     result: dict[str, Any] = {
         "bytes": len(data), "outcome": "read", "layout": table.layout, "genesis": table.genesis,
-        "scheme": table.country if table.country != country else None,
+        "scheme": table.country,
         "key_form": table.key_form, "regions": len(table.regions), "rows_unkeyed": table.rows_unkeyed,
         "duplicates": table.duplicates, "measures": len(table.measures), "periods": len(table.periods),
         "cells": dict(table.counts), "stated": sorted({stated.kind for stated in table.stated}),
+        "symbols": [[keyword, _one_line(text)] for keyword, text in table.symbols],
     }
     if sets is None:
         return result
@@ -83,16 +88,23 @@ def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None) -> 
     return result
 
 
+def _one_line(text: str) -> str:
+    return " ".join(_LINK.sub("[Link]", "".join(c if c.isprintable() else " " for c in text)).split())
+
+
 def _line(number: int, numbers: dict[str, Any]) -> str:
     head = f"Tabelle {number}: {numbers['bytes'] / 1024:.1f} KB"
     if numbers["outcome"] == "failed":
         return f"{head}, nicht gelesen {numbers['code']}"
     cells = " ".join(f"{state} {count}" for state, count in sorted(numbers["cells"].items()))
     line = (f"{head}, {numbers['layout']}{' GENESIS' if numbers['genesis'] else ''}, Schlüssel {numbers['key_form']}"
-            f"{' ' + numbers['scheme'] if numbers.get('scheme') else ''}, "
+            f" {numbers['scheme']}, "
             f"{numbers['regions']} Gebiete ({numbers['rows_unkeyed']} Zeilen ohne Schlüssel, {numbers['duplicates']} "
             f"doppelt), {numbers['measures']} Messgrößen, {numbers['periods']} Zeitpunkte, Zellen: {cells}, "
             f"Gebietsstand genannt: {','.join(numbers['stated']) or 'nein'}")
+    if numbers["symbols"]:
+        told = "; ".join(f'{keyword} "{text}"' for keyword, text in numbers["symbols"])
+        line += f"\n  Zeichen im Kopf (nicht ausgewertet): {len(numbers['symbols'])}: {told}"
     match = numbers.get("match")
     if match is None:
         return line

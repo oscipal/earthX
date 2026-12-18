@@ -26,7 +26,13 @@ def test_the_fixtures_are_read_and_only_tabellen_json_is_written(tmp_path: Path,
     tables = [path for path in FIXTURES.iterdir() if path.suffix in table_trial.SUFFIXES]
     assert len(results) == len(tables) and {item["outcome"] for item in results} == {"read"}
     assert {item["layout"] for item in results} >= {"cube", "wide"}
-    assert [item["scheme"] for item in results if item["layout"] == "cube"] == ["EU", None]  # a .px file is Swiss
+    assert [item["scheme"] for item in results if item["layout"] == "cube"] == ["EU", "CH"]  # a .px file is Swiss
+    assert {item["scheme"] for item in results if item["layout"] != "cube"} == {"DE"}
+    assert "Schlüssel strict CH" in shown and "Schlüssel strict DE" in shown
+    assert [item["symbols"] for item in results if item["symbols"]] == [
+        [["DATASYMBOL2", "Angabe nicht verfügbar (synthetisch)"], ["DATASYMBOLNIL", "Keine Angabe (synthetisch)"]]
+    ]
+    assert shown.count("Zeichen im Kopf (nicht ausgewertet): 2: DATASYMBOL2 ") == 1
     assert shown.count("Tabelle ") == len(results)
     assert not [text for text in FORBIDDEN if text in shown]
 
@@ -41,6 +47,20 @@ def test_a_file_that_is_no_table_ends_the_run_with_its_code_and_the_others_are_s
     assert _run(source, out) == 1
     shown = capsys.readouterr().out
     assert "nicht gelesen not_a_table" in shown and "Tabelle 2:" in shown and "a.csv" not in shown
+
+
+def test_the_meaning_of_a_sign_is_shown_on_one_line_without_a_link(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source, out = tmp_path / "in", tmp_path / "out"
+    source.mkdir(), out.mkdir()
+    px = fixture("px_bfs_gemeinden.px").replace(
+        b'DATASYMBOLNIL="Keine Angabe (synthetisch)";',
+        b'DATASYMBOLNIL="Siehe https://example.invalid/a?b=1 oder\n www.example.invalid\tjetzt";',
+    )
+    (source / "a.px").write_bytes(px)
+    assert _run(source, out) == 0
+    shown = capsys.readouterr().out
+    assert 'DATASYMBOLNIL "Siehe [Link] oder [Link] jetzt"' in shown
+    assert "example" not in shown and "\t" not in shown
 
 
 @pytest.mark.parametrize("files", [[], ["notes.txt"]])
