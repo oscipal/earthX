@@ -41,7 +41,10 @@ def _stands(text_: str) -> list[tuple[str, datetime.date | None, int | None]]:
         # the correction of plan §2.6: a day without a year is not the year 2031
         ("Gebietsstand 31.12.", [("annual", None, None)]),
         ("jeweiliger Gebietsstand", [("annual", None, None)]),
-        ("Gebietsstand 2023", [("year", None, 2023)]),
+        # "Gebietsstand JJJJ" is the 31.12. of the year before (F15, Otto 18.12.2026); a bare year is no stand
+        ("Gebietsstand 2023", [("date", D(2022, 12, 31), None)]),
+        ("Gebietsstand: 2025", [("date", D(2024, 12, 31), None)]),
+        ("Gemeinden (GS 2023)", [("year", None, 2023)]),
         ("Gebietsstand unbekannt", [("undated", None, None)]),
         ("Bevölkerung 2031", []),
         ("Gebietsstand 31.02.2023", [("undated", None, None)]),
@@ -111,12 +114,22 @@ def test_the_title_names_the_stand_too() -> None:
     assert match_regions(older, [districts("1996-12-31"), districts("2025-12-31")]).stand == "1996-12-31"
 
 
-def test_a_stand_from_title_and_file_that_disagree_or_only_a_year_is_unclear() -> None:
+def test_a_stand_from_title_and_file_that_disagree_or_a_bare_year_is_unclear() -> None:
     flat = fixture("genesis_sachsen_kreise_flat.csv")
     assert match_regions(read_csv(flat, country="DE", title="Gebietsstand 31.12.2022"), [districts()]).note == "stand_missing"
     destatis = read_csv(fixture("genesis_destatis_kreise.csv"), country="DE", title="Kreise (GS ab 01.01.2022)")
     assert match_regions(destatis, [districts("2023-12-31")]).note == "stand_unclear"  # 2021-12-31 against 2023-12-31
-    assert match_regions(read_csv(flat, country="DE", title="Gebietsstand 2023"), [districts()]).note == "stand_unclear"
+    assert match_regions(read_csv(flat, country="DE", title="Gemeinden (GS 2023)"), [districts()]).note == "stand_unclear"
+
+
+def test_gebietsstand_with_a_year_is_the_31_12_of_the_year_before_and_mostly_missing() -> None:
+    flat = fixture("genesis_sachsen_kreise_flat.csv")
+    table = read_csv(flat, country="DE", title="Kreise (Gebietsstand 2023)")
+    match = match_regions(table, [districts("2025-12-31")])
+    assert (match.note, match.wanted, match.keys) == ("stand_missing", D(2022, 12, 31), ())
+    assert match_regions(table, [districts("2022-12-31"), districts("2025-12-31")]).stand == "2022-12-31"
+    # the stand of a later year is built: "Gebietsstand 2026" is the 31.12.2025
+    assert match_regions(read_csv(flat, country="DE", title="Gebietsstand 2026"), [districts("2025-12-31")]).stand == "2025-12-31"
 
 
 def test_a_table_without_a_stated_stand_takes_the_stand_with_the_most_hits() -> None:

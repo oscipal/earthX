@@ -1668,11 +1668,14 @@ XLSX (`openpyxl`, ZIP-Grenzen), PX und JSON-stat kommen in PR 2; XLS, ODS und SD
 
 ### 16.3 Fragen an Otto
 
-**F23 — Gebietsstand nur als Jahr („Gebietsstand 2023“, ohne Tag):**
-1. Die Tabelle wird `stand_unclear`, keine Karte; so ist es gebaut **(Empfehlung)**: Ein Jahr ohne Tag kann der 01.01.
-   oder der 31.12. sein, F15 deckt nur ganze Daten.
-2. Das Jahr zählt wie „31.12. dieses Jahres“ (F15 für „Stand mitten im Jahr“): mehr Karten, aber ein Teil davon
-   gegen den falschen Stand.
+**Antworten (Otto, 18.12.2026):** F23 wie unten, F24 = 1, F25 = 1 (PR 2 nach dem Merge von PR 1, in neuer Sitzung von `main`).
+Vor „fertig“ ein `reviewer`-Durchgang (Opus) über den ganzen PR (§16.5).
+
+**F23 — „Gebietsstand JJJJ“ (Otto: F15 gilt):** „Gebietsstand 2023“ heißt 31.12.2022 (31.12. des Vorjahrs), mit dem
+Stand 31.12.2025 allein also bis A21e meist `stand_missing`, nicht `stand_unclear`. Nur ein bloßes Jahr ohne das Wort
+„Gebietsstand“ ergibt `stand_unclear`, keine Karte. Gebaut: Das Wort „Gebietsstand“ mit Jahr ist ein Datum; ein
+bloßes Jahr gilt, wo der Text nur die Abkürzung „GS“ mit Jahr nennt („GS 2023“). Sonstige Jahre im Titel („Kreise 2023“)
+sind der Zeitpunkt der Werte und nennen keinen Gebietsstand. Tests für beide Fälle in `test_table_keys.py`.
 
 **F24 — Strich als `0` oder als fehlend bei Bayern und IT.NRW:** Bei Destatis steht `-` für „nichts vorhanden“ (also 0).
 1. Der Strich ist 0 nur, wenn die Quelle als Destatis-Zeichenschlüssel bekannt ist; die Kennung kommt je Host aus dem
@@ -1761,7 +1764,8 @@ Weicht eine Zahl ab, ist das ein Fehler des Bildes oder des Branches, nicht der 
   Ebene (Summenzeile Land, Deutschland) getrennt gezählt.
 - Eine Tabelle mit anderem Gebietsstand, etwa 31.12.2023: `keine Karte stand_missing (verlangt 2023-12-31)`, 0 Treffer.
   Das ist gewollt (A21e bringt die Stände).
-- Eine Tabelle nur mit Jahr („Gebietsstand 2023“): `stand_unclear` (F23).
+- Eine Tabelle mit „Gebietsstand JJJJ“ (z. B. 2023): `stand_missing (verlangt 2022-12-31)`, F15; nur mit „GS JJJJ“ ohne
+  Tag: `stand_unclear` (F23).
 - Eine Tabelle ohne Schlüsselspalte, Namen eindeutig: `über Namen`; mehrdeutig: `names_ambiguous`.
 - `not_a_table`, `encoding`, `layout_unknown`, `too_large`: die Datei ist keine CSV-Tabelle, hat eine unbekannte
   Kodierung bzw. ein Layout, das der Leser nicht erkennt. Bei `layout_unknown` bitte die Nummer der Datei nennen,

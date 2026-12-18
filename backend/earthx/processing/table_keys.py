@@ -60,7 +60,7 @@ _KEY_CELL = re.compile(r"^\s*(\d{1,12})(?!\d|[.,']\d)(.*)$", re.DOTALL)
 
 # --- stated stands (F15) ---------------------------------------------------------------------------------------------
 
-_STAND = re.compile(r"(?:gebietsstand|\bgs\b)\W{0,3}(?:(?:ab|vom|zum|am)\s+)?(.{0,24})")
+_STAND = re.compile(r"(gebietsstand|\bgs\b)\W{0,3}(?:(?:ab|vom|zum|am)\s+)?(.{0,24})")
 _STAND_DATE = re.compile(r"(\d{1,2})\.(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d.])")
 _STAND_YEAR = re.compile(r"(19\d{2}|20\d{2})(?![\d.])")
 _STAND_DAY = re.compile(r"\d{1,2}\.\d{1,2}\.(?!\s?\d)")
@@ -69,7 +69,8 @@ _STAND_DAY = re.compile(r"\d{1,2}\.\d{1,2}\.(?!\s?\d)")
 @dataclass(frozen=True, slots=True)
 class StatedStand:
     """What a text says of its Gebietsstand. ``kind``: ``date`` (``date`` is the reference date of the VG250 it means,
-    F15), ``year`` (only a year, ``year`` set), ``annual`` (a day without a year, or ``jeweiliger Gebietsstand``: the
+    F15; ``Gebietsstand JJJJ`` is the 31.12. of the year before), ``year`` (a bare year, only after the abbreviation
+    ``GS`` and never after the word: ``year`` set), ``annual`` (a day without a year, or ``jeweiliger Gebietsstand``: the
     stand changes with the period) or ``undated`` (the word without a stand)."""
 
     kind: str
@@ -83,7 +84,7 @@ def stated_stands(text: str) -> tuple[StatedStand, ...]:
     low = plain(text)
     found: list[StatedStand] = []
     for match in _STAND.finditer(low):
-        rest = match.group(1)
+        word, rest = match.group(1), match.group(2)
         date = _STAND_DATE.match(rest)
         if date:
             day, month, year = int(date.group(1)), int(date.group(2)), int(date.group(3))
@@ -99,7 +100,10 @@ def stated_stands(text: str) -> tuple[StatedStand, ...]:
                 found.append(StatedStand("date", datetime.date(year - 1 if (day, month) == (1, 1) else year, 12, 31)))
                 continue
         year_only = _STAND_YEAR.match(rest)
-        if year_only:
+        if year_only and word == "gebietsstand":
+            # "Gebietsstand JJJJ" is the VG250 of the 31.12. before (F15, Otto 18.12.2026): until A21e mostly stand_missing.
+            found.append(StatedStand("date", datetime.date(int(year_only.group(1)) - 1, 12, 31)))
+        elif year_only:
             found.append(StatedStand("year", year=int(year_only.group(1))))
         elif _STAND_DAY.match(rest) or "jeweilig" in low:
             found.append(StatedStand("annual"))
