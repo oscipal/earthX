@@ -819,11 +819,16 @@ Erwartet: `pgBackRest 2.59.3` oder neuer, `checksums on`, `archive on compressio
 
 ### 16.5 Was lief
 
-Einzeln, nacheinander, je die betroffenen Tests: `backend/tests/compose/` (526 bestanden),
-`backend/tests/test_deploy_check_secrets.py` (207), `backend/tests/test_deploy_setup.py` (siehe Bericht im PR),
-`backend/tests/test_deploy_wal.py` (62, der Test mit dem Image übersprungen ohne `earthx-postgres:ci`; mit dem Image der Sitzung
-bestanden), `backend/tests/test_deploy_watch.py` (114), `backend/tests/test_release_workflow.py` (58); `ruff check backend` ohne
-Befund; `shellcheck` 0.12 nur mit den drei SC2337 aus `main` in `setup.sh` (die CI hat eine ältere Fassung ohne diese Regel).
+Ein Lauf mit den betroffenen Tests, Pfade sortiert: `backend/tests/compose/`, `test_ci_backend_shards.py`, `test_ci_model_cache.py`,
+`test_ci_scope.py`, `test_decision_log_format.py`, `test_deploy_auth.py`, `test_deploy_auth_csp.py`, `test_deploy_backup.py`,
+`test_deploy_check_secrets.py`, `test_deploy_dump_prune.py`, `test_deploy_harvest.py`, `test_deploy_harvest_prune.py`,
+`test_deploy_release.py`, `test_deploy_setup.py`, `test_deploy_stop_and_block.py`, `test_deploy_wal.py`, `test_deploy_watch.py`,
+`test_plans_layout.py`, `test_release_workflow.py`: **1707 bestanden, 6 übersprungen, 1 fehlgeschlagen**. Fehlgeschlagen ist
+`test_deploy_backup.py::test_the_dump_uses_the_snapshot_of_the_count` (Fake mit `pg-steps.sh`, das dieser PR nicht ändert); allein und
+die Datei dreimal hintereinander grün, also ein Wackler unter Last [M]. Übersprungen u. a. der Test mit dem Image (`earthx-postgres:ci`
+fehlt in der Sitzung); mit dem Image der Sitzung (`EARTHX_TEST_POSTGRES_IMAGE`) bestanden, 76 s. `ruff check backend` ohne Befund;
+`lint-imports` 19 Verträge eingehalten. `shellcheck` 0.12 der Sitzung: in den geänderten Skripten nichts außer SC2337, je Datei so oft
+wie auf `main` (die CI hat eine ältere Fassung ohne diese Regel).
 
 ### 16.6 Fragen zu PR 2
 
