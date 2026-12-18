@@ -429,6 +429,8 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 
 **Antwort Otto (03.12.2026), I11:** pgBackRest mit WAL-Archiv **vor der Öffnung** (Stufe 3), nicht schon vor Stufe 2 (dort hat nur Otto ein Konto). Die Datenbank des IdP ist im selben Cluster und damit dabei. Die Frage nach ECC-Speicher ist eine Entscheidung über die Hardware **vor der Bestellung** (Phase 0 der Go-Live-Anleitung, M6-13a) und gehört nicht in dieses ADR.
 
+**Nachtrag M6-23 (18.12.2026):** Gebaut in M6-23 (`docs/plans/m6/m6-23-sicherung-wal.md`; `adr/0042` §6.4). Der Schalter `EARTHX_WAL_ARCHIVE` bleibt bis zum Go-Live aus; `check-secrets.sh` lehnt `EARTHX_SIGNUP=open` ohne `EARTHX_WAL_ARCHIVE=on` ab, so hängt Stufe 3 technisch an I11. Die Datenbank `keycloak` lässt sich allein zurückholen (W8 = 1: Teil-Wiederherstellung in einen Wegwerf-Container, dann Dump und Einspielen nur dieser Datenbank; mit M6-23 PR 2). Go-Live: `docs/go-live.md` P9.
+
 ### 7.6 E-Mail (I10)
 
 **Wozu:** Bestätigung der Adresse, Zurücksetzen des Passworts, Vorwarnung vor dem Löschen ruhender Konten. Absender ist der IdP (SMTP mit StartTLS, Zugangsdaten als Secret [P\*]), nicht `api`. Menge anfangs unter 1 000 Mails je Monat [A].
