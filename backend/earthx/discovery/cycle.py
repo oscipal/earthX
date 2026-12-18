@@ -35,6 +35,7 @@ import yaml
 
 from earthx.catalog.approvals import APPROVALS_DIR, is_file_name, load_approvals
 from earthx.catalog.datasets import CATALOG_DIR
+from earthx.catalog.display_imports import SERVICE_COUNTS, SERVICE_NUMBERS
 from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
@@ -498,6 +499,22 @@ def _raster_section(display: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _service_section(display: Mapping[str, Any]) -> list[str]:
+    """The section "Vektor-Dienste" of ``anzeige.md`` (A4b F14): what the step asked of the worker (``requested``,
+    ``confirmed``, ``renewed`` after the longest age, held by ``pages_held``, ``address_shared`` or ``host_interval``) and
+    per host where the imports of the services stand: their states and failures (``paging_unstable``, ``truncated``) and the
+    sums of pages, features read, gaps against the count of the service, duplicates and dropped objects."""
+    lines = ["", "## Vektor-Importe: Aufträge des Laufs (renewed: nach der Höchstdauer neu; pages_held, address_shared,"
+             " host_interval: gehalten)", ""]
+    lines += [f"- {name}: {n}" for name, n in sorted((display.get("imports") or {}).items())] or ["- keine"]
+    lines += ["", "## Vektor-Dienste je Host: Importe nach Zustand, Seiten, gelesen, Lücke, Doppelte, verworfen", ""]
+    for host, counts in sorted((display.get("service_hosts") or {}).items()):
+        states = ", ".join(f"{k} {n}" for k, n in sorted(counts.items()) if k not in SERVICE_COUNTS)
+        numbers = ", ".join(f"{name} {counts.get(key, 0)}" for name, key in SERVICE_NUMBERS)
+        lines.append(f"- {host}: {states or 'keine Importe'}; {numbers}")
+    return lines + ([] if display.get("service_hosts") else ["- keine"])
+
+
 def display_file(display: Mapping[str, Any]) -> str:
     """``anzeige.md`` of a run: per profile and licence class, per stop, per check result, new hosts, guards."""
     queue = display.get("queue") or {}
@@ -523,6 +540,7 @@ def display_file(display: Mapping[str, Any]) -> str:
                  f" Block, `a12-anzeige-in-der-suche.md` F4: mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES})")
     lines += ["", "## Einzelheiten der Notizen", ""]
     lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or []] or ["- keine"]
+    lines += _service_section(display)
     lines += _raster_section(display)
     lines += _info_section(display)
     lines += ["", "## Prüfung je Profil, Ergebnis und Grund", ""]

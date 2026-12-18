@@ -83,7 +83,15 @@ from earthx.catalog.display_checks import (
     write_block,
 )
 from earthx.catalog.display_converts import ConvertRow, held_converts, read_converts, request_convert
-from earthx.catalog.display_imports import held_by_store, read_imports, request_import
+from earthx.catalog.display_imports import (
+    COUNT_DETAILS,
+    SERVICE_COUNTS,
+    SERVICE_NUMBERS,
+    held_by_store,
+    read_imports,
+    request_import,
+    service_import_counts,
+)
 from earthx.catalog.display_profiles import DisplayProfile, read_display_profiles
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, extent_mismatch
@@ -300,6 +308,9 @@ class DisplayRun:
     #: What the step asked of the vector imports (A4): ``requested``, ``confirmed``, ``kept``, ``taken`` into a block;
     #: ``store_full``: imports the worker holds back while ``display/`` is at its cap (F11 of the A4b plan).
     imports: Counter[str] = field(default_factory=Counter)
+    #: Where the imports of the feature services stand at the end of the run, per host: by state and failure, and the pages,
+    #: features read, gaps against the count of the service, duplicates and dropped objects the worker counted (A4b F14).
+    service_hosts: dict[str, Counter[str]] = field(default_factory=dict)
     #: What the step asked of the raster jobs (A14), by way (``direct``, ``convert``) and answer (``requested``,
     #: ``confirmed``, ``kept``, ``taken`` into a block, ``refused`` by the table of the values); ``all store_full``: jobs the worker holds back while ``display/``
     #: is at its cap. And by way and size class of the ``HEAD``.
@@ -806,7 +817,8 @@ def run_display(
             row = rows.get(block.dataset_id)
             if row is not None and row.status == "failed" and block.dataset_id in checks:
                 for item in row.detail:
-                    run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
+                    if item.partition(":")[0] not in COUNT_DETAILS:  # the numbers have their own lines per host
+                        run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
         # Raster blocks: one HEAD each like the vector files, then the verdict of their job (A14 F4, §5.4).
         raster_blocks = [block for block in blocks if block.address.kind is DisplayKind.RASTER]
         converts = read_converts(conn, [block.dataset_id for block in raster_blocks])
@@ -849,6 +861,7 @@ def run_display(
         run.groups = guard_checks(conn, started, rules)
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
         run.imports["taken"] += take_passed(conn, takes, started)
+        run.service_hosts = service_import_counts(conn)
         run.converts.update(take_passed_rasters(conn, raster_takes, started))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
@@ -938,6 +951,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "robots_held": dict(sorted(run.robots_held.items())),
         "robots_read": dict(sorted(run.robots_read.items())),
         "imports": dict(sorted(run.imports.items())),
+        "service_hosts": {host: dict(sorted(counts.items())) for host, counts in sorted(run.service_hosts.items())},
         "converts": [[m, a, n] for (m, a), n in sorted(run.converts.items())],
         "raster_sizes": [[m, c, n] for (m, c), n in sorted(run.raster_sizes.items())],
         "sham_links": [[p, r, h, n] for (p, r, h), n in sorted(run.sham_links.items())],
@@ -960,6 +974,17 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "reasons": run.reasons,
         "file": run.file,
     }
+
+
+def service_host_lines(run: DisplayRun) -> list[str]:
+    """The imports of feature services per host in German (A4b F14): by state, with the pages, features read, gaps against
+    the count of the service, duplicates and dropped objects. Hosts only, never an address, an id or a title."""
+    lines = ["  Vektor-Dienste je Host (Importe nach Zustand; Seiten, gelesen, Lücke zur Zahl des Dienstes, Doppelte, verworfen):"]
+    for host, counts in sorted(run.service_hosts.items()):
+        states = ", ".join(f"{k} {n}" for k, n in sorted(counts.items()) if k not in SERVICE_COUNTS)
+        numbers = ", ".join(f"{name} {counts.get(key, 0)}" for name, key in SERVICE_NUMBERS)
+        lines.append(f"    {host}: {states}; {numbers}")
+    return lines + ([] if run.service_hosts else ["    keine"])
 
 
 def info_lines(run: DisplayRun) -> list[str]:
@@ -998,6 +1023,7 @@ def summary_text(run: DisplayRun) -> str:
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
+    lines += service_host_lines(run)
     lines.append(f"  Raster-Aufträge je Weg: {', '.join(f'{m} {a} {n}' for (m, a), n in sorted(run.converts.items())) or 'keine'};"
                  f" je Größe: {', '.join(f'{m} {c} {n}' for (m, c), n in sorted(run.raster_sizes.items())) or 'keine'}")
     lines.append(f"  robots.txt gemerkter Hosts: {dict(sorted(run.robots_read.items())) or 'keine'}; Blöcke nicht"

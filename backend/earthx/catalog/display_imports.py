@@ -12,7 +12,8 @@ version, and only once per :data:`MIN_DAYS_BETWEEN_VERSIONS`.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections import Counter
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -24,14 +25,18 @@ __all__ = [
     "CONFIRM_AFTER_DAYS",
     "MIN_DAYS_BETWEEN_VERSIONS",
     "COUNT_DETAILS",
+    "SERVICE_COUNTS",
+    "SERVICE_NUMBERS",
     "SERVICE_VERSION_LENGTH",
     "TRANSIENT_IMPORT",
     "ImportRow",
     "artifact_of",
     "confirm_import",
+    "count_service_rows",
     "held_by_store",
     "read_imports",
     "request_import",
+    "service_import_counts",
     "take_import",
 ]
 
@@ -60,6 +65,10 @@ COUNT_DETAILS = frozenset({"pages", "read", "matched", "dup", "dropped"})
 #: its import after the longest age (F6) adds ``r`` and a number: new files at the same description, so that the files of
 #: the visible block stay until the new import passed (the worker deletes the files of a version before it uploads them).
 SERVICE_VERSION_LENGTH = 16
+#: What the report names of the numbers of a feature service's imports, as German label and key of ``count_service_rows``.
+SERVICE_NUMBERS = (("Seiten", "pages"), ("gelesen", "read"), ("Lücke", "gap"), ("Doppelte", "dup"), ("verworfen", "dropped"))
+#: The keys of ``count_service_rows`` that are sums of numbers, not imports by state.
+SERVICE_COUNTS = COUNT_DETAILS | {"gap"}
 
 
 def artifact_of(dataset_id: str, version: str) -> str:
@@ -157,6 +166,35 @@ def read_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict
         found[row[0]] = ImportRow(row[1], row[2], row[3], row[4], row[5], bounds, row[10], row[11], tuple(row[12] or ()),
                                   row[13], row[14])
     return found
+
+
+def count_service_rows(rows: Iterable[tuple[str, str, str | None, Sequence[str] | None]]) -> dict[str, Counter[str]]:
+    """What the imports of feature services stand at, per host, from rows ``(host, status, reason, detail)`` (A4b F14):
+    the imports by their state (``done``, ``failed:<reason>``, ``queued`` …), the sums of ``pages``, ``read``,
+    ``matched``, ``dup`` and ``dropped`` the worker counted, and ``gap``: what the count of the service named more than
+    the pages held (``matched`` less ``read``, where an import counted both). Numbers only, no address, id or title."""
+    hosts: dict[str, Counter[str]] = {}
+    for host, status, reason, detail in rows:
+        counts = hosts.setdefault(host or "unknown", Counter())
+        counts[f"failed:{reason or 'import_failed'}" if status == "failed" else status] += 1
+        numbers: dict[str, int] = {}
+        for item in detail or ():
+            name, _, value = item.partition(":")
+            if name in COUNT_DETAILS and value.isdigit():
+                numbers[name] = int(value)
+        for name, value in numbers.items():
+            counts[name] += value
+        if "matched" in numbers and "read" in numbers:
+            counts["gap"] += max(0, numbers["matched"] - numbers["read"])
+    return hosts
+
+
+def service_import_counts(conn: psycopg.Connection, profile: str = "vector-service") -> dict[str, Counter[str]]:
+    """:func:`count_service_rows` of the imports of the profile of the feature services as they stand now."""
+    rows = conn.execute(
+        "SELECT host, status, reason, detail FROM public.earthx_display_import WHERE profile = %s", (profile,)
+    ).fetchall()
+    return count_service_rows(rows)
 
 
 def held_by_store(conn: psycopg.Connection) -> int:

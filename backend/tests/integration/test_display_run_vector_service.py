@@ -306,3 +306,27 @@ def test_a_renewal_waits_for_the_pages_of_its_host_like_a_new_import(conn: psyco
                  " requested_at = now() - interval '200 days' WHERE dataset_id = %s", (first,))
     run = _run(conn, tmp_path, services, rules)
     assert run.imports["renewed"] + run.imports["pages_held"] >= 1
+
+
+def test_the_run_reports_where_the_imports_of_a_host_stand_and_keeps_their_numbers_out_of_the_notes(
+        conn: psycopg.Connection, tmp_path: Path) -> None:
+    """A4b F14: per host the states and the numbers of the worker; the failure of a host shows in them, not in a note."""
+    from earthx.discovery.display_run import run_numbers, summary_text
+
+    _entry(conn, "schutz-a")
+    _entry(conn, "schutz-b")
+    services = _Services()
+    _run(conn, tmp_path, services)
+    _worker_done(conn, "schutz-a")
+    conn.execute("UPDATE public.earthx_display_import SET detail = ARRAY['pages:3','read:250','matched:250','dropped:4']"
+                 " WHERE dataset_id = 'schutz-a'")
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'truncated',"
+                 " detail = ARRAY['pages:5','read:400','matched:500'] WHERE dataset_id = 'schutz-b'")
+    run = _run(conn, tmp_path, services)
+    host = run_numbers(run)["service_hosts"]["wfs.example.org"]
+    assert host == {"done": 1, "failed:truncated": 1, "pages": 8, "read": 650, "matched": 750, "dropped": 4, "gap": 100}
+    text = summary_text(run)
+    assert "wfs.example.org: done 1, failed:truncated 1; Seiten 8, gelesen 650, Lücke 100, Doppelte 0, verworfen 4" in text
+    assert not any(item.startswith(("pages:", "read:", "matched:", "dropped:")) for *_, item in run.note_details), (
+        "the numbers are no notes")
+    assert "schutz-a" not in text and "schutz-b" not in text
