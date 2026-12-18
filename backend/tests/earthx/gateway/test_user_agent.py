@@ -10,7 +10,7 @@ import pytest
 from earthx.gateway import DEFAULT_USER_AGENT, USER_AGENT_ENV, Policy, user_agent_from_env
 from earthx.gateway.client import Gateway
 from earthx.gateway.gdal import gdal_options
-from earthx.gateway.policy import product_token
+from earthx.gateway.policy import FORMER_TOKENS_ENV, MAX_FORMER_TOKENS, former_tokens_from_env, product_token
 
 HOST = "catalog.example.org"
 OTHER = "mirror.example.org"
@@ -132,3 +132,75 @@ class TestOnTheWire:
     def test_gdal_sends_the_same_value(self) -> None:
         options = gdal_options(Policy(allowed_hosts=frozenset({HOST}), user_agent=OWN))
         assert options["GDAL_HTTP_USERAGENT"] == OWN
+
+
+class TestFormerTokens:
+    """EARTHX_CRAWLER_AGENT_FORMER: the tokens we fetched under before (M6-32 F1)."""
+
+    CURRENT = "Neu/abc (+https://x.invalid/about/crawler)"
+
+    @pytest.mark.parametrize(
+        ("raw", "tokens"),
+        [
+            ("", ()),
+            ("   ", ()),
+            ("Alt", ("Alt",)),
+            ("Alt,Older_one", ("Alt", "Older_one")),
+            (" Alt , Older-one ", ("Alt", "Older-one")),
+            (",".join(f"T{chr(97 + i)}" for i in range(MAX_FORMER_TOKENS)), tuple(f"T{chr(97 + i)}" for i in range(8))),
+        ],
+    )
+    def test_the_variable_lists_tokens(self, raw: str, tokens: tuple[str, ...]) -> None:
+        assert former_tokens_from_env({FORMER_TOKENS_ENV: raw}) == tokens
+        assert former_tokens_from_env({}) == ()
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            pytest.param("Al.t", id="dot"),
+            pytest.param("Alt2", id="digit"),
+            pytest.param("Alt/1", id="slash"),
+            pytest.param("Al t", id="space-inside"),
+            pytest.param("Alt@x", id="at"),
+            pytest.param("*", id="star"),
+            pytest.param("Alt,,Older", id="empty-element"),
+            pytest.param("Alt,", id="trailing-comma"),
+            pytest.param("A" * 33, id="too-long"),
+            pytest.param(",".join(f"T{chr(97 + i)}" for i in range(MAX_FORMER_TOKENS + 1)), id="too-many"),
+            pytest.param("Alt,ALT", id="twice-in-another-spelling"),
+            pytest.param("Ält", id="non-ascii"),
+        ],
+    )
+    def test_a_bad_variable_stops_the_start_without_repeating_the_value(self, raw: str) -> None:
+        with pytest.raises(ValueError, match=FORMER_TOKENS_ENV) as raised:
+            former_tokens_from_env({FORMER_TOKENS_ENV: raw})
+        assert "Al" not in str(raised.value).replace(FORMER_TOKENS_ENV, "")
+        if raw != "Alt,ALT":
+            with pytest.raises(ValueError):
+                Policy(allowed_hosts=frozenset({HOST}), former_tokens=tuple(part.strip() for part in raw.split(",")))
+
+    def test_a_policy_takes_the_instance_list(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(FORMER_TOKENS_ENV, "Alt")
+        assert Policy(allowed_hosts=frozenset(), user_agent=self.CURRENT).former_tokens == ("Alt", "EarthX")
+        monkeypatch.setenv(FORMER_TOKENS_ENV, "Al.t")
+        with pytest.raises(ValueError, match=FORMER_TOKENS_ENV):
+            Policy(allowed_hosts=frozenset())
+
+    def test_the_local_default_token_always_counts_unless_it_is_the_current(self) -> None:
+        default = product_token(DEFAULT_USER_AGENT)
+        assert Policy(allowed_hosts=frozenset(), user_agent=self.CURRENT, former_tokens=()).former_tokens == (default,)
+        assert Policy(allowed_hosts=frozenset(), user_agent=DEFAULT_USER_AGENT, former_tokens=("Alt",)).former_tokens == (
+            "Alt",
+        )
+
+    def test_the_current_token_and_a_second_spelling_drop_out(self) -> None:
+        policy = Policy(allowed_hosts=frozenset(), user_agent=self.CURRENT, former_tokens=("NEU", "Alt", "ALT", "earthx"))
+        assert policy.former_tokens == ("Alt", "earthx")
+
+    def test_a_line_break_after_a_token_is_no_token(self) -> None:
+        with pytest.raises(ValueError, match="crawler token"):
+            Policy(allowed_hosts=frozenset(), former_tokens=("Alt\n",))
+
+    def test_one_string_is_no_list(self) -> None:
+        with pytest.raises(ValueError, match="not one string"):
+            Policy(allowed_hosts=frozenset(), former_tokens="Alt")  # type: ignore[arg-type]

@@ -28,6 +28,7 @@ USER_AGENT_ENV = "EARTHX_USER_AGENT"
 SOURCE_INSTANCES_ENV = "EARTHX_SOURCE_INSTANCES"
 LOG_PATHS_ENV = "EARTHX_GATEWAY_LOG_PATHS"
 BLOCKED_HOSTS_ENV = "EARTHX_BLOCKED_HOSTS_FILE"
+FORMER_TOKENS_ENV = "EARTHX_CRAWLER_AGENT_FORMER"
 # Project name and repository, no person's mail address (adr/0025 F9).
 DEFAULT_USER_AGENT = "EarthX/0.1 (+https://github.com/oscipal/earthX)"
 MAX_USER_AGENT_CHARS = 256
@@ -35,9 +36,13 @@ MAX_USER_AGENT_CHARS = 256
 MAX_INTERVAL_S = 300.0
 # A cap above this is no cap: no source asks for more, and every waiter would still hold a thread or a socket.
 MAX_CONNECTIONS_PER_HOST = 256
+# Tokens we used before (M6-32): a few switches of a name, not a list of disguises.
+MAX_FORMER_TOKENS = 8
 
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 _DIGITS = re.compile(r"^[0-9]+$")
+# RFC 9309 §2.2.1: a product token is letters, "_" and "-"; never "*", so no list of ours can claim the star group.
+_TOKEN = re.compile(r"[A-Za-z_-]{1,32}")
 
 
 def normalize_host(host: str) -> str:
@@ -177,6 +182,35 @@ def product_token(user_agent: str) -> str:
     return re.split(r"[/ ]", user_agent, maxsplit=1)[0]
 
 
+def check_crawler_token(value: object) -> str:
+    """Return ``value`` if it may name us in ``robots.txt`` (RFC 9309 §2.2.1: 1 to 32 of ``A-Z a-z _ -``), else raise
+    ``ValueError``; the message never repeats the value."""
+    if not isinstance(value, str) or not _TOKEN.fullmatch(value):
+        raise ValueError("a crawler token is 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1)")
+    return value
+
+
+def former_tokens_from_env(environ: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """``EARTHX_CRAWLER_AGENT_FORMER``: the tokens the platform fetched under before (M6-32 F1), comma separated; none
+    if unset or empty. At most :data:`MAX_FORMER_TOKENS`, each a crawler token, none twice in any spelling. Every
+    process reads it at start through its first policy, so a bad value stops it there; the error names the variable,
+    never the value."""
+    raw = (environ if environ is not None else os.environ).get(FORMER_TOKENS_ENV, "")
+    if not raw.strip():
+        return ()
+    tokens = [part.strip() for part in raw.split(",")]
+    try:
+        for token in tokens:
+            check_crawler_token(token)
+    except ValueError as error:
+        raise ValueError(f"{FORMER_TOKENS_ENV}: {error}") from None
+    if len(tokens) > MAX_FORMER_TOKENS:
+        raise ValueError(f"{FORMER_TOKENS_ENV}: at most {MAX_FORMER_TOKENS} tokens")
+    if len({token.lower() for token in tokens}) != len(tokens):
+        raise ValueError(f"{FORMER_TOKENS_ENV}: a token is named twice")
+    return tuple(tokens)
+
+
 def _check_interval(seconds: float) -> float:
     if not isinstance(seconds, (int, float)) or math.isnan(seconds) or not 0 <= seconds <= MAX_INTERVAL_S:
         raise ValueError(f"an interval per host lies between 0 and {MAX_INTERVAL_S:g} seconds")
@@ -241,6 +275,10 @@ class Policy:
     # Hosts no request reaches, with their subdomains, whatever ``allowed_hosts`` says (M6-31): the instance's list from
     # EARTHX_BLOCKED_HOSTS_FILE unless a test names one, so every policy of every service carries it.
     blocked_hosts: frozenset[str] = field(default_factory=blocked_hosts_from_env)
+    # The tokens we fetched under before (M6-32): robots.txt groups for them count as ours. The instance's list from
+    # EARTHX_CRAWLER_AGENT_FORMER unless a test names one; the token of the local default User-Agent always joins it
+    # and the current token never stays in it (``__post_init__``).
+    former_tokens: tuple[str, ...] = field(default_factory=former_tokens_from_env)
 
     def __post_init__(self) -> None:
         if not isinstance(self.group_by_address, bool):
@@ -255,6 +293,7 @@ class Policy:
         object.__setattr__(self, "blocked_hosts", frozenset(normalize_host(h) for h in self.blocked_hosts))
         object.__setattr__(self, "allowed_hosts", frozenset(normalize_host(h) for h in self.allowed_hosts))
         check_user_agent(self.user_agent)
+        object.__setattr__(self, "former_tokens", _former(self.former_tokens, product_token(self.user_agent)))
         object.__setattr__(self, "min_interval_s", _check_interval(self.min_interval_s))
         intervals = {normalize_host(host): _check_interval(value) for host, value in self.host_intervals.items()}
         object.__setattr__(self, "host_intervals", MappingProxyType(intervals))
@@ -330,6 +369,24 @@ class Policy:
     def allows_host(self, host: str) -> bool:
         """True for the host itself and for its real subdomains, nothing else."""
         return any(host == allowed or host.endswith("." + allowed) for allowed in self.allowed_hosts)
+
+
+def _former(tokens: object, current: str) -> tuple[str, ...]:
+    """The tokens whose robots.txt groups count as ours besides ``current``: ``tokens`` in order, then the token of the
+    local default User-Agent (M6-32 F1), each once in any spelling and never ``current``. A second spelling is dropped
+    here; the variable refuses it (:func:`former_tokens_from_env`)."""
+    if isinstance(tokens, str) or not isinstance(tokens, (tuple, list, frozenset, set)):
+        raise ValueError("former_tokens is a sequence of crawler tokens, not one string")
+    if len(tokens) > MAX_FORMER_TOKENS:
+        raise ValueError(f"former_tokens holds at most {MAX_FORMER_TOKENS} tokens")
+    kept: list[str] = []
+    seen = {current.lower()}
+    for token in (*tokens, product_token(DEFAULT_USER_AGENT)):
+        check_crawler_token(token)
+        if token.lower() not in seen:
+            seen.add(token.lower())
+            kept.append(token)
+    return tuple(kept)
 
 
 #: The longest read timeout a host may have: a source that answers later than that is down for a harvest.

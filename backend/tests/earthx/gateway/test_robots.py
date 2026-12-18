@@ -10,7 +10,7 @@ import pytest
 
 from earthx.gateway import HostResting, Policy, RobotsDisallowed, RobotsRules, UrlRejected
 from earthx.gateway.client import MAX_ATTEMPTS, Gateway
-from earthx.gateway.robots import MAX_ROBOTS_BYTES
+from earthx.gateway.robots import MAX_ROBOTS_BYTES, robots_fingerprint
 
 HOST = "catalog.example.org"
 OTHER = "mirror.example.net"
@@ -490,7 +490,9 @@ class TestFingerprint:
         async with source.gateway(obeying()) as gateway:
             assert gateway.robots_fingerprint(HOST) is None
             fingerprint = await gateway.read_robots(HOST)
-            assert fingerprint == hashlib.sha256(body.encode()).hexdigest() == gateway.robots_fingerprint(HOST.upper())
+            assert fingerprint == hashlib.sha256(b"earthx\n" + body.encode()).hexdigest() == gateway.robots_fingerprint(
+                HOST.upper()
+            )
             assert await gateway.read_robots(HOST) == fingerprint
         assert source.seen == [f"{HOST}/robots.txt"]
 
@@ -505,3 +507,99 @@ class TestFingerprint:
         async with source.gateway(obeying()) as gateway:
             assert await gateway.read_robots("other.example.com") is None
         assert source.seen == []
+
+
+class TestFormerTokens:
+    """robots.txt groups for tokens we fetched under before count as ours (M6-32, plan §2.2: Neu is the current token,
+    Alt a former one). Path /api/x throughout."""
+
+    @pytest.mark.parametrize(
+        ("text", "today", "now", "whose"),
+        [
+            ("User-agent: Alt\nDisallow: /\n\nUser-agent: *\nAllow: /\n", True, False, "former"),
+            ("User-agent: Neu\nAllow: /\n\nUser-agent: Alt\nDisallow: /api\n", True, False, "former"),
+            ("User-agent: Neu\nAllow: /api\n\nUser-agent: Alt\nDisallow: /api\n", True, False, "former"),
+            ("User-agent: *\nDisallow: /\n\nUser-agent: Alt\nAllow: /\n", False, True, None),
+            ("USER-AGENT: ALT\nDisallow: /\n", True, False, "former"),
+            ("User-agent: *\nDisallow: /api\n", False, False, "star"),
+            ("User-agent: Neu\nDisallow: /api\n\nUser-agent: Alt\nDisallow: /\n", False, False, "product"),
+        ],
+        ids=["only-old", "both-longer-old", "both-tie", "old-allows-against-star", "case", "star-only", "current-first"],
+    )
+    def test_the_examples_of_the_plan(self, text: str, today: bool, now: bool, whose: str | None) -> None:
+        assert RobotsRules.parse(text.encode(), "Neu").allows("/api/x") is today
+        parsed = RobotsRules.parse(text.encode(), "Neu", ("alt",))
+        assert parsed.allows("/api/x") is now
+        refused = parsed.refusal("/api/x")
+        assert (refused[0] if refused else None) == whose
+
+    def test_the_longest_crawl_delay_of_our_groups_counts(self) -> None:
+        text = "User-agent: Neu\nCrawl-delay: 5\n\nUser-agent: Alt\nCrawl-delay: 20\n\nUser-agent: *\nCrawl-delay: 60\n"
+        assert RobotsRules.parse(text.encode(), "Neu").crawl_delay == 5
+        assert RobotsRules.parse(text.encode(), "Neu", ("Alt",)).crawl_delay == 20
+
+    def test_an_empty_list_is_todays_answer(self) -> None:
+        for text in ("User-agent: Alt\nDisallow: /\n", "User-agent: *\nDisallow: /api\n", "User-agent: Neu\nAllow: /\n"):
+            before, after = RobotsRules.parse(text.encode(), "Neu"), RobotsRules.parse(text.encode(), "Neu", ())
+            assert before == after
+
+    def test_groups_of_one_former_token_are_merged(self) -> None:
+        parsed = RobotsRules.parse(b"User-agent: Alt\nDisallow: /a\n\nUser-agent: alt\nDisallow: /b\n", "Neu", ("Alt",))
+        assert not parsed.allows("/a") and not parsed.allows("/b") and parsed.allows("/c")
+
+    def test_a_token_is_matched_whole_not_as_a_part(self) -> None:
+        parsed = RobotsRules.parse(b"User-agent: Alte\nDisallow: /\n\nUser-agent: Al\nDisallow: /\n", "Neu", ("Alt",))
+        assert parsed.allows("/api/x") and parsed.group == "none"
+
+    def test_the_current_token_named_again_as_former_changes_nothing(self) -> None:
+        text = b"User-agent: Neu\nDisallow: /api\n"
+        assert RobotsRules.parse(text, "Neu", ("NEU",)) == RobotsRules.parse(text, "Neu")
+
+
+class TestFormerTokensInTheGateway:
+    async def test_a_former_tokens_group_refuses_and_says_whose(self) -> None:
+        source = Source({HOST: text("User-agent: Alt\nDisallow: /data/\n\nUser-agent: *\nAllow: /\n")})
+        async with source.gateway(obeying(former_tokens=("Alt",))) as gateway:
+            with pytest.raises(RobotsDisallowed) as raised:
+                await gateway.get(f"https://{HOST}/data/x")
+        assert raised.value.rule == ("group:former", "rule:prefix", "depth:1")
+        assert "Alt" not in str(raised.value) and "Alt" not in " ".join(raised.value.rule)
+        assert source.seen == [f"{HOST}/robots.txt"]
+
+    async def test_without_the_list_the_same_file_allows(self) -> None:
+        source = Source({HOST: text("User-agent: Alt\nDisallow: /data/\n")})
+        async with source.gateway(obeying()) as gateway:
+            await gateway.get(f"https://{HOST}/data/x")
+
+    async def test_the_group_of_the_local_default_token_counts_on_the_server(self) -> None:
+        source = Source({HOST: text("User-agent: EarthX\nDisallow: /\n")})
+        policy = Policy(allowed_hosts=frozenset({HOST}), user_agent="Neu/abc (+https://x.invalid/about/crawler)",
+                        obey_robots=True, former_tokens=())
+        async with source.gateway(policy) as gateway:
+            with pytest.raises(RobotsDisallowed):
+                await gateway.get(f"https://{HOST}/a")
+
+    async def test_a_former_tokens_crawl_delay_above_30_s_lets_the_host_rest(self) -> None:
+        source = Source({HOST: text("User-agent: Alt\nCrawl-delay: 40\n\nUser-agent: *\nAllow: /\n")})
+        async with source.gateway(obeying(former_tokens=("Alt",))) as gateway:
+            with pytest.raises(HostResting):
+                await gateway.get(f"https://{HOST}/a")
+
+    async def test_the_exception_holds_against_a_former_tokens_group(self) -> None:
+        source = Source({HOST: text("User-agent: Alt\nDisallow: /api/\n\nUser-agent: *\nAllow: /\n")})
+        policy = obeying(former_tokens=("Alt",), robots_exceptions={HOST: ("/api/3/action/",)})
+        async with source.gateway(policy) as gateway:
+            await gateway.get(f"https://{HOST}/api/3/action/package_search")
+            with pytest.raises(RobotsDisallowed):
+                await gateway.get(f"https://{HOST}/api/other")
+        assert gateway.robots_waived == {HOST}
+
+    async def test_the_fingerprint_changes_with_the_list_not_with_its_spelling(self) -> None:
+        body = "User-agent: *\nDisallow: /wms\n"
+        prints = []
+        for former in [(), ("Alt",), ("ALT",), ("Alt", "Older")]:
+            async with Source({HOST: text(body)}).gateway(obeying(former_tokens=former)) as gateway:
+                prints.append(await gateway.read_robots(HOST))
+        assert prints[1] == prints[2]
+        assert len({prints[0], prints[1], prints[3]}) == 3
+        assert prints[1] == robots_fingerprint(body.encode(), ("EarthX", "alt"))
