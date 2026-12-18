@@ -1926,7 +1926,7 @@ Gelesen wird je Würfel nur, was die Tabelle behält (30 Messgrößen, 50 Zeitpu
   `count` (Einheiten von Eurostat).
 - **Die Probe liest `.px` als Schweiz**, die übrigen Dateien wie bisher mit `--country` (DE). In A21c kommt das Land aus
   der Quelle.
-- **Größe:** rund 1 250 Zeilen Code (mit Docstrings) und rund 950 Zeilen Tests und Hilfen, nicht 400. Grund: drei Formate
+- **Größe:** rund 1 220 Zeilen Code (mit Docstrings) und rund 920 Zeilen Tests und Hilfen, nicht 400. Grund: drei Formate
   mit je eigenen Grenzen gegen Bomben und ein gemeinsamer Würfel-Baustein; sie hängen an `Table` und lassen sich ohne
   Tests nicht schneiden. Migration: keine.
 
