@@ -1687,8 +1687,8 @@ XLSX (`openpyxl`, ZIP-Grenzen), PX und JSON-stat kommen in PR 2; XLS, ODS und SD
 
 ### 16.4 Prüflauf `a21-tabellen` (Otto)
 
-Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a21-tabellen`
-(`<n>` ist die Nummer des Draft-PR von A21b PR 1).
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 577 -Name a21-tabellen`
+(Draft-PR von A21b PR 1).
 
 Der Block baut das Image `worker` des Branches und liest die `.csv`-Dateien eines Ordners nur lesend. **Lauf 1** nimmt die
 synthetischen Fixtures des Repos und kein Postgres. **Lauf 2** entfällt, wenn neben dem Checkout kein Ordner
