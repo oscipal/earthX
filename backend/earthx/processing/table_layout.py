@@ -1,7 +1,8 @@
 """From a grid of cells to the table of the map: area × measure × period → value, sign (A21b, plan §5.2, §5.6).
 
-The grid is what a spreadsheet or CSV reader hands over (:mod:`earthx.processing.table_csv`; XLSX follows in PR 2): rows of
-cell texts. Three layouts are read, all brought to one :class:`Table`:
+The grid is what a spreadsheet or CSV reader hands over (:mod:`earthx.processing.table_csv`,
+:mod:`earthx.processing.table_xlsx`): rows of cell texts, a number a workbook stored as one being a
+:class:`~earthx.processing.table_cells.Number`. Three layouts are read, all brought to one :class:`Table`:
 
 * **wide:** one row per area, measures (and periods) as columns, the head over one or more rows (GENESIS table output:
   title lines before it, a footer after the areas);
@@ -38,6 +39,7 @@ from dataclasses import dataclass
 from earthx.processing.table_cells import (
     MISSING,
     Cell,
+    Number,
     clean_label,
     column_style,
     extract_period,
@@ -78,6 +80,12 @@ class TableLimits:
     max_cells: int = 5_000_000
     max_measures: int = 30
     max_periods: int = 50
+    #: XLSX (plan §5.5): what its parts may hold unpacked, its members and the sheets that are tried.
+    max_unpacked_bytes: int = 200 * 1024 * 1024
+    max_zip_members: int = 1000
+    max_sheets: int = 20
+    #: PX and JSON-stat: the dimensions of one cube.
+    max_dimensions: int = 20
 
 
 DEFAULT_LIMITS = TableLimits()
@@ -133,7 +141,10 @@ Row = Sequence[str]
 
 
 def _text(row: Row, column: int) -> str:
-    return row[column].strip() if column < len(row) else ""
+    if column >= len(row):
+        return ""
+    cell = row[column]
+    return cell if isinstance(cell, Number) else cell.strip()
 
 
 def _first_text(row: Row) -> str:

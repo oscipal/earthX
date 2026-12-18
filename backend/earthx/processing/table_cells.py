@@ -13,6 +13,7 @@ Pure functions, no I/O: the worker core (KLAERUNGEN B9).
 from __future__ import annotations
 
 import calendar
+import math
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -23,6 +24,7 @@ __all__ = [
     "MISSING",
     "STATES",
     "Cell",
+    "Number",
     "clean_label",
     "column_style",
     "extract_period",
@@ -78,6 +80,19 @@ MISSING = Cell(None, "missing")
 _TEXT = Cell(None, "text")
 
 
+class Number(str):
+    """A cell a spreadsheet stored as a number (A21b PR 2): its text is the plain form of the value, and it is read as
+    that value whatever the decimal sign of its column, so ``1.234`` of a German workbook stays 1.234."""
+
+    value: float
+
+    def __new__(cls, value: float) -> Number:
+        text = str(int(value)) if math.isfinite(value) and value.is_integer() and abs(value) < MAX_VALUE else repr(value)
+        cell = super().__new__(cls, text)
+        cell.value = value
+        return cell
+
+
 def plain(text: object) -> str:
     """Lower case without accents, ``ß`` as ``ss``: the form in which names and words are compared."""
     folded = unicodedata.normalize("NFKD", str(text or "").replace("ß", "ss").replace("ẞ", "ss").lower())
@@ -108,6 +123,8 @@ def parse_cell(text: str, style: str = "comma", *, destatis: bool = False) -> Ce
     """The cell of a text. ``style`` is ``comma`` (decimal comma) or ``point`` (:func:`column_style`); ``destatis`` says
     that a dash means zero (plan §5.4: only tables whose publisher uses the sign key of the Federal Statistical Office),
     otherwise it means ``missing``."""
+    if isinstance(text, Number):
+        return Cell(text.value, "value") if math.isfinite(text.value) and abs(text.value) <= MAX_VALUE else _TEXT
     cell = _normal(text)
     low = cell.lower()
     if low in _EMPTY:
@@ -138,6 +155,8 @@ def column_style(texts: Iterable[str], fallback: str) -> str:
     (``1,5`` and ``1.234,5`` are comma, ``1.5`` and ``1,234.5`` are point); ``fallback`` where the column has none."""
     comma = point = 0
     for text in texts:
+        if isinstance(text, Number):
+            continue
         cell = _normal(text)
         in_comma, in_point = bool(_COMMA.match(cell)), bool(_POINT.match(cell))
         comma += in_comma and not in_point
@@ -156,9 +175,11 @@ _UNIT = re.compile(
 )
 _UNIT_BRACKET = re.compile(r"^(.*\S)\s*[(\[]([^()\[\]]{1,40})[)\]]$")
 _UNIT_IN = re.compile(r"^(.*\S)\s+in\s+(.{1,30})$", re.IGNORECASE)
-_RATE_EXACT = frozenset({"je", "pro", "per", "prozent", "percent", "rate", "%", "‰"})
+_RATE_EXACT = frozenset({"je", "pro", "per", "prozent", "percent", "percentage", "rate", "%", "‰"})
 _RATE_PART = ("anteil", "quote", "durchschnitt", "mittel", "median", "dichte", "index")
-_COUNT_EXACT = frozenset({"anzahl", "personen", "einwohner", "betriebe", "eur", "euro", "t", "ha"})
+_COUNT_EXACT = frozenset(
+    {"anzahl", "personen", "einwohner", "betriebe", "eur", "euro", "t", "ha", "number", "persons", "inhabitants"}
+)
 
 
 def is_unit(text: str) -> bool:
