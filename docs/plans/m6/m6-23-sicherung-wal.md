@@ -1,6 +1,7 @@
 # M6-23 — Laufende Sicherung mit WAL-Archiv (Zeitpunkt-Wiederherstellung)
 
-**Stand:** 18.12.2026, **Fassung 1: Plan mit Fragen W1–W14** (§13), Draft-PR [#582](https://github.com/oscipal/earthX/pull/582). Gebaut ist nichts.
+**Stand:** 18.12.2026, **Fassung 2: Antworten Ottos W1–W14 = 1 mit drei Auflagen** (§13a); **PR 1 gebaut** (§16) im selben
+Draft-PR [#582](https://github.com/oscipal/earthX/pull/582). PR 2 (Wiederherstellung, Restore-Test, `local-check`) folgt.
 **Aufgabe:** M6-23 laut Entscheidungslog vom 03.12.2026 („M6-23 für WAL mit pgBackRest vor Stufe 3“, bestätigt 05.12.2026)
 und `adr/0043` §7.5 (I11): pgBackRest mit WAL-Archiv **vor der Öffnung für fremde Konten (Stufe 3)**. Auftrag Otto
 18.12.2026, **Stufe B**: dieser Plan im Draft-PR, danach höchstens zwei Bau-PRs.
@@ -234,9 +235,17 @@ Ausdrücklich nicht: `s3:DeleteObjectVersion`, `PutObjectRetention`, `PutObjectL
 
 **Wie lange etwas in `repo2` liegt [A]:** höchstens Aufbewahrung von pgBackRest oder 30 Tage Sperre, je nachdem, was länger ist, plus
 ein bis zwei Tage Lebenszyklus. Mit 4 wöchentlichen Vollsicherungen (W5 = 1) läuft die älteste mit rund 28 Tagen ab; ihre Versionen
-bleiben bis Tag 30 gesperrt und gehen bis Tag 32. Das entspricht dem Dump (31 + 1 Tage) und der Zusage „Sicherungen laufen nach
-spätestens 30 Tagen ab“ in `/privacy` (E5, D3) im selben Maß wie heute. Für K8 (M6-14) heißt das: Frist 30 Tage wie P19, Löschliste
-bei jeder Wiederherstellung (§7.4).
+bleiben bis Tag 30 gesperrt und gehen bis Tag 32. Eine Zeile, die zum Zeitpunkt t gelöscht wird, steckt in der letzten
+Vollsicherung vor t und im WAL bis t; beide laufen spätestens 28 Tage nach dieser Vollsicherung ab, ihre Versionen gehen mit Sperre und
+Lebenszyklus bis spätestens **t + 32 Tage**. `repo1` (lokal, ohne Sperre) hält sie bis t + 14 Tage.
+
+**Abgleich mit `/privacy` (Auflage a, 18.12.2026) [P]:** `/privacy` ist noch nicht geschrieben (M6-12 Teil B). Fest ist bisher der Satz
+aus M6-14 D3 = 1 „Sicherungen laufen nach spätestens 30 Tagen ab“ mit P19 „30 Tage, danach Lebenszyklus“. Das hält schon der Dump nicht
+genau (Lebenszyklus 31 Tage plus ein Lauf, M6-08 §7), und kürzer als die Sperre von 30 Tagen geht keine Aufbewahrung. **Angepasst wird
+darum der Text, nicht die Aufbewahrung:** „Sicherungen laufen spätestens 32 Tage nach einer Löschung ab“, für Dump und WAL gleich;
+Nachtrag in M6-14 (D3, P19, K8, E5), danach übernimmt ihn M6-12 Teil B. Die Löschliste bei jeder Wiederherstellung bleibt (§7.4).
+Rest [A]: Bis Autovacuum eine Seite bereinigt, kann eine gelöschte Zeile noch als tote Zeile in späterem WAL stehen (ganze Seiten nach
+einem Checkpoint); auch dieses WAL läuft mit seiner Vollsicherung ab, die Frist verschiebt sich um die Zeit bis zum Vacuum (Stunden).
 
 ### 4.4 Verschlüsselung, Schlüssel, Notfallpaket (K3, K4)
 
@@ -264,8 +273,15 @@ Postgres ist wie Keycloak „kein Code der Plattform, sondern ein fremder Dienst
 Vorschlag **I16** (W9 = 1): eigenes Netz `backup-out` (Brücke `br-earthx-bk`) für `postgres` mit `gw_priority`, damit sein
 Standardweg dort hinaus geht (Muster `edge` in `compose.prod.yaml`, Docker ≥ 28); in `docker-user.sh` eine Kette
 `EARTHX-BACKUP`: aus `br-earthx-bk` nur TCP 443 zu den Adressen von `s3.<region>.scw.cloud` und DNS zu den Resolvern, aufgelöst
-wie das Relay alle 15 min (`--relay` wird zu einem gemeinsamen Lauf); alles andere wird protokolliert und abgewiesen. Damit hat
-`postgres` keinen anderen Weg nach außen mehr als heute aus `default` [A].
+wie das Relay alle 15 min (`--relay` wird zu einem gemeinsamen Lauf); alles andere wird protokolliert und abgewiesen.
+
+**Heute (Auflage b) [P]:** `postgres` hängt an `default` und `auth`. `auth` ist `internal`, `default` nicht: Der Standardweg von
+`postgres` geht heute über `default` hinaus, begrenzt nur durch `EARTHX-EGRESS` (keine privaten Netze). **Nach dem Bau:** `backup-out`
+ist das einzige Netz von `postgres` mit `gw_priority`; Docker setzt den Standardweg nur über das Netz mit der höchsten Priorität,
+`default` bleibt für die Nachbarn im eigenen Netz. Pakete aus `br-earthx-bk` gehen nur durch `EARTHX-BACKUP`; ohne `EARTHX_WAL_ARCHIVE=on`
+oder ohne auflösbaren Endpunkt erlaubt die Kette nichts. Damit hat `postgres` keinen Weg nach außen außer zum Endpunkt der Sicherung,
+auch solange das Archiv aus ist. Tests: `test_compose_prod.py` (Netze von `postgres`, Priorität, kein IPv6) und
+`test_deploy_setup.py` (Kette im Namensraum).
 
 ## 5. Sicherungsplan, Aufbewahrung, RPO, RTO, Kosten (Auftrag Punkt 4)
 
@@ -443,8 +459,15 @@ Ein eigenes Compose-Projekt **`earthx-wal-check`** aus `deploy/pgbackrest/compos
 eigene Volumes und Netze, **keine veröffentlichten Ports**; Compose nur über eine Variable `$dc` mit festem Projektnamen wie in M6-17b
 §5.1. Dienste: `pg` (gebaut aus `compose/postgres` des Branches, also mit pgBackRest; Prüfsummen an), `s3` (MinIO mit Versionierung
 und Object Lock COMPLIANCE, Bucket mit einer kurzen Sperre von 1 Tag; Image per Digest aus Ottos Pull, wie Keycloak K10 [S: die Pflege
-der Community-Images von MinIO ist seit 2025 unsicher; für eine lokale Probe genügt ein fester Stand]). Garage aus `docker-compose.yml`
-kennt weder Versionierung noch Object Lock [S] und reicht darum nicht. Wegwerf-Secrets nur in `$out`.
+der Community-Images von MinIO ist seit 2025 unsicher; für eine lokale Probe genügt ein fester Stand]). MinIO ist **nur Wegwerf-Ziel
+in diesem Projekt**, mit festem Digest und ohne veröffentlichte Ports (Auflage c).
+
+**Warum nicht Garage aus Ottos Stack (Auflage c):** Die Proben, auf die es ankommt, brauchen versionierte Buckets mit Object Lock:
+`expire` darf unter Lock nur Löschmarken setzen, und `--repo-target-time` liest das Repo über `ListObjectVersions` und `GetObject`
+mit `versionId` wie zu einem früheren Zeitpunkt (§4.2, §4.3). Garage (`dxflrs/garage:v2.4.1` in `docker-compose.yml`) unterstützt
+weder Versionierung noch Object Lock [S: Garages Tabelle der S3-Kompatibilität; `garagehq.deuxfleurs.fr` ist aus der Sitzung nicht
+erreichbar]. Ohne Versionen gäbe es keine Probe dieses Wegs. Dazu bliebe Ottos Garage unberührt: ein eigener Bucket dort hieße ein
+Eingriff in den laufenden Stack, gegen „kein up/down“ außerhalb des Wegwerf-Projekts. Wegwerf-Secrets nur in `$out`.
 
 Geplante Blöcke (geschrieben mit PR 2, dann mit Aufruf `-Pr <n> -Name …`):
 
@@ -585,6 +608,19 @@ Proben (Scaleway); S26–S28; Notfallpaket 6; `EARTHX_WAL_ARCHIVE=on`, Release (
 **W14 — Schnitt?** (§12)
 1. Zwei Bau-PRs: PR 1 Archiv und Sicherung, PR 2 Wiederherstellung, Restore-Test und `local-check` **(Empfehlung)**
 2. Ein Bau-PR mit getrennten Commits (~750 Zeilen ohne Tests und Doku)
+
+## 13a. Antworten Ottos (18.12.2026)
+
+**W1–W14 = 1**, mit drei Auflagen und einer Freigabe:
+
+- **a) W5:** Fristen der Sicherungen mit `/privacy` und M6-14 abgleichen; wenn „Daten in `repo2` bis ~32 Tage“ nicht passt, Text oder
+  Aufbewahrung angleichen und im Plan nennen. **Umgesetzt:** der Text, §4.3 („spätestens 32 Tage nach einer Löschung“, Nachtrag M6-14).
+- **b) W9 / I16:** Nach dem Bau hat `postgres` keinen anderen Weg nach außen als `backup-out` zum Endpunkt der Sicherung; geht es heute
+  über `default` hinaus, wird das geschlossen, mit Test, und im Nachtrag zu B8 beschrieben. **Umgesetzt:** §4.5, §16, B8 I16.
+- **c) W13:** MinIO nur als Wegwerf-Ziel im Projekt `earthx-wal-check`, Image mit festem Digest, ohne veröffentlichte Ports; im Plan
+  kurz begründen, warum nicht Garage. **Umgesetzt:** §9 (Blöcke mit PR 2).
+- **W12:** Freigabe nur für PR 1 und nur dafür, die drei Pfade `wal/s3_access_key`, `wal/s3_secret_key`, `wal/cipher_pass` in der
+  Liste der Schleife in `.github/workflows/ci.yml` zu ergänzen; sonst nichts unter `.github/`.
 
 ## 14. Reihenfolge
 
