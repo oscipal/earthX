@@ -198,7 +198,7 @@ def former_tokens_from_env(environ: Mapping[str, str] | None = None) -> tuple[st
     raw = (environ if environ is not None else os.environ).get(FORMER_TOKENS_ENV, "")
     if not raw.strip():
         return ()
-    tokens = [part.strip() for part in raw.split(",")]
+    tokens = [part.strip(" ") for part in raw.split(",")]
     try:
         for token in tokens:
             check_crawler_token(token)
@@ -377,11 +377,13 @@ def _former(tokens: object, current: str) -> tuple[str, ...]:
     here; the variable refuses it (:func:`former_tokens_from_env`)."""
     if isinstance(tokens, str) or not isinstance(tokens, (tuple, list, frozenset, set)):
         raise ValueError("former_tokens is a sequence of crawler tokens, not one string")
-    if len(tokens) > MAX_FORMER_TOKENS:
+    default = product_token(DEFAULT_USER_AGENT)
+    # The default joins on top of the limit, so that a finished policy passes again (``dataclasses.replace``).
+    if len([token for token in tokens if not (isinstance(token, str) and token.lower() == default.lower())]) > MAX_FORMER_TOKENS:
         raise ValueError(f"former_tokens holds at most {MAX_FORMER_TOKENS} tokens")
     kept: list[str] = []
     seen = {current.lower()}
-    for token in (*tokens, product_token(DEFAULT_USER_AGENT)):
+    for token in (*tokens, default):
         check_crawler_token(token)
         if token.lower() not in seen:
             seen.add(token.lower())

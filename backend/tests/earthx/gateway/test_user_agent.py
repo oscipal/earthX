@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 
 import httpx
@@ -196,6 +197,16 @@ class TestFormerTokens:
     def test_the_current_token_and_a_second_spelling_drop_out(self) -> None:
         policy = Policy(allowed_hosts=frozenset(), user_agent=self.CURRENT, former_tokens=("NEU", "Alt", "ALT", "earthx"))
         assert policy.former_tokens == ("Alt", "earthx")
+
+    def test_a_policy_with_eight_former_tokens_can_be_replaced(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(FORMER_TOKENS_ENV, ",".join(f"T{chr(97 + i)}" for i in range(MAX_FORMER_TOKENS)))
+        policy = Policy(allowed_hosts=frozenset({HOST}), user_agent=self.CURRENT)
+        assert len(policy.former_tokens) == MAX_FORMER_TOKENS + 1
+        assert dataclasses.replace(policy, allowed_hosts=frozenset({OTHER})).former_tokens == policy.former_tokens
+
+    def test_a_tab_is_no_separator(self) -> None:
+        with pytest.raises(ValueError, match=FORMER_TOKENS_ENV):
+            former_tokens_from_env({FORMER_TOKENS_ENV: "Alt,\tOlder"})
 
     def test_a_line_break_after_a_token_is_no_token(self) -> None:
         with pytest.raises(ValueError, match="crawler token"):
