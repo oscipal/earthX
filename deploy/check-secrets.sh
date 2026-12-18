@@ -601,10 +601,12 @@ if [ -n "$crawler" ]; then
   fi
 fi
 # The tokens fetched under before (M6-32): each like EARTHX_CRAWLER_AGENT, at most 8, none twice and never the current
-# one in any spelling, so a switch is either done or not begun. The gateway checks the same at its start.
+# one in any spelling, so a switch is either done or not begun. The gateway refuses the same form at its start, but drops
+# the current token silently. The token of the local runs (the default User-Agent in gateway/policy.py) counts by itself
+# and stands on /about/crawler already, so the list does not name it.
 former=$(setting EARTHX_CRAWLER_AGENT_FORMER)
 if [ -n "$former" ]; then
-  former_bad='' seen=",${crawler,,},"
+  former_bad='' seen=",${crawler,,},earthx,"
   IFS=, read -r -a former_agents <<<"$former,"
   if [ "${#former_agents[@]}" -gt 8 ]; then former_bad='want at most 8 tokens'; fi
   for agent in "${former_agents[@]}"; do
@@ -614,6 +616,8 @@ if [ -n "$former" ]; then
       former_bad='want tokens of 1 to 32 of A-Z a-z _ - (RFC 9309 §2.2.1), separated by commas'
     elif [[ ,${crawler,,}, == ",${agent,,}," ]]; then
       former_bad='names the current EARTHX_CRAWLER_AGENT; a switch moves the old token here and sets a new one'
+    elif [[ ${agent,,} == earthx ]]; then
+      former_bad='names the token of the local runs, which counts by itself'
     elif [[ $seen == *",${agent,,},"* ]]; then
       former_bad='names a token twice'
     fi

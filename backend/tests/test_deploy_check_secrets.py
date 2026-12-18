@@ -526,6 +526,15 @@ def test_the_former_tokens_are_optional_and_checked_like_the_token(box: Secrets)
         assert "ok    settings: EARTHX_CRAWLER_AGENT_FORMER form" in result.stdout.splitlines()
 
 
+def test_the_token_of_the_local_runs_is_the_gateways() -> None:
+    """check-secrets.sh names the token the gateway adds by itself (M6-32); a new default must change both."""
+    from earthx.gateway.policy import DEFAULT_USER_AGENT, product_token
+
+    token = product_token(DEFAULT_USER_AGENT).lower()
+    script = SCRIPT.read_text(encoding="utf-8")
+    assert f'seen=",${{crawler,,}},{token},"' in script and f"${{agent,,}} == {token} ]]" in script
+
+
 def test_a_bad_former_token_is_never_repeated(box: Secrets) -> None:
     box.settings["EARTHX_CRAWLER_AGENT_FORMER"] = "Secretlike,Other.Value9"
     box.write_settings()
@@ -766,6 +775,10 @@ BROKEN: dict[str, tuple[Callable[[Secrets], None], str]] = {
     "a former token twice": (
         _settings(EARTHX_CRAWLER_AGENT_FORMER="Old, OLD"),
         "settings: EARTHX_CRAWLER_AGENT_FORMER: names a token twice",
+    ),
+    "the token of the local runs as a former one": (
+        _settings(EARTHX_CRAWLER_AGENT_FORMER="Old,EARTHX"),
+        "settings: EARTHX_CRAWLER_AGENT_FORMER: names the token of the local runs",
     ),
     "the current token as a former one": (
         _settings(EARTHX_CRAWLER_AGENT_FORMER="Old,platform_crawler"),
