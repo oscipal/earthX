@@ -1,0 +1,152 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.wald-wasserverfuegbarkeit_pflanzen
+listed_id: fsdi-stac.ch.bafu.wald-wasserverfuegbarkeit_pflanzen
+listed_state: published
+first_proposed: 2026-12-17
+proposed_id: ch.bafu.wald-wasserverfuegbarkeit_pflanzen
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_pflanzen
+harvested:
+  title: Water availability for plants
+  description: 'Too little water is available to the trees more and more often:•The
+    vegetation and soil release water into the atmosphere, even moreso the warmer
+    and drier the air. Plants evaporate water through their leaves. Evapotranspiration
+    is the sum of the water released into the atmosphere. •The current evapotranspiration
+    (ETa) depends on the availability of water, i.e. on the amount of precipitation
+    and the capacity of the soil to store rainwater. The potential evapotranspiration
+    (ETp) is the amount of water that would be released into the atmosphere if sufficient
+    water were available. •Below an ETa/ETp ratio of 0.8, drought is likely to affect
+    the plant, as the stomata in the leaves are often closed and the trees limit photosynthesis.
+    •In light and especially dark blue areas there are no disturbances to be expected.
+    •In areas marked yellow to red, the trees can be expected to be affected by drought,
+    especially in the wine red areas. •Trend: Return and expansion of yellow to red
+    areas increase in the period 1981-2018. Period 1981-2018, April to August, spatial
+    resolution 250m x 250m. Source: Remund et al. (2016).'
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use#terms_open
+  bbox:
+  - 5.96
+  - 45.82
+  - 10.49
+  - 47.81
+  extent_basis: source
+  temporal:
+  - '1981-12-31T00:00:00Z'
+  - '2018-12-31T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_pflanzen
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.wald-wasserverfuegbarkeit_pflanzen
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-open
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-open
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung'
+    url: https://opendata.swiss/en/terms-of-use#terms_open
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: false
+    tier: processing
+    attribution_modified: null
+    attribution_unmodified: null
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-17
+verify:
+  checked_on: 2026-12-17
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_pflanzen/wald-wasserverfuegbarkeit_pflanzen_1981/wald-wasserverfuegbarkeit_pflanzen_1981_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 280814
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 1412
+        height: 968
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 2
+        epsg: 2056
+        nodata: '127'
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_pflanzen/wald-wasserverfuegbarkeit_pflanzen_1982/wald-wasserverfuegbarkeit_pflanzen_1982_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 234836
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 1412
+        height: 968
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 2
+        epsg: 2056
+        nodata: '127'
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.bafu.wald-wasserverfuegbarkeit_pflanzen/wald-wasserverfuegbarkeit_pflanzen_1983/wald-wasserverfuegbarkeit_pflanzen_1983_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 515728
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 1412
+        height: 968
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 2
+        epsg: 2056
+        nodata: '127'
+        geo_keys_read: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
