@@ -1,0 +1,87 @@
+# A stack of display blocks of one harvest run (adr/0039 §8.4; A2 plan §6.4). Written by harvest-display, decided
+# by the rules of display_rules.yaml. Otto alone sets rejected or revoked_on; a run never does.
+created_on: 2026-12-17
+run: 1
+entries: 12
+sources:
+  govdata: 9
+  opendata-swiss: 3
+fingerprint: 2e6cc837a0a23faca3c9b672396bab7164526beec1f983799a06989c71c72973
+decision: approved
+decided_on: 2026-12-17
+decided_by: rules
+revoked_on: null
+reasons: []
+sample:
+- dataset_id: govdata.0121740c-b3bb-45f5-85e5-9f0415192550
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0442eb1b-c4af-42eb-a191-55bf5fa69f5c
+  profile: raster-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0548a00c-bc6f-4765-92f8-b06796609933
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0e001e45-8358-4533-af68-a8c0dfbf378d
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.4c3a004e-ffc9-4abb-a9c0-222d68c8f4d5
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.55302b94-8397-4a6a-a286-bc9a197e172a
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.6b5b2713-55b0-45f0-ae6c-6f9be767dada
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: opendata-swiss.b8451de1-61bc-4b0a-9843-824c7613af71
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: opendata-swiss.e481375f-6b8a-421c-a2ea-0e74cd4bfe72
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: opendata-swiss.3b892c3b-013f-44f9-af8b-78aa3051d217
+  profile: raster-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0546087b-ca3a-49aa-9a16-c6c53a3d58aa
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.03353c4c-e189-4344-8806-966d34bf7be6
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok

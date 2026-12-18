@@ -1,0 +1,273 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: opendata-swiss
+batch_id: 42
+fingerprint: 2340a99be85d759397532056944bc2ab577a70fe87864ddb21348ccfe42d7643
+created_on: 2026-12-17
+entries: 42
+decision: approved
+decided_on: 2026-12-17
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: opendata-swiss.072d1a01-1fd9-432c-af48-cdd7ff51ce0d
+  why: new_rule
+  title: Landscape Scenarios under Climate Change (Visualisations) Region Lenzburg-Seetal
+  source_url: https://doi.org/10.16904/ENVIDAT.828
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: opendata-swiss.06680267-8497-4e28-b0e4-0063a5910783
+  why: new_rule
+  title: Landwirtschaftlichen Infrastrukturanlagen
+  source_url: https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=LIABE
+  license_rule: opendata-swiss/Amt für Geoinformation des Kantons Bern/opendata-swiss-open
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: opendata-swiss.395c5f6b-5a12-48ab-b79d-0c5f15198c38
+  why: new_rule
+  title: Long-term tree turnover varies with climate and forest type in European forest
+    reserves
+  source_url: https://doi.org/10.16904/ENVIDAT.827
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by-sa+opendata-swiss-by-ask'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: opendata-swiss.9a9f9c0a-4067-44e7-a7e7-0eb4768d0b54
+  why: new_rule
+  title: Freiflächenkulisse
+  source_url: https://map.bern.ch/geoportal/#/produkt/Freiflaechenkulisse
+  license_rule: opendata-swiss/Geoinformation Stadt Bern/opendata-swiss-open
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: opendata-swiss.2a11f7d1-5beb-450b-a8d1-eff4155f4585
+  why: new_host
+  title: Legacy mercury contamination and soil bacterial communities across a floodplain
+    gradient in Switzerland
+  source_url: https://doi.org/10.16904/ENVIDAT.824
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: opendata-swiss.19dde07c-984d-4204-b000-7b6298bb76dc
+  why: new_host
+  title: Geländebewegungen
+  source_url: https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=GEBEWEG
+  license_rule: opendata-swiss/Amt für Geoinformation des Kantons Bern/opendata-swiss-open
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: opendata-swiss.00dcde39-9986-4e5e-a330-2000b43d8382
+  why: new_host
+  title: Radarprodukte Reflektivität - MAX-ECHO (maximales R.) und ECHO-TOP (max.
+    Höhe Radarecho)
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-reflectivity
+  license_rule: opendata-swiss/Bundesamt für Meteorologie und Klimatologie MeteoSchweiz/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: data.geo.admin.ch
+- dataset_id: opendata-swiss.2d8d8642-9e4c-4df0-92d4-a05b09336b27
+  why: new_host
+  title: Überwachung von Wildvögeln auf Aviäre Influenza (AI)
+  source_url: https://www.dashboard.blv.admin.ch/animals/epizootics/epidemic-situation-switzerland
+  license_rule: opendata-swiss/Bundesamt für Lebensmittelsicherheit und Veterinärwesen
+    BLV/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: www.dashboard.blv.admin.ch
+- dataset_id: opendata-swiss.b602e9a5-6803-43b2-abe0-1943120257b5
+  why: new_host
+  title: Antibiotikaresistenzen und Antibiotikaeinsatz
+  source_url: https://www.idd.bag.admin.ch/topics/anresis/overview
+  license_rule: opendata-swiss/Abteilung Übertragbare Krankheiten/cc-by+opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: www.idd.bag.admin.ch
+- dataset_id: opendata-swiss.e1fae9de-88ce-4d98-b111-6700484179f4
+  why: random
+  title: Normalisiertes Digitales Oberflächenmodell Gebäude (nDOM Geb) - 2024
+  source_url: https://opendata.swiss/de/dataset/normalisiertes-digitales-oberflachenmodell-gebaude-ndom-geb-2024
+  license_rule: opendata-swiss/Geoinformation Kanton Zürich/opendata-swiss-open
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.efd14519-4a82-485e-ac33-c76113b39990
+  why: random
+  title: Passagiere öffentlicher Schienenverkehr
+  source_url: https://data.opentransportdata.swiss/en/dataset/einundaus/resource/2254e1d8-c367-4b4d-bdc3-77327d933320
+  license_rule: opendata-swiss/Kanton Zug/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: data.opentransportdata.swiss
+- dataset_id: opendata-swiss.6e666050-54db-44b0-9668-eae770eac0f3
+  why: random
+  title: Tree foliage biomass measurements
+  source_url: https://doi.org/10.16904/ENVIDAT.821
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: opendata-swiss.726f4325-e456-4638-993d-171f61128cc3
+  why: random
+  title: Entwicklung der Bodennutzung
+  source_url: https://statistik.zg.ch/thema/umwelt/
+  license_rule: opendata-swiss/Kanton Zug/opendata-swiss-by+opendata-swiss-open
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: statistik.zg.ch
+- dataset_id: opendata-swiss.3f2e2ce5-9f21-40bc-91df-7ebc92414026
+  why: random
+  title: Digitales Terrainmodell (DTM) - 2024
+  source_url: https://opendata.swiss/de/dataset/digitales-terrainmodell-dtm-2024
+  license_rule: opendata-swiss/Geoinformation Kanton Zürich/opendata-swiss-open
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.f0547e39-cdec-4237-aa96-711af9712a41
+  why: random
+  title: Zivilstandsfälle
+  source_url: https://opendata.swiss/de/dataset/zivilstandsfalle
+  license_rule: opendata-swiss/Kanton Zug/opendata-swiss-by
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.2f24e1dc-7186-4d89-8ea5-e904b4e66570
+  why: random
+  title: Quartierkompostplätze
+  source_url: https://opendata.swiss/de/dataset/quartierkompostplatze
+  license_rule: opendata-swiss/Kanton Basel-Stadt/opendata-swiss-by
+  ok: false
+  check:
+    outcome: unchecked
+    reason: not_checked
+- dataset_id: opendata-swiss.25d0d51b-38bb-4040-b73d-8311e91e6cb9
+  why: random
+  title: Zivilschutzkataster Block
+  source_url: https://opendata.swiss/de/dataset/zivilschutzkataster-block1
+  license_rule: opendata-swiss/Kanton Basel-Stadt/opendata-swiss-by
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.a7cb3390-3131-4643-9627-d940975ab107
+  why: random
+  title: Fahrzeugbestand Kanton Thurgau am 01.01.2020
+  source_url: https://data.tg.ch/explore/dataset/djs-stv-1/
+  license_rule: opendata-swiss/Kanton Thurgau/cc-by+opendata-swiss-open
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: data.tg.ch
+- dataset_id: opendata-swiss.449555c7-c224-414e-9e62-15cb043d5771
+  why: random
+  title: Meteorologische Messdaten
+  source_url: https://www.meteoschweiz.admin.ch/service-und-publikationen/applikationen/messwerte.html#param=messwerte-niederschlag-1d&station=ZUB&table=false
+  license_rule: opendata-swiss/Kanton Zug/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: www.meteoschweiz.admin.ch
+- dataset_id: opendata-swiss.88dad77e-302c-4980-a8ce-165a4e4a32ef
+  why: random
+  title: Waldreservate
+  source_url: https://opendata.swiss/de/dataset/waldreservate8
+  license_rule: 'opendata-swiss/Luzern: Dienststelle Landwirtschaft und Wald/opendata-swiss-open'
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: opendata.swiss
+- dataset_id: opendata-swiss.3343fa93-2c4d-499e-9409-b2580ddd60f8
+  why: random
+  title: Illgraben debris-flow characteristics 2019-2022
+  source_url: https://doi.org/10.16904/ENVIDAT.378
+  license_rule: 'opendata-swiss/EnviDat: das Umwelt-Datenportal/cc-by+opendata-swiss-by'
+  ok: false
+  check:
+    outcome: unchecked
+    reason: redirect_host
+- dataset_id: opendata-swiss.cc798c8d-ff6f-4d08-870c-22c31eec9163
+  why: random
+  title: Radarprodukte Konvektion - VIL (Vertical Integrated Liquid) und TRT (Thunderstorm
+    Radar Tracking)
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-convection
+  license_rule: opendata-swiss/Bundesamt für Meteorologie und Klimatologie MeteoSchweiz/opendata-swiss-by
+  ok: false
+  check:
+    outcome: failed
+    reason: no_title
+    status: 200
+    final_host: data.geo.admin.ch
+- dataset_id: opendata-swiss.a177760d-b44e-4edf-bbf1-5a10a4dc2437
+  why: random
+  title: Kataster der belasteten Standorte
+  source_url: https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code=KBSBE
+  license_rule: opendata-swiss/Amt für Geoinformation des Kantons Bern/opendata-swiss-open
+  ok: false
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: opendata-swiss.f06bda42-522d-44a9-9a11-28ddb567c7ff
+  why: random
+  title: Strahlungsperimeter
+  source_url: https://opendata.swiss/de/dataset/strahlungsperimeter
+  license_rule: opendata-swiss/Kanton Basel-Stadt/opendata-swiss-by
+  ok: false
+  check:
+    outcome: unchecked
+    reason: not_checked
+excluded_entries:
+- opendata-swiss.2b9883ab-4bf9-4d74-bcdb-fa033ce76310
+- opendata-swiss.32b51104-7af4-40d7-8f4e-d3ccfcece6e6
+- opendata-swiss.3abd30e3-aecf-42c8-ada3-01952952020e
+- opendata-swiss.6bf3e8e1-e466-420b-adaa-56837aaa30ef
+- opendata-swiss.91327da3-a9d3-4db1-9ba7-87131c5718dc
+- opendata-swiss.ae494c9a-426e-4b94-89a5-2455fc90badc
+- opendata-swiss.beed8d93-6673-4b4c-9a46-7ccf660a03d1
+- opendata-swiss.d328ad15-1493-49ca-9ae6-325be01fdf7f
+decided_by: rules
