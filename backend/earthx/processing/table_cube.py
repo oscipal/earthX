@@ -4,10 +4,11 @@ PX and JSON-stat do not hand over a grid but dimensions with categories and one 
 order (the last dimension varies fastest). :func:`cube_table` brings such a cube to the same
 :class:`~earthx.processing.table_layout.Table` as a CSV:
 
-* **Area:** a dimension of role ``geo`` (JSON-stat) or named like areas (``Gemeinde``, ``Kanton``, ``geo``; an age of 1 to
-  99 has the form of a key as well), the first whose codes, or the leading digits of whose labels
-  (``......0261 Zürich``), are area keys. Keys are **not tied to the German ARS**: a code of a NUTS region
-  (``DE111``, ``AT130``) is of the scheme ``EU``, digits are keys of the country of the source (DE: ARS/AGS; CH: BFS
+* **Area:** the dimension of role ``geo`` (JSON-stat), else one whose name has a whole word for areas (``Gemeinde``,
+  ``Kanton``, ``geo``) and none for a class of them (``Gemeindegrößenklasse``, ``Kreistyp``); an age of 1 to 99 has the
+  form of a key as well. Its keys come from the labels where most of them start with one (``......0261 Zürich``), else
+  from the codes. A Swiss number is a key only in a dimension of municipalities. Keys are **not tied to the German ARS**: a code of a NUTS region
+  (``DE111``, ``AT130``, not an aggregate such as ``EU27_2020`` or ``EA20``) is of the scheme ``EU``, digits are keys of the country of the source (DE: ARS/AGS; CH: BFS
   number; any other country: its own digits, e.g. the GKZ of Austria). The scheme becomes ``Table.country``, so a table
   is only ever matched to boundary sets of its scheme, and one without a built set has no map (``no_boundaries``,
   plan §3.2). Categories of another scheme or without a key (``EU27_2020``, ``Schweiz``) are counted as
@@ -15,7 +16,7 @@ order (the last dimension varies fastest). :func:`cube_table` brings such a cube
   are names (plan §3.3).
 * **Period:** the dimension of role ``time``, else one named like time whose categories are all periods. ``2022``,
   ``2022M05``, ``2022-05``, ``31.12.2022`` become ``2022``, ``2022-05``, ``2022-12-31``; quarters and halves stay
-  (``2022Q1``). The newest 50 periods are kept (``truncated``).
+  (``2022Q1``, weeks with two digits). The newest 50 periods are kept (``truncated``).
 * **Measure:** each combination of the other dimensions, the first 30 kept (``truncated``); its name is the labels of the
   dimensions with more than one category, its unit that of a dimension of units or of the cube.
 
@@ -39,17 +40,27 @@ from earthx.processing.vector_import import ImportFailed
 
 __all__ = ["Cube", "Dimension", "cube_table", "period_of"]
 
-_NUTS = re.compile(r"^[A-Z]{2}[0-9A-Z]{0,3}$")
+_NUTS = re.compile(r"^[A-Z]{2}(?:[A-Z]|[0-9A-Z]{0,2}[0-9][0-9A-Z]{0,2})?$")
+_AGGREGATE = re.compile(r"^(?:EU|EA|EZ)\d")
 _LEADING = re.compile(r"^[\s.\->]*(\d{1,12})\b\s*(.*)$")
-_GEO_NAME = re.compile(
-    r"\b(geo|region\w*|gebiet\w*|gemein\w*|kanton\w*|bezirk\w*|kreis\w*|bundesland|land|dland|regbez\w*|nuts\w*|lau"
-    r"|area|commune\w*|canton\w*|district\w*|comune|cantone|municipalit\w*)\b"
-)
+#: Whole words of a dimension name that name areas; a word that holds one of :data:`_NOT_AREA` (``Gemeindegrößenklasse``,
+#: ``Kreistyp``, ``Land use``, ``Partner region``) makes it a class of areas, not areas.
+_MUNICIPALITY = frozenset({"gemeinde", "gemeinden", "gemein", "commune", "communes", "comune", "comuni", "municipality",
+                           "municipalities", "gde"})
+_AREA_WORDS = _MUNICIPALITY | frozenset({
+    "geo", "region", "regionen", "regions", "gebiet", "gebiete", "kreis", "kreise", "landkreis", "landkreise", "kanton",
+    "kantone", "canton", "cantons", "cantone", "cantoni", "bezirk", "bezirke", "district", "districts", "distretto",
+    "land", "laender", "bundesland", "bundeslaender", "dland", "regbez", "nuts", "nuts1", "nuts2", "nuts3", "lau",
+})
+_NOT_AREA = ("klasse", "typ", "gruppe", "groess", "grosse", "art", "class", "type", "size", "kategor", "categor",
+             "partner", "use", "nutzung", "cover", "bedeckung")
 _TIME_NAME = re.compile(r"\b(time|time_period|zeit\w*|jahr\w*|year|periode?|period\w*|monat|quartal|semester|stichtag"
                         r"|datum|date|annee|anno|tid)\b")
 _UNIT_NAME = re.compile(r"^(unit|units|einheit|masseinheit|unite|unita)$")
 _PX_PERIOD = re.compile(r"^((?:19|20)\d{2})(?:[-\s]?([MQHSW])(\d{1,2}))?$", re.IGNORECASE)
-KEY_SHARE = 0.5
+#: The share of the categories of a dimension that must be keys of one scheme for it to be the area dimension; sums
+#: and other levels are the rest.
+AREA_SHARE = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,27 +95,35 @@ def period_of(code: str, label: str = "") -> str | None:
             year, kind, number = found.group(1), (found.group(2) or "").upper(), found.group(3)
             if not kind:
                 return year
-            if kind == "M" and 1 <= int(number) <= 12:
+            limit = {"M": 12, "Q": 4, "H": 2, "S": 2, "W": 53}[kind]
+            if not 1 <= int(number) <= limit:
+                continue
+            if kind == "M":
                 return f"{year}-{int(number):02d}"
-            if kind in {"Q", "H", "S", "W"}:
-                return f"{year}{kind}{int(number)}"
-            continue
+            return f"{year}{kind}{int(number):02d}" if kind == "W" else f"{year}{kind}{int(number)}"
         period, rest = extract_period(text)
         if period is not None and not rest:
             return period
     return None
 
 
-def _key(text: str, country: str) -> tuple[str, str, str] | None:
-    """Scheme, key and the rest of a text that starts with an area key, or ``None``."""
+def _words(name: str) -> list[str]:
+    return re.sub(r"[^a-z0-9]+", " ", re.sub(r"\([^()]*\)", " ", plain(name))).split()
+
+
+def _key(text: str, country: str, municipal: bool) -> tuple[str, str, str] | None:
+    """Scheme, key and the rest of a text that starts with an area key, or ``None``. A Swiss number is a key only in a
+    dimension of municipalities (``municipal``): a canton 1 to 26 or a district number has the same form."""
     text = text.strip()
-    if _NUTS.match(text) and not text.isdigit():
+    if _NUTS.match(text) and not _AGGREGATE.match(text):
         return "EU", text, ""
     found = _LEADING.match(text)
     if not found:
         return None
     digits, rest = found.group(1), found.group(2).strip(" ,;:-–")
     if country == "CH":
+        if not municipal:
+            return None
         digits = digits.lstrip("0") or "0"
     if country in {"DE", "CH"}:
         return (country, digits, rest) if key_cell(digits, country) is not None else None
@@ -114,25 +133,31 @@ def _key(text: str, country: str) -> tuple[str, str, str] | None:
 def _areas(dimension: Dimension, country: str) -> list[tuple[str, str, str | None] | None]:
     """Scheme, key and name of each category. The keys come from the labels where most of them start with one (BFS:
     ``......0261 Zürich``; a sum ``Schweiz`` then has none, whatever its code), else from the codes."""
-    from_labels = [_key(label, country) for label in dimension.labels]
-    if sum(found is not None and found[0] != "EU" for found in from_labels) >= KEY_SHARE * len(from_labels):
+    municipal = bool(_MUNICIPALITY.intersection(_words(dimension.name)))
+    from_labels = [_key(label, country, municipal) for label in dimension.labels]
+    if sum(found is not None and found[0] != "EU" for found in from_labels) >= AREA_SHARE * len(from_labels):
         return [None if found is None else (found[0], found[1], clean_label(found[2]) or None) for found in from_labels]
     areas: list[tuple[str, str, str | None] | None] = []
     for code, label in zip(dimension.codes, dimension.labels, strict=True):
-        found = _key(code, country)
+        found = _key(code, country, municipal)
         if found is None:
             areas.append(None)
             continue
-        named = _key(label, country)
+        named = _key(label, country, municipal)
         name = named[2] if named is not None and named[1] == found[1] else label
         areas.append((found[0], found[1], clean_label(name) or None))
     return areas
 
 
-def _is_geo(dimension: Dimension) -> bool:
-    """Only a dimension of role ``geo`` or named like areas holds areas: an age of 1 to 99 or ``TOTAL`` has the form of a
-    key as well."""
-    return len(dimension.codes) >= MIN_AREAS and (dimension.role == "geo" or bool(_GEO_NAME.search(plain(dimension.name))))
+def _is_geo(dimension: Dimension, dimensions: Sequence[Dimension]) -> bool:
+    """Only a dimension of role ``geo`` holds areas, or, where no dimension has that role, one named like areas (see
+    :data:`_AREA_WORDS`): an age of 1 to 99 or ``TOTAL`` has the form of a key as well."""
+    if len(dimension.codes) < MIN_AREAS:
+        return False
+    if any(other.role == "geo" for other in dimensions):
+        return dimension.role == "geo"
+    words = _words(dimension.name)
+    return bool(_AREA_WORDS.intersection(words)) and not any(part in word for word in words for part in _NOT_AREA)
 
 
 def _geo(
@@ -142,7 +167,7 @@ def _geo(
     order = sorted(range(len(dimensions)), key=lambda i: dimensions[i].role != "geo")
     for index in order:
         dimension = dimensions[index]
-        if index == time or not _is_geo(dimension):
+        if index == time or not _is_geo(dimension, dimensions):
             continue
         areas = _areas(dimension, country)
         schemes = Counter(area[0] for area in areas if area is not None)
@@ -150,7 +175,7 @@ def _geo(
             continue
         scheme, count = schemes.most_common(1)[0]
         own = [area if area is not None and area[0] == scheme else None for area in areas]
-        if len({area[1] for area in own if area}) >= MIN_AREAS and count >= KEY_SHARE * len(areas):
+        if len({area[1] for area in own if area}) >= MIN_AREAS and count >= AREA_SHARE * len(areas):
             return index, scheme, own
     return None
 
@@ -184,7 +209,7 @@ def cube_table(cube: Cube, *, country: str, title: str | None = None, limits: Ta
         geo, scheme, areas = located
         key_form = "strict"
     else:
-        named = next((i for i, dimension in enumerate(dimensions) if i != time and _is_geo(dimension)), None)
+        named = next((i for i, dimension in enumerate(dimensions) if i != time and _is_geo(dimension, dimensions)), None)
         if named is None:
             raise ImportFailed("no_region_key")
         geo, scheme, key_form = named, country, "none"

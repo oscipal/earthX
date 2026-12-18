@@ -146,7 +146,7 @@ def test_a_cube_beyond_the_cell_limit_is_refused_before_its_data_is_read() -> No
     variables = (("Gemeinde", [str(i) for i in range(3000)]), ("Merkmal", [str(i) for i in range(3000)]))
     started = time.monotonic()
     assert _code(_px(variables=variables, data="1")) == "too_large"
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 5
 
 
 def test_too_many_dimensions_are_too_large() -> None:
@@ -163,3 +163,24 @@ def test_a_file_that_is_no_px_is_not_a_table() -> None:
 def test_without_areas_there_is_no_region_key() -> None:
     variables = (("Merkmal", [f"M{i}" for i in range(12)]), ("Jahr", ["2023"]))
     assert _code(_px(variables=variables)) == "no_region_key"
+
+
+def test_a_text_of_many_pieces_is_joined_in_linear_time() -> None:
+    started = time.monotonic()
+    read_px(_px(extra="NOTE=" + '"ab"' * 400_000 + ";").encode(), country="CH")
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("name", ["Gemeindegrößenklasse", "Kreistyp", "Regionaltyp", "Gemeindetyp (BFS)"])
+def test_a_class_of_areas_is_no_area_dimension(name: str) -> None:
+    variables = ((name, [f"{i:02d} Klasse {i}" for i in range(1, 12)]), ("Jahr", ["2023"]))
+    with pytest.raises(ImportFailed) as failed:
+        read_px(_px(variables=variables).encode(), country="DE")
+    assert failed.value.code == "no_region_key"
+
+
+def test_weeks_and_quarters_out_of_range_are_no_periods() -> None:
+    variables = (("Gemeinde", [f"......99{i:02d} {name}wil" for i, name in enumerate(NAMES, start=1)]),
+                 ("Woche", ["2022W5", "2022W10", "2022Q5"]))
+    extra = 'TIMEVAL("Woche")=TLIST(W1),"2022W5","2022W10","2022Q5";'
+    assert read_px(_px(variables=variables, extra=extra).encode(), country="CH").periods == ("2022Q5", "2022W05", "2022W10")

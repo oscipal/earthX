@@ -128,28 +128,29 @@ def _header(text: str, limits: TableLimits) -> tuple[dict[Key, list[str]], int]:
     tokens = _Tokens(text)
     items = 0
     while True:
+        items += 1
         keyword, language, subkeys = _statement(tokens)
         if keyword == "DATA":
             return found, tokens.end
-        values: list[str] = []
+        parts: list[list[str]] = []
         joined = False
         while (token := tokens.next()) != ("p", ";"):
             kind, word = token
+            items += 1
+            if items > limits.max_cells:
+                raise ImportFailed("too_large")
             if kind == "w" and word.upper() == "TLIST":
                 inner = []
                 while (part := tokens.next()) != ("p", ")"):
                     inner.append(part[1])
-                values.append("TLIST:" + (inner[1].upper() if len(inner) > 1 else ""))
+                parts.append(["TLIST:" + (inner[1].upper() if len(inner) > 1 else "")])
             elif kind == "s" and joined:
-                values[-1] += word
+                parts[-1].append(word)
             elif token != ("p", ","):
-                values.append(word)
-                items += 1
-                if items > limits.max_cells:
-                    raise ImportFailed("too_large")
+                parts.append([word])
             joined = kind == "s"
         if language is None:
-            found[(keyword, subkeys)] = values
+            found[(keyword, subkeys)] = ["".join(part) for part in parts]
 
 
 def _data(text: str, start: int, size: int) -> list[str]:
