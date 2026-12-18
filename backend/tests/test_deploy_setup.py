@@ -43,9 +43,11 @@ AUTH_DB = DEPLOY / "auth" / "db.sh"
 IDENTITY_DB = DEPLOY / "identity" / "db.sh"
 PRUNE = DEPLOY / "harvest-prune.sh"
 DUMP_PRUNE = DEPLOY / "dump-prune.sh"
+WAL = DEPLOY / "backup" / "earthx-wal.sh"
+WAL_START = DEPLOY / "pgbackrest" / "start.sh"
 SCRIPTS = [
     SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST, PRUNE,
-    DUMP_PRUNE, AUTH_START, AUTH_DB, IDENTITY_DB, HARVEST_STOP, NETBLOCK,
+    DUMP_PRUNE, AUTH_START, AUTH_DB, IDENTITY_DB, HARVEST_STOP, NETBLOCK, WAL, WAL_START,
 ]  # fmt: skip
 
 
@@ -293,6 +295,7 @@ def test_docker_user_in_a_namespace_gives_the_same_chain_twice() -> None:
     assert first[1:3] == ["-A DOCKER-USER -i docker0 -j EARTHX-NETBLOCK", "-A DOCKER-USER -i br-+ -j EARTHX-NETBLOCK"]
     assert first[3] == "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
     assert first[4] == "-A DOCKER-USER -i br-earthx-kc -j EARTHX-AUTH", "Keycloak's network before the general rules"
+    assert first[5] == "-A DOCKER-USER -i br-earthx-bk -j EARTHX-BACKUP", "the way out of postgres before them too"
     assert first[-1] == "-A DOCKER-USER -j DROP"
     assert "-A DOCKER-USER -i br-+ -j EARTHX-EGRESS" in first
     assert "-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 -j RETURN" in first
@@ -317,7 +320,8 @@ class Relay:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         getent = bin_dir / "getent"
-        getent.write_text('#!/bin/sh\n[ "$1 $2" = "ahostsv4 relay.example.test" ] && cat "$ANSWER"\n')
+        getent.write_text('#!/bin/sh\n[ "$1" = ahostsv4 ] || exit 2\ncase $2 in\n  relay.example.test) cat "$ANSWER" ;;\n'
+                          '  s3.fr-par.scw.cloud) cat "$ANSWER.backup" ;;\n  *) exit 2 ;;\nesac\n')
         getent.chmod(0o755)
         self.settings = tmp_path / "compose.env"
         self.answer = tmp_path / "answer"
@@ -497,12 +501,83 @@ def test_the_status_file_never_replaces_anything_but_a_regular_file(relay: Relay
 
 def test_the_refresh_needs_the_chains_and_takes_no_other_argument(relay: Relay) -> None:
     missing = relay.run('bash "$SCRIPT" --relay')
-    assert missing.returncode == 1 and "EARTHX-AUTH or EARTHX-SMTP is missing" in missing.stderr
+    assert missing.returncode == 1 and "EARTHX-AUTH is missing" in missing.stderr
     only_auth = relay.run('bash "$SCRIPT" >/dev/null && iptables -F DOCKER-USER && iptables -F EARTHX-SMTP && '
                           'iptables -X EARTHX-SMTP && bash "$SCRIPT" --relay')
     assert only_auth.returncode == 1 and "EARTHX-SMTP is missing" in only_auth.stderr
+    no_backup = relay.run('bash "$SCRIPT" >/dev/null && iptables -F DOCKER-USER && iptables -F EARTHX-BACKUP && '
+                          'iptables -X EARTHX-BACKUP && bash "$SCRIPT" --relay')
+    assert no_backup.returncode == 1 and "EARTHX-BACKUP is missing" in no_backup.stderr
     wrong = relay.run('bash "$SCRIPT" --all')
     assert wrong.returncode == 2 and "usage" in wrong.stderr
+
+
+# --- The way out of postgres: only the S3 endpoint of the WAL archive (M6-23, KLAERUNGEN B8 I16) -------------------
+
+WAL_ON = "EARTHX_WAL_ARCHIVE=on\nEARTHX_BACKUP_REGION=fr-par\n"
+
+
+def _backup(listing: str) -> list[str]:
+    return [line for line in listing.splitlines() if line.startswith("-A EARTHX-BACKUP ")]
+
+
+def _to_endpoint(*addresses: str) -> list[str]:
+    return [f"-A EARTHX-BACKUP -d {address}/32 -p tcp -m tcp --dport 443 -j RETURN" for address in addresses]
+
+
+def _endpoint(*addresses: str) -> str:
+    lines = "".join(f"{a} STREAM s3.fr-par.scw.cloud\\n{a} DGRAM\\n" for a in addresses)
+    return f'printf "{lines}" > "$ANSWER.backup"; '
+
+
+def test_postgres_reaches_only_port_443_of_the_backup_endpoint_and_the_resolvers(relay: Relay) -> None:
+    relay.settings.write_text(WAL_ON)
+    relay.resolv.write_text("nameserver 198.51.100.53\nnameserver 10.0.0.53\n")
+    (relay.dir / "answer.backup").write_text("203.0.113.20 STREAM s3.fr-par.scw.cloud\n10.0.0.1 STREAM\n"
+                                              "203.0.113.21 STREAM\n")
+    run = relay.run('bash "$SCRIPT" && iptables -S EARTHX-BACKUP && echo == && ip6tables -S EARTHX-BACKUP && echo == '
+                    '&& iptables -S EARTHX-BACKUP-BLOCKED')
+    assert run.returncode == 0, run.stderr
+    v4, v6, blocked = run.stdout.split("==")
+    allows = _backup(v4)
+    assert sorted(allows[:-1]) == sorted([*_to_endpoint("203.0.113.20", "203.0.113.21"),
+                                          *(rule.replace("EARTHX-AUTH", "EARTHX-BACKUP") for rule in _dns("198.51.100.53"))])
+    assert allows[-1] == "-A EARTHX-BACKUP -j EARTHX-BACKUP-BLOCKED"
+    assert _backup(v6) == ["-A EARTHX-BACKUP -j EARTHX-BACKUP-BLOCKED"], "backup-out has no IPv6: everything is rejected"
+    assert '--log-prefix "earthx-backup-blocked: "' in blocked and "-j REJECT" in blocked
+    assert "the backup endpoint resolves to a blocked address" in run.stderr
+    for secret in ("203.0.113", "10.0.0.1", "198.51.100", "scw.cloud"):
+        assert secret not in run.stdout.split("-N EARTHX-BACKUP")[0] + run.stderr, secret
+
+
+@pytest.mark.parametrize("settings", ["", "EARTHX_WAL_ARCHIVE=off\nEARTHX_BACKUP_REGION=fr-par\n",
+                                      "EARTHX_BACKUP_REGION=fr-par\n", "EARTHX_WAL_ARCHIVE=on\nEARTHX_BACKUP_REGION=us-east-1\n",
+                                      "EARTHX_WAL_ARCHIVE=on\nEARTHX_BACKUP_REGION=fr-par;reboot\n"],
+                         ids=["no-settings", "off", "no-switch", "other-region", "no-region-name"])
+def test_without_the_archive_on_postgres_reaches_nothing_outside(relay: Relay, settings: str) -> None:
+    relay.settings.write_text(settings)
+    relay.resolv.write_text("nameserver 198.51.100.53\n")
+    run = relay.run(_endpoint("203.0.113.20") + 'bash "$SCRIPT" >/dev/null && iptables -S EARTHX-BACKUP')
+    assert run.returncode == 0, run.stderr
+    assert _backup(run.stdout) == ["-A EARTHX-BACKUP -j EARTHX-BACKUP-BLOCKED"], "no port 443, no resolver"
+
+
+def test_the_refresh_follows_the_endpoint_keeps_it_without_an_answer_and_drops_it_when_switched_off(relay: Relay) -> None:
+    relay.settings.write_text(WAL_ON)
+    run = relay.run(_endpoint("203.0.113.20", "203.0.113.21") + 'bash "$SCRIPT" >/dev/null && '
+                    + _endpoint("203.0.113.21", "203.0.113.22")
+                    + 'bash -x "$SCRIPT" --relay 2>"$ANSWER.trace" >/dev/null && iptables -S EARTHX-BACKUP && echo == && '
+                    'grep -E "iptables -w -[ID] EARTHX-BACKUP" "$ANSWER.trace" && echo == && : > "$ANSWER.backup" && '
+                    'bash "$SCRIPT" --relay >/dev/null 2>"$ANSWER.err" && iptables -S EARTHX-BACKUP && echo == && '
+                    f'echo EARTHX_WAL_ARCHIVE=off > {relay.settings} && bash "$SCRIPT" --relay >/dev/null && '
+                    'iptables -S EARTHX-BACKUP')
+    assert run.returncode == 0, run.stderr
+    chain, trace, kept, dropped = run.stdout.split("==")
+    assert _backup(chain) == [*_to_endpoint("203.0.113.22", "203.0.113.21"), "-A EARTHX-BACKUP -j EARTHX-BACKUP-BLOCKED"]
+    steps = trace.strip().splitlines()
+    assert len(steps) == 2 and "-I EARTHX-BACKUP 1 -d 203.0.113.22" in steps[0] and "-D EARTHX-BACKUP -d 203.0.113.20" in steps[1]
+    assert _backup(kept) == _backup(chain), "a name that does not resolve for a moment keeps the allows"
+    assert _backup(dropped) == ["-A EARTHX-BACKUP -j EARTHX-BACKUP-BLOCKED"]
 
 
 # --- Port 587 of the other containers: only the same relay (M6-17b §4.4a, KLAERUNGEN B8 I15) ----------------------
@@ -676,6 +751,8 @@ def test_neither_nftables_service_nor_ufw_manages_the_firewall() -> None:
     "mdadm bind9-dnsutils age",
     "rclone",
     'put /usr/local/sbin/earthx-backup 0755 <"$HERE/backup/earthx-backup.sh"',
+    'put /usr/local/sbin/earthx-wal 0755 <"$HERE/backup/earthx-wal.sh"',
+    "systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer earthx-wal.timer",
     'put /usr/local/lib/earthx/backup-pg-steps.sh 0644 <"$HERE/backup/pg-steps.sh"',
     "systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer",
 ])

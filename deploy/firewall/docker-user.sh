@@ -13,6 +13,11 @@
 #   While a relay address is allowed, also UDP and TCP 53 to the server's own resolvers (KLAERUNGEN B8, addendum
 #   05.12.2026; plan §7a F4), read from the server's configuration as Docker reads it, never from the repository:
 #   Keycloak finds the relay by its name through Docker's embedded DNS, which asks them from Keycloak's network.
+# - Postgres (M6-23, KLAERUNGEN B8 I16; docs/plans/m6/m6-23-sicherung-wal.md §4.5): from its network `backup-out`
+#   (bridge br-earthx-bk), the default route of postgres, only TCP 443 to the addresses of the S3 endpoint of the WAL
+#   archive, before the rules above; everything else from there is logged and rejected. The endpoint follows from
+#   EARTHX_BACKUP_REGION of compose.env and is allowed only with EARTHX_WAL_ARCHIVE=on; otherwise postgres reaches
+#   nothing outside. While an address of it is allowed, also port 53 of the server's resolvers, as for Keycloak.
 # - Port 587 from the other containers (M6-17b, KLAERUNGEN B8 I15; docs/plans/m6/m6-17b-konten-backend.md §4.4a): TCP
 #   587 from any container network goes only to the same addresses of the relay (chain EARTHX-SMTP); everything else
 #   on that port is logged and rejected. Meant for `api`, whose module identity.mailer sends the app's mails; no other
@@ -26,8 +31,8 @@
 #   IPv4 only (F4 = 1): no network of compose.prod.yaml that fetches sources has IPv6 (a test holds it).
 #
 #   earthx-docker-user            all chains, after every start of Docker (earthx-docker-user.service)
-#   earthx-docker-user --relay    only the relay's allows in EARTHX-AUTH and EARTHX-SMTP, every 15 min
-#                                 (earthx-auth-egress.timer):
+#   earthx-docker-user --relay    only the allows of the relay in EARTHX-AUTH and EARTHX-SMTP and of the backup's
+#                                 endpoint in EARTHX-BACKUP, every 15 min (earthx-auth-egress.timer):
 #                                 new addresses go in before stale ones go out, so a valid one is never missing.
 #   earthx-docker-user --nets     only EARTHX-NETBLOCK from the file, the same way round (earthx-block, after a change)
 #   earthx-docker-user --valid NETWORK
@@ -58,6 +63,9 @@ INBOUND=(tcp:80 tcp:443 udp:443)
 AUTH_BRIDGE=br-earthx-kc
 AUTH_PORT=587
 SMTP_CHAIN=EARTHX-SMTP
+BACKUP_BRIDGE=br-earthx-bk
+BACKUP_CHAIN=EARTHX-BACKUP
+BACKUP_PORT=443
 DNS_PORT=53
 SETTINGS=${EARTHX_AUTH_SETTINGS:-/etc/earthx/secrets/compose.env}
 STATUS=${EARTHX_AUTH_STATUS:-/run/earthx-auth-egress}
@@ -83,36 +91,49 @@ in_v4() {
   return 1
 }
 
-# relay_host: EARTHX_SMTP_HOST of compose.env, read as text, never run; empty when unset.
-relay_host() {
-  local line host=''
+# setting NAME: NAME of compose.env, read as text, never run; empty when unset.
+setting() {
+  local line value=''
   if [ -r "$SETTINGS" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
       line=${line%$'\r'}
-      if [[ $line =~ ^EARTHX_SMTP_HOST=(.*)$ ]]; then host=${BASH_REMATCH[1]}; fi
+      if [[ $line =~ ^$1=(.*)$ ]]; then value=${BASH_REMATCH[1]}; fi
     done <"$SETTINGS"
   fi
-  if [[ $host =~ ^\"(.*)\"$ || $host =~ ^\'(.*)\'$ ]]; then host=${BASH_REMATCH[1]}; fi
-  printf '%s' "$host"
+  if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
+  printf '%s' "$value"
 }
 
-# relay_addresses HOST: its public IPv4 addresses, one per line; nothing for an empty host or no host name. Exit 3
-# when the name does not resolve at all, so a refresh can keep what it has.
-relay_addresses() {
-  local host=$1 address answer
+# backup_host: the S3 endpoint of the WAL archive at Scaleway, from the region; empty while the archive is off.
+backup_host() {
+  local region
+  [ "$(setting EARTHX_WAL_ARCHIVE)" = on ] || return 0
+  region=$(setting EARTHX_BACKUP_REGION)
+  if [[ ! $region =~ ^(fr-par|nl-ams|pl-waw)$ ]]; then
+    echo "docker-user: EARTHX_BACKUP_REGION is not fr-par, nl-ams or pl-waw; no backup endpoint allowed" >&2
+    return 0
+  fi
+  printf 's3.%s.scw.cloud' "$region"
+}
+
+# public_addresses HOST NAME: the public IPv4 addresses of HOST, one per line; nothing for an empty host or no host name.
+# NAME is the setting it comes from, for the messages. Exit 3 when the name does not resolve at all, so a refresh can
+# keep what it has.
+public_addresses() {
+  local host=$1 name=$2 address answer
   [ -n "$host" ] || return 0
   if [[ ! $host =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
-    echo "docker-user: EARTHX_SMTP_HOST is no host name; no relay allowed" >&2
+    echo "docker-user: $name is no host name; nothing allowed" >&2
     return 0
   fi
   if ! answer=$(getent ahostsv4 "$host" 2>/dev/null) || [ -z "$answer" ]; then
-    echo "docker-user: EARTHX_SMTP_HOST did not resolve" >&2
+    echo "docker-user: $name did not resolve" >&2
     return 3
   fi
   while read -r address _; do
     if [[ ! $address =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then continue; fi
     if in_v4 "$address" "${BLOCKED_V4[@]}"; then
-      echo "docker-user: the relay resolves to a blocked address; not allowed" >&2
+      echo "docker-user: $name resolves to a blocked address; not allowed" >&2
     else
       echo "$address"
     fi
@@ -263,9 +284,9 @@ set_allows() {
 # file.
 auth_allows() {
   local host relays resolvers='' wanted='' smtp='' current address allowed dns state=unset resolved=0
-  host=$(relay_host)
+  host=$(setting EARTHX_SMTP_HOST)
   current=$(allows_of EARTHX-AUTH)
-  relays=$(relay_addresses "$host") || resolved=$?
+  relays=$(public_addresses "$host" EARTHX_SMTP_HOST) || resolved=$?
   # A name that does not resolve for a moment keeps the allows it had; a wrong or emptied setting drops them.
   if [ "$resolved" = 3 ] && grep -q " tcp $AUTH_PORT\$" <<<"$current"; then
     echo "docker-user: the allows of the last answer stay" >&2
@@ -286,6 +307,25 @@ auth_allows() {
     "and $dns resolvers on port $DNS_PORT, $SMTP_CHAIN the same relay addresses (relay $state)"
 }
 
+# backup_allows: brings the allows of EARTHX-BACKUP to TCP 443 of the backup endpoint's addresses and, while one of them
+# is allowed, UDP and TCP 53 of the server's resolvers, the same way as auth_allows.
+backup_allows() {
+  local host endpoints resolvers='' wanted='' current address resolved=0
+  host=$(backup_host)
+  current=$(allows_of "$BACKUP_CHAIN")
+  endpoints=$(public_addresses "$host" 'the backup endpoint') || resolved=$?
+  if [ "$resolved" = 3 ] && grep -q " tcp $BACKUP_PORT\$" <<<"$current"; then
+    echo "docker-user: the allows of the last answer stay" >&2
+    endpoints=$(sed -n "s/ tcp $BACKUP_PORT\$//p" <<<"$current")
+  fi
+  if [ -n "$endpoints" ]; then resolvers=$(resolver_addresses); fi
+  for address in $endpoints; do wanted+="$address tcp $BACKUP_PORT"$'\n'; done
+  for address in $resolvers; do wanted+="$address udp $DNS_PORT"$'\n'"$address tcp $DNS_PORT"$'\n'; done
+  set_allows "$BACKUP_CHAIN" "$wanted"
+  echo "docker-user: $BACKUP_CHAIN allows $(grep -c . <<<"$endpoints" || true) addresses of the backup endpoint on" \
+    "port $BACKUP_PORT and $(grep -c . <<<"$resolvers" || true) resolvers on port $DNS_PORT"
+}
+
 # smtp_rules IPT REJECT: the chain for port 587 from the other container networks; for IPv6 it rejects all (the
 # relay's allows are IPv4 only).
 smtp_rules() {
@@ -300,17 +340,19 @@ smtp_rules() {
   "$ipt" -w -A "$SMTP_CHAIN" -j "$SMTP_CHAIN-BLOCKED"
 }
 
-# auth_rules IPT REJECT: the chain for Keycloak's network; for IPv6 it rejects all (auth-out has no IPv6).
-auth_rules() {
-  local ipt=$1 reject=$2 chain
-  for chain in EARTHX-AUTH EARTHX-AUTH-BLOCKED; do
-    "$ipt" -w -n -L "$chain" >/dev/null 2>&1 || "$ipt" -w -N "$chain"
+# outlet_rules IPT REJECT CHAIN PREFIX: the chain of a network with one way out (Keycloak's auth-out, the backup-out of
+# postgres): its allows come from auth_allows or backup_allows, the rest is logged with PREFIX and rejected. For IPv6
+# it rejects all (neither network has IPv6).
+outlet_rules() {
+  local ipt=$1 reject=$2 chain=$3 prefix=$4 name
+  for name in "$chain" "$chain-BLOCKED"; do
+    "$ipt" -w -n -L "$name" >/dev/null 2>&1 || "$ipt" -w -N "$name"
   done
-  "$ipt" -w -F EARTHX-AUTH-BLOCKED
-  "$ipt" -w -A EARTHX-AUTH-BLOCKED -m limit --limit 6/min -j LOG --log-prefix 'earthx-auth-blocked: '
-  "$ipt" -w -A EARTHX-AUTH-BLOCKED -j REJECT --reject-with "$reject"
-  "$ipt" -w -F EARTHX-AUTH
-  "$ipt" -w -A EARTHX-AUTH -j EARTHX-AUTH-BLOCKED
+  "$ipt" -w -F "$chain-BLOCKED"
+  "$ipt" -w -A "$chain-BLOCKED" -m limit --limit 6/min -j LOG --log-prefix "$prefix"
+  "$ipt" -w -A "$chain-BLOCKED" -j REJECT --reject-with "$reject"
+  "$ipt" -w -F "$chain"
+  "$ipt" -w -A "$chain" -j "$chain-BLOCKED"
 }
 
 rules() {   # $1 iptables or ip6tables, $2 the ICMP type of the reject, then the blocked networks
@@ -341,6 +383,7 @@ rules() {   # $1 iptables or ip6tables, $2 the ICMP type of the reject, then the
   fi
   "$ipt" -w -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
   "$ipt" -w -A DOCKER-USER -i "$AUTH_BRIDGE" -j EARTHX-AUTH
+  "$ipt" -w -A DOCKER-USER -i "$BACKUP_BRIDGE" -j "$BACKUP_CHAIN"
   for bridge in "${BRIDGES[@]}"; do
     "$ipt" -w -A DOCKER-USER -i "$bridge" -p tcp --dport "$AUTH_PORT" -j "$SMTP_CHAIN"
   done
@@ -364,12 +407,14 @@ rules() {   # $1 iptables or ip6tables, $2 the ICMP type of the reject, then the
 case ${1-} in
   '') ;;
   --relay)
-    if ! iptables -w -n -L EARTHX-AUTH >/dev/null 2>&1 || ! iptables -w -n -L "$SMTP_CHAIN" >/dev/null 2>&1; then
-      echo "docker-user: EARTHX-AUTH or $SMTP_CHAIN is missing; earthx-docker-user.service sets them after the start" \
-        "of Docker" >&2
-      exit 1
-    fi
+    for chain in EARTHX-AUTH "$SMTP_CHAIN" "$BACKUP_CHAIN"; do
+      if ! iptables -w -n -L "$chain" >/dev/null 2>&1; then
+        echo "docker-user: $chain is missing; earthx-docker-user.service sets the chains after the start of Docker" >&2
+        exit 1
+      fi
+    done
     auth_allows
+    backup_allows
     exit 0
     ;;
   --nets)
@@ -390,12 +435,15 @@ case ${1-} in
 esac
 
 net_rules
-auth_rules iptables icmp-admin-prohibited
-auth_rules ip6tables icmp6-adm-prohibited
+outlet_rules iptables icmp-admin-prohibited EARTHX-AUTH 'earthx-auth-blocked: '
+outlet_rules ip6tables icmp6-adm-prohibited EARTHX-AUTH 'earthx-auth-blocked: '
+outlet_rules iptables icmp-admin-prohibited "$BACKUP_CHAIN" 'earthx-backup-blocked: '
+outlet_rules ip6tables icmp6-adm-prohibited "$BACKUP_CHAIN" 'earthx-backup-blocked: '
 smtp_rules iptables icmp-admin-prohibited
 smtp_rules ip6tables icmp6-adm-prohibited
 rules iptables icmp-admin-prohibited "${BLOCKED_V4[@]}"
 rules ip6tables icmp6-adm-prohibited "${BLOCKED_V6[@]}"
 auth_allows
+backup_allows
 net_blocks
 echo "docker-user: DOCKER-USER set for IPv4 (${#BLOCKED_V4[@]} networks) and IPv6 (${#BLOCKED_V6[@]} networks)"
