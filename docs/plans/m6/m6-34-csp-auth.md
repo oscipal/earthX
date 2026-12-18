@@ -449,41 +449,6 @@ Run @('docker', 'compose', '-p', 'earthx-auth-probe-check', '-f', 'deploy/proxy/
 Show '^FEHLER |alles ok|Abweichung|CSP'
 if ($script:Code -ne 0) { $fails++ }
 
-# Die Templates im Image gegen die Liste im Repo (Plan 3, Stufe 2): Digest je Datei.
-Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '-c', 'echo /opt/keycloak/lib/lib/main/org.keycloak.keycloak-themes-*.jar'))
-$jar = @($script:Lines | Where-Object { $_ -match '^/opt/keycloak/.+\.jar$' })[0]
-Line ([bool]$jar) 'Theme-JAR im Image gefunden'
-if ($jar) {
-    $local = Join-Path $probe 'themes.jar'
-    Run (@('docker') + $dc + @('cp', "auth:$jar", $local))
-    Line ($script:Code -eq 0) 'Theme-JAR kopiert'
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $want = @{}
-    $version = $null
-    foreach ($row in Get-Content -LiteralPath (Join-Path $auth 'csp\inline.tsv') -Encoding UTF8) {
-        $cells = $row -split "`t"
-        if ($cells[0] -eq 'keycloak') { $version = $cells[1] }
-        if ($cells[0] -eq 'file') { $want[$cells[1]] = $cells[2] }
-    }
-    Line ($jar -like "*-$version.jar") "Liste fuer Keycloak $version"
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($local)
-    $seen = @{}
-    try {
-        foreach ($entry in $zip.Entries) {
-            if ($entry.FullName -notmatch '^theme/(keycloak\.v2|base)/login/[^/]+\.ftl$') { continue }
-            $stream = $entry.Open()
-            try { $digest = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) } finally { $stream.Close() }
-            $name = $entry.FullName.Substring(6)
-            $seen[$name] = $true
-            if (-not $want.ContainsKey($name)) { Line $false "Template $name fehlt in der Liste" }
-            elseif ($want[$name] -ne $digest) { Line $false "Template $name im Image anders als in der Liste" }
-        }
-    } finally { $zip.Dispose() }
-    foreach ($name in $want.Keys) { if (-not $seen.ContainsKey($name)) { Line $false "Template $name fehlt im Image" } }
-    Line ($seen.Count -gt 0) "Templates im Image verglichen: $($seen.Count)"
-}
-
 $query = 'client_id=earthx-api&response_type=code&scope=openid&code_challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&code_challenge_method=S256&redirect_uri=http://localhost:18080/account/callback'
 $login = "http://localhost:18080/auth/realms/earthx/protocol/openid-connect/auth?$query"
 $urls = @(
@@ -500,8 +465,130 @@ $urls = @(
 )
 $urls | Set-Content -Path (Join-Path $out 'urls.txt') -Encoding UTF8
 $urls | ForEach-Object { Write-Host $_ }
+$list = Join-Path $auth 'csp\inline.tsv'
+$local = Join-Path $probe 'themes.jar'
+# Die Templates im Image gegen die Liste im Repo (Plan 3, Stufe 2): Digest je Datei. Genau ein Theme-JAR (das Glob
+# mit Ziffer laesst ...-themes-vendor-... aus); ein Fehler hier ist eine FEHLER-Zeile, kein Abbruch.
+Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '-c', 'for f in /opt/keycloak/lib/lib/main/org.keycloak.keycloak-themes-[0-9]*.jar; do echo $f; done'))
+$jars = @($script:Lines | Where-Object { $_ -match '^/opt/keycloak/lib/lib/main/org\.keycloak\.keycloak-themes-[0-9][^/\s]*\.jar$' })
+Line ($jars.Count -eq 1) "Theme-JAR im Image: $($jars.Count) Treffer (erwartet 1)"
+if ($jars.Count -eq 1) {
+    $jar = $jars[0]
+    $zip = $null
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $want = @{}
+        $version = $null
+        foreach ($row in Get-Content -LiteralPath $list -Encoding UTF8) {
+            $cells = $row -split "`t"
+            if ($cells[0] -eq 'keycloak') { $version = $cells[1] }
+            if ($cells[0] -eq 'file') { $want[$cells[1]] = $cells[2] }
+        }
+        Line ($jar -like "*-$version.jar") "Liste fuer Keycloak $version"
+        Run (@('docker') + $dc + @('cp', "auth:$jar", $local))
+        if ($script:Code -ne 0) { throw 'docker cp ist gescheitert (docker.txt)' }
+        Line $true 'Theme-JAR kopiert'
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($local)
+        $seen = @{}
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -notmatch '^theme/(keycloak\.v2|base)/login/[^/]+\.ftl$') { continue }
+            $stream = $entry.Open()
+            try { $digest = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) } finally { $stream.Close() }
+            $name = $entry.FullName.Substring(6)
+            $seen[$name] = $true
+            if (-not $want.ContainsKey($name)) { Line $false "Template $name fehlt in der Liste" }
+            elseif ($want[$name] -ne $digest) { Line $false "Template $name im Image anders als in der Liste" }
+        }
+        foreach ($name in $want.Keys) { if (-not $seen.ContainsKey($name)) { Line $false "Template $name fehlt im Image" } }
+        Line ($seen.Count -gt 0) "Templates im Image verglichen: $($seen.Count) (Liste: $($want.Count))"
+    } catch {
+        Line $false "Vergleich der Templates: $($_.Exception.Message)"
+    } finally {
+        if ($zip) { $zip.Dispose() }
+    }
+}
+
 if ($fails -gt 0) { throw "$fails Schritt(e) mit FEHLER; das Projekt laeuft weiter, Ende mit Teil 3 (m6-34-probe-end)." }
 Write-Host 'Probe laeuft. Weiter mit E1-E7 (Plan 7), Teil 2b (m6-34-probe-passkey), E8-E17, dann Teil 3 (m6-34-probe-end).'
+```
+<!-- /local-check -->
+
+**Zusatz zu Teil 1** (`m6-34-probe-jar`, 18.12.2026): Im ersten Lauf von Teil 1 traf das Glob zwei JARs (`…-themes-`
+und `…-themes-vendor-`), der Vergleich brach ab. Teil 1 ist korrigiert; dieser Block macht nur den Vergleich am
+laufenden Projekt, ohne Neustart.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 573 -Name m6-34-probe-jar
+```
+
+<!-- local-check:m6-34-probe-jar -->
+```powershell
+# M6-34 Probe, Zusatz zu Teil 1 (Plan 7): vergleicht die Templates im Image des laufenden Wegwerf-Projekts
+# earthx-auth-probe mit deploy/auth/csp/inline.tsv aus der Kopie von Teil 1. Nur exec und cp (Compose ueber $dc mit
+# festem Projektnamen); kein up, kein down. Das JAR kommt nach $out\themes.jar.
+$fails = 0
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Line([bool]$Good, [string]$Text) {
+    if ($Good) { Write-Host "ok      $Text" } else { Write-Host "FEHLER  $Text"; $script:fails++ }
+}
+
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'probe-jar$', 'probe-start')
+$file = Join-Path $start 'probe\deploy\auth\compose.probe.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-34-probe-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-auth-probe', '-f', $file)
+$list = Join-Path $start 'probe\deploy\auth\csp\inline.tsv'
+$local = Join-Path $out 'themes.jar'
+# Die Templates im Image gegen die Liste im Repo (Plan 3, Stufe 2): Digest je Datei. Genau ein Theme-JAR (das Glob
+# mit Ziffer laesst ...-themes-vendor-... aus); ein Fehler hier ist eine FEHLER-Zeile, kein Abbruch.
+Run (@('docker') + $dc + @('exec', '-T', 'auth', 'bash', '-c', 'for f in /opt/keycloak/lib/lib/main/org.keycloak.keycloak-themes-[0-9]*.jar; do echo $f; done'))
+$jars = @($script:Lines | Where-Object { $_ -match '^/opt/keycloak/lib/lib/main/org\.keycloak\.keycloak-themes-[0-9][^/\s]*\.jar$' })
+Line ($jars.Count -eq 1) "Theme-JAR im Image: $($jars.Count) Treffer (erwartet 1)"
+if ($jars.Count -eq 1) {
+    $jar = $jars[0]
+    $zip = $null
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $want = @{}
+        $version = $null
+        foreach ($row in Get-Content -LiteralPath $list -Encoding UTF8) {
+            $cells = $row -split "`t"
+            if ($cells[0] -eq 'keycloak') { $version = $cells[1] }
+            if ($cells[0] -eq 'file') { $want[$cells[1]] = $cells[2] }
+        }
+        Line ($jar -like "*-$version.jar") "Liste fuer Keycloak $version"
+        Run (@('docker') + $dc + @('cp', "auth:$jar", $local))
+        if ($script:Code -ne 0) { throw 'docker cp ist gescheitert (docker.txt)' }
+        Line $true 'Theme-JAR kopiert'
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($local)
+        $seen = @{}
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -notmatch '^theme/(keycloak\.v2|base)/login/[^/]+\.ftl$') { continue }
+            $stream = $entry.Open()
+            try { $digest = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) } finally { $stream.Close() }
+            $name = $entry.FullName.Substring(6)
+            $seen[$name] = $true
+            if (-not $want.ContainsKey($name)) { Line $false "Template $name fehlt in der Liste" }
+            elseif ($want[$name] -ne $digest) { Line $false "Template $name im Image anders als in der Liste" }
+        }
+        foreach ($name in $want.Keys) { if (-not $seen.ContainsKey($name)) { Line $false "Template $name fehlt im Image" } }
+        Line ($seen.Count -gt 0) "Templates im Image verglichen: $($seen.Count) (Liste: $($want.Count))"
+    } catch {
+        Line $false "Vergleich der Templates: $($_.Exception.Message)"
+    } finally {
+        if ($zip) { $zip.Dispose() }
+    }
+}
+if ($fails -gt 0) { throw "$fails Pruefung(en) mit FEHLER." }
+Write-Host 'Vergleich der Templates: alles ok.'
 ```
 <!-- /local-check -->
 
@@ -640,7 +727,7 @@ Write-Host 'Probe beendet: alles ok.'
 ```
 <!-- /local-check -->
 
-**Rückgabe:** die Ausgabe der Teile 1, 2b und 3 und die Zeilen E1–E17 (ohne `docker.txt`, `logs.txt`,
+**Rückgabe:** die Ausgabe der Teile 1, 2b und 3 (und von `m6-34-probe-jar`, falls gelaufen) und die Zeilen E1–E17 (ohne `docker.txt`, `logs.txt`,
 `passkey-url.txt`, `themes.jar`; die bleiben auf Ottos Rechner). **Grün** heißt: kein `FEHLER`, E1–E15 wie erwartet
 (E15 darf `übersprungen` sein), E16 `0`, E17 wie erwartet oder `übersprungen`.
 
