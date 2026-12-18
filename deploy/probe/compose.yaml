@@ -1,0 +1,267 @@
+# The stack probe (M6-35; docs/plans/m6/m6-35-lokale-gesamtprobe.md; docs/lokale-pruefung.md, "Gesamtprobe"): proxy,
+# Keycloak, api and the built frontend together under https://earthx.localhost (port 443), on Otto's computer only. Started and
+# removed by scripts/stack-probe.ps1, never by hand and never on the server.
+#
+# A throwaway project of its own (F7 = 1): its own name, its own images earthx-stack-probe-*:local built from the branch
+# by the script, ports on 127.0.0.1 only (443 proxy, 18026 Mailpit), its own volume and networks; nothing of the local
+# stack, no `.env` (this file lies in the copy under $out, where there is none). The script copies deploy/ and the
+# certificate from ..\earthx-ausgaben\probe-ca\ next to it and writes throwaway secrets to probe-secrets/.
+#
+# Every service but the proxy and Mailpit sits on the internal network `probe` alone: none reaches a source (adr/0002).
+# The proxy runs the real Caddyfile through deploy/probe/probe.Caddyfile, which only adds the certificate. api runs as
+# on the server in the stage `accounts` (compose.prod.yaml), with sign-up open (F9 = 1); identity/config.py is unchanged.
+# No tiler, worker, harvest or object store: S3_* hold values only, nothing listens there.
+name: earthx-stack-probe
+
+# libpq reads PGPASSFILE only when group and others have no access (mode 0600). A file bind-mounted from Windows shows
+# wider rights in the container, so `secrets-init` copies both pass files with mode 0600 into the volume `pgpass`.
+x-pg: &pg
+  PGHOST: postgres
+  PGPORT: "5432"
+  PGUSER: earthx
+  PGDATABASE: earthx
+  PGPASSFILE: /run/pgpass/pgpass
+
+x-pg-volume: &pg-volume pgpass:/run/pgpass:ro
+
+services:
+  postgres:
+    image: earthx-stack-probe-postgres:local
+    environment:
+      POSTGRES_USER: earthx
+      POSTGRES_DB: earthx
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../auth/db.sh:/earthx/auth-db.sh:ro
+      - ../identity/db.sh:/earthx/identity-db.sh:ro
+    secrets:
+      - source: pg-admin
+        target: /run/secrets/postgres-password
+      - source: auth-db
+        target: /run/secrets/auth-db-password
+      - source: identity-db
+        target: /run/secrets/identity-db-password
+    networks: [probe]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "earthx", "-d", "earthx"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The three steps before api, run once each by the script with `run --rm --no-deps` (profile `setup`, so `up` never
+  # starts them): the pass files, the schema of pgstac, then our own migrations and the catalogue, in the database of
+  # this project only.
+  secrets-init:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    entrypoint: ["install", "-m", "0600", "/in/pgpass", "/in/identity_pgpass", "/out/"]
+    volumes:
+      - ./probe-secrets:/in:ro
+      - pgpass:/out
+    network_mode: none
+
+  pgstac-migrate:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["pypgstac", "migrate"]
+    environment: *pg
+    volumes: [*pg-volume]
+    networks: [probe]
+
+  catalog-load:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "-m", "earthx.catalog.load"]
+    environment:
+      <<: *pg
+      EARTHX_PROFILE: cloud
+    volumes: [*pg-volume]
+    networks: [probe]
+
+  # As in compose.prod.yaml, with the public name https://earthx.localhost and no port of its own; the script works with
+  # kcadm inside. The images of Keycloak and Caddy are the ones compose.prod.yaml pins, read from there by the script, so
+  # the probe runs what the server runs and the digests have one place.
+  auth:
+    image: ${EARTHX_PROBE_IMAGE_AUTH:?the image of auth in compose.prod.yaml, set by scripts/stack-probe.ps1}
+    user: "0"
+    entrypoint: ["bash", "/earthx/start.sh"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_MANAGEMENT_RELATIVE_PATH: /
+      KC_HOSTNAME: https://earthx.localhost/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_CACHE: local
+      KC_VAULT: file
+      KC_VAULT_DIR: /run/secrets/auth-vault
+      KC_LOG_CONSOLE_OUTPUT: json
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      EARTHX_DOMAIN: earthx.localhost
+      EARTHX_PUBLIC_NAME: Probe.Name
+      # deploy/auth/probe/setup.sh: the origin of the return addresses.
+      PROBE_ORIGIN: https://earthx.localhost
+    volumes:
+      - ../auth/start.sh:/earthx/start.sh:ro
+      - ../auth/realm:/opt/keycloak/data/import:ro
+      - ../auth/blacklist:/opt/keycloak/data/password-blacklists:ro
+      - ../auth/theme/earthx:/opt/keycloak/themes/earthx:ro
+      - ../auth/probe:/probe:ro
+    tmpfs:
+      - /run/earthx-kc:mode=0700
+    secrets:
+      - source: auth-db
+        target: /run/secrets/auth-db-password
+      - source: auth-admin
+        target: /run/secrets/auth-admin-password
+      - source: auth-smtp
+        target: /run/secrets/auth-vault/earthx_smtp__password
+      # deploy/auth/probe/clients.sh sets both client secrets of the realm to the values api reads.
+      - source: idp-client
+        target: /run/secrets/probe/client_secret
+      - source: idp-service
+        target: /run/secrets/probe/service_secret
+    networks: [probe]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && IFS= read -r line <&3 && [[ $$line == 'HTTP/'*' 200 '* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 240s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: {memory: 2g, cpus: "2"}
+
+  api:
+    image: earthx-stack-probe-search:local
+    command:
+      - uvicorn
+      - earthx.api.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-access-log
+      - --timeout-graceful-shutdown
+      - "5"
+    environment:
+      <<: *pg
+      EARTHX_PROFILE: cloud
+      EARTHX_PUBLIC_URL: https://earthx.localhost
+      EARTHX_PUBLIC_NAME: Probe.Name
+      EARTHX_TILER_URL: https://earthx.localhost
+      # Values only: no store listens there, and without a worker there is no result to sign a link for.
+      S3_ENDPOINT: http://objectstore.probe.invalid:3900
+      S3_PUBLIC_ENDPOINT: https://objectstore.probe.invalid
+      S3_REGION: probe
+      S3_BUCKET: earthx-probe
+      S3_ACCESS_KEY_FILE: /run/secrets/objectstore/access_key
+      S3_SECRET_KEY_FILE: /run/secrets/objectstore/secret_key
+      EARTHX_ACCESS: accounts
+      EARTHX_SIGNUP: open
+      EARTHX_IDP_INTERNAL_URL: http://auth:8080/auth
+      EARTHX_IDP_CLIENT_SECRET_FILE: /run/secrets/identity/client_secret
+      EARTHX_IDP_SERVICE_SECRET_FILE: /run/secrets/identity/service_secret
+      EARTHX_IDENTITY_PGPASSFILE: /run/pgpass/identity_pgpass
+    volumes: [*pg-volume]
+    secrets:
+      - source: s3-access-key
+        target: /run/secrets/objectstore/access_key
+      - source: s3-secret-key
+        target: /run/secrets/objectstore/secret_key
+      - source: idp-client
+        target: /run/secrets/identity/client_secret
+      - source: idp-service
+        target: /run/secrets/identity/service_secret
+    networks: [probe]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: {memory: 4g, cpus: "4"}
+
+  proxy:
+    image: ${EARTHX_PROBE_IMAGE_PROXY:?the image of proxy in compose.prod.yaml, set by scripts/stack-probe.ps1}
+    command: ["caddy", "run", "--config", "/etc/caddy/probe.Caddyfile", "--adapter", "caddyfile"]
+    ports:
+      - "127.0.0.1:443:443"
+    environment:
+      EARTHX_DOMAIN: earthx.localhost
+      EARTHX_ACCESS: accounts
+      # Never asked: the certificate of the probe is loaded, so Caddy manages none (probe.Caddyfile).
+      EARTHX_ACME_CA: https://acme-staging-v02.api.letsencrypt.org/directory
+      S3_PUBLIC_ENDPOINT: https://objectstore.probe.invalid
+      EARTHX_PUBLIC_NAME: Probe.Name
+      EARTHX_CRAWLER_AGENT: ProbeToken
+      EARTHX_CONTACT: contact@probe.invalid
+      EARTHX_SERVER_NAME: server.probe.invalid
+    volumes:
+      - ../proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./probe.Caddyfile:/etc/caddy/probe.Caddyfile:ro
+      - ./tls:/run/probe-tls:ro
+      - ../proxy/about:/var/www/about:ro
+      - ../../catalog:/var/www/catalog:ro
+      - ../../web/srv:/srv:ro
+    secrets:
+      - source: proxy-basic-auth
+        target: /run/secrets/proxy-basic-auth
+    networks: [probe, front]
+    depends_on:
+      api:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+
+  # The mail catcher in place of the relay: SMTP on 1025 for Keycloak, its page and API on 127.0.0.1:18026.
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    ports:
+      - "127.0.0.1:18026:8025"
+    networks: [probe, front]
+
+networks:
+  probe:
+    internal: true
+  front: {}
+
+volumes:
+  postgres-data: {}
+  pgpass: {}
+
+secrets:
+  pg-admin:
+    file: ./probe-secrets/postgres_password
+  auth-db:
+    file: ./probe-secrets/auth_db_password
+  auth-admin:
+    file: ./probe-secrets/auth_admin_password
+  auth-smtp:
+    file: ./probe-secrets/auth_smtp_password
+  identity-db:
+    file: ./probe-secrets/identity_db_password
+  idp-client:
+    file: ./probe-secrets/client_secret
+  idp-service:
+    file: ./probe-secrets/service_secret
+  s3-access-key:
+    file: ./probe-secrets/s3_access_key
+  s3-secret-key:
+    file: ./probe-secrets/s3_secret_key
+  proxy-basic-auth:
+    file: ./probe-secrets/proxy_basic_auth
