@@ -9,8 +9,8 @@ batch_id: 43
 fingerprint: 7379beb07676f5a2587c867809abd80da0503a33a5a25882500d70697022b8e2
 created_on: 2026-12-17
 entries: 13371
-decision: pending
-decided_on: null
+decision: approved
+decided_on: 2026-12-18
 excluded_rules: []
 revoked_on: null
 sample:
@@ -19,7 +19,7 @@ sample:
   title: Schiffsliegeplätze
   source_url: https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e
   license_rule: govdata/Hanse- und Universitätsstadt Rostock/cc0-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: robots
@@ -28,7 +28,7 @@ sample:
   title: Winterdienst Auto
   source_url: https://mobilithek.info//offers/-1610048488755486185
   license_rule: govdata/Digitale Mobilität/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -37,7 +37,7 @@ sample:
   title: Anfrage Arbeitsschutzaufsicht Landkreis Ahrweiler nach Flut 2021
   source_url: https://open.rlp.de/dataset/853579a6-6034-40b3-ab68-b409e8285a3f
   license_rule: govdata/Struktur- und Genehmigungsdirektion Nord/dl-de-by-2.0
-  ok: null
+  ok: false
   check:
     outcome: failed
     reason: http_404
@@ -47,7 +47,7 @@ sample:
   title: A57 AS Dormagen FR Nord - TLS-Daten LVE/SVE
   source_url: https://mobilithek.info//offers/607892385222778880
   license_rule: govdata/GETRASOL - Ingenieurbüro für das Verkehrswesen/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -56,7 +56,7 @@ sample:
   title: Kindertageseinrichtungen
   source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::kindertageseinrichtungen
   license_rule: govdata/Kreis Borken/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: host_resting
@@ -65,7 +65,7 @@ sample:
   title: PKW im Fährverkehr im Kieler Hafen
   source_url: https://www.kiel.de/opendata/index.php?id=de-sh-kiel_transport_verkehr_faehrverkehr_pkw_hafen
   license_rule: govdata/Landeshauptstadt Kiel/dl-de-zero-2.0
-  ok: null
+  ok: false
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -74,7 +74,7 @@ sample:
   title: Grenzübergänge Kraftfahrzeuge Deutschland und Schweiz
   source_url: https://mobilithek.info//offers/-3280065282794063438
   license_rule: govdata/Offene Daten Konstanz/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -83,7 +83,7 @@ sample:
   title: DELFI-Realtime SIRI ET  Baden-Württemberg
   source_url: https://mobilithek.info//offers/832218391386144768
   license_rule: govdata/DELFI e.V./cc-by-sa
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -92,7 +92,7 @@ sample:
   title: RadNETZ Baden-Württemberg
   source_url: https://mobilithek.info//offers/-1088858870830378263
   license_rule: govdata/Verkehrsministerium Baden-Württemberg/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -102,7 +102,7 @@ sample:
     der Unter- und Außenelbe an die Containerschifffahrt" aus dem Jahr 1997
   source_url: https://www.govdata.de/suche/daten/biotoptypkartierung-der-beweissicherung-zur-baumassnahme-anpassung-der-fahrrinne-der-unter-1997474a4
   license_rule: govdata/Wasserstraßen- und Schifffahrtsamt Elbe-Nordsee/cc0-1.0+geonutzv
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -113,7 +113,7 @@ sample:
   title: Seeunfalluntersuchungsberichte 2022
   source_url: https://mobilithek.info//offers/573200130583179264
   license_rule: govdata/Bundesstelle für Seeunfalluntersuchung (BSU)/dl-de-zero-2.0
-  ok: null
+  ok: false
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -123,7 +123,7 @@ sample:
     (Stadt Münster)
   source_url: https://mobilithek.info//offers/709099969463603200
   license_rule: govdata/Technische Universität Dresden/pddl-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -132,7 +132,7 @@ sample:
   title: Euro Rastpark Guxhagen
   source_url: https://mobilithek.info//offers/735815336885907456
   license_rule: govdata/Euro Rastpark GmbH & Co. KG/odbl-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -142,7 +142,7 @@ sample:
     in Hamburg
   source_url: https://mobilithek.info//offers/1008710810989387776
   license_rule: govdata/RWTH Aachen University/cc-by
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -151,7 +151,7 @@ sample:
   title: Kommunale Verkaufsgrundstücke Kevelaer
   source_url: https://www.govdata.de/suche/daten/kommunale-verkaufsgrundstucke-kevelaerd11f5
   license_rule: govdata/Wallfahrtsstadt Kevelaer/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -162,7 +162,7 @@ sample:
   title: Automatische Zählstellen auf der Bundesstraße B303 - 2008
   source_url: https://www.govdata.de/suche/daten/automatische-zahlstellen-auf-der-bundesstrasse-b303-2008fc617
   license_rule: govdata/Bundesanstalt für Straßen- und Verkehrswesen (BASt)/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: failed
     reason: not_in_catalogue
@@ -173,7 +173,7 @@ sample:
   title: Industriepark Heilshorn
   source_url: https://www.govdata.de/suche/daten/industriepark-heilshorn
   license_rule: govdata/Stadt Osterholz-Scharmbeck/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -184,7 +184,7 @@ sample:
   title: Bebauungsplanübersicht der Stadt Nideggen
   source_url: https://www.govdata.de/suche/daten/bebauungsplanubersicht-der-stadt-nideggen
   license_rule: govdata/tetraeder.com gmbh/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -195,7 +195,7 @@ sample:
   title: Heidesiedlung - 2. Änderung nach INSPIRE PLU
   source_url: https://www.govdata.de/suche/daten/heidesiedlung-2-anderung-nach-inspire-plu
   license_rule: govdata/Gemeinde Schwanewede/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -206,7 +206,7 @@ sample:
   title: LRP 2020 Karte 3 - Hochwasserrisikogebiet - Küstenhochwasser (§§ 73, 74 WHG)
   source_url: https://www.govdata.de/suche/daten/lrp-2020-karte-3-hochwasserrisikogebiet-kustenhochwasser-73-74-whg
   license_rule: govdata/Landesamt für Umwelt des Landes Schleswig-Holstein (LfU)/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -217,7 +217,7 @@ sample:
   title: Johannishag
   source_url: https://www.govdata.de/suche/daten/johannishag
   license_rule: govdata/Gemeinde Worpswede/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -228,7 +228,7 @@ sample:
   title: S - Deutenberg West ÄNDERUNG / S_F_IV_1995
   source_url: https://www.govdata.de/suche/daten/s-deutenberg-west-anderung-s_f_iv_1995
   license_rule: govdata/Stadt Villingen-Schwenningen - Vermessungsamt/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -239,7 +239,7 @@ sample:
   title: 3D-Mesh NW (b3dm)
   source_url: https://www.govdata.de/suche/daten/3d-mesh-nw-b3dmc69b4
   license_rule: govdata/Geobasis NRW/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -250,7 +250,7 @@ sample:
   title: Q-Park Facilities (Germany)
   source_url: https://mobilithek.info//offers/656154375640317952
   license_rule: govdata/Plexx Digital/cc-by-3.0-de
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -260,7 +260,7 @@ sample:
     Wedel 2015 - Serie
   source_url: https://www.govdata.de/suche/daten/messdaten-der-spurengase-zur-schiffsabgasmessung-horiba-an-der-messstation-wedel-2015-serieab725
   license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -271,7 +271,7 @@ sample:
   title: Echolotdaten - Nordsee 2017 - Serie
   source_url: https://www.govdata.de/suche/daten/echolotdaten-nordsee-2017-serie506ca
   license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -282,7 +282,7 @@ sample:
   title: Gestaltungssatzungen
   source_url: https://www.govdata.de/suche/daten/gestaltungssatzungendfad8
   license_rule: govdata/Stadt Dresden/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -294,7 +294,7 @@ sample:
     Gemeinde Steinhöfel OT Hasenfelde (WMS)
   source_url: https://www.govdata.de/suche/daten/flachennutzungsplan-hasenfelde-1-anderung-zwischennutzung-amt-odervorland-gemeinde-steinhofel-o
   license_rule: govdata/Amt Odervorland/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -305,7 +305,7 @@ sample:
   title: Chrysen im Meerwasser  2019
   source_url: https://www.govdata.de/suche/daten/chrysen-im-meerwasser-201950eac
   license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -316,7 +316,7 @@ sample:
   title: Nationalpark Hamburgisches Wattenmeer
   source_url: https://www.govdata.de/suche/daten/nationalpark-hamburgisches-wattenmeer
   license_rule: govdata/Behörde für Umwelt, Klima, Energie und Agrarwirtschaft (BUKEA)/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
