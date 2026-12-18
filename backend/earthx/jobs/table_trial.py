@@ -1,8 +1,9 @@
 """A trial of the table reader on files from a folder, for Otto's machine (A21b, plan §16, check ``a21-tabellen``).
 
-``python -m earthx.jobs.table_trial --in /in --out /run`` in the container of the worker. It reads every ``.csv`` file of
-the read-only folder ``--in`` with :func:`earthx.processing.table_csv.read_csv` and matches it to the boundary sets
-that are ``built`` in the database. It **writes nothing** to the database (the session is read-only) or the object
+``python -m earthx.jobs.table_trial --in /in --out /run`` in the container of the worker. It reads every ``.csv``,
+``.xlsx``, ``.px`` and ``.json`` file of the read-only folder ``--in`` with :func:`earthx.processing.table_formats.read_table`
+(the reader by the bytes, A21b PR 2) and matches it to the boundary sets that are ``built`` in the database. A ``.px``
+file is read as Swiss (the format of the BFS, A21e), the others as ``--country``. It **writes nothing** to the database (the session is read-only) or the object
 store, calls no source, and needs no migration of this branch; its only output besides the lines on the screen is
 ``--result`` (``tabellen.json``) in ``--out``. Without a database (``--no-boundaries``) it only reads.
 
@@ -22,13 +23,14 @@ from typing import Any
 import psycopg
 
 from earthx.logging import configure_logging
-from earthx.processing.table_csv import read_csv
+from earthx.processing.table_formats import read_table
 from earthx.processing.table_keys import BoundaryKeys, match_regions, valued_areas
 from earthx.processing.vector_import import ImportFailed
 
 __all__ = ["describe", "load_sets", "main"]
 
 RESULT_NAME = "tabellen.json"
+SUFFIXES = (".csv", ".xlsx", ".px", ".json")
 
 _SETS = """
 SELECT set_id, to_char(stand, 'YYYY-MM-DD') FROM public.earthx_boundary_set WHERE status = 'built' ORDER BY set_id, stand
@@ -48,13 +50,14 @@ def load_sets(conn: psycopg.Connection) -> list[BoundaryKeys]:
 def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None) -> dict[str, Any]:
     """What the reader and the match make of one file: counts and codes only. ``sets`` is ``None`` for no match."""
     try:
-        table = read_csv(data, country=country)
+        table = read_table(data, country=country)
     except ImportFailed as failed:
         return {"bytes": len(data), "outcome": "failed", "code": failed.code}
     except Exception as error:  # a file the reader did not foresee ends this file, not the run; only the type is told
         return {"bytes": len(data), "outcome": "failed", "code": f"crashed_{type(error).__name__}"}
     result: dict[str, Any] = {
         "bytes": len(data), "outcome": "read", "layout": table.layout, "genesis": table.genesis,
+        "scheme": table.country if table.country != country else None,
         "key_form": table.key_form, "regions": len(table.regions), "rows_unkeyed": table.rows_unkeyed,
         "duplicates": table.duplicates, "measures": len(table.measures), "periods": len(table.periods),
         "cells": dict(table.counts), "stated": sorted({stated.kind for stated in table.stated}),
@@ -85,7 +88,8 @@ def _line(number: int, numbers: dict[str, Any]) -> str:
     if numbers["outcome"] == "failed":
         return f"{head}, nicht gelesen {numbers['code']}"
     cells = " ".join(f"{state} {count}" for state, count in sorted(numbers["cells"].items()))
-    line = (f"{head}, {numbers['layout']}{' GENESIS' if numbers['genesis'] else ''}, Schlüssel {numbers['key_form']}, "
+    line = (f"{head}, {numbers['layout']}{' GENESIS' if numbers['genesis'] else ''}, Schlüssel {numbers['key_form']}"
+            f"{' ' + numbers['scheme'] if numbers.get('scheme') else ''}, "
             f"{numbers['regions']} Gebiete ({numbers['rows_unkeyed']} Zeilen ohne Schlüssel, {numbers['duplicates']} "
             f"doppelt), {numbers['measures']} Messgrößen, {numbers['periods']} Zeitpunkte, Zellen: {cells}, "
             f"Gebietsstand genannt: {','.join(numbers['stated']) or 'nein'}")
@@ -103,7 +107,7 @@ def _line(number: int, numbers: dict[str, Any]) -> str:
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Read the tables of a folder and match them to the built boundaries.")
-    parser.add_argument("--in", dest="source", type=Path, required=True, help="the folder with the .csv files (read-only)")
+    parser.add_argument("--in", dest="source", type=Path, required=True, help="the folder with the tables (read-only)")
     parser.add_argument("--out", type=Path, required=True, help="the folder for tabellen.json")
     parser.add_argument("--result", default=RESULT_NAME, help="the name of the result file in --out")
     parser.add_argument("--country", default="DE", choices=("DE", "CH"))
@@ -119,9 +123,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()
-    files = sorted(path for path in args.source.iterdir() if path.is_file() and path.suffix.lower() == ".csv")
+    files = sorted(path for path in args.source.iterdir() if path.is_file() and path.suffix.lower() in SUFFIXES)
     if not files:
-        print("Keine .csv-Datei im Ordner", flush=True)
+        print("Keine Tabelle (.csv, .xlsx, .px, .json) im Ordner", flush=True)
         return 2
     sets: list[BoundaryKeys] | None = None
     if not args.no_boundaries:
@@ -135,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Grenzen: " + (", ".join(f"{s.set_id} {s.stand} ({len(s.keys)})" for s in sets) or "keine gebaut"), flush=True)
     results = []
     for number, path in enumerate(files, start=1):
-        numbers = describe(path.read_bytes(), args.country, sets)
+        numbers = describe(path.read_bytes(), "CH" if path.suffix.lower() == ".px" else args.country, sets)
         results.append(numbers)
         print(_line(number, numbers), flush=True)
     (args.out / args.result).write_text(json.dumps(results, indent=1), encoding="utf-8")

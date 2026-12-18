@@ -15,7 +15,18 @@ BACKEND = Path(__file__).resolve().parents[3]
 
 FORBIDDEN = ("psycopg", "psycopg_pool", "asyncpg", "botocore", "boto3", "earthx.objectstore", "requests")
 
-MODULES = ("table_cells", "table_classes", "table_csv", "table_keys", "table_layout")
+MODULES = (
+    "table_cells",
+    "table_classes",
+    "table_csv",
+    "table_cube",
+    "table_formats",
+    "table_jsonstat",
+    "table_keys",
+    "table_layout",
+    "table_px",
+    "table_xlsx",
+)
 
 
 def test_the_table_modules_load_no_database_no_object_store_and_no_http_client() -> None:
