@@ -182,7 +182,7 @@ def take_import(conn: psycopg.Connection, dataset_id: str, row: ImportRow, check
     if taken is None:
         return False
     conn.execute(
-        "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s",
+        "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s AND art = 'vector'",
         (row.version, dataset_id),
     )
     return True

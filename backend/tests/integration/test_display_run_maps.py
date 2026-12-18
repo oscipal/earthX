@@ -189,8 +189,8 @@ def test_a_wms_with_3857_is_probed_checked_and_shown_by_the_rules(conn: psycopg.
     assert second.decision == "approved"
     apply_display_approvals(conn, read_display_approvals(tmp_path))
     served = servable_blocks(conn, TERMS, RULES, ())
-    assert set(served) == {"entry-water", "entry-google"} and served["entry-water"].layer == "water"
-    assert "CRS=EPSG:900913" in served["entry-google"].endpoint
+    assert {i for i, _ in served} == {"entry-water", "entry-google"} and served[("entry-water", "map")].layer == "water"
+    assert "CRS=EPSG:900913" in served[("entry-google", "map")].endpoint
     row = conn.execute("SELECT kind, attribution, legend FROM public.earthx_listed_display"
                        " WHERE dataset_id = 'entry-water'").fetchone()
     assert row == ("map_wms", "Synthetic Survey Office", "https://maps.example.org/legend/water.png")
@@ -271,8 +271,8 @@ def _results(conn: psycopg.Connection, rows: list[tuple[str, str, str, str]], pr
     for n, (host, profile, outcome, reason) in enumerate(rows):
         insert_row(conn, f"entry-{prefix}{n}")
         conn.execute(
-            "INSERT INTO public.earthx_display_check (dataset_id, profile, host, version, outcome, reason, checked_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, version, outcome, reason,"
+            " checked_at) VALUES (%s, 'map', %s, %s, %s, %s, %s, %s)",
             (f"entry-{prefix}{n}", profile, host, version, outcome, reason, since + timedelta(minutes=1)),
         )
     return since

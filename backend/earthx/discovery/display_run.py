@@ -715,7 +715,7 @@ def run_display(
                                   for h in remembered)
         refused: dict[str, str] = {}
         listed = read_rows(conn)
-        asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts), open_gateway, hosts))
+        asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
                                     robots_known=known, address_of=plans.groups())
@@ -778,11 +778,14 @@ def run_display(
             run.converts[(raster.mode, asked)] += 1
             run.raster_sizes[(raster.mode, size_class(raster.size))] += 1
         record_checks(conn, results, started)
+
+        def held_by_robots(block: DueBlock) -> bool:
+            return block.refused and block.host in known and block.dataset_id not in steering.pin
+
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
-                            blocked_hosts=blocked_hosts)
-        held = [b for b in blocks if b.refused and b.host in known and b.dataset_id not in steering.pin]
-        run.robots_held = Counter(b.host for b in held)
-        blocks = [b for b in blocks if not (b.refused and b.host in known and b.dataset_id not in steering.pin)]
+                            blocked_hosts=blocked_hosts, held=held_by_robots)
+        run.robots_held = Counter(b.host for b in blocks if held_by_robots(b))
+        blocks = [b for b in blocks if not held_by_robots(b)]
         run.due = len(blocks)
         # Vector blocks first: one HEAD each, and their files run out if they are not confirmed in time (A4).
         vectors = [block for block in blocks if block.address.kind is DisplayKind.VECTOR]
@@ -869,7 +872,8 @@ def run_display(
             deep = {i: c.deep or c.verdict for i, c in deep_checks.items()}
             deep.update({row.dataset_id: Verdict("unchecked", "not_checked") for row, _ in sample
                          if row.dataset_id not in deep})
-            mark_deep(conn, {i: v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()})
+            mark_deep(conn, {(i, by_id[i].art): v.outcome if v.outcome != "noted" else "unchecked" for i, v in deep.items()
+                             if i in by_id})
             run.deep = Counter((by_id[i].profile, v.outcome, v.reason) for i, v in deep.items() if i in by_id)
             run.deep_missed = Counter((by_id[i].host, by_id[i].profile, v.reason) for i, v in deep.items()
                                       if i in by_id and v.outcome != "passed")
@@ -889,7 +893,7 @@ def run_display(
                                      else "unchecked", "reason": deep[row.dataset_id].reason}}
                           for row, why in sample]
             stem = next_stem(approvals, day, used_stems(conn, day))
-            assign_batch(conn, [row.dataset_id for row in stack], stem)
+            assign_batch(conn, [(row.dataset_id, row.art) for row in stack], stem)
             approved = run.decision == "approved"
             document: dict[str, Any] = {
                 "created_on": day, "run": int(stem.rsplit("-", 1)[1]), "entries": len(stack),

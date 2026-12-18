@@ -190,6 +190,23 @@ Postgres; Kacheln und `keys.json` liegen im Objektspeicher unter `reference/boun
 §2.7, `adr/0043` T4): je Konto die zuletzt angenommene Fassung und ihr Zeitpunkt, dazu das Ereignis `terms_accepted` im
 Audit-Log. Geschrieben nur, solange `EARTHX_TERMS_VERSION` eine Fassung nennt.
 
+`057_display_block_per_art.sql` — die Art eines Anzeige-Blocks und seiner Prüfung (A23, `adr/0039` §19,
+`docs/plans/anzeige/a23-block-je-art.md`): die erzeugte Spalte `art` (`map`, `vector`, `raster`, später `table`, aus
+`kind`) in `earthx_listed_display`, die Spalte `art` in `earthx_display_check` (für Altzeilen aus dem Block, sonst aus
+dem Profil) und je ein eindeutiger Schlüssel `(dataset_id, art)` **neben** dem alten Schlüssel `dataset_id`; ein Trigger
+füllt `art` einer Prüfung aus dem Profil, wo ein altes Image sie nicht schreibt. Nur additiv (Otto, 17.12.2026, F4 = 1):
+alte Images laufen weiter, der Rückweg verliert nichts. Zwei Blöcke je Eintrag gibt es erst mit `058`.
+
+`058_display_keys_per_art.sql` — die Schlüssel der Anzeige-Tabellen je Art (A23b, `adr/0039` §19.5,
+`docs/plans/anzeige/a23-block-je-art.md` §6): `(dataset_id, art)` wird der Primärschlüssel von `earthx_listed_display` und
+`earthx_display_check`, der alte Schlüssel `dataset_id`, der eindeutige Schlüssel aus 057 und der Trigger
+`earthx_display_check_art` samt Funktion entfallen; `earthx_display_raster` bekommt die Spalte `art` (immer `raster`) und
+den Fremdschlüssel `(dataset_id, art)` auf den Raster-Block (`NOT VALID`). Ein Eintrag kann je Art einen Block und eine
+Prüfung haben. Kein Image von vor A23 darf mehr laufen (es schriebe mit `ON CONFLICT (dataset_id)` und fände keinen
+Schlüssel; Otto baute alle Images nach dem Merge von A23 neu). Der Rückweg (von Hand, `psql -1 -f`, erst nachdem die Images auf den Stand von A23 zurück sind) behält je Eintrag einen
+Block und eine Prüfung (F3, F5: der sichtbare Block, der kein WMS ist, die Daten vor dem Bild) und löscht den zweiten; er verliert deshalb Daten, die
+die nächste Ernte neu baut.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

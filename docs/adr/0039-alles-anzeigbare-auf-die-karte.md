@@ -913,6 +913,45 @@ Bei „aus“ fragt der Lauf `harvest-display` keinen WMS-Anbieter an: keine Pro
 
 Tabellen, Migrationen, Code, Prüfungen und Routen. Der Bestand („alles, was wir gesammelt haben“) und die Fixtures bleiben.
 
+## 19. Nachtrag 2026-12-17: Ein Block je Art (A23)
+
+Wortlaut Otto, 17.12.2026 (A4b F12 = 2): Ein gelisteter Eintrag kann mehr als einen Anzeige-Block haben. Einträge mit einem WMS-Block und einem WFS bekommen einen zweiten Block für den Vektor; der WMS-Block bleibt erhalten. Der Nachtrag ändert nicht §3 (drei Wege), §7 (Lizenz), §8 (Freigabe nach festen Regeln) und nicht §17 (WMS aus der Oberfläche). Die Nummer §19 steht, weil A22 und A21 auf ihren Branches je einen eigenen §18 führen. Plan und Prüflauf: `docs/plans/anzeige/a23-block-je-art.md`.
+
+### 19.1 Schlüssel
+
+Die Art eines Blocks (`art`) folgt aus seiner `kind`: `map` für `map_wms`, `map_wmts`, `map_ogcapi` (drei Wege zu einem Bild), dazu `vector`, `raster` und später `table`. Migration 057 macht sie zur erzeugten Spalte (`split_part(kind, '_', 1)`) und legte neben die alten Schlüssel `dataset_id` den eindeutigen Schlüssel `(dataset_id, art)` von `earthx_listed_display` und `earthx_display_check`; die Prüfung bekam `art` (für Altzeilen aus dem Block, sonst aus dem Profil) und einen Trigger, der `art` füllte, wo ein altes Image sie nicht schrieb. Die Migration A23b (058), ein PR für sich, nahm die alten Schlüssel und den Trigger weg und machte `(dataset_id, art)` zum Primärschlüssel; `earthx_display_raster` hängt seitdem am Raster-Block. Seitdem gilt: ein Eintrag hat höchstens einen Bild-Block, einen Vektor-Block und einen Raster-Block, jeden mit eigener Prüfung. `earthx_display_raster` hängt am Raster-Block; `earthx_display_import` und `earthx_display_convert` gehören je einer Art und bleiben. Bestehende Blöcke und Prüfungen bleiben unverändert (die Art alter Prüfungen ohne Block ergibt sich aus dem Profil). Ein Block schreibt die Spalte `art` nie selbst.
+
+### 19.2 Leser
+
+Jeder Leser wählt den Block seiner Art; die Tabelle steht im Plan (§1). Kurz:
+
+| Leser | Wahl |
+|---|---|
+| Kachel-, Legenden-, Info-Route | `servable_block(…, "map")` |
+| Vektorkachel-Route | `servable_block(…, "vector")` |
+| Suche und `numberMatched` | ein Treffer je Eintrag; `earthx:display` nennt den Block der gefragten Art |
+| Eintrag, Data catalogue | ein Block: Vektor, Raster, dann Bild (Daten vor Bild; F2); in der Suche einer, den eine Kachel bedienen darf |
+| Lizenz und Suchfläche | je Block |
+| Planung, Prüfung, Nachprüfung, Stapel, Freigabe | je `(Eintrag, Art)` |
+
+Mit `show_wms: false` zählt der WMS-Block nie für Anzeige oder Sichtbarkeit: weder in `servable_blocks` noch in `servable_sql` noch im Eintrag. Der Vektor-Block desselben Eintrags bleibt sichtbar.
+
+### 19.3 Ein Block je Eintrag und Lauf
+
+Die Läufe, der Stapel, die Freigabedatei (`(dataset_id, version)`) und der Bericht sind je Eintrag geführt. Deshalb nimmt die Warteschlange je Eintrag und Lauf nur die Art, die am längsten nicht geprüft wurde; die andere steht unter `later`. `due_blocks` gibt je Eintrag den am längsten ungeprüften Block aus und übergeht einen, den `robots.txt` hält, wenn der andere gefragt werden darf. Die beiden Blöcke eines Eintrags wechseln sich ab (F1).
+
+### 19.4 Folgen für A4b PR 2
+
+Der Rückfall der Warteschlange (A4b F2 = 1) entfällt: `vector-service` wird für jeden Eintrag ohne Vektor-Block geplant, auch mit Bild-Block. Das erhöht die Last bei den Anbietern (auf dem Bestand haben rund 855 der 1 050 sichtbaren WMS-Einträge einen Vektor), begrenzt durch `per_run` und die Grenzen je Adresse (M6-29, M6-30).
+
+### 19.5 Rückweg und Ausrollen
+
+057 war additiv (F4 = 1, Otto, 17.12.2026): Ein Image von vor A23 lief auf dem neuen Schema weiter, das Image von A23 auf dem alten Schlüssel ebenso; solange der alte Schlüssel stand, plante die Warteschlange keinen zweiten Block (`keys_are_wide`). `down/057` verliert nichts. **Gebaut (A23b, Migration 058, Auftrag Otto, 17.12.2026; Draft-PR, Merge durch Otto):** Nachdem alle Images, auch die des Profils `harvest`, neu gebaut waren, nahm 058 die alten Schlüssel und den Trigger weg; `keys_are_wide` und der Zweig für den schmalen Schlüssel sind aus dem Code entfernt, die Testhilfe `wide_keys.py` entfällt. Der Rückweg `down/058` behält je Eintrag den sichtbaren Block, der kein WMS ist (bei zwei davon die Daten vor dem Bild, F5; sonst einen sichtbaren, sonst den ersten der Arten `map`, `raster`, `table`, `vector`), und löscht den zweiten mit seiner Prüfung (F3, von Hand); die nächste Ernte baut ihn neu. Nach dem Merge baut Otto die Images neu; nicht während eines Harvest mergen. Plan §6.
+
+### 19.6 Fragen
+
+F1 (ein Block je Eintrag und Lauf), F2 (`earthx:display` bei zwei sichtbaren Blöcken), F3 (Rückweg) und F4 (Ausnahme von „Rückwärts lauffähig“) sind am 17.12.2026 entschieden, F1 bis F3 nach Empfehlung, F4 = 1 (Plan §3).
+
 ---
 
 ## 18. Nachtrag 2026-12-17: Nur Anzeigbares auf der Website (A22)

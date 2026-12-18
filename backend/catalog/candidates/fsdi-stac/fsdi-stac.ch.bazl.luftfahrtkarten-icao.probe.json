@@ -1,0 +1,241 @@
+{
+ "collection": {
+  "description": "The official Aeronautical Chart ICAO 1:500'000 of Switzerland is published in cooperation with skyguide. The chart includes airports and airfields, classified air space, restricted and hazardous areas as well as air navigation obstacles. The printed chart is available folded. There are air traffic control information and an index of airport radio frequencies included in this product. The map is normally annually revised. The pixel chart is delivered as a georeferenced TIF-file (raster format). The chart content is available either as a colour combination or seperated in 3 thematic colour layers (basic map, airspace/air traffic control information, air navigation obstacles/transmission lines), in a resolution of 254 dpi.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.bazl.luftfahrtkarten-icao",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.luftfahrtkarten-icao"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.3385637,
+      45.5403468,
+      10.8548615,
+      47.9080002
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2026-03-19T00:00:00Z",
+      "2026-03-19T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.bazl.luftfahrtkarten-icao",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.luftfahrtkarten-icao",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Aeronautical Chart ICAO Switzerland 1:500'000",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "luftfahrtkarten-icao_basemap_50_2056.tif": {
+     "created": "2021-07-06T11:30:06.976326Z",
+     "file:checksum": "12205E183CB6079A42A112A1A2E2027380DC12BEB965AD7CABB16502D1B4FB7152B2",
+     "geoadmin:variant": "basemap",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.luftfahrtkarten-icao/luftfahrtkarten-icao/luftfahrtkarten-icao_basemap_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-06T05:28:38.118641Z"
+    },
+    "luftfahrtkarten-icao_obstacles_50_2056.tif": {
+     "created": "2021-07-06T11:26:03.510337Z",
+     "file:checksum": "1220C88E4D760A22A07088D12A6312AB47FE02A2F1597A4007083B722B765D62F623",
+     "geoadmin:variant": "obstacles",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.luftfahrtkarten-icao/luftfahrtkarten-icao/luftfahrtkarten-icao_obstacles_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-06T05:28:31.272585Z"
+    },
+    "luftfahrtkarten-icao_theme_50_2056.tif": {
+     "created": "2021-07-06T11:29:04.293018Z",
+     "file:checksum": "1220F8355B83AE4D3C3D80009EDD6902EE262C9844AF37594625363DA5315B073C55",
+     "geoadmin:variant": "theme",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.luftfahrtkarten-icao/luftfahrtkarten-icao/luftfahrtkarten-icao_theme_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-06T05:28:05.351475Z"
+    },
+    "luftfahrtkarten-icao_total_50_2056.tif": {
+     "created": "2021-07-06T11:31:06.624896Z",
+     "file:checksum": "12208161E5FA32DFD00724E1A93A25FAC8D9E49C770C5675D52A782DBD86C4BA57A1",
+     "geoadmin:variant": "total",
+     "gsd": 50.0,
+     "href": "https://data.geo.admin.ch/ch.bazl.luftfahrtkarten-icao/luftfahrtkarten-icao/luftfahrtkarten-icao_total_50_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-03-06T05:29:12.276532Z"
+    }
+   },
+   "bbox": [
+    5.3385637,
+    45.5403468,
+    10.8548615,
+    47.9080002
+   ],
+   "collection": "ch.bazl.luftfahrtkarten-icao",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.3385637,
+       47.9080002
+      ],
+      [
+       5.4277805,
+       45.5701482
+      ],
+      [
+       10.7099662,
+       45.5403468
+      ],
+      [
+       10.8548615,
+       47.8768935
+      ],
+      [
+       5.3385637,
+       47.9080002
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "luftfahrtkarten-icao",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bazl.luftfahrtkarten-icao/items/luftfahrtkarten-icao",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bazl.luftfahrtkarten-icao",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.bazl.luftfahrtkarten-icao",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.luftfahrtkarten-icao/items/luftfahrtkarten-icao",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-07-06T11:26:03.404324Z",
+    "datetime": "2026-03-19T00:00:00Z",
+    "updated": "2026-03-06T05:29:12.276532Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-17",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 5200,
+      "nodata": null,
+      "overviews": 4,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 8250
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.bazl.luftfahrtkarten-icao/luftfahrtkarten-icao/luftfahrtkarten-icao_basemap_50_2056.tif",
+    "length": 135535033,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}

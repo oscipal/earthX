@@ -17,7 +17,7 @@ from tests.integration.listed_rows import insert_row
 
 def _check(conn: psycopg.Connection, dataset_id: str, **values: object) -> None:
     row = {
-        "profile": "map-wms", "host": "maps.example.org", "version": "etag-1", "outcome": "passed", "reason": "ok",
+        "art": "map", "profile": "map-wms", "host": "maps.example.org", "version": "etag-1", "outcome": "passed", "reason": "ok",
         "checked_at": "2026-11-29T10:00:00Z", **values,
     }
     columns = ", ".join(["dataset_id", *row])
@@ -31,6 +31,7 @@ def _check(conn: psycopg.Connection, dataset_id: str, **values: object) -> None:
         {"outcome": "passed", "reason": "empty"},
         {"outcome": "failed", "reason": "ok"},
         {"outcome": "maybe"},
+        {"art": "sound"},
         {"reason": "Not Found"},
         {"profile": "Map WMS"},
         {"host": ""},
@@ -75,10 +76,12 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    conn.execute((MIGRATIONS_DIR / "down" / "043_display_check.sql").read_text(encoding="utf-8"))
+    # The later migrations that add to the table go first (058 and 057, A23).
+    for name in ("058_display_keys_per_art", "057_display_block_per_art", "043_display_check"):
+        conn.execute((MIGRATIONS_DIR / "down" / f"{name}.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_display_check')").fetchone()[0] is None
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '043'").fetchone() is None
-    assert apply_migrations(conn) == ("043",)
+    assert apply_migrations(conn) == ("043", "057", "058")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 
@@ -110,5 +113,8 @@ def test_the_queue_reads_published_entries_with_resources_their_check_and_block(
     )
     rows = {row.dataset_id: row for row in read_rows(conn)}
     assert set(rows) == {"entry-a", "entry-b"}
-    assert rows["entry-a"].resources == (wms,) and not rows["entry-a"].has_block and rows["entry-a"].outcome is None
-    assert (rows["entry-b"].outcome, rows["entry-b"].attempts, rows["entry-b"].has_block) == ("noted", 2, True)
+    assert rows["entry-a"].resources == (wms,) and not rows["entry-a"].has_block
+    # The row carries the check and the block of each art the entry has either of.
+    assert rows["entry-a"].arts == {}
+    state = rows["entry-b"].arts["map"]
+    assert (state.outcome, state.attempts, state.has_block) == ("noted", 2, True) and rows["entry-b"].has_block

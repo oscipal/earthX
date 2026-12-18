@@ -1,8 +1,9 @@
 """The search for the display blocks of listed entries: Collection Search with ``display`` (adr/0039 A12a; plan
 ``docs/plans/anzeige/a12-anzeige-in-der-suche.md`` §2.2–§2.6, §3).
 
-A hit is a listed entry whose block may be served (:func:`~earthx.catalog.display_checks.servable_sql`: the rule of the
-tile route, ``paid_offer`` and blocked hosts included) and whose kind is one asked for. The area meets the box
+A hit is a listed entry with a block that may be served (:func:`~earthx.catalog.display_checks.servable_sql`: the rule of
+the tile route, ``paid_offer`` and blocked hosts included) and whose kind is one asked for. An entry has one block per
+art (A23): with blocks of two asked kinds it is one hit, and its document names the block of a kind asked for. The area meets the box
 ``search_extent`` of the block (migration ``046``) through its partial index and is then tested exactly against
 ``search_area`` (migration ``047``, A12e): the footprint of the entry, else the extent of the source, cut to the region
 of the entry; where the extent of the source does not fit the region, the region alone. The period is
@@ -139,9 +140,9 @@ def hits_sql(where: DisplayFilter) -> tuple[str, str, dict[str, Any]]:
 
 
 async def count_display(conn: Any, where: DisplayFilter, *, cap: int) -> int:
-    """How many blocks ``where`` finds, counted up to ``cap`` at most."""
+    """How many entries ``where`` finds, counted up to ``cap`` at most: an entry with blocks of two asked kinds is one."""
     prefix, tail, params = hits_sql(where)
-    statement = f"{prefix}SELECT count(*) FROM (SELECT 1 {tail} LIMIT %(cap)s) AS hits"
+    statement = f"{prefix}SELECT count(*) FROM (SELECT d.dataset_id {tail} GROUP BY d.dataset_id LIMIT %(cap)s) AS hits"
     async with conn.cursor() as cur:
         await cur.execute(statement, {**params, "cap": cap})
         row = await cur.fetchone()
@@ -166,13 +167,16 @@ async def display_page(
             if order == "fit"
             else " WHERE (h.sort_title, h.dataset_id) > (%(after_title)s, %(after_id)s)"
         )
-    # The keys of the page first; the documents only for them (as ``listed_page``).
+    # The keys of the page first; the documents only for them (as ``listed_page``). An entry with blocks of two asked
+    # kinds is one hit, with the better fit of the two (A23), and its document names the block of a kind asked for.
+    document = listed_display(wms=wms_shown(), wanted=True, servable=where.servable[0])
     statement = (
         f"{prefix}SELECT e.sort_title, e.dataset_id, "
         "e.content || jsonb_build_object('earthx:regions', to_jsonb(e.regions)) || "
-        + ALSO_AT + " || " + LISTED_HEALTH + " || " + listed_display(wms=wms_shown())
+        + ALSO_AT + " || " + LISTED_HEALTH + " || " + document
         + ", e.time_span IS NULL, page.fit FROM ("
-        f"SELECT h.dataset_id, h.fit FROM (SELECT e.sort_title, e.dataset_id, {fit} AS fit {tail}) h{keyset} "
+        "SELECT h.dataset_id, h.fit FROM (SELECT DISTINCT ON (b.dataset_id) b.sort_title, b.dataset_id, b.fit FROM "
+        f"(SELECT e.sort_title, e.dataset_id, {fit} AS fit {tail}) b ORDER BY b.dataset_id, b.fit DESC) h{keyset} "
         "ORDER BY h.fit DESC, h.sort_title, h.dataset_id LIMIT %(limit)s) AS page "
         "JOIN public.earthx_listed_entry e USING (dataset_id) ORDER BY page.fit DESC, e.sort_title, e.dataset_id"
     )

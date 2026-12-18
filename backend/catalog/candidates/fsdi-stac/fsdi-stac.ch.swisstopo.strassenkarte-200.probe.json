@@ -1,0 +1,211 @@
+{
+ "collection": {
+  "description": "On the Road Map of Switzerland 1:200'000 is the traffic network highlighted and information for the motor vehicle driver is added (names and numbers of highways and their accesses, traffic regulations, transportation of cars by railway, car ferries, camp sites). The base map is based on the National Map 1:200'000. The map content is updated periodically in a cycle of 2 years. The map is published in analogue format as a printed map and in digital format as a pixel map.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office of Topography - swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography - swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.strassenkarte-200",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.strassenkarte-200"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9011075,
+      45.6780596,
+      10.5791948,
+      47.8853009
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2025-11-07T00:00:00Z",
+      "2025-11-07T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.strassenkarte-200",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.strassenkarte-200",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography - swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Road Map 1:200'000",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "strassenkarte-200_krel_10_2056.tif": {
+     "created": "2021-12-13T07:41:41.569468Z",
+     "file:checksum": "1220A5D485C67F81A92C58E3EC5E689507423BC1F0046CFBF24682589245ECEDBDE1",
+     "geoadmin:variant": "krel",
+     "gsd": 10.0,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.strassenkarte-200/strassenkarte-200/strassenkarte-200_krel_10_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-11-10T09:23:37.046165Z"
+    }
+   },
+   "bbox": [
+    5.9011075,
+    45.6780596,
+    10.5791948,
+    47.8853009
+   ],
+   "collection": "ch.swisstopo.strassenkarte-200",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.9011075,
+       47.8853009
+      ],
+      [
+       5.9620729,
+       45.7089508
+      ],
+      [
+       10.4548963,
+       45.6780596
+      ],
+      [
+       10.5791948,
+       47.8531502
+      ],
+      [
+       5.9011075,
+       47.8853009
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "strassenkarte-200",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.strassenkarte-200/items/strassenkarte-200",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.strassenkarte-200",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.strassenkarte-200",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.strassenkarte-200/items/strassenkarte-200",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-12-13T07:41:41.448996Z",
+    "datetime": "2025-11-07T00:00:00Z",
+    "updated": "2025-11-10T09:23:37.046165Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-17",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 24200,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 35000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.strassenkarte-200/strassenkarte-200/strassenkarte-200_krel_10_2056.tif",
+    "length": 2190600064,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 1
+ }
+}
