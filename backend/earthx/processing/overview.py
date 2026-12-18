@@ -31,7 +31,7 @@ from rio_tiler.errors import TileOutsideBounds
 from rio_tiler.models import ImageData
 
 from earthx.catalog.registry import OverviewResampling
-from earthx.readers import retry_after, source_failure_kind
+from earthx.readers import connection_failure_kind, retry_after, source_failure_kind
 from earthx.readers.access import counting_gdal_lines
 from earthx.readers.cog import AssetPath, CogReader, asset_host
 
@@ -78,12 +78,16 @@ class Pacer(Protocol):
 
     ``account`` also says how the read ended, for a breaker per host that `jobs` keeps across instances (M5-37):
     ``failed`` for a failure a second read can help (:data:`_TRANSIENT`: the host did not answer, or answered 429 or
-    5xx), with the ``Retry-After`` it carried, if any.
+    5xx), with the ``Retry-After`` it carried, if any; ``kind`` how a read without a connection failed, for the guard
+    of every instance (M6-26, :func:`~earthx.readers.failures.connection_failure_kind`).
     """
 
     def wait(self, host: str) -> None: ...
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None: ...
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None,
+    ) -> None: ...
 
 
 def base_zoom(min_zoom: int) -> int:
@@ -193,7 +197,7 @@ def _read_once(
         raise TypeError("a pyramid reads files the gateway cleared, not plain strings (KLAERUNGEN B8)")
     host = asset_host(scene)
     options = {**gdal_config, "CPL_DEBUG": "ON"} if host else dict(gdal_config)
-    failed, asked = False, None
+    failed, asked, kind = False, None, None
     with counting_gdal_lines(own_thread_only=True) as counter:
         if host:
             pacer.wait(host)
@@ -211,11 +215,11 @@ def _read_once(
         except TileOutsideBounds:
             return None
         except Exception as error:
-            failed, asked = source_failure_kind(error) in _TRANSIENT, retry_after(error)
+            failed, asked, kind = source_failure_kind(error) in _TRANSIENT, retry_after(error), connection_failure_kind(error)
             raise
         finally:
             if host:
-                pacer.account(host, counter.take()[0], failed=failed, retry_after=asked)
+                pacer.account(host, counter.take()[0], failed=failed, retry_after=asked, kind=kind)
 
 
 def parent_tile(

@@ -652,8 +652,8 @@ def test_a_failed_copy_with_room_left_and_another_message_is_undecodable(
 
 def test_gateway_fetch_turns_the_codes_of_the_source_into_ours(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     class Pacer:
-        def wait(self, host: str) -> None: ...
-        def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None: ...
+        def wait(self, host: str, *, address: str | None = None) -> None: ...
+        def account(self, host: str, requests: int, **how: Any) -> None: ...
 
     calls: list[tuple[str, int]] = []
 
@@ -1095,12 +1095,20 @@ def test_a_direct_file_that_is_no_tiff_is_not_opened_whatever_gdal_would_make_of
 class Turns:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
+        #: The key of the address each turn named, and ``(kind, address_failed)`` of each account (M6-26 §2.5).
+        self.addresses: list[str | None] = []
+        self.ends: list[tuple[str | None, bool | None]] = []
 
-    def wait(self, host: str) -> None:
+    def wait(self, host: str, *, address: str | None = None) -> None:
         self.calls.append(("wait", host))
+        self.addresses.append(address)
 
-    def account(self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None) -> None:
+    def account(
+        self, host: str, requests: int, *, failed: bool = False, retry_after: float | None = None,
+        kind: str | None = None, address_failed: bool | None = None, crawl_delay: float | None = None,
+    ) -> None:
         self.calls.append(("account", host, requests, failed, retry_after))
+        self.ends.append((kind, address_failed))
 
 
 def _public(host: str, port: int) -> tuple[str, ...]:
@@ -1116,6 +1124,7 @@ def test_a_direct_address_passes_the_gateway_check_and_the_hosts_turn(tmp_path: 
         assert options["CPL_DEBUG"] and options["GDAL_HTTP_USERAGENT"] and options["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"]
         assert options["GDAL_CACHEMAX"] == 512 * 1024**2
     assert turns.calls[-1] == ("account", "data.example.org", 0, False, None)
+    assert turns.addresses == ["addr:93.184.216.34"] and turns.ends == [(None, False)]
 
 
 @pytest.mark.parametrize("url", ["https://127.0.0.1/a.tif", "https://localhost/a.tif", "http://data.example.org/a.tif",
@@ -1154,6 +1163,21 @@ def test_the_reads_are_accounted_even_when_the_block_fails() -> None:
         with gateway_open(turns, resolve=_public)("https://data.example.org/a.tif"):
             raise ValueError("not the source's fault")
     assert turns.calls[-1][3] is False
+    turns = Turns()
+    with pytest.raises(RasterioIOError):
+        with gateway_open(turns, resolve=_public)("https://data.example.org/a.tif"):
+            raise RasterioIOError("CURL error: Failed to connect to x port 443: Connection refused")
+    assert turns.ends == [("refused", True)], "no connection: named for the guard, a failure of the address (M6-26)"
+
+
+@pytest.mark.parametrize(("text", "address_failed"), [("HTTP response code: 404", False), ("HTTP response code: 500", None)])
+def test_a_status_of_one_site_does_not_count_for_its_address(text: str, address_failed: bool | None) -> None:
+    """Takt je Adresse §3.4: a 404 or a 500 is the site's; the other sites on its server go on."""
+    turns = Turns()
+    with pytest.raises(RasterioIOError):
+        with gateway_open(turns, resolve=_public)("https://data.example.org/a.tif"):
+            raise RasterioIOError(text)
+    assert turns.ends == [(None, address_failed)]
 
 
 @contextmanager

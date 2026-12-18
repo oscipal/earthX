@@ -94,7 +94,7 @@ class LocalTurns:
     def waiting(self) -> bool:
         return self._asked and not self._given
 
-    def ask(self, host: str, *, until: float | None = None) -> None:
+    def ask(self, host: str, *, address: str | None = None, until: float | None = None) -> None:
         # The host as the child names it (`host_of`, IDNA) may be spelt otherwise than the one from SQL: the first one
         # asked for is the host of this file.
         if self._asked:
@@ -112,7 +112,8 @@ class LocalTurns:
         return False
 
     def account(
-        self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None
+        self, host: str, requests: int, failed: bool, retry_after: float | None, kind: str | None = None, *,
+        address_failed: bool | None = None, crawl_delay: float | None = None,
     ) -> None:
         if host != self._host or not self._given:
             raise ValueError("an account for a turn not given")
