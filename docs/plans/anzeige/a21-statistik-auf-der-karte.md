@@ -793,7 +793,7 @@ Vereinheitlichung (Gemeinden der Suche aus den neuen Sätzen) ist möglich, aber
 | Format | Leser | Bemerkung |
 |---|---|---|
 | CSV/TSV | Standardbibliothek `csv`; GENESIS-CSV ausdrücklich nach §5.6 | Kodierung: UTF-8 (mit BOM), sonst cp1252, sonst Abbruch `encoding`; Trenner `;`, `,`, Tab per `csv.Sniffer` über die ersten 64 KB; Dezimalkomma und Tausenderpunkt bzw. Hochkomma (CH) je Spalte erkannt; Kopfzeilen über mehrere Zeilen (GENESIS) |
-| XLSX | `openpyxl` im Modus `read_only` (neue Abhängigkeit, nur Worker-Kern) | erstes Blatt mit Schlüsselspalte; Formeln nur mit gespeichertem Wert; verbundene Zellen im Kopf aufgelöst; ZIP-Grenzen wie A4 (Größe je Mitglied) |
+| XLSX | `openpyxl` im Modus `read_only` (neue Abhängigkeit, nur Worker-Kern); gebaut mit `zipfile` und `defusedxml` ohne neue Abhängigkeit (§16.7) | erstes Blatt mit Schlüsselspalte; Formeln nur mit gespeichertem Wert; verbundene Zellen im Kopf aufgelöst; ZIP-Grenzen wie A4 (Größe je Mitglied) |
 | PX | eigener Leser, rund 200 Zeilen [A] | Schlüsselwörter `STUB`, `HEADING`, `VALUES`, `CODES`, `UNITS`, `DATA`, `CODEPAGE`, `LANGUAGE`; `pyaxis` nicht, weil es `requests` mitbringt (Netz außerhalb von `gateway`) |
 | JSON-stat 2.0 | eigener Leser | nur Datensätze mit Dimension `geo`/Gebiet; anderes JSON: Notiz `json_shape` |
 | XLS, ODS | ruhen (F7 = 1) | mit Ebene: govdata XLS 280, opendata-swiss XLS 200 (§2.5); Bayern führt dieselben Tabellen auch als CSV |
@@ -1695,12 +1695,12 @@ meisten Treffern).
 
 ### 16.4 Prüflauf `a21-tabellen` (Otto)
 
-Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 577 -Name a21-tabellen`
-(Draft-PR von A21b PR 1).
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 583 -Name a21-tabellen`
+(Draft-PR von A21b PR 2; für PR 1 war es `-Pr 577`, Ergebnis in §16.6).
 
-Der Block baut zuerst das Image `worker` des Branches (die Ausgabe des Baus steht nur im Fehlerfall im Protokoll, nicht in `tabellen-fixtures.txt`) und liest die `.csv`-Dateien eines Ordners nur lesend. **Lauf 1** nimmt die
-synthetischen Fixtures des Repos und kein Postgres. **Lauf 2** entfällt, wenn neben dem Checkout kein Ordner
-`earthx-tabellen` liegt; sonst liest er dessen `.csv`-Dateien (deine eigenen Downloads, bis zu einigen Dutzend; der Ordner
+Der Block baut zuerst das Image `worker` des Branches (die Ausgabe des Baus steht nur im Fehlerfall im Protokoll, nicht in `tabellen-fixtures.txt`) und liest die Tabellen eines Ordners nur lesend: seit PR 2 `.csv`, `.xlsx`, `.px` und `.json` (der Leser wählt das Format nach den Bytes, eine `.px`-Datei gilt als Schweiz). **Lauf 1** nimmt die
+synthetischen Fixtures des Repos und kein Postgres; der Block prüft, dass er jede Datei des Ordners nennt. **Lauf 2** entfällt, wenn neben dem Checkout kein Ordner
+`earthx-tabellen` liegt; sonst liest er dessen Tabellen in diesen vier Formaten (deine eigenen Downloads, bis zu einigen Dutzend; der Ordner
 bleibt unverändert, er ist schreibgeschützt eingehängt) und ordnet sie den **gebauten** Sätzen der lokalen Datenbank zu
 (nur `SELECT`, in einer Sitzung `read_only`). Der Block ruft keine Quelle ab, schreibt nichts in Datenbank oder
 Objektspeicher und braucht keine Migration. Die Ausgabe nennt Dateien nur mit Nummer (Reihenfolge nach Dateiname), dazu
@@ -1750,12 +1750,16 @@ if (Test-Path -LiteralPath $own) {
 Get-Content (Join-Path $out 'dauer.txt')
 if (-not (Test-Path -LiteralPath $log1) -or (Get-Item -LiteralPath $log1).Length -eq 0) { throw 'tabellen-fixtures.txt fehlt oder ist leer' }
 if ($code1 -ne 0) { throw "Lauf 1 endete mit Exit-Code $code1; Zeilen in tabellen-fixtures.txt" }
+$tables = @(Get-ChildItem -LiteralPath $fix -File | Where-Object { @('.csv', '.xlsx', '.px', '.json') -contains $_.Extension.ToLower() }).Count
+$named = @(Get-Content -LiteralPath $log1 | Where-Object { $_ -match '^Tabelle \d+:' }).Count
+if ($named -ne $tables) { throw "Lauf 1 nennt $named Tabellen, im Ordner liegen $tables" }
 if ($code2 -notin 0, 1) { throw "Lauf 2 endete mit Exit-Code $code2; Zeilen in tabellen-eigene.txt" }
 ```
 <!-- /local-check -->
 
-**Erwartung Lauf 1** [M: dieselbe Hülle in der Sitzung gegen die Fixtures gemessen]: Exit-Code 0, sieben Zeilen
-`Tabelle 1` bis `Tabelle 7` (Dateien nach Name sortiert), jede gelesen, keine mit `nicht gelesen`:
+**Erwartung Lauf 1 für PR 1** (gemessen und bestätigt, §16.6; die Erwartung für PR 2 mit zehn Dateien steht in §16.7):
+Exit-Code 0, sieben Zeilen `Tabelle 1` bis `Tabelle 7` (Dateien nach Name sortiert), jede gelesen, keine mit
+`nicht gelesen`:
 
 | Nr. | Datei | Layout | Gebiete | Messgrößen × Zeitpunkte | Zellen |
 |---|---|---|---|---|---|
@@ -1833,3 +1837,117 @@ Bayern, Sachsen und IT.NRW, auf Kreis- und auf Gemeinde-Ebene); die Ausgabe nenn
 **Nachtrag zum Block:** Das Protokoll `tabellen-fixtures.txt` enthielt vor den sieben Zeilen rund 830 Zeilen Ausgabe des
 Image-Baus (`--build`). Seitdem baut der Block das Image vorher mit `docker compose build worker`, zeigt dessen Ausgabe nur
 bei einem Fehler und startet den Lauf ohne `--build`. Dieser geänderte Block ist nicht gelaufen.
+
+### 16.7 Umsetzung PR 2 (Stand 18.12.2026, Draft-PR [#583](https://github.com/oscipal/earthX/pull/583))
+
+Wieder alles im Worker-Kern als reine Funktionen auf Bytes (kein Postgres, kein Objektspeicher, kein Abruf;
+`test_table_import_is_pure.py` nennt die neuen Module). Alle drei Leser liefern dieselbe `Table` wie PR 1; Schlüssel,
+Gebietsstand (F15, F23, F26), Zuordnung und Klassen bleiben die von PR 1.
+
+| Teil | Ort |
+|---|---|
+| XLSX: Blätter, Zahlen, Datum, verbundene Zellen, Formeln als Text, Grenzen gegen Bomben | `earthx/processing/table_xlsx.py` |
+| Würfel (PX, JSON-stat) zur Tabelle: Gebiet, Zeitpunkt, Messgrößen; Schlüssel je Schema | `earthx/processing/table_cube.py` |
+| PX: `CODEPAGE`, Kopf, `DATA`, `TIMEVAL`/`TLIST`, `CONTVARIABLE` mit `UNITS` | `earthx/processing/table_px.py` |
+| JSON-stat 2.0: `dataset` mit `id`, `size`, `dimension`, `role`, `value`, `status` | `earthx/processing/table_jsonstat.py` |
+| Leser nach den Bytes, nicht nach dem Format, das ein Portal nennt | `earthx/processing/table_formats.py` |
+| Zahl aus einer Mappe (`Number`): gilt als ihr Wert, gleich welches Dezimalzeichen die Spalte hat | `earthx/processing/table_cells.py` |
+| Probe liest `.csv`, `.xlsx`, `.px`, `.json` | `earthx/jobs/table_trial.py` |
+| Fixtures (synthetisch, Schlüssel `99…`, NUTS `ZZ…`, ein Land, das es nicht gibt): Kreise als XLSX, Gemeinden in Art des BFS als PX (ISO-8859-1), NUTS-3-Regionen in Art von Eurostat als JSON-stat | `tests/fixtures/display/table/`; die XLSX erzeugt `xlsx_kreise()` in `tests/earthx/processing/tables.py`, ein Test hält beide gleich |
+
+**Zeichen und Fehlwerte je Format** (Zustände aus PR 1, §5.4):
+
+| Format | Eingabe | Zustand |
+|---|---|---|
+| XLSX | Zahl | `value` (kein Dezimalzeichen zu raten) |
+| XLSX | Text | wie eine Zelle einer CSV (§5.4, F24), Rückfall Dezimalkomma in DE, sonst Punkt |
+| XLSX | Formel | `text`, der gespeicherte Wert wird nicht gelesen (Auftrag; Frage F27) |
+| XLSX | Fehler (`#N/A`), Wahrheitswert | `text` |
+| PX | Zahl mit Punkt | `value` |
+| PX | `"."` bis `"......"`, `"-"` | `missing` (Bedeutung legt der Herausgeber fest; Strich nach F24; Frage F28) |
+| PX | `"x"`, `"/"`, `"*"` | `not_applicable`, `unreliable`, `confidential` wie §5.4 |
+| JSON-stat | Zahl | `value`; `status` `u` → `limited`, `p` → `provisional`, `r` → `revised`, `e` `s` `f` → `estimated` [S, Flags von Eurostat] |
+| JSON-stat | `null` | `status` `c` → `confidential`, `z` → `not_applicable`, sonst `missing` |
+| JSON-stat | Zahl mit `status` `c` oder `z` | `confidential` bzw. `not_applicable`, der Wert wird nicht gezeigt |
+| JSON-stat | Text, `NaN`, über 1e15 | Text wie in einer CSV; `NaN` `missing`, zu groß `text` |
+
+**Schlüssel nicht auf ARS/AGS festgelegt:** Ein Würfel nimmt als Gebiet nur eine Dimension mit Rolle `geo` oder mit
+einem Namen wie `Gemeinde`, `Kanton`, `Kreis`, `geo`, `NUTS` (ein Alter 1–99 oder `TOTAL` hätte die Form eines
+Schlüssels). Die Schlüssel kommen aus den Beschriftungen, wenn die meisten mit einer Nummer beginnen (BFS:
+`......0261 Zürich`; die Summe `Schweiz` hat dann keine, gleich welcher Code), sonst aus den Codes. Jeder Schlüssel hat
+ein **Schema**: `DE` (ARS/AGS nach §3.1), `CH` (BFS-Nummer), `EU` (NUTS-Code wie `DE111`, `AT130`) oder das Land der
+Quelle für andere Ziffern (z. B. `AT` für die GKZ). Das Schema steht in `Table.country`; zugeordnet wird nur gegen Sätze
+desselben Schemas, heute also nur DE-Tabellen gegen DE 31.12.2025. Alles andere endet ohne Karte: `no_boundaries`
+(kein Satz des Schemas) oder, wenn die Tabelle einen anderen Gebietsstand nennt, `stand_missing` wie in PR 1. Andere
+Schemata und Summen (`EU27_2020`, `Schweiz`) zählen als Zeilen ohne Schlüssel.
+
+**Grenzen gegen Rechenzeit und Speicher** (§5.5, wie PR 1) [M, in der Sitzung gemessen]:
+
+| Fall | Grenze | gemessen |
+|---|---|---|
+| XLSX, Blatt entpackt 1 GB, gepackt 1 MB | 200 MB entpackt, beim Lesen gezählt (die Größen im ZIP gelten nicht) | `too_large` nach 0,6 s |
+| XLSX, viele Mitglieder | 1000, gelesen aus dem Ende des ZIP, bevor `zipfile` das Verzeichnis liest | `zip_too_large` |
+| XLSX, DTD, Entitäten, Tiefe über 32, kaputtes XML | `defusedxml` mit `forbid_dtd`, eigene Tiefe | `xlsx_invalid` |
+| XLSX, Zelle `XFD1` oder Zeile 2 Mio. | 500 Spalten, 1 Mio. Zeilen, 5 Mio. Zellen (alle Blätter zusammen) | `too_large` |
+| XLSX, Verbund über das ganze Blatt | nur Zellen, die das Blatt hat; Zahlen werden nicht kopiert | gelesen |
+| XLSX, Makro (`vbaProject.bin`) als Bombe | wird nie geöffnet | gelesen |
+| XLSX, 11 000 Gemeinden × 10 Merkmale | | 3,1 s |
+| XLSX, 400 000 Zeilen × 2 Spalten | | 17,7 s (XML-Parser in Python); 1 Mio. Zeilen bleiben unter der Zeitgrenze der Hülle (A21c, 5 min) [A] |
+| JSON, eine Million verschachtelte Klammern | Pythons Parser (`RecursionError`) | `json_invalid` nach 0,01 s |
+| JSON-stat `size` 100 000 × 100 000, 25 Dimensionen | Produkt gegen 5 Mio. Zellen, höchstens 20 Dimensionen, vor jedem Wert | `too_large` sofort |
+| JSON-stat, 5 Mio. Werte (25 MB) | | gelesen, 5,8 s unter Speichermessung, Spitze 190 MB |
+| PX, 3000 × 3000 Ausprägungen | Produkt vor `DATA` | `too_large` sofort |
+| PX, 5 Mio. Werte | | gelesen, 7,3 s unter Speichermessung, Spitze 70 MB |
+
+Gelesen wird je Würfel nur, was die Tabelle behält (30 Messgrößen, 50 Zeitpunkte, die Gebiete).
+
+**Abweichungen vom Plan:**
+- **Kein `openpyxl`** (§5.1 nennt es): Ein eigener Leser mit `zipfile` und `defusedxml` (seit A4 direkte Abhängigkeit,
+  `requirements.txt`, Lizenz PSF-2.0) reicht für das, was gelesen wird, und hält die Grenzen selbst in der Hand
+  (gezählte entpackte Bytes, Tiefe, Zellen; `openpyxl` liest gemeinsame Texte und Stile ohne solche Grenzen). Damit
+  kommt **keine neue Bibliothek** dazu, `requirements.lock` bleibt unverändert. Gegenprobe in der Sitzung: eine mit
+  `openpyxl` geschriebene Mappe (verbundener Kopf, Datum, Formel) liest der Leser richtig; `openpyxl` lag dafür nur im
+  Scratchpad, nicht im Repo.
+- **Formeln:** §5.1 sagt „Formeln nur mit gespeichertem Wert“, der Auftrag „Formeln bleiben Text“. Umgesetzt ist der
+  Auftrag: Eine Formelzelle ist `text`, ihr gespeicherter Wert wird nicht gelesen (F27).
+- **XLS** (alte Mappe): `not_a_table`, ODS `xlsx_invalid` (beide ruhen, F7).
+- **Englische Wörter für die Art des Werts** (§5.3): `percentage` ist `rate`, `number`, `persons`, `inhabitants` sind
+  `count` (Einheiten von Eurostat).
+- **Die Probe liest `.px` als Schweiz**, die übrigen Dateien wie bisher mit `--country` (DE). In A21c kommt das Land aus
+  der Quelle.
+- **Größe:** rund 1 140 Zeilen Code (mit Docstrings) und rund 760 Zeilen Tests und Hilfen, nicht 400. Grund: drei Formate
+  mit je eigenen Grenzen gegen Bomben und ein gemeinsamer Würfel-Baustein; sie hängen an `Table` und lassen sich ohne
+  Tests nicht schneiden. Migration: keine.
+
+**Nicht gelesen in PR 2:** XLS, ODS, SDMX (ruhen, §5.1); PX mit `KEYS` (dünn besetzte Daten, `layout_unknown`) und
+weitere Sprachen einer PX-Datei (nur die Hauptsprache); JSON-stat außer `dataset` (Version 1, `bundle`, `collection`:
+`json_shape`); Kantonskürzel als Schlüssel (A21e).
+
+**Erwartung Lauf 1 für PR 2** [M: dieselbe Hülle in der Sitzung gegen die Fixtures gemessen]: Exit-Code 0, zehn Zeilen
+`Tabelle 1` bis `Tabelle 10` (Dateien nach Name sortiert), jede gelesen, keine mit `nicht gelesen`. Die sieben CSV
+behalten ihre Zahlen aus §16.4; durch die Sortierung rückt `long_kreise.csv` von 7 auf 8:
+
+| Nr. | Datei | Layout | Gebiete | Messgrößen × Zeitpunkte | Zellen |
+|---|---|---|---|---|---|
+| 1–6 | wie §16.4 Nr. 1–6 | | | | |
+| 7 | JSON-stat in Art von Eurostat | `cube`, Schlüssel `strict EU` | 13 (1 Zeile ohne Schlüssel) | 1 × 2 | `value` 24, `confidential` 1, `missing` 1 |
+| 8 | lang (§16.4 Nr. 7) | `long`, `strict` | 12 | 2 × 2 | `value` 48 |
+| 9 | PX in Art des BFS | `cube`, `strict` (als CH gelesen) | 12 (2 Zeilen ohne Schlüssel) | 2 × 2 | `value` 44, `missing` 3, `not_applicable` 1 |
+| 10 | XLSX | `wide`, `strict` | 12 | 3 × 2 | `value` 34, `confidential` 1, `text` 1 |
+
+Der Block bricht ab, wenn Lauf 1 nicht so viele Tabellen nennt, wie im Ordner liegen. **Erwartung Lauf 2** wie §16.4;
+dazu: eine `.xlsx` wie eine CSV derselben Tabelle; eine `.px` des BFS ohne gebaute Sätze der Schweiz `no_boundaries`;
+eine `.json` von Eurostat (NUTS) `no_boundaries`.
+
+### 16.8 Fragen an Otto (PR 2)
+
+**F27 — Formeln in XLSX:** Eine Formelzelle trägt meist auch ihr zuletzt gerechnetes Ergebnis.
+1. Formel bleibt Text, das gespeicherte Ergebnis wird nicht gelesen; die Zelle hat keinen Wert **(Empfehlung, so
+   gebaut; wörtlich dein Auftrag)**. Kein Wert, den die Datei über eine Formel behauptet; Verlust nur bei Summenspalten.
+2. Das gespeicherte Ergebnis gilt als Wert, die Formel wird nie gerechnet (§5.1). Mehr Werte; ein gefälschtes Ergebnis
+   ist aber so leicht wie jede andere Zahl der Datei.
+
+**F28 — Punkte und Strich in PX:** In PX legt der Herausgeber in einer Anmerkung fest, was `"."` bis `"......"` heißen.
+1. Alle Punkte und der Strich sind `missing` („No data“), bis die Probe von A21c an echten Dateien des BFS zeigt, welche
+   Bedeutung sie dort haben **(Empfehlung, so gebaut)**.
+2. Wie bei Destatis: `.` ist `confidential`, `..` und `...` `missing`.
