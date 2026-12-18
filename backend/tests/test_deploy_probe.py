@@ -144,6 +144,28 @@ def _api_environ(tmp_path: Path) -> dict[str, str]:
     return environ
 
 
+def _ready_command(service: dict) -> str:
+    test = service["healthcheck"]["test"]
+    return test[1] if test[0] == "CMD-SHELL" else " ".join(test[1:])
+
+
+@pytest.mark.parametrize("name, service", [
+    ("deploy/probe/compose.yaml", SERVICES["postgres"]),
+    ("deploy/auth/compose.probe.yaml", AUTH_PROBE["services"]["postgres"]),
+    ("docker-compose.yml", yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["postgres"]),
+])
+def test_postgres_is_healthy_only_once_it_answers_over_tcp(name: str, service: dict) -> None:
+    # On the first start the image's entrypoint runs a temporary server on the socket only; pg_isready without -h
+    # called it ready, and the next exec hit "the database system is shutting down" (M6-35, first run on Otto's PC).
+    command = _ready_command(service)
+    assert command.startswith("pg_isready"), name
+    assert re.search(r"(^| )-h 127\.0\.0\.1( |$)", command), f"{name}: {command}"
+
+
+def test_the_server_keeps_the_healthcheck_of_docker_compose_yml() -> None:
+    assert "healthcheck" not in PROD["services"]["postgres"]
+
+
 def test_api_starts_in_the_stage_accounts_with_identity_config_as_it_is(tmp_path: Path) -> None:
     environ = _api_environ(tmp_path)
     config = identity_config(environ)
