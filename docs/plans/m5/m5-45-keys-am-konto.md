@@ -375,7 +375,7 @@ Fangwerte nur im Testcode, erkennbar unecht: Key-ID `AKIAEARTHXFANGWERT01`, Secr
 
 Gesucht wird nach dem Wert selbst und nach SHA-256 (roh und hex), Base64, base64url, Hex und URL-Kodierung des Werts;
 `sealed` darf ihn naturgemäß nicht im Klartext tragen. Die Hilfsfunktion `assert_no_canary` liegt in einem
-neuen Modul `backend/tests/support/canaries.py` und ist für M5-46 bis M5-48 gedacht (`recipe.json`, `provenance.json`, GDAL-Meldungen).
+neuen Modul `backend/tests/canaries.py` und ist für M5-46 bis M5-48 gedacht (`recipe.json`, `provenance.json`, GDAL-Meldungen).
 
 **Frontend:** Nach „Unlock“, nach einem Fehler und nach „Remove key“ steht der Fangwert nicht in `localStorage`,
 `sessionStorage`, im Store, in einer URL eines Aufrufs und nicht im DOM; der Aufruf ist genau `PUT /keys/<provider>` mit
@@ -531,3 +531,117 @@ Suite läuft in der CI.
 Prüfweg `s3_head`, `Credential`, Filter am Root-Logger für aktive Nachweise, Fehlerauszug weg (M5-46); 60-s-Cache,
 Kacheln, `403` mit `X-EarthX-Locked`, Verlängerung bei Gebrauch, erster CDSE-Eintrag (M5-47); Freigabe je Lauf,
 `jobs → identity` (M5-48); Grenze je IP am Proxy (M6-12 Teil B); CLMS und AWS (M6-28 K1 = 1, K5 = 1).
+
+---
+
+## 12. Bericht PR 1 (Backend, 19.12.2026)
+
+PR 1 liegt im selben Draft-PR wie der Plan (F8 = 1), Branch `claude/kind-lamport-lcqnff`. PR 2 (Frontend, Overlay mit
+Anbieter `probe`, K1–K11) folgt auf einem zweiten `claude/`-Branch nach deinem Review.
+
+### 12.1 Gebaut
+
+| Teil | Dateien |
+|---|---|
+| Schema | `backend/earthx/catalog/migrations/059_user_keys.sql`, `down/059_user_keys.sql`, README der Migrationen: `identity.user_key` und `identity.key_attempt` nach §2.1 und §5, Ereignisse `key_stored`, `key_removed`, `key_rejected` mit Spalte `provider` in `identity.audit` |
+| Krypto, S29 | `earthx/identity/user_keys.py` (Form der Datei, Gerätecookie, HKDF, AES-256-GCM, `Secret` ohne Klartext in `repr`, `str` und Pickle); `identity/config.py` liest `EARTHX_USER_KEYS_FILE` |
+| Ablage, Grenzen | `identity/keys.py` (Prüfung der Eingabe von Hand, Grenzen je Konto 5/h und über alle Konten 60/h, Schnittstelle `KeyCheck` für M5-46), `identity/store.py`, `identity/accounts.py` (Export nur mit Status), `identity/sweep.py`, `api/account_sweep.py` |
+| Routen | `api/keys_route.py` (`GET /keys`, `PUT` und `DELETE /keys/{provider}`), `api/account_route.py` (`"keys"` in `GET /account`, Cookie weg beim Löschen), `api/main.py` |
+| Betrieb | `compose.prod.yaml`, `deploy/check-secrets.sh`, `.env.prod.example`, `deploy/proxy/Caddyfile`, `.github/workflows/ci.yml` (nur der Platzhalter `identity/user_keys`, F4), `requirements.txt` und Locks (`cryptography`) |
+| Probe | `deploy/probe/compose.keys.yaml` (§12.3) |
+| Doku | `adr/0034` §6.2, `adr/0043` §13c, `architekturplan.md` 10, `betrieb.md` §9.1–9.5 (S29), `go-live.md` P8.16, P8.17, P9.10a, `m6-14-datenschutz.md` (K3, E11), Log |
+
+### 12.2 Abweichungen vom Plan
+
+1. **Fangwert-Hilfe** liegt in `backend/tests/canaries.py`, nicht unter `tests/support/` (das Paket gibt es nicht; §7
+   ist angepasst).
+2. **Rotation, §3.2 Punkt 3:** `api` meldet beim Start nichts. Das Aufräumen löscht in jeder Runde Zeilen, deren
+   Fassung die Datei nicht mehr führt, und loggt ihre Zahl als `keys_retired`. Das passt zu Punkt 4 und braucht keinen
+   eigenen Startpfad.
+3. **`docker-compose.yml` bleibt unverändert** (§3.4): Der lokale Stack läuft in der Stufe `locked`, ohne Konten gibt
+   es keine Keys. Die Gesamtprobe bringt ihren eigenen Schlüssel (§12.3).
+4. **`frontend/vite.config.ts`** bekommt den Pfad `/keys` schon in PR 1: Der Test, der Caddyfile und Vite abgleicht,
+   verlangt beide zusammen.
+5. **Overlay ohne Einmal-Dienst** (§8.1): Statt eines Dienstes `keys-secret` schreibt der vorhandene Schritt
+   `secrets-init` (ohne Netz, vor `api`) nach seinen Passdateien eine Wegwerf-Zeile `1 <64 hex>` mit Modus 0600 in das
+   Volume `pgpass`, das `api` schon lesend einbindet. So gibt es keinen neuen Dienst, kein neues Volume und keine
+   Abhängigkeit, an der `up --wait` hängen könnte. `stack-probe.ps1` bleibt unverändert.
+6. **`THIRD_PARTY_NOTICES`** bleibt unverändert; `cryptography` steht mit Kommentar in `requirements.txt`.
+
+### 12.3 Lokale Prüfung (Gesamtprobe mit Overlay `keys`)
+
+Voraussetzung: Zertifikat der Probe aus `m6-35-ca` (PR 581) ist vorhanden und vertraut. In PR 1 gibt es noch keinen
+Anbieter mit Key und kein Formular. Die Probe zeigt also nur, dass `api` mit einem Instanzschlüssel startet, die Routen
+unter `/keys` hinter dem Proxy antworten und Export und Löschen mit eingeschalteten Keys laufen.
+
+**Start** (wie `m6-35-probe-start`, dazu S29 in `api`; Dauer wie dort):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 589 -Name m5-45-start
+```
+
+<!-- local-check:m5-45-start -->
+```powershell
+# M5-45 PR 1, Gesamtprobe mit Overlay keys (Plan 12.3): wie m6-35-probe-start, dazu deploy\probe\compose.keys.yaml.
+# Der Schritt secrets-init (ohne Netz) schreibt einen Wegwerf-Instanzschluessel S29 ins Volume pgpass des Projekts,
+# api liest ihn ueber EARTHX_USER_KEYS_FILE. Kein Anbieter, keine Quelle, kein neuer Port, kein neues Volume.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe): nur das Projekt
+# earthx-stack-probe, seine Images earthx-stack-probe-* und der Ordner probe-ca neben $out (hier nur gelesen). Eigene
+# Volumes und Netze, kein Wert aus .env. Ottos Stack bleibt unberuehrt. Ende mit m5-45-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+**Browser-Schritte** (nach dem Start; Basic Auth `probe`/`probe`; Adressen in `$out\urls.txt`):
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| P1 | abgemeldet `https://earthx.localhost/keys` öffnen | `401` als Problem-Dokument (JSON) |
+| P2 | anmelden bzw. registrieren wie D2 (M6-35 §10.2), dann `https://earthx.localhost/account` öffnen | JSON mit `"keys": true` |
+| P3 | `https://earthx.localhost/keys` öffnen | `{"keys": []}` (noch kein Anbieter mit Key) |
+| P4 | im Panel „Account“ „Export my data“ | `account.json` mit `"keys": []` |
+| P5 | im Panel „Account“ „Delete account“ | Konto weg; danach `/keys` wieder `401` |
+
+**Ende** (auch nach einem Fehler beim Start): wie `m6-35-probe-end`. Das Skript findet das Overlay über das Label des
+Projekts, der Aufruf braucht kein `-Overlay`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 589 -Name m5-45-end
+```
+
+<!-- local-check:m5-45-end -->
+```powershell
+# M5-45 PR 1, Ende der Gesamtprobe (Plan 12.3): wie m6-35-probe-end. Zaehlt Mails und Konten, sucht in den Logs nach
+# Wegwerf-Adressen, Codes, Cookies und Basic Auth, dann down -v (mit dem Volume pgpass samt Wegwerf-S29), Entfernen
+# der Images, Kontrolle nichts uebrig, Loeschen der Kopie mit den Wegwerf-Secrets.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe): nur das Projekt
+# earthx-stack-probe und seine Images earthx-stack-probe-*. Zertifikat und Wurzel bleiben. Ottos Stack bleibt
+# unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+### 12.4 Läufe in der Sitzung
+
+Nacheinander, Pfade sortiert; alle grün:
+
+- `backend/tests/earthx/identity/` (mit `test_config.py`, `test_key_form.py`, `test_user_keys.py`),
+  `backend/tests/integration/test_account_log_canaries.py`, `test_account_routes.py`, `test_account_sweep.py`,
+  `test_api_account_lifespan.py`: 278 passed
+- `backend/tests/integration/test_identity_schema.py`, `test_migrations.py`: 61 passed
+- `backend/tests/integration/test_user_key_canaries.py`, `test_user_key_routes.py`: 2 und 24 passed
+- `backend/tests/compose/test_compose_prod.py`, `backend/tests/test_deploy_setup.py`, `backend/tests/test_release_workflow.py`: 550 passed, 3 skipped
+- `backend/tests/compose/test_proxy.py`, `backend/tests/test_deploy_setup.py`: 278 passed, 3 skipped
+- `backend/tests/test_deploy_check_secrets.py`: 218 passed
+- `backend/tests/test_deploy_probe.py`, `backend/tests/test_deploy_setup.py`: 246 passed, 3 skipped
+- `backend/tests/test_decision_log_format.py`, `backend/tests/test_local_check_script.py`, `backend/tests/test_plans_layout.py`: 111 passed
+- `ruff check backend`; `PYTHONPATH=backend lint-imports --config .importlinter` (19 kept, 0 broken)
+- im Frontend (wegen `vite.config.ts`): `npx tsc -b --pretty false`, `npm run lint`, beide ohne Befund
+- Gegenprobe Fangwert: Ein eingeschobener Log des SHA-256 im Code ließ `test_user_key_canaries.py` scheitern; danach
+  zurückgenommen.
+- `docker compose config` mit `compose.yaml` und `compose.keys.yaml` (nur Zusammenführen, kein Start).
+
+### 12.5 Umfang
+
+Gegen `main` rund 2550 hinzugefügte Zeilen ohne Locks: Plan rund 650, Tests rund 1000, Code mit Migration rund 800,
+Betrieb, Probe und übrige Doku rund 110. Das liegt deutlich über dem Richtwert 400, wie in §10 angekündigt.
