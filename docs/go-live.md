@@ -46,7 +46,7 @@ Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihe
 | P6 | Harvest mit GitHub-App, erster Lauf H8 | nach P5, V6 und V7 | ~2 h, dazu Lauf und Erstbefüllung |
 | P7 | Aufheben der Zugangssperre | nach V9, V10; zuletzt | nach M6-12 §7 |
 | P8 | Konten: dauerhafter Admin von Keycloak, Versanddienst, Relay (M6-17a) | nach P5; vor `EARTHX_ACCESS=accounts` (M6-17b) | ~2 h, dazu DNS-Wartezeit |
-| P9 | Vor Stufe 3: WAL-Archiv mit pgBackRest (M6-23) | nach P8 und M6-23 PR 2; vor `EARTHX_SIGNUP=open` | ~2 h |
+| P9 | Vor Stufe 3: WAL-Archiv mit pgBackRest (M6-23); Grenze je IP für Keys (M5-45) | nach P8 und M6-23 PR 2; vor `EARTHX_SIGNUP=open` | ~2 h |
 
 Zwischen P1 und P5.1 endet `earthx-backup.service` jede Nacht mit Exit 1 (`setup.sh` schaltet den Timer ein, Secrets bzw. `postgres` fehlen); `systemctl --failed` zeigt das, erwartet. Der Wächter prüft keine Units und meldet nichts, solange seine URLs leer sind. `earthx-harvest.timer` wird übersprungen, solange S8 leer ist (`docs/betrieb.md` §10.5). `earthx-harvest-prune.timer` (Frist der Ausgaben, M6-22) läuft ab `setup.sh` ohne Secret und löscht erst nach 90 Tagen etwas; ein erfolgreicher Lauf (P6.6) hinterlässt `fertig` in seinem Ordner (`docs/betrieb.md` §14). Die Frist des Postfachs der Funktionsadresse (Entwurf, prüft der Anwalt) steht in `docs/betrieb.md` §11; sie ist kein Schritt dieser Anleitung.
 
@@ -203,7 +203,7 @@ Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak h
 
 ### P9 — Vor Stufe 3: WAL-Archiv (M6-23)
 
-Nach P8 und nach M6-23 PR 2, vor `EARTHX_SIGNUP=open` (`adr/0043` §7.5, I11). Befehle und Dateien: `docs/betrieb.md` §10.6, Betrieb
+Nach P8 und nach M6-23 PR 2, vor `EARTHX_SIGNUP=open` (`adr/0043` §7.5, I11). P9.10a gehört nicht zum WAL-Archiv; es steht hier, weil es ebenso vor Stufe 3 erledigt sein muss (Plan M5-45 §9a). Befehle und Dateien: `docs/betrieb.md` §10.6, Betrieb
 §17. Bis P9.7 bleibt `EARTHX_WAL_ARCHIVE` aus; `earthx-wal.timer` endet bis dahin mit `nothing to do`.
 
 | # | Schritt | Wo | Erwartet | Rückweg | Dauer | Quelle |
@@ -218,7 +218,8 @@ Nach P8 und nach M6-23 PR 2, vor `EARTHX_SIGNUP=open` (`adr/0043` §7.5, I11). B
 | P9.8 | erste Sicherung von Hand | SSH-Admin | `backup: done in both repositories` (beide voll) | §17.2 | 30 min | §17.2 |
 | P9.9 | S28 bei healthchecks.io (1 Tag, Gnade 2 h); `earthx-watch --dry-run` | healthchecks.io, SSH-Admin | `heartbeat: sent` beim nächsten Lauf; `ok wal: archived` | Datei leeren | 10 min | §10.6 Schritt 11 |
 | P9.10 | **Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung (`earthx-restore-test`) | SSH-Admin | `markers: A yes, B no`, `restore-test: ok`, `heartbeat: sent` | Tabelle in §12.3 | 30 min | §12.3 |
-| P9.11 | erst danach Stufe 3 (`EARTHX_SIGNUP=open`) | Secrets-Shell | `check-secrets.sh` ohne `FAIL` | `EARTHX_SIGNUP` zurück | — | `adr/0043` §5.2 |
+| P9.10a | **Grenze je IP für `PUT /keys/*` (M5-45, Auflage zu F6):** am Proxy eine eigene Gruppe von `caddy-ratelimit` für `PUT /keys/*`, 10 je Stunde und Adresse; sie kommt mit M6-12 Teil B oder, wenn Teil B noch aussteht, mit einer eigenen Aufgabe vorher. Probe aus einem Browser mit Konto: elf Eingaben in einer Stunde, die elfte (bzw. die sechste über die Grenze je Konto) `429` | Deploy, Browser | `429` mit `Retry-After` spätestens bei der elften Eingabe derselben Adresse, auch über zwei Konten | Gruppe entfernen, Release; dann bleibt Stufe 3 zu | 20 min | Plan M5-45 §5, §9a; Plan M6-12 §6.3 |
+| P9.11 | erst danach Stufe 3 (`EARTHX_SIGNUP=open`), nicht ohne P9.10a | Secrets-Shell | `check-secrets.sh` ohne `FAIL` | `EARTHX_SIGNUP` zurück | — | `adr/0043` §5.2 |
 
 ## 3. Offene Prüfpunkte am Server
 

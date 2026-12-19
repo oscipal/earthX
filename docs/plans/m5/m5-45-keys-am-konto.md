@@ -1,6 +1,6 @@
 # M5-45 — Keys am Konto: Plan
 
-**Stand:** 19.12.2026, **Fassung 1: Plan mit Fragen (§9)**. Gebaut wird erst nach Ottos Antworten.
+**Stand:** 19.12.2026, **Fassung 2: Antworten Ottos (§9a), PR 1 gebaut (§12)**.
 **Aufgabe:** M5-45 aus `adr/0034` §10 (Zeile M5-45) und `adr/0043` §10 (Zeile M5-45: Bindung V1, keine anonymen
 Zeilen, Instanzschlüssel als Datei, Audit „Key gespeichert, entfernt, abgelehnt“, CSP, Formular nur angemeldet); M6-Plan
 §6 (Zeile M5-45). Auftrag Otto 19.12.2026, **Stufe B**, zwei Bau-PRs (Backend, Frontend); dieser Plan-PR zählt nicht.
@@ -492,6 +492,19 @@ mit M5-46.
 1. PR 1 Backend auf diesem Branch, im selben Draft-PR wie der Plan (wie M6-18); PR 2 Frontend mit Overlay, Blöcken und
    Browser-Schritten auf einem zweiten `claude/`-Branch, abgezweigt von PR 1 **(Empfehlung)**
 2. Plan-PR allein; PR 1 und PR 2 je auf einem eigenen neuen `claude/`-Branch
+
+---
+
+## 9a. Antworten (Otto, 19.12.2026)
+
+**F1–F8 = 1** (Empfehlung).
+
+- **F4 = 1, eng:** Freigabe nur für PR 1 und nur dafür, den einen Pfad `identity/user_keys` in der Liste der Platzhalter
+  im Schritt „Production overlay resolves“ von `.github/workflows/ci.yml` zu ergänzen. Sonst nichts unter `.github/`.
+- **Auflage zu F6:** Die Grenze je IP für `PUT /keys/*` am Proxy hängt an M6-12 Teil B und damit am Anwalt. Sie steht
+  zusätzlich als eigener Schritt vor Stufe 3 in `docs/go-live.md` (P9.10a, mit Verweis auf diesen Plan), damit sie nicht
+  an Teil B allein hängt. Bis dahin reichen die Grenzen je Konto und über alle Konten in `api`, weil in Stufe 2 nur
+  freigeschaltete Konten Keys speichern.
 
 ---
 
