@@ -1269,10 +1269,9 @@ in allen Punkten zu.
   setzt sie auf `gone`.
 - **Danach:**
   - Der Bericht bildet 2 Einträge.
-  - Die Rechte („Der öffentliche Zugang …“, 75 Zeichen) stehen wörtlich darin. Weder `terms.yaml` noch `not_a_licence.yaml` nennt diesen
-    Text.
-    Ohne Regel ist das `needs_rule` und wartet auf Otto.
-  - Ob der DOI-Link besteht, entscheidet die Linkprüfung. Ohne Bestehen wird nichts sichtbar.
+  - Die Rechte („Der öffentliche Zugang …“, 75 Zeichen) stehen wörtlich darin. Weder `terms.yaml` noch
+    `not_a_licence.yaml` nennt diesen Text. Ohne Regel ist das `needs_rule` und wartet auf Otto.
+  - Ob der DOI-Link besteht, entscheidet die Linkprüfung (25.14). Ohne Bestehen wird nichts sichtbar.
 - **Risiko:** M5-09 F6 nennt für die Serie keinen DOI. Der Feed trägt aber auch für die 12 Serien-Einträge eine Kennung
   in DOI-Form (25.8). Löst sie nicht auf, besteht der Link die Prüfung nicht, und die Funde bleiben unsichtbar. Dann
   braucht es eine neue Frage an Otto.
@@ -1292,7 +1291,8 @@ der Zeile des Laufs („übersprungen (keine Serie) 660“), nicht in der Datenb
 
 Erwartung nach einem vollständigen Lauf:
 - `zustand.csv`: `alt-kennung;gone;;672` und `serie;extracted;;2`.
-- `funde.csv`: zwei Zeilen „Serie ALS DTM …“ und „Serie ALS DSM …“, je 6 Stände, Host `doi.org`, `doi` ja.
+- `funde.csv`: zwei Zeilen „Serie ALS DTM Höhenraster 1m“ und „Serie ALS DSM Höhenraster 1m“ (F25), je 6 Stände, Host
+  `doi.org`, `doi` ja.
 - `laeufe.csv`: oben ein Lauf `full`/`done` mit 1 Anfrage, neu 2, weg 672.
 - `eintraege.csv`: leer vor dem Bericht. Nach dem Bericht 2 mit `needs_rule`, bis Otto die Rechte einstuft.
 
@@ -1393,9 +1393,64 @@ Write-Host "Fertig: $out"
 ```
 <!-- /local-check -->
 
-### 25.13 Offen
+### 25.13 F25 (beantwortet)
 
 **F25 — Titel der Serien-Funde.** `title_without_dates` nimmt nur das Datum weg. Der Titel heißt deshalb „Serie ALS DTM
 Höhenraster 1m Stichtag“, mit „Stichtag“ ohne Datum.
 1. Bleibt so **(Empfehlung: keine Titelregel für eine einzelne Quelle)**
 2. Bei Serien-Quellen wird ein „Stichtag“ ohne Datum am Ende des Titels entfernt
+
+**F25 = 2 (Otto, 19.12.2026):** Bei Quellen mit `series_prefix` wird ein „Stichtag“ ohne Datum am Ende des gruppierten
+Titels entfernt, auch mit Leerzeichen oder Satzzeichen davor. Das ergibt „Serie ALS DTM Höhenraster 1m“ bzw. „Serie ALS
+DSM Höhenraster 1m“. Andere Quellen bleiben unverändert.
+
+Umsetzung: `_title` in `atom.py` nimmt bei einer Serien-Quelle `_BARE_DAY_WORD` vom Ende des Titels ohne Datum: das Wort
+„Stichtag“ (Groß- und Kleinschreibung gleich) mit Leerzeichen und `-,;:.` davor und danach. Ein „Stichtag“ mitten im
+Titel oder als Teil eines Wortes („Stichtagsmodell“) bleibt. Der Schlüssel des Fundes ändert sich nicht, er kommt aus
+dem Titel ohne Datum. Tests in `test_atom_series.py`:
+- die Formen „… 1m Stichtag 15.09.2025“, „… 1m, Stichtag: …“, „… 1m - stichtag …“ und „… 1m; Stichtag 2025-09-15“;
+- „Stichtag“ mitten im Titel und in einem Wort;
+- eine ATOM-Quelle ohne Einstellung behält „… 1m Stichtag“.
+
+### 25.14 Linkprüfung des DOI-Links (aus dem Code)
+
+Frage von Otto: Lässt die Linkprüfung den Weg `doi.org` → `data.bev.gv.at` zu, einen Host-Wechsel durch Weiterleitung?
+
+**Ja, in zwei Runden** (`discovery/linkcheck.py`, `check_links`, innere Funktion `pages`; Modulkopf: „A redirect to
+another host is allowed (`doi.org` → the provider)“):
+1. **Runde 1:** Die Erlaubnisliste des Gateways sind genau die Hosts der fälligen Links, hier `doi.org`.
+   - `gateway` folgt Weiterleitungen selbst (`max_redirects=5`) und prüft jeden Schritt mit `inspect_url` gegen die
+     Erlaubnisliste.
+   - Die Weiterleitung nach `data.bev.gv.at` wird abgelehnt (`UrlRejected` „host is not on the allowlist“). Die
+     Prüfung wertet das als `unchecked`/`redirect_host` und merkt sich den Ziel-Host.
+2. **Runde 2:** Die gelernten Hosts kommen dazu (höchstens `max_redirect_hosts`, in `linkcheck.yaml` 200). Die Links
+   werden noch einmal geprüft, jetzt bis zur Seite beim Anbieter.
+
+Für `data.bev.gv.at` gelten dabei die Zeile in `hosts.yaml` (`interval_s` 0,5, für den Harvest aber mindestens 1 s,
+Timeout 30 s) und `robots.txt`. `doi.org` hat keine Zeile, also gilt die Vorgabe: eine Verbindung und 1 s Abstand.
+Den Weg deckt schon ein Test ab: `test_a_run_checks_each_link_through_the_gateway_and_learns_where_a_redirect_leads`
+in `test_linkcheck.py` (DOI-Host → Anbieter, zweite Runde mit dem gelernten Host). In der zweiten Runde verlangt die
+Seite beim Anbieter Folgendes:
+- `200` nach den Weiterleitungen und eine Textseite (HTML, XML, JSON oder Text);
+- keine Startseite des Hosts, keine Login- und keine Fehlerseite;
+- auf der Seite steht der Titel des Eintrags (nach F25 „Serie ALS DTM Höhenraster 1m“, mit dem Anteil
+  `title_word_share`) oder eine Kennung des Fundes. Kennungen sind der Schlüssel `t-…` (steht nie auf der Seite) und
+  `doi:<name>` aus `dedupe.py`, also der DOI-Name, ab `min_identifier_chars` Zeichen.
+
+**Wenn es nicht besteht**, wird der Eintrag nicht sichtbar. Ein neuer Eintrag bleibt in Prüfung, ein veröffentlichter
+wird `link_hidden`. Am Fund, am Stapel und an anderen Quellen ändert sich nichts; das Ergebnis steht als Code in
+`earthx_link_check`. Je nach Grund:
+
+| Fall | Ergebnis | Was danach geschieht |
+|---|---|---|
+| Die Weiterleitung führt über einen dritten Host weiter | `unchecked`/`redirect_host` | Es gibt keine dritte Runde. Die Prüfung lernt den Host im nächsten Lauf neu; ein unveränderter Weg mit drei Hosts bleibt dauerhaft ungeprüft. |
+| `robots.txt` von `doi.org` oder `data.bev.gv.at` sperrt den Pfad | `unchecked`/`robots` | Der Link ist bei jedem Lauf wieder fällig und bleibt unsichtbar. Eine Ausnahme kann nur Otto beschließen. |
+| Mehr als 5 Weiterleitungen | `failed`/`too_many_redirects` | Ein Eintrag in Prüfung ist bei jedem Lauf wieder fällig. |
+| Der DOI ist nicht registriert (`404`) | `failed`/`http_404` | Wie oben. Das ist der Fall aus dem Risiko in 25.11: Es braucht eine neue Frage an Otto. |
+| `429`, `5xx`, keine Antwort, ruhender Host | `unchecked` | Wieder fällig im nächsten Lauf. |
+| Die Seite lädt Titel und DOI erst per Skript (z. B. eine GeoNetwork-Oberfläche) | `failed`/`no_title` | Bleibt unsichtbar. Abhilfe wäre eine Linkform in `link_forms` mit Prüfung über eine API (§23.2); dafür braucht es eine Frage an Otto mit belegter Form der Seite. |
+| Die Weiterleitung endet auf der Startseite des Hosts | `failed`/`start_page` | Bleibt unsichtbar. |
+
+Wohin der DOI auflöst und ob Titel oder DOI auf der Zielseite stehen, ist aus der Sitzung nicht prüfbar (`adr/0002`).
+Das zeigt erst Ottos Lauf. `bev-atom-nach` liest die Linkprüfung nicht. Das Ergebnis steht in der Ausgabe von
+`harvest-linkcheck` (Codes je Host und Grund).
