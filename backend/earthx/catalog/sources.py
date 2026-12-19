@@ -105,10 +105,12 @@ class GeosphereFilter:
 class AtomFilter:
     """The service feed of an INSPIRE ATOM download service (M5-21 plan §5): its address, on the host of the endpoint
     and under its path (a feed of GeoNetwork names its service by a query), and the publisher of its datasets, named in
-    the file because the feed's author may be a person (adr/0033 §5)."""
+    the file because the feed's author may be a person (adr/0033 §5). With ``series_prefix`` only the entries whose
+    title starts with it become finds, one per title without its dates; the others are skipped (QS-5, F24)."""
 
     service_feed: str
     publisher: str
+    series_prefix: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,18 +247,26 @@ def _geosphere_filter(name: str, value: object) -> GeosphereFilter:
     return GeosphereFilter(tuple(modes), statement)
 
 
+_SERIES_PREFIX = re.compile(r"[^\W_](?:[^\W_]|-){0,49}")
 _FEED = re.compile(r"https://[^\s/?#@]+/[^\s?#]*(?:\?[A-Za-z0-9._~=&%-]{1,200})?")
 
 
 def _atom_filter(name: str, endpoint: str, value: object) -> AtomFilter:
-    if not isinstance(value, dict) or set(value) != {"service_feed", "publisher"}:
-        raise _bad(name, "filter of an inspire-atom source has service_feed and publisher, nothing else")
+    if not isinstance(value, dict) or not {"service_feed", "publisher"} <= set(value) <= {
+        "service_feed",
+        "publisher",
+        "series_prefix",
+    }:
+        raise _bad(name, "filter of an inspire-atom source has service_feed, publisher and series_prefix, nothing else")
     feed, publisher = value["service_feed"], value["publisher"]
     if not isinstance(feed, str) or not _FEED.fullmatch(feed) or not feed.startswith(endpoint + "/"):
         raise _bad(name, "service_feed is an https address under endpoint, with at most a plain query")
     if not isinstance(publisher, str) or not publisher.strip() or len(publisher) > 200:
         raise _bad(name, "publisher is a non-blank text of at most 200 characters")
-    return AtomFilter(feed, publisher.strip())
+    prefix = value.get("series_prefix")
+    if prefix is not None and (not isinstance(prefix, str) or not _SERIES_PREFIX.fullmatch(prefix)):
+        raise _bad(name, "series_prefix is null or a word of at most 50 letters, digits or hyphens")
+    return AtomFilter(feed, publisher.strip(), prefix)
 
 
 def _filter(

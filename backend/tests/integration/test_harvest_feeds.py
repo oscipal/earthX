@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +19,11 @@ from earthx.catalog.listed_store import write_regions
 from earthx.catalog.municipalities import load_municipalities, write_municipalities
 from earthx.catalog.registry import Maturity
 from earthx.catalog.sources import AtomFilter, GeosphereFilter, SourceConfig, SourceProtocol
-from earthx.discovery.harvest import run_harvest
+from earthx.discovery import harvest as harvest_module
+from earthx.discovery.harvest import report, run_harvest
 from earthx.discovery.report import run_report
-from earthx.gateway import Gateway, Policy
+from earthx.gateway import Gateway, HostResting, Policy
+from tests.earthx.discovery import series_feed
 
 pytestmark = pytest.mark.anyio
 
@@ -219,3 +222,65 @@ async def test_an_atom_feed_gives_one_find_per_dataset_and_notices_a_new_state(
     world.pages = {f"{FEEDS}/atom/service?uuid=1": _feed("15.09.2024", "15.09.2025", "15.09.2026")}
     again = await _harvest(db, atom, world)
     assert (again.counts.found_new, again.counts.found_changed) == (0, 1)
+
+
+def _listed(db: psycopg.Connection, source: SourceConfig) -> list[tuple[str, str | None]]:
+    return db.execute(
+        "SELECT verdict, waiting_reason FROM public.earthx_listed_entry WHERE source_id = %s", (source.source_id,)
+    ).fetchall()
+
+
+async def test_a_series_source_retires_its_finds_of_single_entries_and_keeps_one_find_per_series(
+    db: psycopg.Connection, atom: SourceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # QS-5: the BEV as it stood before the rule, one find per entry, every one without a valid link.
+    plain = replace(atom, endpoint=series_feed.ENDPOINT, filter=AtomFilter(series_feed.SERVICE, "Example Office"))
+    world = World({series_feed.SERVICE.removeprefix("https://"): httpx.Response(200, content=series_feed.feed())})
+    series_titles, tile_titles = series_feed.titles()
+    entries = len(series_titles) + len(tile_titles)
+    first = await _harvest(db, plain, world)
+    assert (first.counts.found_new, first.summary.invalid) == (entries, {"no_link": entries})
+    old = set(_states(db, plain))
+
+    # The rule comes with a new extractor version (atom.py changed).
+    series = replace(plain, filter=AtomFilter(series_feed.SERVICE, "Example Office", "Serie"))
+    monkeypatch.setattr(harvest_module, "extractor_version", lambda source: "qs-5")
+
+    # A run the resting host stops before the feed derives the old finds again from their raw answers: none valid.
+    gateway = world.gateway(series.host)
+
+    async def resting(*args: object, **kwargs: object) -> None:
+        raise HostResting("paused", host=series.host)
+
+    gateway.get = resting  # type: ignore[method-assign]
+    async with gateway:
+        paused = await run_harvest(db, series, gateway=gateway)
+    assert (paused.status, paused.stop_reason, paused.counts.requests) == ("interrupted", "host_resting", 0)
+    assert paused.outdated_settled == entries and paused.counts.gone == 0
+    assert paused.summary.extracted == 0 and paused.summary.invalid == {"shape": entries}
+    assert set(_states(db, series).values()) == {"invalid"} and _listed(db, series) == []
+
+    # The first full run: one find per series, the old finds gone, the tiles skipped and counted; nothing listed yet.
+    full = await _harvest(db, series, world)
+    assert (full.status, full.counts.found_new, full.counts.gone) == ("done", 2, entries)
+    assert full.skipped == (("not_series", len(tile_titles)),) and full.without_key == 0
+    assert (full.summary.extracted, full.summary.invalid) == (2, {})
+    states = _states(db, series)
+    assert {states[key] for key in old} == {"gone"}
+    assert [state for key, state in states.items() if key not in old] == ["extracted", "extracted"]
+    assert _listed(db, series) == []
+    line = report(series, full)
+    assert "übersprungen (keine Serie) 12" in line and "doi" not in line and "http" not in line
+
+    # The statement of the feed is no licence; no rule grades it, so both wait for Otto.
+    licences = tmp_path / "licenses"
+    (licences / "grants").mkdir(parents=True)
+    (licences / "terms.yaml").write_text("[]\n", encoding="utf-8")
+    sources = {series.source_id: series}
+    run_report(db, series, sources=sources, licences=load_licences(sources, licences), blocklist=())
+    rows = _listed(db, series)
+    assert len(rows) == 2 and all(verdict == "needs_rule" and waiting for verdict, waiting in rows)
+
+    again = await _harvest(db, series, world)
+    assert (again.counts.found_new, again.counts.found_unchanged, again.counts.gone) == (0, 2, 0)
+    assert again.skipped == (("not_series", len(tile_titles)),)

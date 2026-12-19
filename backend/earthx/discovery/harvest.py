@@ -71,7 +71,7 @@ from earthx.catalog.harvest_store import (
 from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_interval
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
-from earthx.discovery.atom import extract_dataset, feed_pages
+from earthx.discovery.atom import Skipped, extract_dataset, feed_pages
 from earthx.discovery.ckan import (
     INCREMENTAL_OVERLAP,
     CkanListing,
@@ -200,6 +200,8 @@ class HarvestResult:
     summary: SourceSummary
     #: Finds without a usable id: counted, never stored, since they have no key.
     without_key: int = 0
+    #: Entries the source's settings leave out on purpose (e.g. ``not_series``), by reason: neither finds nor invalid.
+    skipped: tuple[tuple[str, int], ...] = ()
     #: Why a run that ended ``done`` did not look for finds that are gone: ``incremental``, or ``listing_empty`` where a
     #: full CKAN pass named no package at all (a rebuilt index, a filter that no longer matches), which is no evidence
     #: that all are gone.
@@ -239,6 +241,7 @@ class _Run:
     counts: RunCounts
     version: str
     without_key: int = 0
+    skipped: Counter[str] = field(default_factory=Counter)
     gone_unchecked: str | None = None
     #: The open pass of a CKAN source this run reads on.
     pass_: Pass | None = None
@@ -476,7 +479,9 @@ async def _fetch_and_extract(run: _Run, fetch: _Fetcher) -> None:
     async for page in pages:
         finds = []
         for key, document in page:
-            if key is None:
+            if key is None and isinstance(document, Skipped):
+                run.skipped[document.reason] += 1
+            elif key is None:
                 run.without_key += 1
             elif key not in taken:
                 taken.add(key)
@@ -727,6 +732,7 @@ async def run_harvest(
         counts=run.counts,
         summary=summary,
         without_key=run.without_key,
+        skipped=tuple(sorted(run.skipped.items())),
         gone_unchecked=run.gone_unchecked if status == "done" else None,
         robots_waived=gateway is not None and source.host in gateway.robots_waived,
         rate_limited=0 if fetch is None else fetch.rate_limited,
@@ -805,6 +811,7 @@ _REASON_TEXT = {
     "shape": "fremde Form",
     "too_large": "Rohantwort über 1 MB",
 }
+_SKIP_TEXT = {"not_series": "keine Serie"}
 
 
 def _robots_line(source: SourceConfig, result: HarvestResult) -> str | None:
@@ -825,6 +832,7 @@ def report(source: SourceConfig, result: HarvestResult) -> str:
     invalid = sum(s.invalid.values())
     reasons = ", ".join(f"{_REASON_TEXT.get(reason, reason)} {count}" for reason, count in s.invalid.items())
     skipped = f", ohne Kennung übersprungen {result.without_key}" if result.without_key else ""
+    skipped += "".join(f", übersprungen ({_SKIP_TEXT.get(why, why)}) {n}" for why, n in result.skipped)
     gone = _GONE_TEXT[result.gone_unchecked] if result.gone_unchecked else f"weg {c.gone}"
     lines = [
         f"{source.source_id}: Lauf {result.run_id} ({_KIND_TEXT[result.kind]}) {result.status}"
