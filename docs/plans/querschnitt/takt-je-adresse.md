@@ -770,6 +770,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
   - Die Linkprüfung schätzt die Dauer je Host jetzt mit demselben Abstand.
   - `materialize` von swissALTI3D braucht für bis zu rund 1 000 Suchen etwa 50 statt 17 Minuten [A, aus M5-08 §4.2].
   - Die rund 150 Anfragen des Harvest an `data.geo.admin.ch` dauern etwa 7,5 statt 2,5 Minuten.
+  - Der Registry-Smoke nutzt die Politik des Health-Checks und hält damit denselben Abstand: 3 s für `data.geo.admin.ch`, sonst mindestens 1 s. Bei drei Anfragen je Eintrag kostet das nur Sekunden.
 - **Koordination:** Harvest und `worker` buchen ihre Starts in derselben Zeile von `earthx_source_host`, jeder mit seinem eigenen Abstand. Zwei Anfragen des Harvest liegen trotzdem mindestens 3 s auseinander, denn jede Buchung schiebt den nächsten Start um ihren eigenen Abstand weiter. Ein Auftrag dazwischen fügt nur seine eigene Anfrage ein.
 - **Guard-Test** (`test_every_way_paced.py`):
   - Jeder Weg des Harvest wird für Hosts mit Zeile 0,25 s, 0 s, ohne Abstand und mit `harvest_interval_s` 3 s gebaut, dazu für einen Host ohne Zeile. Unter 1 s ist rot, 3 s muss genau stimmen.
