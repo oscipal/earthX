@@ -51,6 +51,8 @@ LOCK=${EARTHX_LOCK:-/run/lock/earthx.lock}
 LOCK_WAIT=${EARTHX_HARVEST_LOCK_WAIT:-7200}
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 PAUSE_CODE=75
+# The exit code of `harvest` for a run the breaker or a resting host stopped (EXIT_RESTING, QS-4): a pause without report.
+RESTING_CODE=77
 # The exit code of a step the stop ended (EXIT_STOPPED in backend/earthx/discovery/source_gateway.py), and the file.
 STOPPED_CODE=76
 STOP_FILE=${EARTHX_HARVEST_STOP:-/var/lib/earthx/stopp/harvest}
@@ -531,7 +533,7 @@ main() {
   trap finish EXIT
   trap 'STOPPED=1; ERROR="Abbruch durch ein Signal (Stopp oder Zeitlimit der Unit)."; exit 143' TERM INT
   local day code line source new files out tool trial=0 ahead
-  local -a sources=() listing=() harvested=() registers=() kept=() check=() display=() propose=() decide=()
+  local -a sources=() listing=() harvested=() resting=() registers=() kept=() check=() display=() propose=() decide=()
 
   # --- locks ------------------------------------------------------------------------------------------------------
   [ -d "$OUT_ROOT" ] || throw "Start: Ordner der Ausgaben $OUT_ROOT fehlt (setup.sh)."
@@ -661,6 +663,11 @@ main() {
       harvested+=("$source")
       printf '%s\n' "$source" >>"$RUN_DIR/quellen-pause.txt"
       say "Hinweis: $source hat planmaessig pausiert, der naechste Lauf setzt fort."
+    elif [ "$CODE" -eq "$RESTING_CODE" ]; then
+      # The host rests: a pause without report, so no stack and no entry changes in this run (QS-4).
+      resting+=("$source")
+      printf '%s\n' "$source" >>"$RUN_DIR/quellen-pause.txt"
+      say "Hinweis: Der Host von $source ruht, der naechste Lauf setzt fort; kein Bericht in diesem Lauf."
     else
       line="Der Harvest endete mit Fehler (Exit-Code $CODE).$(reason)"
       printf '%s: %s\n' "$source" "$line" >>"$RUN_DIR/quellen-fehler.txt"
@@ -695,6 +702,10 @@ main() {
 
   STEP=Bericht
   for source in "${listing[@]}"; do
+    if printf '%s\n' "${resting[@]}" | grep -qxF -- "$source"; then
+      say "Bericht $source uebersprungen: Der Host ruhte, der naechste Lauf setzt fort."
+      continue
+    fi
     if ! printf '%s\n' "${harvested[@]}" | grep -qxF -- "$source"; then
       say "Bericht $source uebersprungen: Ernte gescheitert (siehe oben), der Bericht entfaellt in diesem Lauf."
       continue

@@ -110,7 +110,7 @@ from earthx.gateway import (
 )
 from earthx.logging import configure_logging
 
-__all__ = ["EXIT_PAUSED", "PAUSE_REASONS", "HarvestResult", "SourceResting", "main", "run_harvest"]
+__all__ = ["EXIT_PAUSED", "EXIT_RESTING", "PAUSE_REASONS", "HarvestResult", "SourceResting", "main", "run_harvest"]
 
 
 LOGGER = logging.getLogger(__name__)
@@ -768,12 +768,17 @@ def source_policy(source: SourceConfig, hosts: Mapping[str, HostLimit]) -> Polic
 #: The exit code of a run that paused on purpose and keeps its place (M5-67 fix 1, 24.11.2026): the next run goes on, so
 #: for ``scripts/harvest-cycle.ps1`` it is a success with a note, not a failure. 75 is ``EX_TEMPFAIL`` of ``sysexits.h``.
 EXIT_PAUSED = 75
-#: The stop reasons that are such a pause: a budget of the run reached, and the source asking for a rest. Everything else
-#: that ends a run early (robots, an unreachable source, a resting host, a lost lease) stays a failure with exit code 1.
+#: The stop reasons that are such a pause: a budget of the run reached, and the source asking for a rest. A resting host
+#: has its own code (:data:`EXIT_RESTING`); everything else that ends a run early (robots, an unreachable source, a lost
+#: lease) stays a failure with exit code 1.
 PAUSE_REASONS = frozenset({"page_budget", "request_budget", "rate_limited"})
+#: The exit code of a run the breaker or a resting host stopped (QS-4, Otto 19.12.2026): a pause on purpose like 75, but
+#: what the run has read goes to no report, so no stack and no entry changes before the next run goes on. Next to 75 and
+#: ``EXIT_STOPPED`` (76) of the stop; ``scripts/harvest-cycle.ps1`` and ``deploy/harvest-cycle.sh`` know all three.
+EXIT_RESTING = 77
 
 _STOP_TEXT = {
-    "host_resting": "der Host ruht (Unterbrecher oder Platz zu weit weg)",
+    "host_resting": "der Host ruht (Unterbrecher oder Platz zu weit weg); der nächste Lauf setzt fort",
     "robots": "robots.txt verbietet den Abruf; eine Ausnahme braucht robots_exception in der Quell-Datei",
     "request_budget": "Obergrenze der Anfragen je Lauf erreicht",
     "shape": "Antwort der Quelle nicht lesbar",
@@ -1073,6 +1078,8 @@ def main(argv: list[str] | None = None) -> int:
     print(report(source, result))
     if result.status == "done":
         return 0
+    if result.status == "interrupted" and result.stop_reason == "host_resting":
+        return EXIT_RESTING
     return EXIT_PAUSED if result.status == "interrupted" and result.stop_reason in PAUSE_REASONS else 1
 
 
