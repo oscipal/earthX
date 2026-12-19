@@ -372,6 +372,8 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 
 **V1 (entschieden) [A]:** Sie hält die Eigenschaft, für die Otto `adr/0034` A3 gewählt hat (Datenbank allein nutzlos), und kostet fast nichts. Der Nachteil (neu eingeben am zweiten Gerät) ist bei einem Key je Anbieter klein. Abmelden lässt die Zeile liegen, sie ist aber ohne Sitzung des Eigentümers nicht nutzbar. Freigaben je Lauf (`adr/0034` §5.4) bleiben, wie sie sind, und tragen die Konto-Kennung.
 
+*Nachtrag Otto (19.12.2026, Review M5-45 PR 2, §13d):* **Keys hängen am Konto, nicht am Browser.** Die Bindung ist jetzt „nur Konto“ (wie V2, aber ohne Schlüsselteil in der Datenbank): Der Datenschlüssel entsteht nur aus dem Instanzschlüssel, gebunden an Konto, Anbieter, Art und Fassung; kein Gerätecookie. Jeder Browser des Kontos sieht und nutzt denselben Key. Datenbank plus Instanzschlüssel öffnen damit alle Keys (`adr/0034` §9, T13).
+
 **Keys nur mit Konto (I7 = 1):** Im öffentlichen Betrieb gibt es keine anonyme Key-Sitzung. Weil M5-45 nach dem Plan ohnehin nach M6-17 kommt (M6-Plan §6), gibt es nie anonyme Zeilen, und die Übernahme „beim ersten Login, auf Bestätigung“ aus `adr/0034` §10 entfällt [A]. Sie bleibt nur nötig, falls Otto M5-45 vor M6-17 baut.
 
 **Instanzschlüssel (`adr/0034` F2: „in der Cloud aus einem KMS (M6)“):** Hetzner bietet für den dedizierten Server kein KMS an [S, Vorwissen]. Optionen:
@@ -388,7 +390,7 @@ Nach M6-12 §6.4 und §7 kennt die Sperre zwei Stufen über `EARTHX_ACCESS`: `lo
 |---|---|
 | Konto, Sitzungen | gelöscht; alle Sitzungen des Kontos enden sofort |
 | Konto im IdP (E-Mail, Passwort-Hash, Passkeys) | über die Admin-API gelöscht |
-| Keys und Freigaben je Lauf | gelöscht; das Gerätecookie ist danach wertlos und wird mit der Antwort gelöscht |
+| Keys und Freigaben je Lauf | gelöscht (*Nachtrag 19.12.2026, §13d:* ohne Gerätecookie; Freigaben je Lauf entfallen) |
 | laufende und wartende Jobs | abgebrochen (`DELETE` wie heute) |
 | Jobs, Ergebnisse, Bündel | Zeilen gelöscht; die Objekte im Speicher löscht die Aufräumrunde (`jobs/cleanup.py`), höchstens 7 Tage ohnehin |
 | Permalinks des Kontos | gelöscht |
@@ -503,7 +505,7 @@ Ohne zu bauen; Stufen, PRs und Modelle wie im M6-Plan §6, ergänzt um das, was 
 | Stufe 3 (kein PR, Schritt Ottos) | `EARTHX_SIGNUP=open` und Registrierung im IdP an, nach T1–T7, WAL (§7.5), Versanddienst mit AV-Vertrag und DNS (§7.6) | M6-16, M6-17, M6-18, M6-14, Rechtsrat | — |
 | L1–L3 (später, je eigene Aufgabe) | Social-Login, SWITCH edu-ID, eduGAIN über Vermittler (§4.5); nur Konfiguration des IdP, L3 mit ADR-Nachtrag | Stufe 3; bei L2 und L3 Antwort von SWITCH | Knöpfe auf der Anmeldeseite (Theme) |
 | **M5-44** Registry, Schloss | unverändert nach `adr/0034` §10; hängt nicht am Login | Entscheidung zu `adr/0034` (gefallen) | **ja** |
-| **M5-45** Ablage der Keys | nach **V1** (§7.2): Spalte Eigentümer, Prüfung „Sitzung des Eigentümers und Gerätecookie“; keine anonymen Zeilen (I7 = 1), damit keine Übernahme beim ersten Login; Instanzschlüssel als Datei (I6 = 1); Audit „Key gespeichert, entfernt, abgelehnt“; CSP erzwingen (T3); Formular nur angemeldet | M5-44, M6-17 PR 1 | **ja** |
+| **M5-45** Ablage der Keys | nach **V1** (§7.2): Spalte Eigentümer, Prüfung „Sitzung des Eigentümers und Gerätecookie“ (*Nachtrag 19.12.2026, §13d:* ohne Gerätecookie); keine anonymen Zeilen (I7 = 1), damit keine Übernahme beim ersten Login; Instanzschlüssel als Datei (I6 = 1); Audit „Key gespeichert, entfernt, abgelehnt“; CSP erzwingen (T3); Formular nur angemeldet | M5-44, M6-17 PR 1 | **ja** |
 | **M5-46** `gateway` | unverändert (`adr/0034` §10) | M5-45; Messpunkte M1–M3 | nein |
 | **M5-47** Kacheln mit Key | dazu: `tiler`-Routen lesen die Sitzung (60-s-Cache), `403` mit `X-EarthX-Locked` ohne Sitzung des Eigentümers | M5-45, M5-46 | ja (Schloss, Status) |
 | **M5-48** Jobs mit Key | dazu: Freigabe je Lauf mit Konto-Kennung; Audit „Lauf mit Key“; Lauf mit Key zählt ins Kontingent wie jeder andere | M5-47 | nein |
@@ -566,8 +568,8 @@ Dieses ADR schlägt nur Wortlaut vor; Nachträge macht M6-17 PR 0 bzw. PR 1 nach
 |---|---|
 | I4 Registrierungspflicht und Stufen | **1** (§5) |
 | I5 AOI-Upload | **1**, mit Konto |
-| I6 Instanzschlüssel | **1**, Datei unter den Secrets |
-| I7 Keys am Konto | **1**, Konto und Gerät (V1), keine Übernahme |
+| I6 Instanzschlüssel | **1**, Datei unter den Secrets; Rotation durch die Aufräumrunde in Stapeln (Nachtrag 19.12.2026, §13d) |
+| I7 Keys am Konto | **1**, Konto und Gerät (V1), keine Übernahme; seit 19.12.2026 nur Konto, ohne Gerät (§13d) |
 | I8 Kontingente Free | **1**, Werte wie §6.2 |
 | I9 Durchsetzung | **1**, schlichte Grenzen in Teil 2 |
 | I11 WAL und ECC | WAL mit pgBackRest vor der Öffnung **ja**; ECC ist eine Hardware-Entscheidung vor der Bestellung (Phase 0, M6-13a), nicht in diesem ADR |
@@ -646,11 +648,22 @@ Gebaut in M6-17b PR 1 (Plan `docs/plans/m6/m6-17b-konten-backend.md`, Antworten 
 Gebaut in M5-45 PR 1 (Plan `docs/plans/m5/m5-45-keys-am-konto.md`, Antworten Ottos F1–F8 = 1 vom 19.12.2026). Präzisierungen zu §7.2 (V1), I6 und I7:
 
 - **Ablage:** `identity.user_key`, eine Zeile je Konto und Anbieter (Eigentümer als Fremdschlüssel, I7 = 1), die Felder des Keys als ein Chiffrat (AES-256-GCM); kein Key, kein Hash eines Keys, keine IP, kein User-Agent, keine AOI.
-- **Bindung V1:** Der Datenschlüssel entsteht mit HKDF-SHA256 aus dem Instanzschlüssel und dem Schlüsselteil des Gerätecookies `__Host-earthx-keys`, gebunden an Konto, Anbieter, Art und Fassung. Ein zweiter Browser desselben Kontos sieht den Status, kann den Key aber nicht nutzen; eine Eingabe dort ersetzt ihn (F1 = 1). Abmelden lässt Zeile und Cookie (F2 = 1); „Delete account“ löscht beide.
-- **Instanzschlüssel (I6 = 1):** S29 `identity/user_keys` mit nummerierten Fassungen; leer = Keys aus, `api` startet. Rotation ohne Stapellauf: ein Key der alten Fassung wird beim nächsten Lesen neu verschlüsselt, nach 30 Tagen fällt die alte Zeile (`docs/betrieb.md` §9.3).
+- **Bindung V1** (*überholt durch §13d*)**:** Der Datenschlüssel entsteht mit HKDF-SHA256 aus dem Instanzschlüssel und dem Schlüsselteil des Gerätecookies `__Host-earthx-keys`, gebunden an Konto, Anbieter, Art und Fassung. Ein zweiter Browser desselben Kontos sieht den Status, kann den Key aber nicht nutzen; eine Eingabe dort ersetzt ihn (F1 = 1). Abmelden lässt Zeile und Cookie (F2 = 1); „Delete account“ löscht beide.
+- **Instanzschlüssel (I6 = 1):** S29 `identity/user_keys` mit nummerierten Fassungen; leer = Keys aus, `api` startet. Rotation (*überholt durch §13d*) ohne Stapellauf: ein Key der alten Fassung wird beim nächsten Lesen neu verschlüsselt, nach 30 Tagen fällt die alte Zeile (`docs/betrieb.md` §9.3).
 - **Audit:** `key_stored`, `key_removed`, `key_rejected` mit der Spalte `provider`; `key_rejected` schreibt erst die Prüfung aus M5-46.
 - **Grenzen:** 5 Eingaben je Konto und Stunde, 60 über alle Konten in `api`; je IP am Proxy mit M6-12 Teil B, spätestens vor Stufe 3 (`docs/go-live.md` P9.10a).
 - **CSP:** nichts Neues; erzwungen seit M6-18 PR 2 und M6-34 (§13a).
+
+## 13d. Nachtrag Otto (19.12.2026, Review M5-45 PR 2): Keys am Konto
+
+Entscheidung Ottos im Review von M5-45 PR 2; ersetzt die Bindung V1 aus §7.2 und §13c. Gebaut in M5-45 PR 2 (Plan `docs/plans/m5/m5-45-keys-am-konto.md` §9b).
+
+- **Bindung:** kein Gerätecookie mehr. Der Datenschlüssel entsteht mit HKDF-SHA256 nur aus dem Instanzschlüssel (S29), mit Salz und der Bindung an Konto, Anbieter, Art und Fassung wie bisher. `__Host-earthx-keys` entfällt überall. Jeder Browser des Kontos sieht denselben Key; der Hinweis „Key stored in another browser“ entfällt. Entschlüsselt wird weiter nur für das Konto, dem die Zeile gehört (Sitzung des Eigentümers, ab M5-47 an der Kachel).
+- **Folge für T1:** Die Datenbank allein bleibt nutzlos. Neu: Datenbank plus S29 oder ein übernommener Server öffnen alle Keys (`adr/0034` §9, T13). Das ist die Abwägung aus der Tabelle in §7.2 (V2), die Otto zugunsten der Nutzbarkeit trifft.
+- **Frist:** Die 30 Tage ohne Nutzung entfallen. Ein Key bleibt, bis `expires_at` überschritten ist, bis der Nutzer ihn entfernt oder bis das Konto gelöscht wird; ohne Ablaufdatum unbegrenzt. Meldet die Prüfung ab M5-46 einen Key als ungültig, wird er gelöscht.
+- **Rotation (I6):** Die Aufräumrunde (alle 5 Minuten, unter dem Advisory Lock der Konten) verschlüsselt alle Zeilen älterer Fassungen in Stapeln neu. Danach darf die alte Zeile aus S29; die 30 Tage Wartezeit in `docs/betrieb.md` §9.3 entfallen.
+- **Schema:** unverändert (Migration 059). `last_used_at` bleibt als Zeitpunkt des Gebrauchs (bis M5-47 der des Speicherns), zählt aber für keine Frist mehr.
+- **Abmelden, Löschen, Export:** Abmelden lässt den Key am Konto; „Delete account“ löscht ihn mit dem Konto; „Export my data“ nennt weiter nur den Status.
 
 ## 14. Quellen
 

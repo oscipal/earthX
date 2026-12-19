@@ -14,8 +14,8 @@ import {
   accountOf,
   KEY_FIELD_LABELS,
   lockOf,
-  STORE_KEY_LATER,
   STORE_KEY_LOCK,
+  STORE_KEY_OFF,
   type BandLine,
   activeFilters,
   catalogueRows,
@@ -30,6 +30,7 @@ import {
 } from '../catalogue';
 import type { BandClass } from '../bandClasses';
 import { datasetsFrom, maturityLabel, type DatasetOption } from '../datasets';
+import { todayUtc } from '../dateBounds';
 import { CATALOGUE_ID } from '../dock';
 import { mapImageOf, SHOW_ON_MAP, WMS_KIND } from '../mapImage';
 import { formatCount } from '../numberFormat';
@@ -38,12 +39,14 @@ import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import { vectorOf } from '../vector';
 import { useAppStore } from '../store';
 import type { KeyProvider } from '../types';
+import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyStatusText } from '../userKeys';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
 import { DateField } from './DateField';
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, LockOpenIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
 import Popover from './Popover';
+import RemoveKeyButton from './RemoveKeyButton';
 import Tip from './Tip';
 
 function Marks({ dataset }: { dataset: DatasetOption }) {
@@ -60,13 +63,14 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
   );
 }
 
-// The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"). Closed until
-// keys can be stored (M5-45), which brings the open and the rejected lock.
+// The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"), with the status of the key
+// (M5-45 plan §6.2): open only for a valid key; `unchecked` stays closed, as a key opens nothing before M5-47.
 function LockMark({ provider }: { provider: KeyProvider }) {
-  const tip = `Needs a key from ${provider.title}`;
+  const key = useAccountStore((s) => s.keys[provider.id]);
+  const { text, open, warn } = keyStatusText(provider.title, key);
   return (
-    <span className="catalogue-lock" role="img" aria-label={tip} data-tip={tip}>
-      <LockIcon size={14} />
+    <span className={`catalogue-lock${warn ? ' warn' : ''}`} role="img" aria-label={text} data-tip={text}>
+      {open ? <LockOpenIcon size={14} /> : <LockIcon size={14} />}
     </span>
   );
 }
@@ -74,12 +78,41 @@ function LockMark({ provider }: { provider: KeyProvider }) {
 // The least width of the form of a key (px): its fields and the link stay on one line each.
 const KEY_FORM_WIDTH = 260;
 
-// "Unlock" and its small form beside the dataset: the fields of the provider's key and the link to create one. Nothing is
-// stored or sent: fields and "Unlock" are locked until keys come with an account (M5-45; M5-44 plan R5 = 1).
+interface FormNote {
+  text: string;
+  error: boolean;
+}
+
+// "Unlock" and its small form beside the dataset (M5-45 plan §6.1): signed in, where keys can be stored, the fields of the provider's key go
+// into `PUT /keys/{provider}` and are emptied at once, after an error too. They live in this form only, never in a store or the browser's
+// storage. A key holds for every dataset of its provider: the status comes from the account's store.
 function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider: KeyProvider }) {
   const [open, setOpen] = useState(false);
-  const keyLock = useAccountStore((s) => (s.state === 'signedIn' ? STORE_KEY_LATER : STORE_KEY_LOCK));
+  const keyLock = useAccountStore((s) => (s.state !== 'signedIn' ? STORE_KEY_LOCK : s.profile?.keys ? null : STORE_KEY_OFF));
+  const key = useAccountStore((s) => s.keys[provider.id]);
+  const storeKey = useAccountStore((s) => s.storeKey);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<FormNote | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const status = keyStatusText(provider.title, key);
+  const stored = key !== undefined && key.status !== 'none';
+  const locked = keyLock !== null || busy;
+  const set = (field: string, value: string) => setValues((v) => ({ ...v, [field]: value }));
+  const close = () => {
+    setOpen(false);
+    setValues({});
+    setNote(null);
+  };
+  const submit = async () => {
+    if (locked) return;
+    const sent = values;
+    setValues({});
+    setBusy(true);
+    const answer = await storeKey(provider.id, provider.title, sent);
+    setBusy(false);
+    setNote(answer.ok ? { text: KEY_STORED, error: false } : { text: answer.message, error: true });
+  };
   return (
     <>
       <button
@@ -90,20 +123,33 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
         aria-expanded={open}
         aria-label={`Unlock ${dataset.title}`}
         data-tip-level="advanced"
-        data-tip={`Needs a key from ${provider.title}`}
-        onClick={() => setOpen((v) => !v)}
+        data-tip={status.text}
+        onClick={() => (open ? close() : setOpen(true))}
       >
         <LockIcon lead size={14} />
         Unlock
       </button>
-      <Popover anchorRef={button} open={open} onClose={() => setOpen(false)} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
+      <Popover anchorRef={button} open={open} onClose={close} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
         <div className="catalogue-key">
+          {stored && (
+            <p className={`catalogue-key-status${status.warn ? ' warn' : ''}`}>
+              {status.text}
+              {key.expires_on && <span className="hint"> · {expiresText(key.expires_on)}</span>}
+            </p>
+          )}
           {provider.fields.map((field) => {
             const label = KEY_FIELD_LABELS[field] ?? field;
             return field === 'expires_on' ? (
               <label key={field} className="catalogue-key-field">
                 {label}
-                <DateField value="" onChange={() => undefined} label={label} bounds={null} disabled lockReason={keyLock} />
+                <DateField
+                  value={values[field] ?? ''}
+                  onChange={(day) => set(field, day)}
+                  label={label}
+                  bounds={{ min: todayUtc(), max: null }}
+                  disabled={keyLock !== null}
+                  lockReason={keyLock ?? undefined}
+                />
               </label>
             ) : (
               <label key={field} className="catalogue-key-field">
@@ -111,12 +157,16 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
                 <input
                   type={field === 'secret_access_key' ? 'password' : 'text'}
                   name={field}
-                  value=""
-                  readOnly
-                  aria-disabled="true"
+                  value={values[field] ?? ''}
+                  readOnly={keyLock !== null}
+                  aria-disabled={keyLock !== null ? 'true' : undefined}
                   autoComplete="off"
                   spellCheck={false}
-                  data-tip={keyLock}
+                  data-tip={keyLock ?? undefined}
+                  onChange={(event) => set(field, event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void submit();
+                  }}
                 />
               </label>
             );
@@ -124,10 +174,30 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
           <a className="catalogue-key-create" href={provider.create_key_url} target="_blank" rel="noopener noreferrer">
             Create a key at {provider.title}
           </a>
-          <button type="button" className="btn catalogue-key-unlock" aria-disabled="true" data-tip={keyLock}>
-            <LockIcon lead />
-            Unlock
-          </button>
+          <div className="catalogue-key-actions">
+            <button
+              type="button"
+              className="btn catalogue-key-unlock"
+              aria-disabled={locked ? 'true' : undefined}
+              data-tip={keyLock ?? undefined}
+              onClick={() => void submit()}
+            >
+              <LockIcon lead />
+              Unlock
+            </button>
+            {stored && keyLock === null && (
+              <RemoveKeyButton
+                provider={provider.id}
+                name={provider.title}
+                onDone={(removed) => setNote(removed ? null : { text: KEY_NOT_REMOVED, error: true })}
+              />
+            )}
+          </div>
+          {note && (
+            <p className={note.error ? 'error' : 'hint'} role={note.error ? 'alert' : 'status'}>
+              {note.text}
+            </p>
+          )}
         </div>
       </Popover>
     </>
@@ -790,6 +860,11 @@ export default function DataCatalogue() {
   };
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const tools = useRef<HTMLDivElement>(null);
+  // The status of the user's keys, asked again whenever the window opens (M5-45 plan §6.3).
+  const loadKeys = useAccountStore((s) => s.loadKeys);
+  useEffect(() => {
+    if (open) void loadKeys();
+  }, [open, loadKeys]);
   // `?dataset=` in the address (M5-25): the window opens at that dataset's details.
   const showId = useAppStore((s) => s.catalogueShowId);
   const toShow = useAppStore((s) => (showId === null ? undefined : s.datasets.find((d) => d.id === showId)));

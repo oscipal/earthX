@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PASSKEYS_KEY, profileOf } from './account';
 import { navigation, useAccountStore } from './accountStore';
 import { jsonOrThrow } from './api';
-import { accountDocument, LOGIN } from './fixtures/account';
+import { accountDocument, keyDocument, LOGIN } from './fixtures/account';
 import { useAppStore } from './store';
 
 const INITIAL = useAccountStore.getState();
@@ -222,5 +222,45 @@ describe('accepting the terms of use (§2.7)', () => {
     useAccountStore.setState({ profile: profileOf(accountDocument()) });
     await useAccountStore.getState().acceptTerms();
     expect(sent()).toEqual([]);
+  });
+});
+
+describe('the statuses of the keys (M5-45 plan §6.3)', () => {
+  const signedIn = (keys: boolean) => useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument({ keys })) });
+
+  it('asks GET /keys only signed in on a platform with keys', async () => {
+    signedIn(false);
+    await useAccountStore.getState().loadKeys();
+    useAccountStore.setState({ state: 'signedOut', profile: null });
+    await useAccountStore.getState().loadKeys();
+    expect(fetcher).not.toHaveBeenCalled();
+    signedIn(true);
+    fetcher.mockResolvedValue(answer(200, { keys: [keyDocument()] }));
+    await useAccountStore.getState().loadKeys();
+    expect(fetcher.mock.calls[0][0]).toBe('/keys');
+    expect(useAccountStore.getState().keys.example.status).toBe('unchecked');
+  });
+
+  it('forgets them on signing out, on a lost session and when the account is gone', async () => {
+    for (const end of [
+      async () => {
+        fetcher.mockResolvedValue(answer(204));
+        await useAccountStore.getState().signOut();
+      },
+      async () => useAccountStore.getState().sessionLost(),
+      async () => {
+        fetcher.mockResolvedValue(answer(204));
+        await useAccountStore.getState().confirmDelete();
+      },
+      async () => {
+        fetcher.mockResolvedValue(answer(401, {}, { 'WWW-Authenticate': 'Session' }));
+        await useAccountStore.getState().loadKeys();
+      },
+    ]) {
+      signedIn(true);
+      useAccountStore.setState({ keys: { example: { provider: 'example', title: 'E', status: 'valid', expires_on: null } } });
+      await end();
+      expect(useAccountStore.getState().keys).toEqual({});
+    }
   });
 });

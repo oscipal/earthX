@@ -93,10 +93,10 @@ export const KEY_FIELD_LABELS: Readonly<Record<string, string>> = {
   expires_on: 'Expires on',
 };
 
-// Why the form of a key stores nothing yet: keys come with an account (M5-45, `adr/0043` I7 = 1; M5-44 plan R5 = 1).
+// Why the form of a key stores nothing: keys come with an account (`adr/0043` I7 = 1; M5-44 plan R5 = 1), and only where the platform has
+// an instance key (M5-45 plan §6.1).
 export const STORE_KEY_LOCK = 'Sign in to store a key';
-// Signed in the reason is another until M5-45 builds the store of keys (M6-18 §2.4).
-export const STORE_KEY_LATER = 'Storing keys comes later';
+export const STORE_KEY_OFF = "Keys can't be stored here";
 
 // A prototype source (`adr/0024` R8): only `unclear` marks one, with the note of what is unclear.
 export function prototypeNote(collection: Collection): string | null {

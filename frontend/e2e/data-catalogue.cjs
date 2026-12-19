@@ -23,6 +23,9 @@
 //     dataset's details, or stays in the address;
 //   - a dataset with a key (W3, M5-44) has the mark "Account" instead of the lock, no "Unlock" beside "Source", or its form
 //     leaves the browser window, has a field that takes text or an "Unlock" that is not locked, or sends a request;
+//   - signed in where keys can be stored (M5-45), the form does not store a key with one `PUT /keys/<provider>`, keeps a value in its
+//     fields, an address or the browser's storage, does not show the status at the lock and in the form, leaves the browser window, or
+//     "Remove key" does not ask first and keep the key on "Cancel";
 //   - the group "WMS" (A12e) is not the first group, its row "WMS" has no "Remove" or does not show what a WMS is in the details, its entries
 //     (asked with `display: ["wms"]`) lack "Show on map", "Source" or "Add", "Add" does not put the entry into "Search and area" as a tile with the
 //     mark "WMS" without picking it and turn "Remove" in the group of its theme too, or "Addable only" hides the group;
@@ -131,6 +134,15 @@ function pageOf(body) {
   };
 }
 
+const LOGIN = '/account/login?return_to=/account&action=';
+const ACCOUNT = {
+  role: 'user', email: 'someone@example.invalid', email_verified: true, passkeys: [], usage: null, keys: true,
+  links: { change_email: `${LOGIN}UPDATE_EMAIL`, change_password: `${LOGIN}UPDATE_PASSWORD`, add_passkey: `${LOGIN}webauthn-register-passwordless`, delete_account: '/account/login?fresh=1' },
+};
+const KEY_STATUS = { provider: 'example', title: 'Example Space Agency', status: 'unchecked', expires_on: null, checked_at: null, stored: '2026-12-19T10:00:00Z' };
+const KEY_ID = 'AKIAMADEUPVALUE00001';
+const KEY_SECRET = 'made-up-secret-0000-0000';
+
 async function check(browser, { theme, viewport }) {
   const label = `${theme} ${viewport}`;
   const problems = [];
@@ -139,6 +151,10 @@ async function check(browser, { theme, viewport }) {
   const page = await context.newPage();
   const asked = [];
   const requested = [];
+  // M5-45: from the last step on, signed in where keys can be stored; what `PUT /keys` received.
+  let signedIn = false;
+  const stored = [];
+  const putBodies = [];
   page.setDefaultTimeout(10000);
   page.on('request', (request) => requested.push(request.url()));
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message.slice(0, 200)}`));
@@ -156,6 +172,13 @@ async function check(browser, { theme, viewport }) {
       return json(pageOf(body));
     }
     if (url.pathname === '/stac/collections') return json({ collections: MADE_UP, links: [] });
+    if (url.pathname === '/account' && signedIn) return json(ACCOUNT);
+    if (url.pathname === '/keys' && signedIn) return json({ keys: stored });
+    if (url.pathname === '/keys/example' && signedIn && route.request().method() === 'PUT') {
+      putBodies.push(route.request().postData() ?? '');
+      stored.splice(0, stored.length, KEY_STATUS);
+      return json(KEY_STATUS);
+    }
     return json({ detail: 'not made up' }, 404);
   });
   fs.mkdirSync(OUT, { recursive: true });
@@ -429,6 +452,44 @@ async function check(browser, { theme, viewport }) {
   expect('`?dataset=` opens the details of that dataset', shownTitle === 'Optical A (made up)', String(shownTitle));
   expect('`?dataset=` leaves the address', new URL(page.url()).search === '', page.url());
   await shot('5-dataset-link');
+
+  // M5-45: signed in where keys can be stored, the form stores the key, shows its status and asks before "Remove key".
+  signedIn = true;
+  await page.goto(BASE);
+  await page.locator('.app-rail').waitFor();
+  await symbol.click();
+  await win.waitFor();
+  const keyedIn = win.locator('.catalogue-entry', { hasText: 'Keyed radar (made up)' });
+  await keyedIn.scrollIntoViewIfNeeded();
+  await keyedIn.locator('button.catalogue-action', { hasText: 'Unlock' }).click();
+  const form = page.locator('.catalogue-key-popup');
+  await form.waitFor();
+  await form.locator('input[name="access_key_id"]').fill(KEY_ID);
+  await form.locator('input[name="secret_access_key"]').fill(KEY_SECRET);
+  await form.locator('.catalogue-key-unlock').click();
+  await form.locator('[role="status"]').waitFor();
+  const said = (await form.locator('[role="status"]').textContent())?.trim();
+  expect('the form says the key is stored', said === 'Key stored. It is not checked yet.', String(said));
+  const left = await form.locator('input[name]').evaluateAll((els) => els.map((el) => el.value).join(''));
+  expect('the fields are empty after "Unlock"', left === '', left);
+  expect('one PUT carries the key', putBodies.length === 1 && putBodies[0].includes(KEY_ID) && putBodies[0].includes(KEY_SECRET), String(putBodies.length));
+  expect('no address carries the key', !requested.some((u) => u.includes(KEY_ID) || u.includes(KEY_SECRET)));
+  const storage = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie);
+  expect('the browser keeps no value of the key', !storage.includes(KEY_ID) && !storage.includes(KEY_SECRET));
+  expect('the lock shows the status', (await keyedIn.locator('.catalogue-lock').getAttribute('data-tip')) === 'Key stored, not checked yet');
+  expect('the form shows the status', (await form.locator('.catalogue-key-status').textContent())?.trim() === 'Key stored, not checked yet');
+  const f = await box('.catalogue-key-popup');
+  expect('the form with its status stays in the browser window', f && f.x >= 0 && f.y >= 0 && f.x + f.width <= size.width + 0.5 && f.y + f.height <= size.height + 0.5, JSON.stringify(f));
+  await shot('6-key-stored');
+  await form.locator('.catalogue-key-remove').click();
+  const question = page.locator('[role="alertdialog"]');
+  await question.waitFor();
+  expect('"Remove key" asks first', (await question.locator('h2').textContent())?.trim() === 'Remove the key for Example Space Agency?');
+  const q = await box('[role="alertdialog"]');
+  expect('the question stays in the browser window', q && q.x >= 0 && q.x + q.width <= size.width + 0.5 && q.y + q.height <= size.height + 0.5, JSON.stringify(q));
+  await shot('6b-remove-key');
+  await question.locator('button', { hasText: 'Cancel' }).click();
+  expect('"Cancel" keeps the key and the form', (await question.count()) === 0 && (await form.count()) === 1 && stored.length === 1);
 
   await context.close();
   return problems;

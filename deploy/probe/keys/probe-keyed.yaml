@@ -1,0 +1,139 @@
+# The synthetic dataset of the stack probe with the overlay keys (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §8.2, §13).
+# prepare.py copies it into the copy of the catalogue the probe mounts; it never goes into backend/catalog/datasets.
+# Every host ends in .invalid: nothing is ever read from it.
+dataset_id: probe-keyed
+title: Probe keyed dataset
+description: Synthetic entry of the stack probe, unlocked with a key of the provider
+  probe. Nothing is read from it.
+keywords:
+- synthetic
+- probe
+category: optical
+providers:
+- name: Probe Space Agency
+  roles:
+  - producer
+  - host
+  url: https://www.probe.invalid
+gsd:
+- 10.0
+- 20.0
+doi: null
+citation: 'Probe Space Agency (2026): Probe keyed dataset, synthetic.'
+data_class: raster-time-series
+format: cog
+georeferencing: geotransform
+line_times: null
+spatial_extent:
+  bbox:
+  - -10.0
+  - -10.0
+  - 10.0
+  - 10.0
+temporal_extent:
+  start: '2020-01-01T00:00:00+00:00'
+  end: '2024-12-31T23:59:59+00:00'
+capabilities:
+  roi: true
+  time_range: true
+  band_math: true
+  interpolation: true
+  reprojection: true
+  masking: false
+  value_masking: true
+  normalization: true
+  ml_processing: false
+  quad_pol: false
+  terrain: false
+  sar_backscatter: false
+  single_coverage_product: false
+license:
+  spdx_id: CC-BY-4.0
+  name: Creative Commons Attribution 4.0
+  url: https://www.probe.invalid/license
+  commercial_use: true
+  distribution: true
+  derivatives: true
+  share_alike: false
+  attribution_required: true
+  tier: catalog
+  attribution_modified: Contains modified probe data {year}
+  attribution_unmodified: Probe data {year}
+  terms:
+    url: https://www.probe.invalid/terms
+    notice:
+      en: 'Terms: {terms_url}'
+legal_status: cleared
+legal_note: null
+access:
+  token_free_checked_at: null
+  method: S3 with the user's key
+  cors: null
+  account: free_account
+  account_provider: probe
+  account_paths:
+  - W3
+source:
+  adapter: earth-search-v1
+  endpoint: https://catalogue.probe.invalid/v1
+  source_collection_id: probe-keyed
+  page_url: https://www.probe.invalid/collections/probe-keyed
+  asset_hosts:
+  - data.probe.invalid
+  item_holding: federated
+  data_region: unknown
+  asset_keys: []
+  item_states: null
+  asset_href_rewrites: []
+  asset_checksum: null
+coverage:
+  provider: upstream-aggregation
+  typical_footprint_km: 110.0
+  max_geotile_level: 8
+default_render:
+  title: True colour
+  assets:
+  - red
+  - green
+  - blue
+  rescale:
+  - - 0.0
+    - 3000.0
+  - - 0.0
+    - 3000.0
+  - - 0.0
+    - 3000.0
+  colormap_name: null
+  expression: null
+  resampling: nearest
+  asset_selection: all
+viewer: null
+health:
+  status: ok
+updates:
+  cadence: none
+  states:
+  - final
+  detect: whole
+maturity: stable
+zarr: null
+mask: null
+band_units:
+  red: '1'
+  green: '1'
+  blue: '1'
+band_descriptions:
+  red: Red
+  green: Green
+  blue: Blue
+auxiliary_assets: []
+search_filters: []
+search_capabilities:
+  evaluate: false
+  aoi_coverage: false
+index_presets: []
+true_color: []
+composite_presets: []
+step_presets: []
+notices: []
+limitations: []

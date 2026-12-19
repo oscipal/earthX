@@ -35,3 +35,16 @@ export function usageDocument(used: Partial<Record<string, number>> = {}): Recor
     permalinks: counter('permalinks', 50),
   };
 }
+
+// One status of `GET /keys` as `identity/keys.py` `KeyStatus.to_json` writes it (M5-45), never a value of a key.
+export function keyDocument(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    provider: 'example',
+    title: 'Example Space Agency',
+    status: 'unchecked',
+    expires_on: '2027-03-31',
+    checked_at: null,
+    stored: '2026-12-19T10:00:00+00:00',
+    ...overrides,
+  };
+}

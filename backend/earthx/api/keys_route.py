@@ -4,7 +4,8 @@
 answers the status per provider, ``DELETE /keys/{provider}`` removes it. Every route answers ``404`` while accounts or
 the instance key (S29) are off, and ``no-store``. A change needs ``Content-Type: application/json`` (CSRF, with
 ``SameSite=Strict``). The body is read here by hand and never echoed: a model of FastAPI would answer a ``422`` with the
-values it was given. The answer of ``PUT`` is the status alone, with the device cookie of this browser.
+values it was given. The answer of ``PUT`` is the status alone; the key belongs to the account, every browser of it
+sees the same status.
 """
 
 from __future__ import annotations
@@ -18,9 +19,7 @@ from fastapi.routing import APIRoute
 from earthx.api.account_route import _json_only, _session
 from earthx.api.processing_route import Problem
 from earthx.catalog.providers import KeyProvider
-from earthx.identity.keys import MAX_BODY, TERM, KeyRefused, Keys, KeySpec
-from earthx.identity.sessions import set_cookie
-from earthx.identity.user_keys import KEYS_COOKIE
+from earthx.identity.keys import MAX_BODY, KeyRefused, Keys, KeySpec
 
 
 class _KeysRoute(APIRoute):
@@ -85,7 +84,7 @@ async def _body(request: Request) -> bytes:
 async def statuses(request: Request) -> Response:
     session = await _session(request)
     specs = [_spec(provider) for provider in request.app.state.earthx_registry.providers.values()]
-    found = await _keys(request).statuses(session, specs, request.cookies.get(KEYS_COOKIE))
+    found = await _keys(request).statuses(session, specs)
     return JSONResponse({"keys": [status.to_json() for status in found]})
 
 
@@ -95,10 +94,8 @@ async def store_key(request: Request, provider_id: str) -> Response:
     spec = _provider(request, provider_id)
     _json_only(request)
     body = await _body(request)
-    stored = await _keys(request).put(session, spec, body, request.cookies.get(KEYS_COOKIE))
-    response = JSONResponse(stored.status.to_json())
-    response.headers.append("Set-Cookie", set_cookie(KEYS_COOKIE, stored.device_key, max_age=int(TERM.total_seconds())))
-    return response
+    stored = await _keys(request).put(session, spec, body)
+    return JSONResponse(stored.to_json())
 
 
 @router.delete("/{provider_id}", status_code=204)

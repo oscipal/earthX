@@ -1,6 +1,6 @@
 # M5-45 — Keys am Konto: Plan
 
-**Stand:** 19.12.2026, **Fassung 2: Antworten Ottos (§9a), PR 1 gebaut (§12)**.
+**Stand:** 19.12.2026, **Fassung 4: Antworten Ottos (§9a), PR 1 gebaut (§12), PR 2 gebaut (§13), Review Ottos zu PR 2: Keys am Konto (§9b)**.
 **Aufgabe:** M5-45 aus `adr/0034` §10 (Zeile M5-45) und `adr/0043` §10 (Zeile M5-45: Bindung V1, keine anonymen
 Zeilen, Instanzschlüssel als Datei, Audit „Key gespeichert, entfernt, abgelehnt“, CSP, Formular nur angemeldet); M6-Plan
 §6 (Zeile M5-45). Auftrag Otto 19.12.2026, **Stufe B**, zwei Bau-PRs (Backend, Frontend); dieser Plan-PR zählt nicht.
@@ -34,11 +34,12 @@ wurde nichts.
 1. **Ablage (§2):** neue Tabelle `identity.user_key`, eine Zeile je (Konto, Anbieter), Art als eigene Spalte, die Felder
    des Keys als **ein** verschlüsseltes JSON-Objekt (AES-256-GCM). Kein Klartext, kein Hash des Keys, keine IP, kein
    User-Agent, keine AOI. Migration 059, additiv.
-2. **Schlüssel (§2.3):** Datenschlüssel = HKDF-SHA256 aus Instanzschlüssel und Schlüsselteil des **Gerätecookies**
+2. **Schlüssel (§2.3; überholt, §9b: nur Instanzschlüssel, kein Gerätecookie):** Datenschlüssel = HKDF-SHA256 aus Instanzschlüssel und Schlüsselteil des **Gerätecookies**
    `__Host-earthx-keys`, gebunden an Konto, Anbieter und Fassung; entschlüsseln nur mit Sitzung des Eigentümers **und**
    Cookie (V1). Das Cookie entsteht beim ersten Speichern.
 3. **Instanzschlüssel (§3):** neues Secret **S29** `identity/user_keys` mit Fassungsnummern je Zeile; Rotation ohne
-   Neuverschlüsseln im Stapel (beim nächsten Gebrauch, spätestens nach 30 Tagen erledigt). Ohne Datei oder leer: Routen
+   Neuverschlüsseln im Stapel (beim nächsten Gebrauch, spätestens nach 30 Tagen erledigt; überholt, §9b: die
+   Aufräumrunde verschlüsselt im Stapel neu). Ohne Datei oder leer: Routen
    `/keys` antworten `404`, `api` startet sonst normal; mit kaputter Datei startet `api` nicht.
 4. **Routen (§4):** `PUT`/`DELETE /keys/{provider}`, `GET /keys`; Body nur JSON, höchstens 2 KiB; Antworten nur Status.
    Bis M5-46 wird **nicht geprüft**: gespeichert mit Status `unchecked` (F5); die Schnittstelle für den Prüfweg
@@ -110,6 +111,8 @@ wurde nichts.
 
 ### 2.2 Gerätecookie
 
+*Überholt durch das Review Ottos vom 19.12.2026 (§9b).* Es gibt kein Gerätecookie.
+
 - Name `__Host-earthx-keys`, Attribute `Secure; HttpOnly; SameSite=Strict; Path=/`, ohne `Domain` (`adr/0034` §5.2),
   gesetzt über `sessions.set_cookie` wie das Sitzungs-Cookie.
 - Inhalt: **nur der Schlüsselteil**, 256 Bit Zufall, base64url (43 Zeichen). Eine eigene Kennung des Geräts braucht es
@@ -124,6 +127,8 @@ wurde nichts.
   Anbieter oder Konten in diesem Browser tragen kann.
 
 ### 2.3 Ableitung und Verschlüsselung
+
+*Überholt durch das Review Ottos vom 19.12.2026 (§9b).* `ikm` ist nur der Instanzschlüssel der Fassung, der Kontext `earthx/user-key/2`; Salz, Bindung und AAD wie unten.
 
 ```
 ikm      = Instanzschlüssel[Fassung] (32 Byte) ‖ Schlüsselteil aus dem Cookie (32 Byte)
@@ -151,6 +156,9 @@ sealed   = AES-256-GCM(Datenschl., nonce, Klartext = JSON der Felder, AAD = info
 
 ### 2.5 Frist und Aufräumen
 
+*Überholt durch das Review Ottos vom 19.12.2026 (§9b).* Keine Frist ohne Nutzung: die Runde löscht nur Keys nach `expires_at` und Fassungen, die die Datei nicht mehr
+führt; zuerst verschlüsselt sie Zeilen älterer Fassungen neu (§3.2).
+
 - In der 5-Minuten-Runde von `account_sweep.py` unter ihrem Advisory Lock (wie M5-35 B2): Zeilen mit
   `last_used_at < now() - 30 days` oder `expires_at <= now()` löschen, `key_attempt` älter als eine Stunde löschen. Das
   Log nennt nur Zahlen (`keys_expired`, `keys_unused`).
@@ -169,6 +177,9 @@ Nie Inhalt, Teil, Länge oder Hash des Keys, keine IP, keine E-Mail (`adr/0043` 
 Audit; beim Löschen des Kontos wie dort.
 
 ### 2.7 Löschen des Kontos, Abmelden, „Export my data“
+
+*Überholt durch das Review Ottos vom 19.12.2026 (§9b).* Ohne Gerätecookie löscht `DELETE /account` nur die Zeilen; Abmelden lässt den Key am Konto, nach dem Anmelden in
+jedem Browser nutzbar; ein Key aus einer Sicherung ist mit S29 lesbar (`adr/0034` T13).
 
 | Fall | was passiert |
 |---|---|
@@ -208,6 +219,10 @@ außer dem Instanzschlüssel aus der Datei (`adr/0034` §5.3). Die Grenzen zähl
   Trennung von Datenbank und Schlüssel und im Handbuch genannt [A].
 
 ### 3.2 Rotation
+
+*Überholt durch das Review Ottos vom 19.12.2026 (§9b).* Ohne Gerätehälfte verschlüsselt die Aufräumrunde alle Zeilen älterer Fassungen in Stapeln zu 200 neu
+(`Keys.reseal`, unter dem Advisory Lock der Konten); danach darf die alte Zeile aus der Datei. Die 30 Tage entfallen,
+ebenso das Neuverschlüsseln bei `GET /keys`. Schritte: `docs/betrieb.md` §9.3, Zeile S29.
 
 Ein Chiffrat lässt sich ohne den Schlüsselteil im Cookie nicht neu verschlüsseln; der Server hat ihn nur während
 einer Anfrage des Nutzers. Darum:
@@ -508,6 +523,36 @@ mit M5-46.
 
 ---
 
+## 9b. Review Ottos zu PR 2 (19.12.2026): Keys am Konto
+
+**Entscheidung Otto:** Keys hängen am Konto, nicht am Browser. Damit sind **F1 und F2 überholt** (es gibt kein
+Gerätecookie mehr, also keinen „anderen Browser“ und nichts, was beim Abmelden bleibt oder geht).
+
+1. **Kein Gerätecookie.** Der Datenschlüssel entsteht mit HKDF-SHA256 nur aus dem Instanzschlüssel S29, mit Salz und der
+   Bindung an Konto, Anbieter, Art und Fassung wie bisher (Kontext neu `earthx/user-key/2`). `__Host-earthx-keys`
+   entfällt überall: Routen, Löschen des Kontos, Frontend, Probe, Fangwert-Test. Jeder Browser des Kontos sieht
+   denselben Key; das Feld `here` und der Hinweis „Key stored in another browser“ entfallen. `GET /keys` öffnet keinen
+   Key mehr.
+2. **Keine Frist ohne Nutzung.** Ein Key bleibt, bis `expires_at` überschritten ist, bis der Nutzer ihn entfernt oder
+   bis das Konto gelöscht wird; ohne Ablaufdatum unbegrenzt. **Für M5-46:** Meldet die Prüfung einen Key als ungültig,
+   wird er gelöscht (`adr/0034` §6.3, Nachtrag); hier nicht gebaut.
+3. **Rotation von S29:** Die Aufräumrunde verschlüsselt alle Zeilen älterer Fassungen in Stapeln neu; danach darf die
+   alte Zeile aus der Datei. Die 30 Tage Wartezeit in `docs/betrieb.md` §9.3 entfallen. Eine Zeile, die die alte Fassung
+   nicht öffnet, bleibt und wird gezählt (`keys_unopened`), bis ihre Fassung die Datei verlässt (`keys_retired`).
+4. **Schema:** unverändert, keine Migration 060. `last_used_at` und sein Index bleiben ungenutzt für Fristen (bis M5-47
+   der Zeitpunkt des Speicherns, Export `last_used`). Die Spalte zu entfernen wäre nicht additiv (das Image von PR 1
+   liest sie, `adr/0042` §6.2); der Index allein stört nicht.
+5. **Doku:** Nachträge in `adr/0034` (§5.2, §5.3, §5.4, §6.3, T13, Datenschutz), `adr/0043` (§7.2, §7.3, I6, I7, §13d),
+   `docs/plans/m6/m6-14-datenschutz.md` (K3, F1, F2, F7), `docs/betrieb.md` (S29 in §9.1, §9.3, §9.5), Leitfaden, Log.
+6. **Prüfung:** K1–K11 und die Blöcke in §13.3 angepasst; K8: das zweite Fenster zeigt denselben Status.
+7. **Nachtrag Otto (19.12.2026, zweites Review):** Einstufung in `m6-14-datenschutz.md` bleibt: F1 „gering“, F2
+   „mittel“ (der Server wird nicht leichter übernommen, nur der Schaden ist größer; Keys begrenzt und widerrufbar, T9).
+   Maßnahme in `docs/betrieb.md` §9.5, Zeile S29: bei Verdacht auf S29 und Datenbank zusammen alle Nutzer mit Key per
+   Mail zum Widerruf auffordern und Art. 33/34 DSGVO prüfen. Ob der Worker-Container S29 halten darf, entscheidet der
+   Plan von M5-48 (`adr/0034` §5.4).
+
+---
+
 ## 10. Schnitt und Umfang
 
 | PR | Inhalt | Richtwert [A] |
@@ -645,3 +690,141 @@ Nacheinander, Pfade sortiert; alle grün:
 
 Gegen `main` rund 2550 hinzugefügte Zeilen ohne Locks: Plan rund 650, Tests rund 1000, Code mit Migration rund 800,
 Betrieb, Probe und übrige Doku rund 110. Das liegt deutlich über dem Richtwert 400, wie in §10 angekündigt.
+
+---
+
+## 13. Bericht PR 2 (Frontend und Probe, 19.12.2026)
+
+Draft-PR #591 auf dem Branch `claude/m5-45-keys-frontend-179770474832354` gegen `main` (PR 1, #589, ist gemergt). Mit
+dem Review Ottos vom 19.12.2026 (§9b) enthält er auch die Umstellung auf Keys am Konto im Backend.
+
+### 13.1 Gebaut
+
+| Teil | Dateien |
+|---|---|
+| Keys im Browser | `frontend/src/userKeys.ts` (`GET /keys`, `PUT` und `DELETE /keys/{provider}`, Texte nach §6.2 und §6.3); `accountStore.ts` (`keys` je Anbieter, nur Status; fragt nur mit `"keys": true` aus `GET /account`, nach dem Anmelden, beim Öffnen von Data catalogue und Panel; leer beim Abmelden, Verlust der Sitzung und Löschen); `account.ts` (`keys` im Profil); `numberFormat.ts` (`formatDayLong`: „31 Mar 2027“) |
+| Formular „Unlock“ | `components/DataCatalogue.tsx`: Speichern, Felder sofort leer, Status über den Feldern, Schloss mit Status (`lock-open` nur für `valid`), „Remove key“; `components/RemoveKeyButton.tsx` (Rückfrage, über dem Formular); `components/icons.ts` (`LockOpenIcon`); `catalogue.ts` (`STORE_KEY_OFF` statt „Storing keys comes later“); `index.css` |
+| Panel „Account“ | `components/AccountPanel.tsx`: Abschnitt „Keys“ zwischen „Usage“ und „Your data“, nur mit hinterlegtem Key |
+| Probe | `deploy/probe/compose.keys.yaml` (Schritte `prepare-keys` und `check-keys`, Kopie des Katalogs für `catalog-load` und `api`); `deploy/probe/keys/prepare.py`, `probe-keyed.yaml`, `check.py`; Haken in `scripts/stack-probe.ps1`: `prepare-<name>` vor `catalog-load`, `check-<name>` vor `down -v`, je nur, wenn das Overlay die Datei mitbringt; Regel in `docs/lokale-pruefung.md` |
+| Tests | `userKeys.test.ts`, `accountStore.test.ts`, `DataCatalogue.test.tsx`, `AccountPanel.test.tsx`, `uiRules.test.ts` (Esc in der Rückfrage); `frontend/e2e/data-catalogue.cjs` (angemeldet speichern, Rückfrage); `backend/tests/test_deploy_probe.py`, `test_deploy_setup.py` (Hosts der Probe unter `.invalid`) |
+| Doku | `docs/ui/leitfaden.md` §2, §3, §4, §10; dieser Abschnitt; Log |
+| Review §9b (Keys am Konto) | Backend: `earthx/identity/user_keys.py` (ohne Gerätehälfte, Kontext `/2`), `keys.py` (kein Cookie, kein `here`, keine Frist, `Keys.reseal` in Stapeln), `store.py` (`older_key_rows`, `expire_keys` ohne Frist), `sweep.py` (erst neu verschlüsseln, dann aufräumen; Log `user keys`), `api/keys_route.py`, `api/account_route.py` (kein Cookie); Tests `test_user_keys.py`, `integration/test_user_key_routes.py`. Frontend: `userKeys.ts` ohne `here` und ohne „another browser“, Tests, e2e. Doku: §9b, `adr/0034`, `adr/0043` §13d, `m6-14-datenschutz.md`, `betrieb.md`, Leitfaden |
+| WAL-Test | `backend/tests/test_deploy_wal.py`: ein pgBackRest-Befehl, der seine Sperre nicht bekommt (Exit 50), versucht es erneut, Warnungen gehen nach stderr. Der Test war in der CI von #589 einmal so gescheitert; nach Ottos Vorgabe in #589 nur neu gestartet, hier behoben (eigener Commit) |
+
+### 13.2 Abweichungen vom Plan
+
+1. **Haken der Probe als Compose-Dienste** statt `docker run` (§8.2): `prepare-keys` und `check-keys` stehen im Overlay
+   mit Profil `setup`, `prepare-keys` ohne Netz, `check-keys` nur im internen Netz `probe`. Das Skript ruft sie wie die
+   anderen Schritte mit `run --rm --no-deps` auf; das Ende braucht kein `-Overlay`, es findet die Dateien über das Label.
+2. **Fangwerte in `check.py`** statt in einer eigenen `canaries.txt` (§8.3): eine Quelle für Prüfung und Schreibweisen,
+   die ein Test gegen `backend/tests/canaries.py` abgleicht.
+3. **Keine zusätzlichen curl-Prüfungen von `/keys` im Start** (§8.3: `401`, `415`, `413`): Die Integrationstests von
+   PR 1 decken sie ab, K1 sieht `401` im Browser. PowerShell gibt es in der Sitzung nicht; jede weitere Zeile im Skript
+   wäre ungeprüft.
+4. **„Expires on“ ab heute:** Der Kalender und das Feld lassen keinen vergangenen Tag zu; „This key has expired“ kommt
+   nur von `api` (Test in `userKeys.test.ts`). K6 prüft darum den Secret mit Leerzeichen.
+5. **K11 ohne erneutes Speichern:** Nach K7 gilt die Grenze von fünf Eingaben noch bis zum Ende der Stunde.
+6. **`probe-keyed` in der Stufe `catalog`** mit `path_checked_at: null`: Mehr braucht das Schloss nicht, und ein Eintrag
+   darüber verlangte einen geprüften Weg (`adr/0034` §8.1).
+7. **Rückfrage über dem Formular** (`.dialog-backdrop.over-popover`): Die Browserprüfung fand sie im schmalen Fenster
+   unter dem Pop-up von „Unlock“.
+
+### 13.3 Lokale Prüfung (Gesamtprobe mit Overlay `keys` und Anbieter `probe`)
+
+Voraussetzung: Zertifikat der Probe aus `m6-35-ca` (PR 581) vorhanden und vertraut. Die Probe erreicht keine Quelle; der
+Anbieter `probe` und alle seine Hosts enden auf `.invalid`, kein Key wird geprüft (M5-46).
+
+**Start** (wie `m6-35-probe-start`, dazu S29, die Katalogkopie mit `probe` und `probe-keyed`; Dauer wie dort):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 591 -Name m5-45-keys-start
+```
+
+<!-- local-check:m5-45-keys-start -->
+```powershell
+# M5-45 PR 2, Gesamtprobe mit Overlay keys (Plan 13.3, Fassung nach dem Review vom 19.12.: Key am Konto, kein
+# Geraetecookie): wie m6-35-probe-start, dazu deploy\probe\compose.keys.yaml.
+# secrets-init (ohne Netz) schreibt einen Wegwerf-Instanzschluessel S29 ins Volume pgpass des Projekts; prepare-keys
+# (ohne Netz) kopiert den Katalog des Images nach $out\probe\catalog-keys und fuegt den synthetischen Anbieter probe
+# (Hosts unter .invalid) und den Eintrag probe-keyed hinzu; das Laden des Katalogs und api lesen diese Kopie.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe): nur das Projekt
+# earthx-stack-probe, seine Images earthx-stack-probe-* und der Ordner probe-ca neben $out (hier nur gelesen). Eigene
+# Volumes und Netze, kein Wert aus .env. Ottos Stack bleibt unberuehrt. Ende mit m5-45-keys-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+**Browser-Schritte K1–K11** (Chrome oder Edge, nach dem Start; App `https://earthx.localhost`, Basic Auth `probe` /
+`probe`; Mailpit `http://127.0.0.1:18026`; Wegwerf-Adresse `konto@probe.invalid`). Fangwerte zum Eintippen, erkennbar
+unecht: Key-ID `AKIAPROBEFANGWERT001`, Secret `probe-fangwert-secret-0000-0000`, mit Leerzeichen
+`probe-fangwert-secret 0000-0000`.
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| K1 | abgemeldet: Data catalogue, Gruppe des Eintrags „Probe keyed dataset“; „Unlock“; in einem zweiten Tab `https://earthx.localhost/keys` | Schloss mit „Needs a key from Probe Space Agency“, „Unlock“ und „Source“; Felder und „Unlock“ gesperrt mit „Sign in to store a key“; `/keys` antwortet `401` |
+| K2 | registrieren wie D2 (M6-35 §10.2), zurück im Data catalogue „Unlock“ | Felder bedienbar, Link „Create a key at Probe Space Agency“, „Expires on“ mit Kalender ab heute |
+| K3 | Key-ID und Secret (ohne Leerzeichen), „Expires on“ in drei Monaten, „Unlock“ | „Key stored. It is not checked yet.“; alle Felder leer; über den Feldern „Key stored, not checked yet · Expires …“; Schloss mit „Key stored, not checked yet“, weiter zu |
+| K4 | F12 → Application: Cookies, Local Storage, Session Storage; Network: der Aufruf von K3 | **kein** Cookie `__Host-earthx-keys` (nur das Sitzungs-Cookie); kein Fangwert im Speicher; `PUT /keys/probe`, Werte nur im Body, Antwort nur Status ohne Wert und ohne `Set-Cookie` |
+| K5 | Seite neu laden; Panel „Account“ | Status bleibt; Abschnitt „Keys“ zwischen „Usage“ und „Your data“ mit „Probe Space Agency“ und „Key stored, not checked yet · Expires …“, ohne Eingabefeld |
+| K6 | „Unlock“: Secret mit Leerzeichen, Key-ID wie in K3, „Unlock“; dann im Feld „Expires on“ den gestrigen Tag tippen und das Feld verlassen | „Secret access key doesn't look like a key from Probe Space Agency“, ohne Wert; Felder leer; der Status bleibt der von K3; das Feld setzt den Tag auf heute |
+| K7 | weitere Eingaben, bis es die sechste in dieser Stunde ist (K3 und K6 zählen mit) | ab der sechsten „Too many tries. Try again in … min.“ |
+| K8 | InPrivate- bzw. Inkognito-Fenster, Basic Auth, mit `konto@probe.invalid` anmelden, Data catalogue und Panel „Account“ | **derselbe Status wie im ersten Fenster:** Schloss mit „Key stored, not checked yet“, über den Feldern „Key stored, not checked yet · Expires …“, im Panel der Abschnitt „Keys“ mit „Probe Space Agency“; kein Hinweis auf einen anderen Browser. Fenster danach schließen |
+| K9 | im ersten Fenster „Sign out“, Data catalogue, dann „Sign in“ | abgemeldet Formular gesperrt mit „Sign in to store a key“, kein Abschnitt „Keys“; nach dem Anmelden wieder „Key stored, not checked yet“ (der Key hängt am Konto, §9b) |
+| K10 | Panel „Account“ → „Export my data“ | `account.json` mit `keys`: Anbieter, Status und Zeiten, kein Fangwert; danach Datei löschen |
+| K11 | Mülleimer bei „Probe Space Agency“ im Panel → „Cancel“, dann noch einmal → „Remove key“; danach „Delete account“ (wie D9) | nach „Cancel“ bleibt der Key; nach „Remove key“ kein Abschnitt „Keys“, Schloss „Needs a key from Probe Space Agency“; nach dem Löschen antwortet `https://earthx.localhost/keys` mit `401` |
+
+Rückmeldung je Schritt: `K<n>: ok` oder `K<n>: FEHLER <Kurzfassung>`, dazu `$out\lauf.txt` von Start und Ende.
+
+**Ende** (auch nach einem Fehler beim Start): wie `m6-35-probe-end`, dazu vor `down -v` der Schritt `check-keys`: die
+drei Fangwerte in allen Schreibweisen (wie `backend/tests/canaries.py`) in den Logs von `api`, `auth` und `proxy` und in
+jeder Zeile jeder Tabelle der Datenbank der Probe; erwartet `0 Treffer` und `identity.user_key: 0 Zeilen`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 591 -Name m5-45-keys-end
+```
+
+<!-- local-check:m5-45-keys-end -->
+```powershell
+# M5-45 PR 2, Ende der Gesamtprobe (Plan 13.3, Fassung nach dem Review vom 19.12.): wie m6-35-probe-end, dazu vor down -v der Schritt check-keys im
+# internen Netz der Probe: sucht die Fangwerte der Browser-Schritte K1-K11 in den Logs und in der Datenbank der Probe und
+# zaehlt die Zeilen von identity.user_key; er gibt nur Zahlen aus. Danach down -v (mit dem Wegwerf-S29 und der
+# Katalogkopie unter $out\probe), Entfernen der Images, Kontrolle nichts uebrig.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe): nur das Projekt
+# earthx-stack-probe und seine Images earthx-stack-probe-*. Zertifikat und Wurzel bleiben. Ottos Stack bleibt
+# unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+### 13.4 Läufe in der Sitzung
+
+Nacheinander; alle grün:
+
+- `backend/tests/test_deploy_probe.py`, `backend/tests/test_deploy_setup.py`: 256 passed, 3 skipped
+- `backend/tests/test_deploy_wal.py`: 111 passed, 1 skipped (der Docker-Test braucht einen Daemon, den die Sitzung nicht hat;
+  die Wiederholung bei Exit 50 lief in einem Trockenlauf mit einem nachgebauten `pgbackrest`)
+- `backend/tests/integration/test_identity_schema.py`, `test_migrations.py`, `test_user_key_routes.py`,
+  `backend/tests/test_decision_log_format.py`, `backend/tests/test_plans_layout.py` nach dem Merge von `main` in PR 1: 94 passed
+- echter `python -m earthx.catalog.load` mit der Kopie aus `prepare.py` gegen eine Wegwerf-Datenbank im Postgres der
+  Sitzung: durchgelaufen, `probe-keyed` mit Anbieter `probe` in `pgstac.collections`; Datenbank danach gelöscht
+- `docker compose config` mit `compose.yaml` und `compose.keys.yaml` (nur Zusammenführen)
+- Vitest: `account.test.ts`, `accountStore.test.ts`, `catalogue.test.ts`, `numberFormat.test.ts`, `uiRules.test.ts`,
+  `userKeys.test.ts`, `components/AccountPanel.test.tsx`, `components/DataCatalogue.test.tsx`
+- Browser: `frontend/e2e/data-catalogue.cjs` (hell und dunkel, 1280×800 und 360×740: PASS), `frontend/e2e/account-sign-in.cjs`
+  (40 Prüfungen, 0 Probleme)
+- `npx tsc -b --pretty false`, `npm run lint`, `ruff check backend deploy/probe/keys`,
+  `PYTHONPATH=backend lint-imports --config .importlinter`
+
+Nach dem Review (§9b), nacheinander, alle grün:
+
+- `backend/tests/catalog/test_user_keys.py`, `backend/tests/earthx/identity`, `backend/tests/integration/test_account_log_canaries.py`,
+  `test_account_routes.py`, `test_account_sweep.py`, `test_api_account_lifespan.py`, `test_identity_schema.py`,
+  `test_user_key_canaries.py`, `test_user_key_routes.py`: 421 passed; nach dem Umbenennen der Log-Zeile
+  `test_account_sweep.py`, `test_user_key_canaries.py`, `test_user_key_routes.py`: 47 passed
+- `backend/tests/test_decision_log_format.py`, `test_deploy_probe.py`, `test_deploy_setup.py`,
+  `test_local_check_script.py`, `test_plans_layout.py`: 367 passed, 3 skipped
+- Vitest `userKeys.test.ts`, `accountStore.test.ts`, `components/DataCatalogue.test.tsx`,
+  `components/AccountPanel.test.tsx`, `uiRules.test.ts`: 510 passed; `frontend/e2e/data-catalogue.cjs`: PASS (hell und
+  dunkel, breit und schmal)
+- `npx tsc -b --pretty false`, `npm run lint`, `ruff check backend deploy/probe/keys`, `lint-imports` (19 kept)
+
