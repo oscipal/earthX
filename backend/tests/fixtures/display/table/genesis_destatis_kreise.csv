@@ -1,0 +1,25 @@
+﻿"12411-0099";"Bevölkerung: Kreise, Stichtag";;;
+"Bevölkerungsstand (Testdaten)";;;;
+"Stichtag 31.12.2023";;;;
+"Gebietsstand: 31.12.2023";;;;
+;;;;
+"Kreise";;"Bevölkerung";;"Fläche"
+;;"insgesamt";"weiblich";
+;;"Anzahl";"Anzahl";"km²"
+"DG";"Deutschland";"1.234.567";"620.000";"9.999,50"
+"99";"Testland";"1.234.567";"620.000";"9.999,50"
+"99001";"Alphakreis";"109.137";"54.411";"341,50"
+"99002";"Betakreis";"118.274";"58.822";"383,00"
+"99003";"Gammakreis";".";"x";"424,50"
+"99004";"Deltakreis";"(12.345)";"-";"466,00"
+"99005";"Epsilonkreis";"98.760 p";"49.000 r";"507,50"
+"99006";"Zetakreis";"/";"…";"549,00"
+"99007";"Etakreis";"163.959";"80.877";"590,50"
+"99008";"Thetakreis";"173.096";"85.288";"632,00"
+"99009";"Iotakreis";"182.233";"89.699";"673,50"
+"99010";"Kappakreis";"191.370";"94.110";"715,00"
+"99011";"Lambdakreis";"200.507";"98.521";"756,50"
+"99012";"Mykreis";"209.644";"102.932";"798,00"
+"_______________________________"
+"© Statistisches Bundesamt (Destatis), 2026 | Stand: 18.12.2026"
+"Zeichenerklärung: . = Zahlenwert unbekannt oder geheim zu halten; x = Tabellenfach gesperrt"

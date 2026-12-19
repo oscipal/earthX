@@ -1,0 +1,546 @@
+{
+ "collection": {
+  "description": "The National Map 1:25,000 is a topographic map of Switzerland representing the areas of traffic and settlements, the hydrography, the topography and the vegetation in great detail. The update is done by sector. The current status of the map is displayed by default in the federal map viewer. With the ‘journey through time’ function, all available data statuses since 1952 can be displayed. The detailed statuses of updates are shown in the layer \"<a href=\" https://map.geo.admin.ch/?lang=en&topic=ech&bgLayer=ch.swisstopo.pixelkarte-farbe&layers=ch.swisstopo.pixelkarte-pk25.metadata\" target=\"_blank\">Division national map 25 Raster</a>\". The current National Map 1:25,000 is published in analogue format as a printed map and in digital format as the Swiss Map Raster or Swiss Map Vector .",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© swisstopo (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© swisstopo",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://www.swisstopo.admin.ch/ogd-conditions"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-12-16",
+   "license_rule": "fsdi-stac/Federal Office of Topography - swisstopo/swisstopo-ogd",
+   "publisher": "Federal Office of Topography - swisstopo",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.swisstopo.swiss-map-raster25",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swiss-map-raster25"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.8735276,
+      45.8026814,
+      10.6912279,
+      47.8644568
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2020-01-01T00:00:00Z",
+      "2026-01-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.swisstopo.swiss-map-raster25",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swiss-map-raster25",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://www.swisstopo.admin.ch/ogd-conditions",
+    "rel": "license",
+    "title": "swisstopo: Nutzungsbedingungen für kostenlose Geodaten und Geodienste (OGD)"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office of Topography - swisstopo",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "National Map 1:25'000",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "swiss-map-raster25_2020_1162_colour_2056.tif": {
+     "created": "2026-12-03T14:31:40.671548Z",
+     "file:checksum": "12205A01E72B264DF86B86E42690C6B1AE5831D0907C9D9F788FC35DFD4D9E5F834F",
+     "geoadmin:variant": "colour",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1162/swiss-map-raster25_2020_1162_colour_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-03T14:31:52.572405Z"
+    },
+    "swiss-map-raster25_2020_1162_grey_2056.tif": {
+     "created": "2026-12-04T12:25:30.923886Z",
+     "file:checksum": "1220233FB391A1026459A2B7CE200A30702DB3E3D696A12C3806FE572EBBF2056B5C",
+     "geoadmin:variant": "grey",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1162/swiss-map-raster25_2020_1162_grey_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-04T12:25:36.671515Z"
+    },
+    "swiss-map-raster25_2020_1162_indexed_2056.tif": {
+     "created": "2026-12-03T14:08:21.522978Z",
+     "file:checksum": "12205985B0895D736C67D70324A4445DC2BAEAAD4FE8F94C407B4A6B611A129962C0",
+     "geoadmin:variant": "indexed",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1162/swiss-map-raster25_2020_1162_indexed_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-03T14:08:24.115690Z"
+    },
+    "swiss-map-raster25_2020_1162_metadata_2056.json": {
+     "created": "2026-12-08T08:13:29.921704Z",
+     "file:checksum": "1220F231807B11CDF95A2AB84AB47802F9322BF7203C92FD98CC358A5A1F795A666C",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1162/swiss-map-raster25_2020_1162_metadata_2056.json",
+     "proj:epsg": 2056,
+     "type": "application/geo+json",
+     "updated": "2026-12-08T08:13:30.645649Z"
+    },
+    "swiss-map-raster25_2020_1162_winter_2056.tif": {
+     "created": "2026-12-04T11:55:45.859782Z",
+     "file:checksum": "1220BB38B16EA11FA1AA7143CA935F144AE00E3F2B7E91F667FD26D7C2F7E9312E50",
+     "geoadmin:variant": "winter",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1162/swiss-map-raster25_2020_1162_winter_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-04T11:55:56.308763Z"
+    }
+   },
+   "bbox": [
+    6.3210136,
+    46.8916636,
+    6.5528736,
+    47.0016095
+   ],
+   "collection": "ch.swisstopo.swiss-map-raster25",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       6.3210136,
+       46.9995947
+      ],
+      [
+       6.32326,
+       46.8916636
+      ],
+      [
+       6.5528736,
+       46.8936743
+      ],
+      [
+       6.5510892,
+       47.0016095
+      ],
+      [
+       6.3210136,
+       46.9995947
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swiss-map-raster25_2020_1162",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25/items/swiss-map-raster25_2020_1162",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swiss-map-raster25/items/swiss-map-raster25_2020_1162",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2026-12-03T14:08:21.306140Z",
+    "datetime": "2020-01-01T00:00:00Z",
+    "updated": "2026-12-08T08:13:30.645649Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "swiss-map-raster25_2020_1163_colour_2056.tif": {
+     "created": "2026-12-03T14:31:40.816488Z",
+     "file:checksum": "122037FDA4DE808315F5601CA132411824A88AE848E6F5CFD43346B2D8C52326E1CD",
+     "geoadmin:variant": "colour",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1163/swiss-map-raster25_2020_1163_colour_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-03T14:31:53.373125Z"
+    },
+    "swiss-map-raster25_2020_1163_grey_2056.tif": {
+     "created": "2026-12-04T12:25:31.010588Z",
+     "file:checksum": "12204B7F59D456CE3E279D9D4023E0B2E879E4ADA7DC955615DA751B3ED500AC600A",
+     "geoadmin:variant": "grey",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1163/swiss-map-raster25_2020_1163_grey_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-04T12:25:36.548164Z"
+    },
+    "swiss-map-raster25_2020_1163_indexed_2056.tif": {
+     "created": "2026-12-03T14:08:21.975835Z",
+     "file:checksum": "12209742D7946B9999258778BD35D3C73AF1790AE5FEC8D54A871F996F1DD8EC6C3A",
+     "geoadmin:variant": "indexed",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1163/swiss-map-raster25_2020_1163_indexed_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-03T14:08:24.763386Z"
+    },
+    "swiss-map-raster25_2020_1163_metadata_2056.json": {
+     "created": "2026-12-08T08:13:29.912145Z",
+     "file:checksum": "1220A83007E9317A5529ABFE26636B93A6938D833020ADFED453259EC75453C47519",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1163/swiss-map-raster25_2020_1163_metadata_2056.json",
+     "proj:epsg": 2056,
+     "type": "application/geo+json",
+     "updated": "2026-12-08T08:13:30.797788Z"
+    },
+    "swiss-map-raster25_2020_1163_winter_2056.tif": {
+     "created": "2026-12-04T11:55:45.959259Z",
+     "file:checksum": "1220D53E2D9875C0FACDA6ADA8B07EC8412B7BBC619E14D22BD65EC63F4CEC13C985",
+     "geoadmin:variant": "winter",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1163/swiss-map-raster25_2020_1163_winter_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-04T11:55:56.935251Z"
+    }
+   },
+   "bbox": [
+    6.5510892,
+    46.8936743,
+    6.7825024,
+    47.0031624
+   ],
+   "collection": "ch.swisstopo.swiss-map-raster25",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       6.5510892,
+       47.0016095
+      ],
+      [
+       6.5528736,
+       46.8936743
+      ],
+      [
+       6.7825024,
+       46.8952241
+      ],
+      [
+       6.78118,
+       47.0031624
+      ],
+      [
+       6.5510892,
+       47.0016095
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swiss-map-raster25_2020_1163",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25/items/swiss-map-raster25_2020_1163",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swiss-map-raster25/items/swiss-map-raster25_2020_1163",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2026-12-03T14:08:21.692871Z",
+    "datetime": "2020-01-01T00:00:00Z",
+    "updated": "2026-12-08T08:13:30.797788Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "swiss-map-raster25_2020_1182_colour_2056.tif": {
+     "created": "2026-12-03T14:31:40.943078Z",
+     "file:checksum": "122079287302A1A46CD124D175F84072FDEDC71742BFFCF82AFD802A72D0C7C372B4",
+     "geoadmin:variant": "colour",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1182/swiss-map-raster25_2020_1182_colour_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-03T14:31:54.399130Z"
+    },
+    "swiss-map-raster25_2020_1182_grey_2056.tif": {
+     "created": "2026-12-04T12:25:30.981690Z",
+     "file:checksum": "122094219C5709C0B36FACE8C63C04BCC0172D778C6A75E05D9B80BEB2E11A29A31A",
+     "geoadmin:variant": "grey",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1182/swiss-map-raster25_2020_1182_grey_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-04T12:25:37.435160Z"
+    },
+    "swiss-map-raster25_2020_1182_indexed_2056.tif": {
+     "created": "2026-12-03T14:08:21.464588Z",
+     "file:checksum": "12204D2B92BDBF1D551693952B9C76CFEBE504C52EED0ADAB7C0ADD9DDADB74DD505",
+     "geoadmin:variant": "indexed",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1182/swiss-map-raster25_2020_1182_indexed_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-03T14:08:24.133890Z"
+    },
+    "swiss-map-raster25_2020_1182_metadata_2056.json": {
+     "created": "2026-12-08T08:13:29.984993Z",
+     "file:checksum": "1220D131D87C8F6DB3E39BB6C9584F3DF91D3505B1A9A610FE50D95E2702ABA16B06",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1182/swiss-map-raster25_2020_1182_metadata_2056.json",
+     "proj:epsg": 2056,
+     "type": "application/geo+json",
+     "updated": "2026-12-08T08:13:30.731217Z"
+    },
+    "swiss-map-raster25_2020_1182_winter_2056.tif": {
+     "created": "2026-12-04T11:55:46.363491Z",
+     "file:checksum": "1220488798A2CAA4DD93B8C5D933B23E57187719C1966C01FB76CEBDC5F1DE45B160",
+     "geoadmin:variant": "winter",
+     "gsd": 1.25,
+     "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1182/swiss-map-raster25_2020_1182_winter_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2026-12-04T11:55:57.393570Z"
+    }
+   },
+   "bbox": [
+    6.32326,
+    46.7837305,
+    6.5546508,
+    46.8936743
+   ],
+   "collection": "ch.swisstopo.swiss-map-raster25",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       6.32326,
+       46.8916636
+      ],
+      [
+       6.3254973,
+       46.7837305
+      ],
+      [
+       6.5546508,
+       46.7857373
+      ],
+      [
+       6.5528736,
+       46.8936743
+      ],
+      [
+       6.32326,
+       46.8916636
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "swiss-map-raster25_2020_1182",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25/items/swiss-map-raster25_2020_1182",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swiss-map-raster25",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swiss-map-raster25/items/swiss-map-raster25_2020_1182",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2026-12-03T14:08:21.267970Z",
+    "datetime": "2020-01-01T00:00:00Z",
+    "updated": "2026-12-08T08:13:30.731217Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-19",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 9600,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 14000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1162/swiss-map-raster25_2020_1162_colour_2056.tif",
+    "length": 296792096,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 9600,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 14000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1163/swiss-map-raster25_2020_1163_colour_2056.tif",
+    "length": 308567317,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 9600,
+      "nodata": null,
+      "overviews": 5,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 14000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.swisstopo.swiss-map-raster25/swiss-map-raster25_2020_1182/swiss-map-raster25_2020_1182_colour_2056.tif",
+    "length": 326878753,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

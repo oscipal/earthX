@@ -1,0 +1,47 @@
+CHARSET="ANSI";
+AXIS-VERSION="2010";
+CODEPAGE="iso-8859-1";
+LANGUAGE="de";
+LANGUAGES="de","fr";
+CREATION-DATE="20260101 00:00";
+DECIMALS=0;
+SHOWDECIMALS=0;
+MATRIX="px-x-9999";
+SUBJECT-CODE="01";
+SUBJECT-AREA="Bevölkerung";
+TITLE="Ständige Wohnbevölkerung nach Gemeinde, Jahr und Staatsangehörigkeit (synthetisch)";
+TITLE[fr]="Population résidante permanente (synthétique)";
+CONTENTS="Ständige Wohnbevölkerung";
+UNITS="Personen";
+STUB="Gemeinde";
+HEADING="Jahr","Staatsangehörigkeit";
+VALUES("Gemeinde")="Schweiz (synthetisch)","- Testkanton","......9901 Alphawil","......9902 Betawil","......9903 Gammawil","......9904 Deltawil","......9905 Epsilonwil",
+"......9906 Zetawil","......9907 Etawil","......9908 Thetawil","......9909 Iotawil","......9910 Kappawil","......9911 Lambdawil","......9912 Mywil";
+VALUES[fr]("Commune")="Suisse";
+VALUES("Jahr")="2022","2023";
+VALUES("Staatsangehörigkeit")="Schweiz","Ausland";
+TIMEVAL("Jahr")=TLIST(A1),"2022","2023";
+CODES("Gemeinde")="8100","TK","9901","9902","9903","9904","9905","9906","9907","9908","9909","9910","9911","9912";
+CODES("Jahr")="2022","2023";
+CODES("Staatsangehörigkeit")="1","2";
+NOTE="Synthetische Werte, keine Quelle. Zwei Punkte: Angabe nicht verfügbar; Strich: keine Angabe. "
+"Zweite Zeile der Anmerkung.";
+DATASYMBOL2="Angabe nicht verfügbar (synthetisch)";
+DATASYMBOL2[fr]="Donnée non disponible (synthétique)";
+DATASYMBOLNIL="Keine Angabe (synthetisch)";
+SOURCE="Synthetisch";
+DATA=
+200000 200000 200000 200000
+20000 20000 20000 20000
+2000 2010 2100 2110
+3000 3010 3100 3110
+4000 ".." 4100 4110
+5000 5010 5100 5110
+6000 6010 6100 "-"
+7000 7010 7100 7110
+"..." 8010 8100 8110
+9000 9010 9100 9110
+10000 10010 "x" 10110
+11000 11010 11100 11110
+12000 12010 12100 12110
+13000 13010 13100 13110;

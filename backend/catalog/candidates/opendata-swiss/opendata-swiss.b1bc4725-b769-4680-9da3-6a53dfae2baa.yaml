@@ -14,15 +14,15 @@ takeover:
   also_listed_as:
   - opendata-swiss:SPAIR_IMMISSIONS_NO2_2022@canton-geneve
 harvested:
-  title: Pollution De L'Air - Immissions No2 2022
+  title: Pollution de l'air - Immissions NO₂ 2022
   description: Elle est réalisée par modélisation au moyen d'une combinaison du modèle
     CHIMERE (basé sur les données provenant du cadastre des émissions romand) calé
     sur les mesures du ROPAG en interpolant par krigeage à l'échelle régionale, ainsi
     que du modèle SIRANE pour la dispersion des polluants à l'échelle des rues (au
     moyen des données du trafic routier et aérien). Ce travail a été réalisé en partenariat
     avec Atmo Auvergne-Rhône-Alpes. La valeur limite d'immission annuelle fixée par
-    l'OPair est de 30 ug/m3. La mesure en continu de la qualité de l'air a commencé
-    en 1973. Les immissions de NO2 sont évaluées depuis 2002 au moyen du réseau de
+    l'OPair est de 30 ug/m³. La mesure en continu de la qualité de l'air a commencé
+    en 1973. Les immissions de NO₂ sont évaluées depuis 2002 au moyen du réseau de
     capteurs passifs.
   publisher: Kanton Genf
   keywords:
@@ -70,9 +70,9 @@ licence:
     terms_url: null
   legal_status: cleared
   decided_by: rules
-  decided_on: 2026-12-06
+  decided_on: 2026-12-19
 verify:
-  checked_on: 2026-12-06
+  checked_on: 2026-12-19
   files:
   - href: https://ge.ch/sitg/geodata/SITG/COG-DATA/SPAIR_IMMISSIONS_NO2_2022.tif
     outcome: passed

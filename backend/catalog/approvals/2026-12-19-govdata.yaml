@@ -1,0 +1,2007 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: govdata
+batch_id: 48
+fingerprint: ef8a70a6f3e721ef51ca4efab37e8291a3845f64b07d5b504e09aa7421e07ab5
+created_on: 2026-12-19
+entries: 6692
+decision: pending
+decided_on: null
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: govdata.01d48b60-3385-45e3-b4ac-7dfe67655ebd
+  why: new_rule
+  title: Schiffsliegeplätze
+  source_url: https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e
+  license_rule: govdata/Hanse- und Universitätsstadt Rostock/cc0-1.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: robots
+- dataset_id: govdata.018fae33-99d7-4d9e-a89e-a3763f7f2253
+  why: new_rule
+  title: Winterdienst Auto
+  source_url: https://mobilithek.info//offers/-1610048488755486185
+  license_rule: govdata/Digitale Mobilität/cc-by-4.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.025c3fb8-3cbd-4117-876e-fc299d93ebf5
+  why: new_rule
+  title: A57 AS Dormagen FR Nord - TLS-Daten LVE/SVE
+  source_url: https://mobilithek.info//offers/607892385222778880
+  license_rule: govdata/GETRASOL - Ingenieurbüro für das Verkehrswesen/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.036ef5f3-b85b-403d-a608-a1f0f09b7fec
+  why: new_rule
+  title: Kindertageseinrichtungen
+  source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::kindertageseinrichtungen
+  license_rule: govdata/Kreis Borken/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: host_resting
+- dataset_id: govdata.00555e00-a3c5-4309-95b8-1b4cfbf233b6
+  why: new_rule
+  title: PKW im Fährverkehr im Kieler Hafen
+  source_url: https://www.kiel.de/opendata/index.php?id=de-sh-kiel_transport_verkehr_faehrverkehr_pkw_hafen
+  license_rule: govdata/Landeshauptstadt Kiel/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.006cfd18-1a94-4a9e-9fed-a54d5933a528
+  why: new_rule
+  title: Grenzübergänge Kraftfahrzeuge Deutschland und Schweiz
+  source_url: https://mobilithek.info//offers/-3280065282794063438
+  license_rule: govdata/Offene Daten Konstanz/cc-by-4.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.071aef5d-1bae-4190-b337-38130d38b896
+  why: new_rule
+  title: DELFI-Realtime SIRI ET  Baden-Württemberg
+  source_url: https://mobilithek.info//offers/832218391386144768
+  license_rule: govdata/DELFI e.V./cc-by-sa
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.2adc2092-43a3-40b1-bda7-7077b7ecbe37
+  why: new_rule
+  title: RadNETZ Baden-Württemberg
+  source_url: https://mobilithek.info//offers/-1088858870830378263
+  license_rule: govdata/Verkehrsministerium Baden-Württemberg/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.0a07a4ac-0c8f-4e53-9211-16bdec68df00
+  why: new_rule
+  title: Seeunfalluntersuchungsberichte 2022
+  source_url: https://mobilithek.info//offers/573200130583179264
+  license_rule: govdata/Bundesstelle für Seeunfalluntersuchung (BSU)/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.0b2b0704-ecfc-49cb-9970-ad1cb4691e60
+  why: new_rule
+  title: mFUND-Verbundprojekt DaRkSeit - Achslastmessdaten Albersloher Weg stadteinwärts
+    (Stadt Münster)
+  source_url: https://mobilithek.info//offers/709099969463603200
+  license_rule: govdata/Technische Universität Dresden/pddl-1.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.1b522018-9f0d-438e-ba80-8d4b24dc7e03
+  why: new_rule
+  title: Euro Rastpark Guxhagen
+  source_url: https://mobilithek.info//offers/735815336885907456
+  license_rule: govdata/Euro Rastpark GmbH & Co. KG/odbl-1.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.20768fc8-2cd9-42c0-8ae5-872113b097a5
+  why: new_rule
+  title: Vertiporteignung verschiedener Anforderungen inkl. resultierender Vertiportstandorte
+    in Hamburg
+  source_url: https://mobilithek.info//offers/1008710810989387776
+  license_rule: govdata/RWTH Aachen University/cc-by
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.0b3e5d04-6b8c-4ed6-9fd2-514f167f28f7
+  why: new_rule
+  title: Straßennetz Bietigheim-Bissingen
+  source_url: https://mobilithek.info//offers/640494837281042432
+  license_rule: govdata/FixMyCity GmbH/odbl-1.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.32c5a5b0-cc6e-4945-99ce-f45d0baabddc
+  why: new_rule
+  title: Belegung von LKW Stellplätzen auf BAB-Rastanlagen in Schleswig-Holstein (dynamisch)
+  source_url: https://mobilithek.info//offers/748151821307891712
+  license_rule: govdata/Landesbetrieb Straßenbau und Verkehr Schleswig-Holstein (LBV.SH)/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.00a23a24-df6c-41f0-a89d-e22a7241b91d
+  why: new_rule
+  title: VRN Steige
+  source_url: https://mobilithek.info//offers/1016784187943542784
+  license_rule: govdata/Verkehrsverbund Rhein-Neckar GmbH/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.e4b5d529-a1cf-489b-9143-8cdd6815760b
+  why: random
+  title: Bebauungsplan Billwerder 31 Hamburg
+  source_url: https://www.govdata.de/suche/daten/bebauungsplan-billwerder-31-hamburg
+  license_rule: govdata/Landesbetrieb Geoinformation und Vermessung (LGV) Hamburg/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d82e78dd-9fde-4ff6-9077-b0135aecfa68
+  why: random
+  title: Ozon St. Peter-Ording 1-Stunden Mittelwert 2026
+  source_url: https://www.govdata.de/suche/daten/ozon-st-peter-ording-1-stunden-mittelwert-2026
+  license_rule: govdata/Landesamt für Umwelt/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.6cbc58f1-53d2-4826-8e8d-0ed96f630652
+  why: random
+  title: hvv Fahrplandaten (GTFS) Mai 2025 bis Dezember 2025
+  source_url: https://mobilithek.info//offers/-6255482835236597624
+  license_rule: govdata/Hamburger Verkehrsverbund GmbH/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: unchecked
+    reason: no_safe_check
+- dataset_id: govdata.e71393ed-1607-4789-981a-7748d65f7d5b
+  why: random
+  title: Polychlorbiphenyl Nr. 28 im trockenen Sediment 2015
+  source_url: https://www.govdata.de/suche/daten/polychlorbiphenyl-nr-28-im-trockenen-sediment-201510964
+  license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.daf760d0-c566-4742-991d-b900aedd4cdc
+  why: random
+  title: Baustufenplan Tonndorf-Jenfeld Hamburg
+  source_url: https://www.govdata.de/suche/daten/baustufenplan-tonndorf-jenfeld-hamburg
+  license_rule: govdata/Landesbetrieb Geoinformation und Vermessung (LGV) Hamburg/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d37bff44-bf7c-4cae-b6c1-1bf6aba3733e
+  why: random
+  title: B-Plan 418 (1), Westlich Kapellenstrasse (Stadt Langenhagen)
+  source_url: https://www.govdata.de/suche/daten/b-plan-418-1-westlich-kapellenstrasse-stadt-langenhagen
+  license_rule: govdata/Stadt Langenhagen/cc-by-4.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.e38e06b2-ac35-40d6-9140-90565946e2eb
+  why: random
+  title: Bebauungsplan 501 Holländerei An der Droth (2. Änderung) (Stadt Pattensen)
+    in XPlanGML (Umring)
+  source_url: https://www.govdata.de/suche/daten/bebauungsplan-501-hollanderei-an-der-droth-2-anderung-stadt-pattensen-in-xplangml-umring
+  license_rule: govdata/Stadt Pattensen/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d40b5fb4-c423-43fd-92d6-3c69afd54a6a
+  why: random
+  title: Grundwasserstand Messstelle 6376 Jasdorf F2 - ST07
+  source_url: https://www.govdata.de/suche/daten/grundwasserstand-messstelle-6376-jasdorf-f2-st07
+  license_rule: govdata/Landesamt für Umwelt/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d64efefc-fedc-4e4b-b5c4-e9b96f3ab0c5
+  why: random
+  title: Gelände Mehlhop-Lange (Ursprungsplan)
+  source_url: https://www.govdata.de/suche/daten/gelande-mehlhop-lange-ursprungsplan
+  license_rule: govdata/Samtgemeinde Bruchhausen-Vilsen/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.ea405487-cbe0-454d-9346-87759d9138d5
+  why: random
+  title: Bebauungsplan 156 Hornfeld (1. Änderung) (Stadt Pattensen) in XPlanGML (Umring)
+  source_url: https://www.govdata.de/suche/daten/bebauungsplan-156-hornfeld-1-anderung-stadt-pattensen-in-xplangml-umring
+  license_rule: govdata/Stadt Pattensen/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.dd481f47-ed2c-4e7d-95a3-c1ae7543a479
+  why: random
+  title: Radwandern - Baumkreisroute - Moers
+  source_url: https://www.govdata.de/suche/daten/radwandern-baumkreisroute-moers
+  license_rule: govdata/Stadt Moers/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.dfd94e02-bbab-4e2f-b757-d8295758d218
+  why: random
+  title: Teilbebauungsplan TB 158 Hamburg
+  source_url: https://www.govdata.de/suche/daten/teilbebauungsplan-tb-158-hamburg
+  license_rule: govdata/Landesbetrieb Geoinformation und Vermessung (LGV) Hamburg/dl-de-by-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d4214661-3907-4c3f-ba57-e631aef1ad8d
+  why: random
+  title: BPlan 011 - Jeddeloh II (1. Änderung)
+  source_url: https://www.govdata.de/suche/daten/bplan-011-jeddeloh-ii-1-anderungecfc3
+  license_rule: govdata/Gemeinde Edewecht/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d2dbcad8-8001-412c-9dff-c1e640ab1e32
+  why: random
+  title: Über der Junkernscheune (Groß Lessen) (Ursprungsplan)
+  source_url: https://www.govdata.de/suche/daten/uber-der-junkernscheune-gross-lessen-ursprungsplan717de
+  license_rule: govdata/Stadt Sulingen/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+- dataset_id: govdata.d22c6960-e993-4418-be49-deda27a83306
+  why: random
+  title: Geodatensatz Flächennutzungplan Brake (Zusammenzeichnung)
+  source_url: https://www.govdata.de/suche/daten/geodatensatz-flachennutzungplan-brake-zusammenzeichnung
+  license_rule: govdata/Stadt Brake/dl-de-zero-2.0
+  ok: null
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: ckan.govdata.de
+excluded_entries:
+- govdata.0456a329-1dca-4cb1-a0d9-ed2434348fc6
+- govdata.0635b12a-281c-405d-91b7-d36c7f24d660
+- govdata.0652a9db-010d-44e9-b7c5-a21f1ada38c9
+- govdata.0b67e5ab-dd50-40c0-a0aa-8d0e6d917ee4
+- govdata.0f5dcde9-ebb3-419e-b832-9e31f99e279d
+- govdata.0fc93160-18d6-4cfb-a9c6-f6eba5fe80e5
+- govdata.10051167-9455-406e-9f64-9cecf859e091
+- govdata.11a29574-214f-4b83-a569-8844eb75fd86
+- govdata.13a77bd1-e6e1-457a-a97d-850bc05bfd63
+- govdata.13a84b38-746f-4ec3-a279-062080740fa4
+- govdata.15726a8e-f146-4a74-aed2-3b3e277162b7
+- govdata.158ba1f8-7f6b-49c6-acff-66a0ffb2b8b3
+- govdata.1783b4b8-9dfa-4b48-b03e-7fe5d49fb5e8
+- govdata.183a986e-db3c-440c-8572-27c6649e0c77
+- govdata.19b94927-a868-48d6-adf0-3825dd9549ef
+- govdata.1d779077-63f6-4443-8733-5875d1979d55
+- govdata.1ed9a2fc-d5f0-425b-84b1-14d68ba8a7c0
+- govdata.20381ca5-8266-4057-a915-c89747286e2a
+- govdata.223c682a-246c-47e8-987b-aceeed213884
+- govdata.2710cd72-a370-47d2-8941-ac6b3ff61f4d
+- govdata.314c516f-3c54-431f-a518-fe1bad3c76d9
+- govdata.36c0abc2-9d0a-4e7e-af07-6e2faaa3adf4
+- govdata.36c7d9bf-4a29-4804-a33e-e9fe7de866bf
+- govdata.3938c715-74d4-4122-a6f3-d7b9953f9890
+- govdata.399d962c-ad4b-4dbf-92f6-a39a7aeaada0
+- govdata.3b54e819-c1d4-4544-8a17-496e6b525f3e
+- govdata.3c986fd6-93e0-4c19-b2a6-e36363f33ce6
+- govdata.3f06a322-7f94-4af1-8cce-e9de6c4adcf3
+- govdata.413dc1d4-e9bf-4b0d-b1cc-98a2c14ac6b7
+- govdata.426f4487-e479-4f79-9d89-ae73dd288712
+- govdata.43b432aa-304f-46f3-805a-d6f8d43ffffd
+- govdata.44499902-17c5-4507-8b46-4e531a29d325
+- govdata.45610d1e-c0cf-4000-9f86-466d519598ea
+- govdata.46cd0eb9-915e-4b58-8a14-9581c02569dc
+- govdata.475872c4-9feb-4d38-90d5-e5bd14a12884
+- govdata.4781e170-a58a-4965-93ac-72a041ac067f
+- govdata.4c6e824e-89b7-4417-b554-cf1f6344a7a4
+- govdata.51dcf928-3565-41e5-9efd-a0b9d2d279aa
+- govdata.584700d3-0fd2-4d75-b79e-a579aefb26a4
+- govdata.5917c15e-a940-4105-8f03-336ccacd0610
+- govdata.5c40338f-d8f3-4dda-a31f-601b3ed6fb88
+- govdata.5d220f4d-c65c-4f28-ad61-f2ae6ac3ba9b
+- govdata.5d7e9200-a986-4c74-9533-833980b53c8a
+- govdata.5f6eb467-64a1-4312-8b4c-de85555eb998
+- govdata.62e07242-2f2a-4fd8-b2ab-c5ec622379d2
+- govdata.638c0668-0583-46e6-9c9e-a982b0e02ed1
+- govdata.64cc57eb-55cd-4f72-a4ec-10f8a5f070b3
+- govdata.650b8ccc-7584-448d-aaee-f51c21c24988
+- govdata.67a3860c-9592-4f46-a1f2-7c8537193a15
+- govdata.68d6d25c-5f4f-44bd-9ee3-dfef3ab988c3
+- govdata.6ba039ec-256b-4f9e-807a-f5362babf124
+- govdata.6fb04144-4de5-49d6-8cef-dbbb361baceb
+- govdata.712f929b-4763-4350-b009-5ed12cd8f33a
+- govdata.739eea0c-dace-46f1-b4d7-6961b57e464f
+- govdata.73dd371f-f65f-4222-947d-ac03bc3085d0
+- govdata.79e4dc38-6ae8-4ec4-a090-622e9702e7d0
+- govdata.7aeee2a0-10bb-466b-aec8-04eea522bcd0
+- govdata.7bc0340d-1062-4484-b794-5e4b271ca9ec
+- govdata.7f450b1e-e5c1-4b48-b45d-efd4d7d50e6b
+- govdata.81ab4edf-990c-4a4e-a21a-67c63327d6a9
+- govdata.8244a500-17c0-44d7-8a4b-77ed26008e41
+- govdata.838ce72b-414f-4072-938c-c52d90ee788a
+- govdata.8581d63b-8a4a-4917-b06f-c8529f37e73e
+- govdata.89277f82-8d2d-45d8-b6c8-f5e5a2e0008b
+- govdata.8a180daa-cb18-4378-abdb-f8fefb840249
+- govdata.8ac11e85-65ef-4ad8-b848-fa443d4bb5a4
+- govdata.8c6f1cd0-c91c-482d-ac36-1b99c2aacea1
+- govdata.8c92205a-d357-405f-b083-96d0862a7b6a
+- govdata.8e62e69a-222f-44b4-81ee-dd6edd098c67
+- govdata.8f62a5ee-3895-4660-ba93-0f0d89db7bd1
+- govdata.905c6cc4-71de-4e3a-a8c0-833fd6b40eb9
+- govdata.917a3e46-9f35-44b5-b530-c5be6dec8fca
+- govdata.91c3a2b4-688a-4067-bbd5-0749b6494add
+- govdata.92d3b291-fa6a-4173-9472-25e5f9449a83
+- govdata.945813ce-c22d-4cb4-a4a3-ef11c3d21548
+- govdata.94934551-762b-48c8-84be-412b32f7cecf
+- govdata.972a0c82-6114-43dd-ba90-9842c2fe8801
+- govdata.97335d86-4e15-4b40-852f-b82eb0f44584
+- govdata.9760e390-5d9d-4ef1-8b28-370e95a42601
+- govdata.97612cec-085e-4cbe-8a03-57302fda372b
+- govdata.977d3cc4-b09a-427a-9c4f-09248eb530bb
+- govdata.9780bf5f-b234-4ff0-a826-e6594e3548cb
+- govdata.97c63cb8-6fec-431c-b746-0f199fc31baa
+- govdata.97dc1fa4-08cb-427b-adb6-29cf37515baf
+- govdata.97de883a-bc3e-46e2-b7b6-fa155073f0e3
+- govdata.97e60c2e-1baa-4e06-9535-6e04ccc81d06
+- govdata.97f9c00c-5603-488b-b180-b758ddf39376
+- govdata.98286bb0-ebf2-49e5-9e6e-f74be313f3ef
+- govdata.98351a7d-548d-45d0-81a7-d668c7c3a722
+- govdata.983ce3ce-8d4c-4994-a0db-65b2f89380cc
+- govdata.9855d46a-7f7c-4245-adb9-88012279e69c
+- govdata.985bb3ac-1d8e-49bf-8e1c-3e80871e06b5
+- govdata.985d1dfc-8ffc-41ca-add7-8e0642964de8
+- govdata.9866d133-5a28-4aaa-a1cb-eb5afa34a458
+- govdata.98704a53-05c2-4018-9a40-7a5e376ad495
+- govdata.98a2b825-0adf-4c72-a870-19ee99881a62
+- govdata.98a3e52f-cba2-4d62-87b6-a3ee560f55e9
+- govdata.98ac0426-2f5d-46f9-a508-b53192dff674
+- govdata.98b38b60-7437-44a2-b302-c730946441a9
+- govdata.98ce0eb6-7b26-4311-bc2d-9765f9016e36
+- govdata.98dcfc1b-3171-4644-9b23-2a81a7fd994e
+- govdata.98f64f7b-ad9f-479c-82cd-bc06f5a73dda
+- govdata.98fe38ba-ba6e-4c46-bbd3-1832766b4702
+- govdata.9909954a-b88b-40e8-a364-822305347077
+- govdata.99107589-3199-41a2-9dcb-1de60e872940
+- govdata.9910a6e9-7a46-4fbc-95fc-187b707488fc
+- govdata.99184511-a2a4-4900-afd3-22ca53aef811
+- govdata.9927e336-8643-4c7a-bd4b-ffa2e4eea272
+- govdata.99330a43-dac2-4267-9aeb-6ac4230fe9a1
+- govdata.99455896-1ef0-43ad-bc2d-bedf6abcfffe
+- govdata.9951c3a5-854b-421d-994a-98266682dd15
+- govdata.99754841-ecc1-4feb-b22a-5fb1eb5cdbbd
+- govdata.9995e9a4-b46a-40f0-bd53-ae85f4192cb0
+- govdata.99997398-5f52-407d-81ed-1ea31e5a4aea
+- govdata.999ffd7c-e1e5-40bb-9d16-cf4cea1d991e
+- govdata.99aa585c-74fe-42fc-baea-8a24631f25db
+- govdata.99b7661f-e98a-4507-af43-8a55954b2c44
+- govdata.99b87af4-12c9-41a2-9bbb-34222ca709fa
+- govdata.99b9d88a-5563-4488-96dc-99a2ccc6d258
+- govdata.99bafab6-6acb-44e5-8fb4-665aed015e6c
+- govdata.99c1580b-3f16-45d0-acc6-1d474e3d62c5
+- govdata.99d2510f-29ce-4970-b9ac-83d08b0398c4
+- govdata.99e6ddf1-ff44-40bc-aa06-fc16d6c0ba28
+- govdata.99ef6044-c595-45c5-9e5d-6769a67db23f
+- govdata.99f7ed7c-80c0-4b1e-b319-f9cea895195e
+- govdata.9a1aa6cd-308b-4762-8d10-42252be48554
+- govdata.9a1cb8a4-2230-4741-b36d-ba463d5658f1
+- govdata.9a2b448d-0c64-4398-a0ad-09042915bc58
+- govdata.9a3ce9e6-d8fd-4cda-9e44-56ca17a44af2
+- govdata.9a55aa58-3276-464c-8cfd-3d630f6d5690
+- govdata.9a605508-bb09-4aac-9713-9e24143d6fc8
+- govdata.9a76c263-3f22-48bf-8bbe-0e7aafdcf5fa
+- govdata.9a898dad-593b-4f06-86ee-fd2074771091
+- govdata.9aafaf46-d598-4c11-a022-3361be3dcedd
+- govdata.9ac5dea8-e487-4ce6-b336-51828c8b5368
+- govdata.9ad36871-8999-4814-883f-e13cb4822f8a
+- govdata.9ad9fd35-f295-4f65-908f-28292e92d12b
+- govdata.9af0af13-bf3d-4312-846f-29bea8a54cf6
+- govdata.9af96b61-e775-4501-b46f-55e12e594156
+- govdata.9b2b16ff-31e5-471d-b5ad-9e5325b5316a
+- govdata.9b2c72c9-ae5c-41dd-bb71-144c47e46649
+- govdata.9b3d6c9c-544c-4d67-8656-3b2ca3ba4564
+- govdata.9b43cf52-287b-4096-ae8e-6dc7bf9b0851
+- govdata.9b4ad67f-7686-4e64-90dc-a9f7caf2974c
+- govdata.9b4f2f9f-66b6-434d-b3d8-81198a6680ea
+- govdata.9b5f89d9-6eee-47ac-aff6-abfe4c5ff32d
+- govdata.9b7a5b83-21ac-456a-9ad1-9322289d83e7
+- govdata.9b7defcd-0724-44f1-b1d4-cc739b9ff819
+- govdata.9b83d369-2da9-45c3-97cf-3b536c21e317
+- govdata.9b980c04-501a-45e1-b3db-1b12c39be76e
+- govdata.9bb01f2e-c143-403f-8706-9d50c224c11b
+- govdata.9bdcd04f-b3ab-4050-96d1-a74084a93a2e
+- govdata.9c0a4c08-6ffc-439c-8c26-33a3158e6ee6
+- govdata.9c0ab26a-87c5-48a6-8938-0ac26d4751ee
+- govdata.9c12317f-553b-411e-888a-e97fd28ab55b
+- govdata.9c1bfe58-b7aa-47f2-bf16-9da9da62b8de
+- govdata.9c32920e-8cf8-4a0e-a98c-c3f76e000c22
+- govdata.9c3e1b67-8850-4a55-8196-81492a5d47c7
+- govdata.9c706375-c7ef-4f43-8ec3-fbe22feaf598
+- govdata.9c75fc45-a3b0-4cb3-9990-498c4c3d3e8a
+- govdata.9c798667-dae7-469c-8af1-50abf17a3cfc
+- govdata.9c7b94ce-847e-4c1c-9d9d-14622a16d09e
+- govdata.9c866ca8-a196-4c52-add9-d2af303237eb
+- govdata.9c95df6b-d533-4371-a61c-9307a1957c98
+- govdata.9cc6c52b-a858-4657-94c1-07ab0d351e9a
+- govdata.9cc8f55a-498a-45af-8c8e-2fbb4bff0310
+- govdata.9ce0bfbd-fb04-41d5-9695-fb532a926c3d
+- govdata.9ce14aa9-d85a-4bd3-b406-e683145337f0
+- govdata.9cf9a889-4761-4aa0-b4b3-1577d90db342
+- govdata.9d25bfa4-f537-4fd6-bba5-eb164fc48761
+- govdata.9d576057-c2b0-4976-8745-d302795520e9
+- govdata.9d61da34-ecaf-4aed-9df2-8536828ff736
+- govdata.9d629437-39fc-4fcc-afb7-be6e22366b37
+- govdata.9d734962-b629-4212-8d4e-4bd73d0f4206
+- govdata.9d80f5ad-8a88-418c-bec7-673c9183a537
+- govdata.9d85452c-63d9-447a-a307-3d1c9a4266f2
+- govdata.9d8eef6b-372b-4c8b-ac5a-5ef4f192332c
+- govdata.9db3fa8b-cf09-42f0-bda7-8ea08c3e43bc
+- govdata.9dc00cb8-b935-48bf-bb2d-72598b047bfa
+- govdata.9dc681d1-c42a-4905-95d4-2653f0b0f1f3
+- govdata.9dd5e737-379a-4d6b-8b9c-83b167c510e6
+- govdata.9df96ae3-dccf-43f1-a1b5-2b382e50d54f
+- govdata.9dfdb165-f123-4f20-899b-b13eace300dd
+- govdata.9e0a54b8-e952-4c87-be98-b39eec89e52e
+- govdata.9e2ea1d7-a61b-459d-aeec-e6d4ebadfaf9
+- govdata.9e3602ab-4e1d-41f9-84a3-4a9d1dc802e8
+- govdata.9e393464-57a1-4798-8313-f5cef8f653e6
+- govdata.9e53bd40-c5fb-461c-8898-7062180bd822
+- govdata.9e5b20d6-b1dd-4724-b9b7-0f1235266a5b
+- govdata.9e5f3062-e771-4626-aac7-693200c6e2ab
+- govdata.9e8ea799-5790-4bc1-8db7-3a2cf7e730d1
+- govdata.9e993c6c-958b-45d9-a421-060a9fdea194
+- govdata.9ea0e18d-5a2b-4c4d-b2f2-7506170bbb0d
+- govdata.9eddf0be-8a37-4262-a07d-4dad37a3b821
+- govdata.9ee69dd4-3e89-4b05-a3a1-64a6ea51ca7d
+- govdata.9f030cdb-3968-4f81-8db9-9036dd6f3727
+- govdata.9f0cdfbf-8150-4bc4-9754-ecc51877528d
+- govdata.9f18010e-0942-4e4c-9caa-7b0970a2d60c
+- govdata.9f3a15c4-f0e7-4e30-a062-4aab50a47f3d
+- govdata.9f487b22-e9cf-4e00-9bd1-56d508024e0e
+- govdata.9f59d37a-3a8c-46e1-9669-05afb482ac1e
+- govdata.9f690df7-bde6-4063-b9b1-e0bc4c485487
+- govdata.9f7d5e36-6cd4-484d-8308-ed68a32098c7
+- govdata.9f8a8306-0500-45ea-b68c-b6d1e6731613
+- govdata.9f8c91cd-eb7c-4415-8f31-7701a221064b
+- govdata.9f9957c2-ef71-4c31-acf9-4ec985125521
+- govdata.9fb46539-f551-44f5-90bb-736dc1fbc3bb
+- govdata.9fbcc6d4-ad79-47c6-914a-fafb9a2c17b9
+- govdata.9fc56fda-4745-45eb-a2af-7f47480793ba
+- govdata.9fc9d813-b294-41fe-bf08-23def27f9ea9
+- govdata.9fe86296-60d2-4907-8257-8eaf16a58d4a
+- govdata.9febd1a9-b67a-4bb7-81ed-2462efde237b
+- govdata.9ff20d6d-b065-41af-98a1-07686c7c1a9a
+- govdata.9ffb7557-a39a-43e5-a9d4-a8aae49a79d9
+- govdata.a02166c7-9955-41f9-9279-9811698d7fb9
+- govdata.a022c017-6ac3-4d65-b7f3-0a1cb28798b6
+- govdata.a02ed2ac-d6ca-4731-8cbe-e05e18406b8c
+- govdata.a0528409-a2ac-4619-aaad-6cc54f933dc7
+- govdata.a05587bb-aad8-435a-acd5-f3a94598efe2
+- govdata.a06165a9-10ee-4f67-bdf0-6c91c77221a5
+- govdata.a0882cdf-82b4-4228-b633-a958c724be75
+- govdata.a0c01051-97da-40af-9f41-c8269f651ff6
+- govdata.a0ca5332-4b3f-4fc1-ac7d-c2eacf8e33da
+- govdata.a0cb6623-5a33-4cf1-b136-d9422120126e
+- govdata.a0d2fc44-b7b6-4d64-ab31-95a3a584c792
+- govdata.a0f0edf1-5be1-40a0-b299-710ff1f265fa
+- govdata.a10ddbcb-7b17-4c85-8f1a-ae6224c5f797
+- govdata.a11c5591-5d9b-4e0b-9b8d-59c4a587919c
+- govdata.a11caef7-b1f9-4e44-9d95-5420016f226e
+- govdata.a128aa6b-79b5-4be7-b03b-ecc9487e9a6b
+- govdata.a140fcab-1a39-45f5-9822-f6b2cdc75714
+- govdata.a148ef86-d65d-4c4b-96cf-7a587d3c6acd
+- govdata.a15a031f-8914-4c4a-b16f-1b1575c1951f
+- govdata.a17523ce-1517-4143-9d53-fafde1d183ad
+- govdata.a181f159-f6bf-4894-a88f-6296e3a2b2f8
+- govdata.a188eb9b-2803-4fba-8c05-b6e5dfe4f8e7
+- govdata.a19fc0df-b0b8-422e-a79e-ccda2d998c45
+- govdata.a1adceae-a2c7-4adc-8cc6-b3b120a6db16
+- govdata.a1b22db9-da5f-4781-bcba-b4f6195abf99
+- govdata.a1bb858b-2bd0-459f-b8e4-e737a54baa11
+- govdata.a1c59c36-91a7-412d-8307-20c21181b3f5
+- govdata.a1d9247e-3aaa-428b-8ce7-65d4b0f85be6
+- govdata.a1e91ea4-dc50-4938-8fe5-e2ffe7eec08e
+- govdata.a1eeb000-2847-4f52-84fd-e2c4a0155c87
+- govdata.a1f45716-4aaf-447b-88b1-ada77f67caa2
+- govdata.a21f197e-c635-49ec-ad4e-9079c6fe16e0
+- govdata.a22184c4-966e-44bf-a33e-0b6181292d85
+- govdata.a2287b83-77b0-41b3-8a94-9c52c75dae39
+- govdata.a22b3370-6927-49bd-890f-4ff6acfc669e
+- govdata.a235e041-46a7-4cb0-bfeb-0bdd155ce062
+- govdata.a243fcbb-2a62-4acf-a47d-feb5df95c2b7
+- govdata.a24c2fc8-f4e7-4082-9af8-f82ae6988aa4
+- govdata.a26c9597-6d9a-4d81-a066-b2cbf473b679
+- govdata.a2b55f41-e11f-4570-9f93-f2ad2d033d6d
+- govdata.a2c2bde6-d5b2-46c9-bc3d-3f0eb20d774a
+- govdata.a2f9788b-9e8c-4382-8b47-2c551b0ea997
+- govdata.a2fb39c7-a60c-4aee-8081-a1c3a3c8e69f
+- govdata.a31b585f-9959-4d3b-bc16-51d40078a771
+- govdata.a36384e7-e0c0-41ad-be2b-82d9b71edf4b
+- govdata.a37727ab-3dca-4092-9c99-ea3592a889ea
+- govdata.a3809bba-9db5-4bfc-9326-c0e8d0d15386
+- govdata.a38f2b2d-d791-43fb-a20c-d2453e70329c
+- govdata.a3ae6c3e-4de7-45a0-a3ff-c54dbc46d2da
+- govdata.a3c11b82-3461-47fb-87eb-409f88b75572
+- govdata.a3d023f4-e269-43a2-8612-3fabaa7d8ec2
+- govdata.a3d9e0bf-617c-47fb-968b-f6c44770f455
+- govdata.a3e41040-9807-4062-bf7e-0f48bba90987
+- govdata.a3f9cc21-e6ff-4954-82a2-a7aa1caeb059
+- govdata.a400d0f8-c597-4484-a963-eab2a10d8cfa
+- govdata.a412d3dc-868f-4752-b595-0944eb362c0b
+- govdata.a41b8185-b548-4201-8e79-1196437b5cae
+- govdata.a430d567-2c0e-4251-90ed-713c6e0997b4
+- govdata.a43d19f0-9edb-498a-8ea5-b0448d1f3498
+- govdata.a447e6ec-1296-45d7-a98d-5b451cecd6f7
+- govdata.a4593bfc-857b-41ac-9911-7b88ea119d3a
+- govdata.a46453fc-04ef-4773-898a-6519b017270a
+- govdata.a46491aa-880d-4dd8-b431-f4b19c196994
+- govdata.a494b977-15ab-46a1-81da-ac16fdad066c
+- govdata.a49e37a8-8b8f-44b5-b9d5-441ed87b83c8
+- govdata.a4aedf1f-1dde-4ed0-ace0-5e0779b29128
+- govdata.a4af60e9-7c66-40c8-8712-507a4e1d79ce
+- govdata.a4c1dd8e-3ac7-4f66-8daf-b6a003149ab7
+- govdata.a4c8b161-2ee8-4501-9b1c-7d702313a102
+- govdata.a4cde3e7-2642-427b-a060-e1cf76e5f696
+- govdata.a4d73039-3cb4-44e7-a7f7-a623ed6762b5
+- govdata.a4eb77f0-0bbc-4691-9548-58c1959348d2
+- govdata.a509e2d1-853c-4458-9ca7-c89a14f2f732
+- govdata.a512bd4d-a082-4103-9e7a-b8dba2bd4c8d
+- govdata.a516c40f-a064-4fa2-a37f-dba9548a3d14
+- govdata.a531e1ea-7c7c-421c-a7ed-5b5ebae360eb
+- govdata.a532a3c1-6110-4108-bfc6-e68c6c20a528
+- govdata.a541af10-9f5f-4029-986b-4fadbf68d887
+- govdata.a54321f3-c55c-4423-852a-ef5d322bbc25
+- govdata.a544d24e-fb71-4e1a-a019-999a36cd43da
+- govdata.a547cf67-5cf7-4fd7-9618-9f6d0991ab3d
+- govdata.a549d725-2edc-4fdd-9530-3be9446317b4
+- govdata.a558359f-dc68-45d0-89e1-1ea1f9cc9b38
+- govdata.a55a77c6-3a98-41e6-be54-c7b76d4c5625
+- govdata.a565772e-fb1b-4471-a14e-b71837bc4c20
+- govdata.a56648fc-b6d9-47b2-b5f8-84cb0510431a
+- govdata.a57204da-6bcf-40f6-a371-61f411b7773d
+- govdata.a5977419-7d7c-41dc-89b4-068dc33fc28e
+- govdata.a5ae1279-c39d-4229-8185-bffa31939599
+- govdata.a5af3a4d-5459-477d-8566-2e923fd07227
+- govdata.a5b6fe03-3d96-4b2f-b834-1d7054f30375
+- govdata.a5ce6a3f-dc86-4a0f-8b9c-6bdc216a000b
+- govdata.a5faa56b-68ed-4765-ab0e-879f229c67aa
+- govdata.a603e9a7-e291-43da-aeaa-1a67e917042e
+- govdata.a60427e2-2117-4316-8928-207b6dddb9d0
+- govdata.a608f376-717d-4b04-83e3-5c49c7c7c154
+- govdata.a6125f63-69ce-46db-aba4-ed40096deda1
+- govdata.a61e115d-545b-47c4-971c-8c25d455c929
+- govdata.a638b8d8-8222-42f0-8159-1738a02aded4
+- govdata.a6430557-50b1-4758-b23c-4d638f2a5ec7
+- govdata.a64cfe84-c1dd-4f40-a48e-0013fd41d450
+- govdata.a64eeb88-8c28-4661-a0c1-634d5c6da51e
+- govdata.a6501345-9b7e-44a3-97b7-37c19c7b81cf
+- govdata.a6539e74-7333-4c94-acd5-06c3d6ec0024
+- govdata.a65ae31c-7099-4631-9e92-2ce7f8a5bbac
+- govdata.a6a18f96-a468-46b0-95de-cb6e87082a5c
+- govdata.a6a30f6a-193b-4afe-af5a-b768cd8c8f31
+- govdata.a6a6e2b2-627e-4a8a-ba70-b1c2f5ccb74a
+- govdata.a6ac0a89-a40e-4c65-a442-df466465ae83
+- govdata.a6b47c7a-f47d-4caa-9fa0-491c0914c7c6
+- govdata.a6bb5f91-48f7-4ef0-bd26-45ca9c02245d
+- govdata.a6d473e7-69d9-411b-b7b6-b49a8643d044
+- govdata.a6ee24e5-349b-48b3-85cb-b563f74a1157
+- govdata.a71ef02f-0b53-4e77-b80c-1522ae229e79
+- govdata.a7201cae-4bf9-4336-9388-51ca920af567
+- govdata.a72508c2-e411-48fa-ae84-7b259f80c9c5
+- govdata.a7313e05-10eb-4683-a1f7-f6c5860f887a
+- govdata.a7360613-ead9-417f-9e52-1bce036644ca
+- govdata.a73f6ec3-1b60-4c87-8f8b-25b7841f9d15
+- govdata.a753b8ae-cd20-4ba8-8b9d-57ad2d262b3d
+- govdata.a759c201-cf76-4b0d-ad52-635196d1a5e7
+- govdata.a77c8a77-7189-46a7-85ae-90a13bfa5e36
+- govdata.a797175d-0617-446f-9b55-6b068a1a261c
+- govdata.a79e6a79-8551-4630-9341-0630b3994844
+- govdata.a7a8fda0-7dec-477f-9a29-da65ff4814ba
+- govdata.a7bd2747-e637-4cb8-b361-9066cb8c7aef
+- govdata.a7c53a13-bdf3-49f6-8004-f591089c52ca
+- govdata.a7cfd226-33ed-4709-b8e3-13573b794cd4
+- govdata.a7cfeca4-a8bc-4e00-958f-adabbbf74097
+- govdata.a7d013d8-4cf6-41b6-8ef6-6eb5ac9f2272
+- govdata.a7e11399-1841-4594-90ca-0f096967ae36
+- govdata.a7e5f531-9744-4d30-a074-ff6db0640d12
+- govdata.a80e2a4b-c983-499c-986e-046a5f947432
+- govdata.a819e703-ac20-406b-a29e-60bc7c224f8c
+- govdata.a8212a08-7a9a-4ab1-8760-f3990d2290e2
+- govdata.a82c55a3-f33c-43ad-a774-87edd103fd3a
+- govdata.a833e67a-01b3-4b6b-95df-3e46742004c9
+- govdata.a84a1304-9816-4602-9b04-8cd35bd09a14
+- govdata.a8527e3b-ee8e-4899-8f0f-27f134c82bf6
+- govdata.a852b2ba-bc5e-40ca-a4eb-881c651ea793
+- govdata.a8614bc1-2ca4-466b-9f1e-d7624d8ff2bb
+- govdata.a870d534-d240-4f42-941d-2c9be4fa5afa
+- govdata.a872d70d-0be4-4eea-93d9-448a17b35098
+- govdata.a87a247c-332a-407b-ae1a-88ee8e27d01d
+- govdata.a89189b9-9564-4224-9952-f61ee562b763
+- govdata.a89dfe04-6a3c-4436-bc87-6ce922bd3fc2
+- govdata.a8c0a374-e4c1-4bc9-aa08-ef67ba565ace
+- govdata.a8c8af1b-bf64-46f9-9b2a-acc56d92559f
+- govdata.a8fa7507-d400-49e4-bff6-d21fa168f887
+- govdata.a925a0e8-ebbd-48fd-9f4a-36cd26681d8a
+- govdata.a93700f0-24f2-4b0f-aff6-0ef011f911f7
+- govdata.a93883d9-f6b6-4bd3-9a4e-cbdec45a88e0
+- govdata.a944871e-e76f-4d9c-b36c-16cdc5e5b7e5
+- govdata.a95f0928-b799-479e-b713-aff41060d0eb
+- govdata.a97d1d46-923a-46b9-aa53-308905f1f12b
+- govdata.a97f77f9-0313-4652-b538-db142df7d819
+- govdata.a9875367-54be-4420-9e07-c5706e42af8c
+- govdata.a9878487-8464-45a2-92dd-53d2c0f0bac5
+- govdata.a9914b23-b791-40fe-85c3-6861f77bc089
+- govdata.a99a2a64-a082-4940-b107-5052a9fc348c
+- govdata.a9a64e7a-94cb-44ce-9728-639b1aa168a5
+- govdata.a9ae9eb1-1457-4659-bec0-24eb04cf9d83
+- govdata.a9aeb7e4-471a-4de5-a494-dfb3139ddb48
+- govdata.a9ce066b-ade2-4d2b-82f5-020e5f01153f
+- govdata.a9eb088c-b299-4fc3-beea-0f8616975a18
+- govdata.a9eeb169-6e17-4b36-a611-3861ec023bc8
+- govdata.aa0ab83c-7c24-4770-99e4-215bdce20816
+- govdata.aa0b1dfe-7d8f-4b6f-82c5-299d99e8fa23
+- govdata.aa0d7ae6-5fc2-4317-a64c-ac1473b9ea35
+- govdata.aa13d049-5a0d-42e7-882c-21760c897d1a
+- govdata.aa143455-c61b-47aa-8330-8522a97e3c3e
+- govdata.aa1c5afd-5440-4bf1-b3bf-bfb7d5a497be
+- govdata.aa28963f-822d-47bc-9f2a-094f85903b26
+- govdata.aa40e658-916c-459c-991a-ad8e1a078dc3
+- govdata.aa4acf02-3003-4e58-acf9-c4c9f30fc4cf
+- govdata.aa5585c4-46c4-4b91-a7b3-04e0a2ac833d
+- govdata.aa5ccb38-a0c8-456f-8965-a3fe36033b93
+- govdata.aa62da10-f52c-493e-8a7b-13ec2a9046b0
+- govdata.aa7dbf21-735f-4bac-8481-b381b726b295
+- govdata.aa873e6f-e6b3-4c51-8414-79bddda1dcaf
+- govdata.aa884eda-f8c6-4652-9b20-b879681fc90c
+- govdata.aa8f6a96-7b1c-4c19-bca7-0201b23602e7
+- govdata.aaaffcb2-5439-435f-a4e4-fd161bfd4e5f
+- govdata.aac819ac-af9d-456b-8a9e-0d274b1c703e
+- govdata.aaca9323-ba67-43c5-89ae-08835d7821e3
+- govdata.aaccdf63-f0d9-4e23-9c50-16e9fcb459b1
+- govdata.aae5b797-7126-4178-8bde-2c28cd9fca8a
+- govdata.aaf9abc5-ab9f-4c6b-a8cf-e5f65c235bf1
+- govdata.ab015463-5e49-4078-930e-b1a6ed284b6e
+- govdata.ab0e8d61-0643-4eed-8e07-a5329c52e9ed
+- govdata.ab247a0e-5ca6-46f5-9d77-a5cc63dc19e5
+- govdata.ab2aceaa-977b-4034-aada-756d5a3e740f
+- govdata.ab387f2e-31c6-4438-b183-ce3b3d357e23
+- govdata.ab391162-6788-4daa-b4cb-e6e53fd6965e
+- govdata.ab392790-cefc-4c87-88fa-c95461eed976
+- govdata.ab3f484a-27f3-4a09-bce5-798b764fbf51
+- govdata.ab45871d-d3c9-481b-be90-d3343fdd6ed8
+- govdata.ab4947e2-74e5-4cd8-af20-1f3ada496c37
+- govdata.ab53f3e5-97d6-4bb4-94d6-ade1e8b417de
+- govdata.ab629963-c927-4d81-a561-e34b90e2f1fb
+- govdata.ab696d9a-06ac-4fd4-933e-448d95825648
+- govdata.ab767998-eb12-4248-8a71-4cf3393cb0c3
+- govdata.ab776e43-46ae-409c-869d-2d718be4c5e3
+- govdata.ab849719-ad08-4dee-8548-62b3ee83a2e4
+- govdata.ab84cd9d-e26f-4405-a2f8-d121aa46ec9c
+- govdata.ab84dd48-6c90-498f-b2cf-b69b615a821e
+- govdata.ab899d28-185d-4876-9a3c-10f5a26f1db1
+- govdata.aba7eece-e7f9-4727-a664-bb5f781adef6
+- govdata.abac82fe-9c2d-41ee-bb17-224c3c37ff12
+- govdata.abbc792a-8f38-4672-9921-0d33682b0f7e
+- govdata.abc6b942-626c-4804-9468-1b1b51361a77
+- govdata.abc76b88-06e5-405f-8dd9-0b0e24ac772a
+- govdata.abd4fa01-a5d4-426e-8c70-bced942017b0
+- govdata.abdf0cc7-7c22-4a62-a4dc-8893fb7e32b4
+- govdata.ac0f9b4f-e4b5-4920-9907-facb1f1a3ba5
+- govdata.ac36943f-9a5a-45f4-bf1e-7a7e5170a967
+- govdata.ac3c7e5e-6422-4d27-b103-53ea1318082a
+- govdata.ac403f6a-5b53-4e7e-9805-0b2f2b8aeacc
+- govdata.ac4191dd-4788-489b-af9e-833d52485b12
+- govdata.ac4fb08b-cc87-429b-a85e-799f2a5f8bf3
+- govdata.ac57f045-3b07-4d08-b8ce-8af7ff72be8c
+- govdata.ac5ebf99-614b-42bc-8a9e-1b831885a1e1
+- govdata.ac62d33c-4969-4090-b9b5-1d0333c9810d
+- govdata.ac805934-6a13-4622-aa54-8e92c5356e2c
+- govdata.ac83deb5-8914-4838-8509-b746dc072204
+- govdata.ac899663-05b9-4584-8947-ebc1ebb2d680
+- govdata.ac92ec5a-130a-4b5d-8d4e-0f53bde57dcc
+- govdata.ac9abbba-f60a-4d1e-ad30-a79e0f7d3fac
+- govdata.aca571ad-5136-4227-931e-90dfadf97ff9
+- govdata.aca7cae8-e4b3-4a07-9c89-e25f87b2bfd5
+- govdata.acbe7372-5d89-4370-86b8-daebd9dcd4a4
+- govdata.acc8ed52-1012-4539-a70f-f62f29f5fee3
+- govdata.acdd9c60-9908-4341-a542-010dcd39765e
+- govdata.acfa2913-31d4-47a8-8b89-4983b2c82b61
+- govdata.acfead98-e18e-478f-8ee9-a91641dbdeef
+- govdata.ad00544f-18e3-4cae-8b23-5db9d63787e6
+- govdata.ad0716e3-f91a-4362-b993-5497ea6264e4
+- govdata.ad197c60-8b5e-491c-bd42-c173e130fc43
+- govdata.ad1ff61b-1169-4e1d-865b-6a88854b592f
+- govdata.ad259f8f-5807-473f-9eaa-b9ae1f1d963a
+- govdata.ad5cfb41-1fc6-4ab5-9260-45959a0ea963
+- govdata.ad646f09-9c9c-4eb1-b7ed-41ca9950a2bb
+- govdata.ad792cbc-8a5f-470b-b03b-06baa0e09328
+- govdata.ad7ecbb3-50bd-44ad-8458-7d928a2d7104
+- govdata.ad824a92-d5eb-40ef-9bb4-52cc00923c49
+- govdata.ad8307f2-ca1e-4741-82d8-1594a6b3022a
+- govdata.ad92b70e-3c2c-45c5-8978-825808381550
+- govdata.ada33b4b-8c30-4e95-bc4a-8b0a68714fb7
+- govdata.adcc7f33-303e-4ab0-bf12-95239b2ea847
+- govdata.add65fc7-4196-44be-8eca-8b52ca1a3329
+- govdata.ae178ec1-2252-4d85-b2c6-b2ca640fe095
+- govdata.ae21b7b2-9300-4cc1-92e1-e9a6b000506f
+- govdata.ae2d9348-ecd5-4b74-b052-d181fa5223a0
+- govdata.ae3e11a9-b066-4d46-9424-636a0582e4cd
+- govdata.ae44e4a0-b26c-4701-bb05-fd1af4ef380e
+- govdata.ae4b61ad-2254-4ee9-a4e5-7468b7b9c1d5
+- govdata.ae5895c4-e741-4418-928a-c24911e5d2cd
+- govdata.ae661574-a305-4d9f-90d6-a0857823cd9e
+- govdata.ae67dbed-7c15-4e2d-957f-a4f9fcd42a18
+- govdata.ae6e2a89-5e04-4dee-8062-d32d4bb0bd6d
+- govdata.ae7523fd-c0bc-4eec-9ef1-cb813e9250eb
+- govdata.ae95668a-06db-4927-9daf-ea6e8802693e
+- govdata.aeab3f2c-dd36-4866-a630-5514eb624ae2
+- govdata.aeb75551-8cc4-41c1-a721-0709ed916e33
+- govdata.aebbd98e-872a-4e87-8d26-49d4f6cb897a
+- govdata.aec4c0be-a8ec-42b9-9840-198789915891
+- govdata.aef01b54-35cf-4614-a79b-8e9d9cd59f6d
+- govdata.aef1f45a-e869-4305-a517-42f451617f2b
+- govdata.aef86504-1eae-4b86-a408-543962bfaf3c
+- govdata.af16d6b6-cfae-4d56-8f71-ff885ff47bf4
+- govdata.af197ee2-fc80-4659-97cf-b0f2d9b87a78
+- govdata.af1d3b75-7597-4c9f-9e70-6f3032b375ad
+- govdata.af2c49d9-b76b-415c-a768-d49e4b97195f
+- govdata.af34139a-3495-4a3b-896a-c05d28965edc
+- govdata.af348acd-eec4-40fc-b9d4-b04947838caf
+- govdata.af4324f5-53bc-4962-817d-64134a2f4f30
+- govdata.af4797c1-f1a2-4168-9154-62baeb42af0f
+- govdata.af50cbca-0693-4180-84f5-a8e1f216a66d
+- govdata.af50ffbe-3776-47e5-8a77-6d198cfd9cc1
+- govdata.af645b80-a398-4bbb-856b-ccab52de14c7
+- govdata.af76d2d8-e7d5-4745-af98-61cdbc8d6345
+- govdata.afb1e59b-3574-468e-9bef-3fd2994ed8e6
+- govdata.afbf4241-e8ef-4788-8bdf-2228718fcee7
+- govdata.afcb85f4-f4e0-4712-ad78-af824aa62976
+- govdata.afd00e69-8256-4e0d-b4a6-1407f8a96bde
+- govdata.afd5c127-22f4-47ee-bdc8-5d237a5f2c20
+- govdata.afe7e8ff-eac1-4267-8ccf-9ce8eff4bf01
+- govdata.afea4af2-bcc6-42c9-94b3-3a13aa2552c0
+- govdata.afec51f8-3305-4715-bbef-cd66b0913401
+- govdata.affe1e7c-4ef1-4574-89a4-8f125c4c7118
+- govdata.b0192cd9-7efe-4513-8af9-b36640e60100
+- govdata.b01b75eb-c220-4ab8-84e4-e8ab6a92ceee
+- govdata.b01bb5e5-aa45-45c7-b0e4-c96231dcef8f
+- govdata.b01d716b-9e19-48fb-a4b5-e883a29a2411
+- govdata.b0229d64-9725-4f64-ba68-54a1ed74f103
+- govdata.b03aee2d-71ab-4a88-a44f-2d55f4326603
+- govdata.b03d590f-be4d-4eb6-a632-46b42eec96ce
+- govdata.b03f170b-ebd3-4856-8c1b-80cd6c0fc7a8
+- govdata.b068443f-9ed9-40b7-82b0-9bf00274ecb5
+- govdata.b086eab3-f948-442c-9730-c605b0d1ab98
+- govdata.b0a9ddbd-3593-4349-8567-c684743ffe19
+- govdata.b0b16d86-d51d-44e1-91d2-e00541e58479
+- govdata.b0be8021-f430-4603-9846-f3067f566897
+- govdata.b0d35da2-6cef-4dfc-be75-df8dd607978c
+- govdata.b0d35ef7-790f-42c8-ae0f-4d7a432e76b7
+- govdata.b0e41c25-969d-4449-864a-912a5ba8bc08
+- govdata.b0ec5df9-58c5-4be0-93f5-d018dc048682
+- govdata.b0fbae60-5fc7-4053-a54d-b3eaa619826c
+- govdata.b10c8f1e-b7e8-4a15-abe0-7d896ac13b52
+- govdata.b1148981-4e9c-44af-8111-009ec6d3f3fa
+- govdata.b13b113c-bdad-497e-9dce-ece05895240e
+- govdata.b13c31f0-f2d1-4dea-9615-8981cc249dd3
+- govdata.b14335f9-ad7a-4b49-9b9e-5745a61443d1
+- govdata.b1598b97-7abe-4457-82a9-45b682567be8
+- govdata.b1641955-88c5-44bb-9f42-c7bbae58839b
+- govdata.b170f953-3c2d-43ee-a205-03f0387b6045
+- govdata.b1756ed2-c606-49f1-be3d-6a1bee99e59c
+- govdata.b176282c-f427-4a66-8551-8e5716784f3a
+- govdata.b17b982a-ecc6-4a79-a055-2ce821250612
+- govdata.b17c68e8-b226-44d1-8b1c-436c2f3de1ce
+- govdata.b1a297f0-ec84-4ed1-bd54-32b5244dad0f
+- govdata.b1a4e629-53fd-45ff-8bda-4f0738f23079
+- govdata.b1a78c0d-a823-4314-874c-d72a5a72b87a
+- govdata.b1abae4c-b28d-47cf-9982-7051641b9efc
+- govdata.b1b2863f-f535-41a0-9325-f6c834a03247
+- govdata.b20bbc85-ab1d-4539-b5e2-fecde38a9fc8
+- govdata.b2212313-9fd1-4419-9dd7-c0617e6b6227
+- govdata.b22de832-bd53-4878-b91e-9d78880f20c0
+- govdata.b2344fc6-901b-48d3-936c-fb6884008f00
+- govdata.b23bfd26-f38c-41d9-b119-5aac1c7d4d9d
+- govdata.b25d3ff4-f6e9-4193-9d1e-755621cfef12
+- govdata.b26007fd-af3b-4028-a9a1-f023bb5e402b
+- govdata.b2770599-5821-42a8-8e69-b5e71d11f30c
+- govdata.b2a5b7a4-01e7-49df-ab59-9e8c93906798
+- govdata.b2aaa201-3504-41e7-af92-5c4e0b96924b
+- govdata.b2c29065-04c2-447f-af2a-f32f0f891e72
+- govdata.b2f43a38-4db8-4477-b384-d3becdb68138
+- govdata.b2fe6e41-2809-4964-9b61-390f94a70e93
+- govdata.b3033439-3003-4e28-b9d8-b72f7345aab4
+- govdata.b303f6a4-678e-4697-a7d7-493155e7e24b
+- govdata.b309ab49-0356-442d-95fc-52d5a7b76b3c
+- govdata.b30b3301-d0a9-41ce-8982-0be6eaf3c197
+- govdata.b339f5c8-3caa-481e-8ed2-68c3aecf8798
+- govdata.b33a78c4-14b8-4634-9c1b-3e41a2246871
+- govdata.b340fad2-1381-4e80-ac97-3ae91816bfc7
+- govdata.b349ea3a-8866-4fcd-8ac8-0e1197127b4f
+- govdata.b34b950a-a775-4f88-81a4-ec84cbd92b74
+- govdata.b353c89f-5b2a-4de2-8095-17b3e3e1a84d
+- govdata.b354f2e1-e888-4088-9225-d5d2c7c59c3b
+- govdata.b3702473-f968-4002-a663-2f9019ac8295
+- govdata.b3867a8a-49d6-43e5-a02a-25ceebb95c6a
+- govdata.b387b6e6-6f1a-411d-b8bd-6909a4b3e841
+- govdata.b39ac6ee-dec2-4f7e-b060-ce20f5f754ce
+- govdata.b39b939e-0d0b-487d-b5b8-f39ade876342
+- govdata.b39eedb5-3a9b-4260-a626-7e0fa555291a
+- govdata.b3b0a4e9-f45a-4cc3-a6bf-abc61aea2bc1
+- govdata.b3cdffd3-105a-4056-81e9-2573c38d7a54
+- govdata.b3d61151-c3c6-4bf3-aa23-61549d4113a1
+- govdata.b3daae63-f9b1-42c9-82da-b5c7c53c8607
+- govdata.b3dc79a3-fc24-4e51-b8d5-6cbb6a90e596
+- govdata.b3de854b-be61-4761-b29f-87aae9229eca
+- govdata.b3e87b6e-be28-4af7-a9cd-cd78b2908b98
+- govdata.b3f09df9-f835-41c6-9776-c50a7227b02b
+- govdata.b414f5ee-dddd-4087-b48b-3feb3d221062
+- govdata.b41969f7-cec0-459f-ac0b-478208c8397b
+- govdata.b42aec9d-a9b5-4eac-954b-f0edcc2782f9
+- govdata.b439c5f0-51af-42e6-929e-8902d37798ba
+- govdata.b44c7b4c-568a-4bea-8171-903d55c81c56
+- govdata.b44ca9ff-b4a0-49cc-9791-770faba3e4d0
+- govdata.b44eec3c-0a5a-451e-a12e-30e4d0f85d07
+- govdata.b4575ac5-7f13-418b-969a-634e5bffd97f
+- govdata.b468e77a-ca3f-4fdd-806e-97b10213e86b
+- govdata.b47e0378-9dfb-4107-8697-d1954079270a
+- govdata.b491e8df-0900-4c25-9ef8-9c24d184c33a
+- govdata.b4a2efb0-178f-4b93-9485-3d7d36ac1d96
+- govdata.b4a5cb77-4a3a-437e-b7be-a0c6e7cf163d
+- govdata.b4b68db9-cfc7-4a8a-bef4-234f1a24d051
+- govdata.b4c0b956-4ef8-4b5c-88c6-b2856c66a66b
+- govdata.b4cbc169-5dac-4ac8-a797-a28684ec5f24
+- govdata.b4cf4473-1e3d-4f35-9284-8b7c34c0e9b6
+- govdata.b4e4c541-7f54-425e-8bac-4c819b4d24d5
+- govdata.b4ec4b4b-ff33-4fd1-b811-5259668b1d4c
+- govdata.b4f0bdd8-3894-4ccf-af4a-4519f27bbb9a
+- govdata.b4f956e8-9ddd-4093-b2a7-e8bffdd58efe
+- govdata.b51853c8-7c44-4bff-a7db-f4a12d47c8ab
+- govdata.b51901bc-f173-46f2-8cf3-f2c0ed53d37e
+- govdata.b521decd-f9c9-4fcb-a0bc-b914effc49c5
+- govdata.b52a90ef-494c-4643-a474-127d52a730b1
+- govdata.b52ba40a-be9d-44a2-b481-f3407c2b5415
+- govdata.b53731d3-d2b4-4a6f-aa9f-ab1cc88bf73b
+- govdata.b543d9bf-5105-49c4-b6fa-fcda125ee336
+- govdata.b544c9dc-8698-4877-8544-b9dcff77595e
+- govdata.b57f0a71-9aa0-4b6a-bb31-c1ee4533cbbd
+- govdata.b57f4a92-f561-4bf0-9ff2-0c3e40710dc1
+- govdata.b589dbd3-dcb6-470f-a2ed-1a36e7dd3ee8
+- govdata.b599940e-d197-45df-85ff-7eeb7246bee6
+- govdata.b5a4dd84-cf76-4afe-a374-9310ffd0e430
+- govdata.b5ac7883-fbbf-4a39-8602-8b072246e107
+- govdata.b5af39c1-f0be-442d-8916-02821509ef87
+- govdata.b5c7a022-b967-4534-b4f4-6de6f110b957
+- govdata.b5caa5a6-d4da-43f0-a7b6-c68eebe6d1a2
+- govdata.b5e09c32-6fc7-46c5-bb55-e76977952633
+- govdata.b5e3df6d-624e-42c7-b103-dc32b0e60d70
+- govdata.b5e3e382-a3c3-48af-8b66-6203a4718e89
+- govdata.b5f25f93-b5ef-4505-92de-c8c654b23943
+- govdata.b605268a-1011-4579-8721-26cd876806a0
+- govdata.b6122f98-81e3-491f-9a59-92e632de9aaf
+- govdata.b6191f27-30ce-4c78-938e-a2b789719dd4
+- govdata.b6577842-d6bd-4803-b670-69b3d7768d28
+- govdata.b6590451-023c-49bb-8983-36da7352c7db
+- govdata.b681a7ac-3bf9-4985-8ade-b743513d5fed
+- govdata.b688a357-2709-4adf-b014-167da973f5e5
+- govdata.b68af61b-ec62-489e-a714-23d359d247f4
+- govdata.b691e1c6-4859-4ad7-a0c2-b0b41d2810e1
+- govdata.b69cf1c4-3262-4b97-ba68-c865095e631a
+- govdata.b69fe472-8c1c-4925-a29d-5e40e2407eff
+- govdata.b6a7332b-5e4e-4bb9-a0d0-4de6b4bc63a2
+- govdata.b6a80eef-581c-4cb4-b60a-7b46a5d718e2
+- govdata.b6b74ee4-b03a-4a80-a5cf-b828416919ae
+- govdata.b6ba24fa-3b92-4c25-8c4b-c062296fecc6
+- govdata.b6c158a3-2f1c-4a91-9242-35cb6e503005
+- govdata.b6c4ba03-980a-45b6-b827-fb26dd0eb3b6
+- govdata.b6c8c832-4237-40ac-a8b7-ebf6def9ada3
+- govdata.b6df48b8-fbed-4ff6-80ab-93bd234f32c3
+- govdata.b6ea4284-92b1-4e66-b74d-9b6ea33acd2c
+- govdata.b6efa2a7-c6cb-4e16-8019-3b81f382787a
+- govdata.b6f04bc9-e3a9-4828-8f89-c1af68ae0d92
+- govdata.b6f636bb-201b-41b9-991f-5eaefc30e538
+- govdata.b7100716-17e8-4703-9dfe-7e6a964f364e
+- govdata.b711d4db-264f-461a-8e42-1214ff140c1e
+- govdata.b71c01b3-a9c1-4b25-934b-51e274a7af9c
+- govdata.b71dcdc7-3554-4424-b98d-2b2ac1d8ae13
+- govdata.b734738b-bf76-4525-ac39-7d66ba621704
+- govdata.b739582e-5016-4496-be86-486268c414ec
+- govdata.b73db4d8-f967-4fb9-8b42-287c197c81c1
+- govdata.b7804a95-2808-441a-8fbf-b9b6f988abc6
+- govdata.b781cb5e-dd49-4dcd-9a81-00c3f0883383
+- govdata.b7980642-58f3-46b8-8a50-cb033e85a5af
+- govdata.b79fb80b-79e3-4393-b640-a883f5d6e456
+- govdata.b7ad9c34-5d07-4135-8af6-42a2a02e6baf
+- govdata.b7c16800-3fdd-4fee-86d4-56bca66196d1
+- govdata.b7d0fd1f-f6c1-42f1-acf8-7039790e3c09
+- govdata.b7e38101-725c-4100-b10f-8161a956fcf0
+- govdata.b7f3bf5a-8d8b-4a4f-9a6e-6664a1ae3713
+- govdata.b80e6d55-e039-4e3d-9e69-4001d9d2bdce
+- govdata.b82a90f9-4438-4449-9279-4e65143ca86a
+- govdata.b82ca6fb-26f7-48dc-90d8-9e721524aa98
+- govdata.b832e95a-3a26-4b7d-b30a-5dd58aa553e2
+- govdata.b8435412-b1df-4a74-bbba-5ab8c645017c
+- govdata.b84c1a14-7e96-4462-8b58-2a2973916807
+- govdata.b859a872-9d7c-44ae-b325-8b88db502482
+- govdata.b85e4840-8b62-405f-ac07-13390a29f867
+- govdata.b8692718-a827-4dbb-b6dc-5ac07868919e
+- govdata.b86ab003-c06a-4d33-a5b5-e7885ebb4d6d
+- govdata.b86bea7b-6f1c-4921-92e1-5246a288985e
+- govdata.b8726f18-5614-4109-9954-3ec0ec4bc9f0
+- govdata.b87520dc-f3f6-4502-aec2-57cdc81d825d
+- govdata.b8871ad0-e0f8-49b1-a2c8-5522bb14e4af
+- govdata.b8976b33-2631-4e15-abbd-0c19ebdf5bb4
+- govdata.b8a579b6-65a4-4855-b89c-53c3163266b5
+- govdata.b8a5f9cd-cc00-4b6b-a53d-4521a274d6cf
+- govdata.b8a85b1b-7f78-4c7a-a11f-6c152dbb10d1
+- govdata.b8b919cb-1b32-4e94-9057-9755f7d09029
+- govdata.b8be01bb-d711-4826-a72e-b19598c6b735
+- govdata.b8c6997b-1683-46a4-aaf3-dfa4c5cc0ea5
+- govdata.b8ca8e32-d103-4c24-b5d5-d6b4f99eb294
+- govdata.b8f35e7d-c22d-47b6-9bc7-82348ff6cfa3
+- govdata.b915d6a7-e87b-4bf7-9e8f-e195401de331
+- govdata.b91d5ec9-34cd-4898-8d23-b6ad33e7f17d
+- govdata.b934fd1b-a721-4a60-877a-fc45dcf65b27
+- govdata.b93d0f22-6191-415d-bf10-9203f12554df
+- govdata.b9427d5e-7995-4da2-87ae-01f1d845d9ac
+- govdata.b9460f0b-a954-4657-8360-b108f8d8a662
+- govdata.b948f63c-458c-4df0-a7b3-3d774281b7c1
+- govdata.b960ec3e-3314-4b21-b77b-a04db00b2426
+- govdata.b969dae2-ddcf-4170-8099-08a903129699
+- govdata.b96dda21-41ca-4b7e-8992-c927c7f45670
+- govdata.b97e706a-2ad4-4aa8-96da-a9a99c21ef9e
+- govdata.b98787b7-4662-4d50-a6bc-a320cb17c009
+- govdata.b999f187-4ba7-4541-9242-3e8c541e3b80
+- govdata.b9a1650c-0f63-4a7d-9023-f2a1832a41fc
+- govdata.b9a5b3e7-1e61-4ce0-b863-2b7d7a5258a7
+- govdata.b9b80f31-a4b9-409d-adb1-99e5f0526927
+- govdata.b9c15fdf-36fc-4051-a14e-4a8364fcc2d4
+- govdata.b9c19b08-46d3-432e-b32f-e29bebaabe95
+- govdata.b9c20844-40d8-41d8-827f-d9ca3c78e4fd
+- govdata.b9c2be61-51e4-46f0-99b5-a1073ec9e919
+- govdata.b9c7922f-ca22-4675-a9df-1ae14bf4513b
+- govdata.b9c8bfa7-1337-4182-9c5c-4b94c246eca1
+- govdata.ba088b41-444c-46f8-b3c2-89372691e0d1
+- govdata.ba0e6753-5663-4ce1-aa4c-5b190d6bccc6
+- govdata.ba137a38-71a5-43a5-a0f2-896a34575c4f
+- govdata.ba1622a0-ce3d-43d7-b2bf-87b212564db1
+- govdata.ba16b865-2689-43a5-a00d-3935bf362818
+- govdata.ba37f679-77a8-4711-b7c3-f02cbccdc12b
+- govdata.ba43a730-3a16-477d-8e51-5a3e19091e2d
+- govdata.ba467319-acd9-4c6a-b3b0-af29c147975f
+- govdata.ba4d019d-70f0-4f12-aded-a05370b9d8e9
+- govdata.ba5b54ad-a9ad-4d32-b75a-6559ae437bf1
+- govdata.ba63cfc5-62c6-4d1c-a243-398e7bb28469
+- govdata.ba7fecb0-b808-4a86-be17-4857a18ea9d3
+- govdata.ba942673-3405-4391-b8c2-aaeaa9d33229
+- govdata.ba9bb227-a166-4d0e-b14d-3f9ffed30bde
+- govdata.baa181b2-28b0-4364-a900-beff85cbdcb5
+- govdata.baa41042-5000-4b7f-adc4-3231890dfde3
+- govdata.baae13e2-8fc9-4724-aa95-dc70ae712310
+- govdata.bad013a6-2d99-41fe-8b36-578bd6c7da6b
+- govdata.bad3849a-d389-4492-933a-bb27d70baae8
+- govdata.bad3f1e8-5e10-44c4-9bb3-be0ddc8b37be
+- govdata.baf10242-970d-4fa1-b7e3-de7356b1afaa
+- govdata.bb0ea968-dd89-41fe-9aa8-4045c12a31f0
+- govdata.bb1dc9bf-821a-4494-9aaa-55ea167bf223
+- govdata.bb212cfd-9b05-4a51-820a-7edd00636ba6
+- govdata.bb2aba2c-f60b-48d9-a309-ec7b41a457bb
+- govdata.bb362baa-f054-4a1d-8314-717e96f96ee3
+- govdata.bb37664f-5528-4ec7-9d83-08fd9165e592
+- govdata.bb5a5559-1159-491a-95f5-ef91dd56ec6f
+- govdata.bb60e31e-b1f3-4fff-98ca-b33f2f336f16
+- govdata.bb722d54-b8b1-411f-953a-531bc5d739bf
+- govdata.bb7cb424-b02a-4e24-9302-bee53d5d2338
+- govdata.bb8dedf1-b77e-4ce6-9ce6-ab17cdf99b65
+- govdata.bb8fbb79-53df-4012-bad8-578e17d20603
+- govdata.bb9028f6-892c-47f9-b44e-642fdaf806bb
+- govdata.bba11cba-e3e3-4e52-947a-e27028174cfe
+- govdata.bbb6ac96-12e5-4e08-90da-e3495de53478
+- govdata.bbd1b427-2e78-4d1a-ba06-2a0eb6c36cba
+- govdata.bbe77ab8-ecad-4aa1-93d1-b8c8f78c4bd3
+- govdata.bbe80120-cb86-423b-a5b2-1dccdb2919e7
+- govdata.bc0f5183-e9d4-451d-bd20-78f00c9d2464
+- govdata.bc137855-da50-4f37-8105-eb9b78ba5fbc
+- govdata.bc1c07df-d91c-4b1e-b89a-271f0847ebf2
+- govdata.bc3c2892-407a-4cc3-b114-2f9dd2485798
+- govdata.bc47409a-a80e-464b-8515-6c50629b502f
+- govdata.bc49b7e5-82ce-4f2a-8448-23a7437903f2
+- govdata.bc64fdcf-4582-4f3a-b797-fd83b1619ea9
+- govdata.bc858744-14b8-4adb-b1fc-079845e5f549
+- govdata.bca80656-4648-493e-93a2-6d7ce4bafcab
+- govdata.bcc36e98-811c-4930-acbd-caa0be51ad9c
+- govdata.bcc5649b-89c5-489d-a708-b5a83b21abed
+- govdata.bcca769a-5e0a-49d9-9dbd-f9dac4533d25
+- govdata.bcd7a23e-0e01-42ad-85b5-f49a561ffc36
+- govdata.bcd8599d-42b0-4c20-a7e3-112ff9c51529
+- govdata.bcdc2fc9-e1ea-4415-b649-8153d3921b0c
+- govdata.bced41dc-3c67-4fa2-8fcf-db51d4f54780
+- govdata.bcf023bf-b12d-4099-af07-3848db50132d
+- govdata.bcfc1b23-b423-4226-a6b6-bf8d028bfcff
+- govdata.bd078d3b-32dc-43f3-93e5-7bbd679dc211
+- govdata.bd3b4db5-4a29-429a-8602-e09d87ad23d3
+- govdata.bd3bc6a5-3646-4d87-b503-4994da0a32d1
+- govdata.bd3e4d1b-3e47-4a3d-9d5d-2d3add39fc5d
+- govdata.bd55babf-c57b-423e-8152-594b6d454cbf
+- govdata.bd5b23c1-d097-47ea-8620-1745fa28dde8
+- govdata.bd602fc9-3573-44c1-b02d-02689763a774
+- govdata.bd6111e8-d80a-4bcb-9c0a-eb82027da98f
+- govdata.bd7102d2-5137-4d71-a697-4157e57fe254
+- govdata.bd75f676-5ffb-4e25-8c34-2a7e6533457e
+- govdata.bd7b47c2-d94c-432f-9efc-78be71a5f70d
+- govdata.bd8eb377-757a-4d99-a895-27db1e045fad
+- govdata.bd91ad18-1a3a-4915-8243-ec38cd15d6d4
+- govdata.bd9ff10e-a684-4912-9b88-1e1a8745656b
+- govdata.bda8d052-13d9-4a91-8229-f58f9bd2f3ca
+- govdata.bdb12f15-5b4c-4bed-8e1d-c2354334ae12
+- govdata.bdb73586-cb4b-4af4-b189-5dc62f66670a
+- govdata.bdbc0155-e43a-4bb1-9317-7f65ceac09b0
+- govdata.bdc95939-a1fb-4780-8c5b-2a34abbbef57
+- govdata.bdca0de1-cdb4-4aef-8464-cbbca3a34031
+- govdata.bdcbdc1d-4c41-4b31-a89a-8dcc6129614e
+- govdata.bdd066d7-a741-4512-9004-a49365112469
+- govdata.be0153b4-ec2a-49ec-990c-4e8cf3f5eb27
+- govdata.be1f6049-19d0-4541-9a1b-a8061c7b2ebc
+- govdata.be245146-0bae-4ecf-a742-9fd5e2d37bd6
+- govdata.be27c6ab-d5d3-4622-8ea8-66b41f0b7ad6
+- govdata.be349c07-21b4-4b90-9c7c-8c1c373d1e4f
+- govdata.be363ab7-f236-4c4e-a6b7-2f2ed0ea0d45
+- govdata.be4175b9-c4a1-42a3-b9e7-adc65da9e816
+- govdata.be5d5cc6-0040-464d-9f00-bc9a1ec9f92c
+- govdata.be5da18b-37dc-4184-9697-0a3f3aabf7ba
+- govdata.be95fb0a-18eb-4cab-b313-9fd1a585be08
+- govdata.bea387d3-0744-4c12-a6bd-7c5c7c291080
+- govdata.beb41a39-71e2-4ef9-bb52-46848546dd9a
+- govdata.bec2ae20-07a1-48ab-9e17-540e545fbab5
+- govdata.bed358ae-48f7-4a01-b4b7-3c157480bcd0
+- govdata.bef38ff6-b08b-4257-80a0-2c025242871a
+- govdata.bf063a02-a7ca-497c-8d92-b4ec8d4f6941
+- govdata.bf1c3cf3-ac88-450b-b4f8-f3ca31ddb6ea
+- govdata.bf221ca4-2659-4c16-a1f0-e261cf44321a
+- govdata.bf2faee3-557f-40f6-a5d9-05798d9431ee
+- govdata.bf5ab78c-04d0-4264-8cdc-672e902f2e30
+- govdata.bf602ef5-a45b-4f48-a050-7e3747e937d2
+- govdata.bf67eab5-c4c5-4a72-9cda-853a200fb042
+- govdata.bf6fee69-0583-45be-af28-e2d1a7245360
+- govdata.bf81dee6-fb85-4179-b678-f80f105b2690
+- govdata.bf898cda-1022-4ec6-b16d-8ae79d0a448d
+- govdata.bf8e5b4f-ae79-4883-a87c-d3131b962ae1
+- govdata.bf8f7364-7357-4ebc-81a0-d7c5e0afd564
+- govdata.bf968940-0a7d-4251-aac0-93ba91548328
+- govdata.bf9a59fa-2e41-4ea5-8394-61ed061f7f48
+- govdata.bfac6a4f-8669-4507-a3be-6a395b2e578e
+- govdata.bfcf1047-e203-476f-8019-7f2df09e1e24
+- govdata.bfd033c9-4632-482f-a1f5-7b87227d1138
+- govdata.bfd5e8f1-0079-4a9f-974f-70f7a89e2ef4
+- govdata.bfe725a2-d8a0-4425-8785-a91a013ba67a
+- govdata.bff9f3e1-dd1e-4a24-8d49-97771d62e2ec
+- govdata.c01dd0a6-ec15-4a19-958a-d5cc8592513d
+- govdata.c0297d3d-2b1a-4d30-be31-cb55eab69abc
+- govdata.c02f7e71-f1c7-4109-a7db-fa65e81cbbc2
+- govdata.c03050c7-d7dc-43c1-ab33-7e6375e226e3
+- govdata.c0337841-47fb-484f-9b7f-1764916c5f0c
+- govdata.c03964f4-c0c3-4f3d-912c-0a69e3f65727
+- govdata.c041154e-537f-4bb1-99d5-98b975207cb3
+- govdata.c044e255-51d2-4fc6-8ecb-4e44f6f03b45
+- govdata.c051e8d3-c41f-4245-b01e-cb84cffe3d32
+- govdata.c05e3001-1c87-4db2-bb6c-737e66314b77
+- govdata.c06fe2c1-a945-4505-9273-ee310c68a019
+- govdata.c0702d92-d6d6-4fa3-a50f-f3475441828e
+- govdata.c07ad392-6e1f-4651-958d-f1c56dba6102
+- govdata.c0a3d79f-47b1-40fb-b199-e05af3bc5c2d
+- govdata.c0b18613-3ee5-4ad6-9b72-03c07b52be35
+- govdata.c0d94f82-b895-47ac-9880-f81dcc0bdda3
+- govdata.c0ef4d26-ab2b-4251-b616-7ee9fdd21e8b
+- govdata.c0f77ead-5d19-40d1-baa2-8e09c0a9856d
+- govdata.c1041196-ba12-4258-be1c-efddba57fc19
+- govdata.c11e8637-666b-4017-bcfc-06874a576187
+- govdata.c1210c37-943f-4f10-b136-be505c54928c
+- govdata.c1266975-c750-4120-ba4a-f6dc21e48b35
+- govdata.c1389538-0ed6-4d61-9a08-9734f806bd7d
+- govdata.c1404ef0-b1aa-4542-83d0-c3854769284f
+- govdata.c144b539-e111-43cc-b3a3-07f354feac6c
+- govdata.c1490805-778c-4633-a468-401477c0d549
+- govdata.c14c2d50-8ebd-4267-a003-26310cc79aaa
+- govdata.c16213d8-e097-4e39-b40c-c26b973bed01
+- govdata.c176ab0b-052b-44fe-a25e-ba08e4c81ffa
+- govdata.c1993c2b-a5c6-4b40-83ba-5221d183433a
+- govdata.c1a5f0df-6085-4a89-9f36-c4d3a099016d
+- govdata.c1a8c87d-8158-4f77-9716-801a5dbe776a
+- govdata.c1b8f178-38ec-469b-a17a-98a6eeab3743
+- govdata.c1bdf6f2-4140-42db-8b08-dca73a74af3c
+- govdata.c1d6fd5a-facf-40d6-ac15-dac05f77e207
+- govdata.c1dd75a0-6368-408f-becc-972fe866c290
+- govdata.c1ecb006-98df-4338-87fe-8efd55b1c78e
+- govdata.c2019f1b-19b3-4d47-a12f-714a3e86604f
+- govdata.c20b2853-a9ba-4d14-acb1-52ce13075fc6
+- govdata.c217d200-b7c0-4a43-a3d4-b1cef6669b85
+- govdata.c23f3a01-f8cb-4a0b-a667-4300c9766964
+- govdata.c2410ae3-d1de-4f5e-adc5-a70290b3e89c
+- govdata.c241a34b-8f25-469e-accc-6a52cce470a3
+- govdata.c25c4133-749e-47b0-8d30-f2936f2b4f62
+- govdata.c260f601-f7ce-49a9-81b9-c0cb207e427c
+- govdata.c2664dd3-5ac7-413a-bf05-4cf941f5e255
+- govdata.c2719856-6450-4b64-9343-1dfbb0fbc91f
+- govdata.c2724cc8-2822-4457-9ee8-af1b22cd5c42
+- govdata.c273f5f0-b5dc-4277-9d6d-42a9004699f2
+- govdata.c27ce95e-fd95-4cd6-aee9-5f6962a61de7
+- govdata.c2a384d7-fe2a-4b94-8510-98ffc5f7414b
+- govdata.c2a7f087-3a69-4657-a73b-02fe0b31b979
+- govdata.c2ac8281-34b1-4295-82d9-f13a2a4bbe4e
+- govdata.c2c4e921-63fc-4cfa-b346-2c2126786d52
+- govdata.c2c990c6-1125-459c-98c9-ec5d5b87bc5f
+- govdata.c2e2da8f-56d2-4fc2-a707-dad1d359d2f0
+- govdata.c2ef0ef3-3a8d-4a6e-a104-c5d095400b4a
+- govdata.c301256c-2570-4051-81d4-1592e784ddd7
+- govdata.c3181d8b-e783-4a31-bda7-21d9dd11f6d3
+- govdata.c32fd6f8-c74c-4f53-bd1d-93ac14aa3213
+- govdata.c33f125d-98ea-4ee4-aa89-ba20d9002e44
+- govdata.c34357e2-76ef-450d-ab51-208dcf2cd424
+- govdata.c345ab9a-6de5-466b-b631-4ef61def5a13
+- govdata.c34efa50-1bbe-4d21-9d65-c4fbd4f5983d
+- govdata.c386cf8f-30d8-4651-8ab3-0121d005ce3f
+- govdata.c387ffd5-d53a-458f-8a5f-f295020e7f84
+- govdata.c3a70e8a-a116-42d8-819e-7c39ae9eea6a
+- govdata.c3abdbb1-8751-4e05-830f-14d97add0a4f
+- govdata.c3c03474-6633-4c08-ad31-cf63d1b055af
+- govdata.c3cfd809-2692-472a-a6b0-3c04ed0840ef
+- govdata.c3d554b0-e841-445a-8541-d755d8e6fcf9
+- govdata.c3d773ad-9fc0-44e8-9f6d-c43d7a29d59b
+- govdata.c3dfffde-0907-430a-b092-9ba7c8eceded
+- govdata.c3fd4861-c0d4-4076-b9d2-a1da5111003b
+- govdata.c4014b7f-24dd-4803-8623-e1b6c899ca2b
+- govdata.c4153fc2-932b-4e92-b928-7be3e5561c4c
+- govdata.c41ad60f-87a9-4876-ab9c-57951b3bd6dc
+- govdata.c440067f-0b0c-45db-bc1a-109f073b32a3
+- govdata.c453bdcf-7df1-490f-ab62-42ea8830db12
+- govdata.c45e405a-1e1d-4dfe-952d-b7e86be4c9f6
+- govdata.c48717bf-d7af-496b-95c9-851ed775f167
+- govdata.c498499e-b0d0-4c35-8030-961e18e04af8
+- govdata.c49af8ec-5f86-478a-ad05-6f4cc7614968
+- govdata.c4ac00a0-7f35-47ed-a7f7-e703579577d1
+- govdata.c4bb06e2-0f3b-47ae-b43c-22839a0a160f
+- govdata.c4bbf059-1276-4499-8f21-95007e03b4b2
+- govdata.c4c4091d-fc3a-4349-b4b5-bf87f26cdd33
+- govdata.c4c95340-364b-4f84-bdbc-84c131e35b8c
+- govdata.c4d5d200-9de5-4362-bc33-1376d75191a0
+- govdata.c4d9be76-eeee-4921-9672-5cf1e8947ed8
+- govdata.c4dbae8e-9a32-40a8-a608-85da3a02078f
+- govdata.c4e06051-f777-42f2-b70b-22db6dd29d00
+- govdata.c4e6692e-9877-4ff2-bb31-661cd547332c
+- govdata.c5225a33-39ef-44a1-b5c8-8404aef56c2b
+- govdata.c5357347-d1c5-4425-8245-73a4bf499930
+- govdata.c54dadec-3958-4b3e-b154-a7b58e89ff3a
+- govdata.c55afb9d-3d8e-48ff-bf20-2859617e2593
+- govdata.c5853f7c-216d-4a72-a2f7-033cb81f8076
+- govdata.c58d954c-950c-4aca-bfb3-f8cd1a5bc5ba
+- govdata.c5960239-c19c-4e17-89d8-c77666b4121b
+- govdata.c5bbe4ec-5048-413f-9cc5-8ed0d748888b
+- govdata.c5c458c6-471c-487e-9ef5-ab50b9fd5558
+- govdata.c5c5c014-f1e3-492b-b1ba-1a4c10c56cf8
+- govdata.c5d05d9b-8698-4c45-abba-692aff789f90
+- govdata.c5d83b03-2407-433f-b7e4-a5d53383b15d
+- govdata.c5d9c59e-368f-4f9f-a873-46bcea957dcc
+- govdata.c5fb7873-9371-4b5f-991e-9c3a8171c87e
+- govdata.c60498fa-6798-4629-8f6b-3c7bed92fe09
+- govdata.c62203d3-6132-4cbc-9afc-355cb13dfe2b
+- govdata.c623d867-5283-477d-971d-ec05d27942da
+- govdata.c6292a06-904b-46c2-b7e2-5ed0ab9623d6
+- govdata.c637b665-09a0-4f66-9ea8-10e2f53258d7
+- govdata.c63f85d4-23ed-4e07-8574-01b0615e65a0
+- govdata.c6522761-3e79-40cd-9dee-6ac2710b6965
+- govdata.c662973d-bb77-4d67-a8bb-47d9e8086bbf
+- govdata.c6766662-88d0-4882-87ba-df7f65fcc557
+- govdata.c68e619f-1669-401d-9f5a-85f2c48c21dd
+- govdata.c69bc42e-0f9f-463d-8b87-9c15ead51734
+- govdata.c6ac615c-8e57-4ca5-be13-da765a298efd
+- govdata.c6bd25ea-c54b-462d-b6d6-e87db2783d84
+- govdata.c6c0dd79-c424-49da-b6d5-2897db5810a8
+- govdata.c70724ab-a128-4be6-aed2-966cc4559159
+- govdata.c708452c-0b91-4243-acf7-7a0d157c940a
+- govdata.c7106fd0-f881-477e-a0fd-3429410a5b52
+- govdata.c73969fa-3693-4811-bf12-6be94b4492d8
+- govdata.c74508d6-aa84-480f-8e50-a4deec26b3b0
+- govdata.c7500d9d-d1d6-4a50-9f6e-8d7e5ba6c072
+- govdata.c751689a-20a1-4e52-9ed5-7adb6e531387
+- govdata.c765e98a-0716-4cba-9fe8-cddaad283a02
+- govdata.c767a2c7-5a73-4f95-b876-60aa4e83238e
+- govdata.c7755b60-e32d-437b-b4f7-8609c06d4b92
+- govdata.c780145a-15b0-4f90-81d7-c0751bf9d289
+- govdata.c78b4ac0-15c4-488e-9daa-547c489dbcd7
+- govdata.c78b6af8-c830-48cb-9441-729e3ff12344
+- govdata.c79b93e2-9a24-4276-9e79-a853ff4a0c52
+- govdata.c7a4f4d4-5374-4875-ad00-d7045205a12b
+- govdata.c7a7e9cb-85d5-40ac-a466-9ca3d1a3be49
+- govdata.c7ac184a-1f2a-473b-979b-f3f611dde8d9
+- govdata.c7f017f6-b2b8-4b59-875e-601a23c323e8
+- govdata.c81a7091-cdb2-420c-8db7-76b141bb7e3a
+- govdata.c828fdaa-b908-467f-a5ee-cc8df742c435
+- govdata.c836c101-4ff5-48c9-98e1-4df7c21fa23d
+- govdata.c84185ac-f1b6-46b3-8e3b-352bccf88db8
+- govdata.c852aee5-bc35-43ea-bda3-37b399da6e50
+- govdata.c85392d0-ef5c-44ba-89d4-8c038c970cb4
+- govdata.c85c92f2-9951-46c2-8e4e-9901a0999d73
+- govdata.c86ad0cd-3d88-47c1-aa79-987f216b4ba1
+- govdata.c86b18fc-d364-4259-8adb-a7a767b80b4b
+- govdata.c86d155d-76c0-468c-bc31-2266c0c98406
+- govdata.c87c3513-4e29-4f47-b2f9-c8cbac91a5d3
+- govdata.c8823675-4f8c-45bb-a14b-2ce8d2f35f4e
+- govdata.c8aed0a4-d1d1-45cb-8ae6-3e9fba1336da
+- govdata.c8b45d88-afb4-4cc9-b745-01af5162090c
+- govdata.c8bdc7c2-90e9-4276-a34f-70a07940df59
+- govdata.c8d9570e-054d-485e-9501-ff53ca5033e6
+- govdata.c8eda4cb-3cc7-4092-a8ad-43a753976ec7
+- govdata.c8ef20a9-48d4-4bf5-8213-c163bc24691c
+- govdata.c9048fd8-7604-4fb8-9328-99d942b817b8
+- govdata.c92bdd1e-f917-4ef3-8146-4c59d3e5bc1c
+- govdata.c94ade6e-d1ad-48e2-b75c-d74d42b400b5
+- govdata.c954c2de-33be-4848-8e15-34554958f422
+- govdata.c95d3c07-939c-411f-81c1-2f0f4a22fcdc
+- govdata.c9741223-7ee5-49f7-95fe-78e017be1537
+- govdata.c9a4555d-70fd-4940-857a-2a92965b2e64
+- govdata.c9b3840f-9890-41d7-885b-17d060667f21
+- govdata.c9e6d1f6-68e8-4b0e-a471-aa73f39b34e5
+- govdata.c9ed09b8-7da0-452d-aada-8219fbded549
+- govdata.c9fb36a6-f95b-4b9b-a657-c78ec40c4f28
+- govdata.ca42cd3f-04ff-4c33-986e-9705c7d24c63
+- govdata.ca4ea046-3d22-4386-a3a2-9e7622aa56b6
+- govdata.ca550277-f3a4-428e-8248-c13100d92c58
+- govdata.ca5db74a-9cd2-492e-bbd6-c7c0b745b7e2
+- govdata.ca64fa1a-0b4c-4ec1-a1cd-b87684039f52
+- govdata.ca83ea4a-5ab9-47c7-a855-51e02cb92a20
+- govdata.ca853907-d22e-499f-a307-749bf243aee7
+- govdata.caa5393f-13c3-4b59-978f-63b1110631f2
+- govdata.cabed31f-7d81-4097-9fc4-df9a79565614
+- govdata.cac0bcd3-dcfa-4e01-a01f-df852b2598d8
+- govdata.cac6d1db-505b-4c96-96b1-f91138c5ed3a
+- govdata.caca251b-b63f-4d8b-b9d0-35bcdd586282
+- govdata.caca7ebd-a9c9-4337-9d74-9edeec266b28
+- govdata.cacfd952-7955-438b-bdea-ba1e38d309ae
+- govdata.cae44efc-3e26-46e9-b09c-dedd4714d997
+- govdata.cae60455-df13-4a68-b66f-8c9d01928f80
+- govdata.cb071ad7-1af8-4daf-b824-773bb0406656
+- govdata.cb074791-7ad4-4420-ac7b-53791d4ea300
+- govdata.cb1deb69-7175-4c0d-ba6f-fb633aab14b3
+- govdata.cb21c1ff-c0d6-46d4-addb-86014ed8eba2
+- govdata.cb23a871-a4e4-4679-9ca0-5025dfa650fb
+- govdata.cb26cf61-fe10-4454-9d89-168c39263bc0
+- govdata.cb2c1e16-9e76-47f0-a15f-4edeee014fba
+- govdata.cb33b988-9c23-48ae-97f7-047378862007
+- govdata.cb4397f4-68c1-4213-a9ad-88f6908c64a9
+- govdata.cb49e89f-5fa3-4128-9258-3eac902f3c3a
+- govdata.cb4fb3e4-3f57-43dd-920c-4e9d5dbda7a5
+- govdata.cb55f90c-857a-49da-b230-5d131b780e48
+- govdata.cb65fd99-a306-45e9-922e-533c6aba6126
+- govdata.cb71c207-f727-4668-bcac-3cc76758b5a3
+- govdata.cb80647a-b13c-41c7-a4e5-ad1671cd3bf9
+- govdata.cba719aa-b262-4ae7-8ab0-f888278f3875
+- govdata.cba9c96f-80ce-4ccf-9e86-d765cc2e55ff
+- govdata.cbc1a1cd-9805-4e3f-86ec-ea5c13cba708
+- govdata.cbf03d77-e94d-40d3-8048-033474039d39
+- govdata.cbf296cc-8f69-4103-a79c-22eb6c951ec3
+- govdata.cbfc85a5-1155-4854-bdbe-62413df8b22f
+- govdata.cbffb358-ff56-4684-8dd9-25eca258914b
+- govdata.cc25fdf2-8d70-46c4-9d63-cdb78dc71a89
+- govdata.cc311fb5-59a8-4617-99df-d0bb5451d10b
+- govdata.cc37be8a-6f42-44e7-8184-ac917456e0ae
+- govdata.cc5205ab-2bbe-4c39-870f-b57464bfe758
+- govdata.cc598067-21b0-404b-b67a-8fcdbf9bbbb1
+- govdata.cc59da54-579d-43d5-a79c-48925d107460
+- govdata.cc69de19-e553-44be-8a97-58dd4d6a093a
+- govdata.cc6a72b2-3361-46c1-9eaf-4c82f2bc6b03
+- govdata.cca1ecdd-30cc-4908-9485-74e213ba30a0
+- govdata.ccb87272-2bd0-4b90-9c6f-393923f42fe2
+- govdata.ccd9906c-0f3b-4c8d-b642-aad362bae948
+- govdata.cceb6faa-8bdf-43ac-a8d5-ddf491280d6b
+- govdata.ccede455-d7e7-466e-aaae-b079a3d10e58
+- govdata.cd008d9b-2f66-4922-ac1e-278fd7ce2334
+- govdata.cd075730-132f-45f1-9ab1-a3415c0d3a5c
+- govdata.cd0dd41c-bae8-4f25-b66d-574f1f4cf7dc
+- govdata.cd31e9b4-7751-45cc-a858-749d5d14c774
+- govdata.cd38dc07-10a7-482e-95b8-1144f6366bbe
+- govdata.cd4ef601-7375-4d77-8d3c-396e4e8366e5
+- govdata.cd518933-389f-44e6-9dea-3187cf996fa9
+- govdata.cd66eeac-46ab-4976-afbb-00e0482b03eb
+- govdata.cd6cfb13-3e6e-4e15-b04c-a74d2dd5d3eb
+- govdata.cd70bf1a-9a11-4040-a867-d21c6875bef5
+- govdata.cd763f6c-6002-4a16-a553-aa780059fa0b
+- govdata.cd7a1bae-6cb7-4fae-9e73-57a8f022662d
+- govdata.cd804f86-169d-457e-88f7-55256113e39a
+- govdata.cd9b3ba4-86d7-4a0a-a38c-5486e49c292a
+- govdata.cdaa2385-28bc-4b2e-995f-967a542603af
+- govdata.cdca88a2-8155-47a2-84d2-75d29a20cb88
+- govdata.cde9f89f-a4bc-4f91-978b-11aaea354e68
+- govdata.cdeaabb7-63fb-475d-a03a-e55cf393180a
+- govdata.cdec04b3-f8fb-4873-930a-db7182442089
+- govdata.cdf64f84-81ee-4041-b11d-257565536c86
+- govdata.cdf66680-d130-49ec-839e-fb3aa453e210
+- govdata.ce0d20fc-de8c-43ca-860b-3fc9cc89f30e
+- govdata.ce106c51-2c92-4218-9d5f-908f9be35246
+- govdata.ce131e06-d6eb-429c-91d3-cc6851c0cf2e
+- govdata.ce2115e4-fc91-474d-98ae-432268a4e528
+- govdata.ce2cf7d2-41b5-4f5a-9d9f-8c630e668f48
+- govdata.ce2f58d1-cd7e-4319-86af-2d1e9320410d
+- govdata.ce30c2c7-fe61-471d-8617-4cb22132f1b8
+- govdata.ce3611e6-3b4a-43b4-b3a2-5a45b9833851
+- govdata.ce42ada3-6cc7-4222-9517-5913aca3dd9a
+- govdata.ce58fd44-96d4-4baa-a1ee-dc963941a9e4
+- govdata.ce7bc725-60db-4f58-bde0-943a38f548a6
+- govdata.ce7bd5ea-8475-4f57-abf0-dbd0b9d5577c
+- govdata.ce8e883c-545e-409e-be39-978674fb6766
+- govdata.ce9be5fc-f5a9-4aa7-981a-90aa8fc5471a
+- govdata.ceb457f6-6e2a-445e-b79a-9eae25ff6cfd
+- govdata.cebca0f3-b26a-4a09-b8b7-ef2b8b3e69e1
+- govdata.cecef4bb-3342-446e-b410-0c452fdb183f
+- govdata.cedffaa9-25b2-4cbd-a3b7-3742cb8c9dd4
+- govdata.cefd07e3-58ce-4566-b47e-0651214a6ce8
+- govdata.cf050563-49d8-4d6b-849d-ed3d98781d0c
+- govdata.cf089792-0271-4b01-9ce3-e49ae4e385d9
+- govdata.cf13975d-95d3-4089-a10c-3dd423caedc4
+- govdata.cf17f356-ec13-42db-af8a-6a8924a079af
+- govdata.cf2cd025-ce33-4d85-bd51-a741f6afd424
+- govdata.cf2d77cc-87b3-46a5-af7d-de45bf5221b3
+- govdata.cf36f416-a1a1-4c27-8f97-312b8fb44f24
+- govdata.cf39eda0-2b04-497a-b7d0-f9ae688376bf
+- govdata.cf3d43ce-d8cf-4ae7-8823-aa7b32c96b8b
+- govdata.cf3fd030-99c9-48f3-a61a-9d04fa4cb311
+- govdata.cf54de73-63eb-41bb-9294-6ab8f26ad4a9
+- govdata.cf5a98a8-fa1c-436d-a5d7-e96d18ea10c4
+- govdata.cf742e24-2d6a-47a0-b95b-12339196c06c
+- govdata.cf789735-ff33-4098-a62b-28266f87c9d2
+- govdata.cf7c9206-5f6c-448b-8118-7c1a1527b73c
+- govdata.cf8b7626-4e9b-4219-a46d-39de80a2c7ee
+- govdata.cf93b3e2-7b24-4542-a9e7-37086719dfb3
+- govdata.cfa2568c-6a8e-4554-a47a-bcd6f13b393f
+- govdata.cfa72647-7d33-463d-81df-b22ad31d788a
+- govdata.cfec23e9-1b53-4bef-9816-4e11f3ad57e9
+- govdata.cfee90d5-6a04-4b35-87ba-1c7cea8e4459
+- govdata.cfef5da8-e2a0-4959-8a0d-7b042261ea51
+- govdata.cfff54cb-afcd-41f0-9d6d-b0ca2ebebe96
+- govdata.d002684f-15a6-41a0-b58f-8374970c29e0
+- govdata.d00a2380-4b1a-4755-9485-05c72af94c14
+- govdata.d01f4229-6497-4ec4-84c1-1eb16f71b7cd
+- govdata.d02553da-70d9-4816-a9dc-296157f3163c
+- govdata.d029be1b-8b05-41fa-8dfb-2790680d5da1
+- govdata.d029d25f-48ff-4700-aa99-1e41034944f2
+- govdata.d044c4b8-8e5d-4f78-90c6-1713e4f386f5
+- govdata.d059b638-6fb7-4ed7-a61e-62fb7733ba63
+- govdata.d05bb514-054d-47a9-ba0c-17c47f7559f5
+- govdata.d0680c3c-59ae-404f-b151-97c02ff025ab
+- govdata.d0847395-25cd-4673-982f-0652c05bd66e
+- govdata.d0950244-f8f8-42c1-b6bb-ce3a654b75b4
+- govdata.d0bc1f3d-74ae-4796-8ac6-f708df12362e
+- govdata.d0bf1404-61f0-417b-bae1-675b3126b1d0
+- govdata.d0c01487-ce91-4111-845f-e7490f22ee71
+- govdata.d0c6ba9b-6d27-481f-8b50-a2a53bc842ae
+- govdata.d0ca8474-d55d-4d42-9d1e-f6eeeb0245cb
+- govdata.d0d57ad0-8f4b-42a8-a8c0-c85674f4991d
+- govdata.d0e2163b-9da0-430a-baf8-9a069b0ed456
+- govdata.d0e47567-647b-45b8-a1a0-5635789744bd
+- govdata.d10e4e13-f99c-4601-96e1-499a8c505aa6
+- govdata.d132d9da-4273-47f0-9526-c2b6acf4cf7b
+- govdata.d13c4ba7-c2e8-4ab8-a2cd-9cc073375c87
+- govdata.d13eea1d-eb65-4cf4-9e1c-bb5299456a9c
+- govdata.d1645dd0-627c-4c03-ba19-bf91fe14840c
+- govdata.d17ca1c4-738c-4714-a93d-2f51a6954fb6
+- govdata.d17ea3e1-3aba-49aa-923d-ecefdbfb2181
+- govdata.d19c925a-b927-45f3-bd6b-2a78d044d33a
+- govdata.d19de2ac-722f-4202-8503-4846d5d6f190
+- govdata.d1a75b9b-1d7b-42cd-97ed-7da067ab39aa
+- govdata.d1b4d8d9-ea33-4fcc-9087-4a04dac04b90
+- govdata.d1d62b8d-f0cf-4e6f-9007-9515ef409727
+- govdata.d1d8553a-96a0-404e-b928-b1186e7b41bb
+- govdata.d1d9894a-4af5-4da6-9e0c-606684cf8d45
+- govdata.d1dbcfc1-1a7a-4c86-b78d-b9b3f5cac61b
+- govdata.d1e41c67-edc2-4160-a52b-54b7403d6cde
+- govdata.d1e7378f-d8a3-41e1-b31a-daf2c2e24219
+- govdata.d1e97ef4-0d7a-4d99-ab7a-57de41d46889
+- govdata.d1ef67bd-aec9-4903-a5c0-4bfb75ac44d9
+- govdata.d1fa72df-1c53-4a38-a4cb-cb62d91484dd
+- govdata.d1fc3314-ace9-49c2-91dc-c13b54c181d1
+- govdata.d1fff6e5-a846-4945-9fcd-0681a426146b
+- govdata.d2056954-0fe7-41db-84d7-e7aca377471c
+- govdata.d20b5567-c197-46cc-8977-3ff0908f5dec
+- govdata.d2191805-f52d-4a88-b742-b5d5ce213a09
+- govdata.d2246272-1f26-48f7-880b-895c426f57de
+- govdata.d22c8120-9c01-4787-ab08-eed532000e4d
+- govdata.d22facbd-b6c5-4956-80ff-7f5c9de1d5d0
+- govdata.d233978e-def8-48a3-9eb6-e73ae3cc5093
+- govdata.d2557cbc-4fb3-48ab-b8c5-d85f9edaec4a
+- govdata.d259c514-17e3-47ed-a4b5-6983755c9dfc
+- govdata.d25da46c-fd9f-4235-9bd7-f2fdebe7ba30
+- govdata.d260099c-07b9-423d-94f0-71d41582adcd
+- govdata.d2642cdc-8945-45f2-a1b4-a0d535a3a5c4
+- govdata.d2741b53-ee3b-450c-9942-9bf2bc90db7e
+- govdata.d282fe31-30df-4a4b-8094-fb8b873e51ac
+- govdata.d286c2c0-84f0-49e1-bdb3-27d0565a153a
+- govdata.d2a14377-4d14-415d-ac6d-bce8f46b7e26
+- govdata.d2c5ec97-d128-49d9-a6aa-8da4533acc87
+- govdata.d2cf6131-426c-4d91-bfdf-e2a71d781743
+- govdata.d2d3c0ba-ab60-47ed-b233-75bf2408e6dd
+- govdata.d306146d-dfb1-44f4-9a79-24354713e9f4
+- govdata.d30c138f-b6bc-48a2-a791-0a32ad4fb030
+- govdata.d31b2fb7-d232-46b9-8b13-8c38e292697e
+- govdata.d31b4061-3218-4439-ad4f-98188151f934
+- govdata.d327282c-e08a-4edd-b3f1-1cbe1751fb57
+- govdata.d3306483-1003-497e-8354-205a1e17849b
+- govdata.d3347ad9-661a-4594-bdfe-e2833d3779a8
+- govdata.d334e604-994a-4c08-a54f-28a282921c54
+- govdata.d3453514-ee81-48c6-8bf7-b242d24121fe
+- govdata.d36225ec-86e9-4464-b163-1836bf24a7d8
+- govdata.d36ad542-2e07-40ef-a88f-1451fcd76343
+- govdata.d37357bf-e28d-4937-9890-1a8961d03e6b
+- govdata.d37b8375-964f-431b-80bd-b3d701d9c4f4
+- govdata.d384754e-ab81-4364-8c1f-8a19bd6c6344
+- govdata.d3b7036d-0b88-47dd-9553-bfebd7eaff27
+- govdata.d3bb358b-e27b-458f-8148-77c94929b434
+- govdata.d3c48216-e418-4f61-a9b7-d7f6e8d2024d
+- govdata.d3d467c4-2bfb-48d3-97fd-4f37dea6894e
+- govdata.d3e30ae6-6535-4044-bb8e-e66f5cc49b99
+- govdata.d3e70e50-034a-4a1b-bc8e-a8fa8793fc11
+- govdata.d3f8a8be-461d-4761-9385-b03e5e02dfc5
+- govdata.d40b4d18-7b52-442d-8e53-be9eb9b180f8
+- govdata.d4136570-584d-40be-8264-9a32f777cede
+- govdata.d41ad947-b1a4-42bb-8025-6815ec002b97
+- govdata.d4278798-5aa9-4766-9390-a89cb9091c62
+- govdata.d42e74bf-1d62-45e0-8790-500e983842c6
+- govdata.d42ec66b-6c60-4490-b9f7-d78aba012189
+- govdata.d435aa4c-9aff-4007-9dea-fc4753c7fdb2
+- govdata.d435af3f-2e22-45d9-a484-acfdc5330fc9
+- govdata.d445d88a-158a-41a5-bd24-03afb9f9b4f3
+- govdata.d460cc70-2473-4039-986f-b4526c844996
+- govdata.d4646254-1b78-40f3-b87c-3666c3970963
+- govdata.d468ab22-be34-4563-a48b-781167beff2f
+- govdata.d46fb110-fa27-4cae-b5f3-121a386be72a
+- govdata.d4710004-a912-46b7-8ec5-e99eae04ee08
+- govdata.d4832762-d138-4788-a450-0da12c9b0842
+- govdata.d48ac9d7-c2da-409f-9560-d606bfeeab73
+- govdata.d490f936-efb5-421f-ac87-ee70bfc619f8
+- govdata.d49c57a1-34b7-4a41-8525-b898fdfe1cbd
+- govdata.d4a0ee72-1e05-4974-9f90-881b48f5a30c
+- govdata.d4a3000e-7ab0-4105-b671-b8a068e46133
+- govdata.d4a309c7-75f9-4384-aa63-37b703be2858
+- govdata.d4ceeae5-8bd5-4753-ac86-dd809b0a27f0
+- govdata.d4ed5d79-4ac4-45cc-b5a8-a7b7e1bfcbc9
+- govdata.d4f9e6f6-4beb-447a-9e29-2e8ceb51ce48
+- govdata.d515ce53-8b69-42ea-ab94-3442b3f5d9ad
+- govdata.d527ccc0-ba15-4c59-871a-e7e3ce23604b
+- govdata.d53181f4-5aee-4ecc-88a5-bd5860806f09
+- govdata.d54e4244-06f5-41de-a44f-3b9f5313112e
+- govdata.d55134a9-f0e7-4406-b97d-6a8f552d0c2b
+- govdata.d55d2676-8da3-47a7-bbb4-8fe450769d0d
+- govdata.d5977e57-539e-40e8-9c98-67a1f210da7a
+- govdata.d5aa2e60-9fc4-457b-9ecf-5e3207c731ca
+- govdata.d5bb2a65-fa6a-4a06-bcd3-462b28b73780
+- govdata.d5e2f055-3de6-4c7f-87e5-42477d5170a6
+- govdata.d5ef48ad-7d0f-4834-9784-b244a5f981c8
+- govdata.d5effc3e-b909-4262-8d60-05d3d0a6b8fb
+- govdata.d5f10523-f150-41f3-9a84-7c212c1f4fcd
+- govdata.d5f3e574-a59f-4e75-a970-cca60c312dcc
+- govdata.d601c965-13ed-4bf7-bf5c-6838611e472a
+- govdata.d6061427-dd64-4a7f-a380-295a42d6eda6
+- govdata.d60ba321-7de1-487a-9ac8-05854b3ee993
+- govdata.d6106f84-c04a-4a55-8f8d-22951747cd15
+- govdata.d618d540-1074-4639-afca-f270dbe8663b
+- govdata.d619a66e-b392-4d69-81c1-6b40bd1b3160
+- govdata.d61a02db-2c7c-4c66-a99c-f6125df44695
+- govdata.d628deb3-d1f4-4faf-a261-0dda65efafbd
+- govdata.d63852fc-ab8f-479d-be8a-c7b609e1afb9
+- govdata.d63b36fb-223b-42eb-aa7a-ce5b81faba6e
+- govdata.d64ed9db-d7e5-4dea-85e6-4a5be2288886
+- govdata.d64edc0a-1d6e-44a7-8926-2643e66e788d
+- govdata.d65731a4-4489-4d04-b040-9091db9100e6
+- govdata.d66caa5e-21e7-47bd-ba19-9c5855a5f70b
+- govdata.d67313fa-5c9e-40e8-b581-bfaba28a43b0
+- govdata.d6756ea3-4788-4e15-bca0-d20cb0431d1e
+- govdata.d67a5e68-44ef-42c2-9352-54f94c5aef17
+- govdata.d6a1f87e-ca01-48bc-9598-9208ef226eb2
+- govdata.d6b11fec-6bc6-436a-89d1-45b41860aeb9
+- govdata.d6b35330-01cc-4a9f-a02c-361c3b006cc0
+- govdata.d6bb2955-f06c-4879-af4c-d9ed6952c3e7
+- govdata.d6c5a5e5-9f79-45b9-9504-76c22e11d4ec
+- govdata.d6db9eff-4ccf-4d82-a732-89a789816dbf
+- govdata.d6e1933a-b1e3-42ce-b42f-3ee261551ac5
+- govdata.d6f6794c-616a-47f4-a127-5b9bc74cd397
+- govdata.d71295b4-b99d-492d-97f0-7a1d803e1811
+- govdata.d7401399-4a80-4664-a66b-fed4a89f7a7d
+- govdata.d74c5bc4-568f-4feb-8153-368868c09c82
+- govdata.d76092aa-402b-426a-a27a-00f916df0cc9
+- govdata.d7666f53-977d-444c-95d1-9fea4c7aa159
+- govdata.d76d04c3-9e26-4b16-a804-51bb22b401ab
+- govdata.d792a4f0-a2c1-403a-bb84-df6ab095d647
+- govdata.d79446a9-158e-462b-b40c-6aea0fcf1031
+- govdata.d7a01940-c8af-466f-8bbe-80ec13779873
+- govdata.d7b92bcf-b3ed-4ff9-a7eb-02141fa8b8f6
+- govdata.d7bb94b1-50a9-45c1-a28d-7131b1c828f7
+- govdata.d7bbb262-99f4-463f-ace7-74d555def964
+- govdata.d7bd8b9c-d49a-4c89-8b3b-b84c5ed4d057
+- govdata.d7bef321-56bc-444c-9af7-0350d3c0c5e3
+- govdata.d7c618fc-1ff2-4453-947d-72004af66835
+- govdata.d7c62265-98ae-45b1-8a7a-9bb8a19f2180
+- govdata.d7d5eb29-243d-445f-b543-171f9cb43ce9
+- govdata.d7da1d29-711f-4d08-bbb0-cffadba69502
+- govdata.d7dfbda3-ea91-4d8e-969d-861178d8b066
+- govdata.d7e7c4d6-e191-48b4-9759-b46d9e7f651c
+- govdata.d7f26173-40c1-4f96-a8de-c5a64c6d892c
+- govdata.d7f87cae-7f37-4eca-ba0b-5b6137b7368a
+- govdata.d7ff4c8e-df2e-4935-8940-669a501eb622
+- govdata.d818309a-48a8-479b-9b04-94abfee598e9
+- govdata.d8263256-5a56-47cd-bfd8-b5e78fb6c3ea
+- govdata.d83306f1-af2b-4090-b1c7-bda17386c92c
+- govdata.d8332cb5-4338-4be6-9533-74bc9979c70a
+- govdata.d84742c7-d24e-418a-ab86-1543bfff9304
+- govdata.d85cc955-ab20-464e-b15f-eb6ab701b106
+- govdata.d873956e-ef9f-43ff-a61e-1f948d31a760
+- govdata.d87d0f7e-42ee-4fd1-bb40-26a5a813eef6
+- govdata.d88503c5-8e96-481a-bb76-46d126cc929d
+- govdata.d8c8f008-c6a3-452a-96c3-96efbfebfb6b
+- govdata.d8d020bc-781e-428e-a734-ecf89dccb5be
+- govdata.d8e0c2e0-603f-4f9a-8f71-e72dc530f4e5
+- govdata.d8ec300b-8618-49cf-88e1-1c6eea955ac2
+- govdata.d8ed05a1-706c-4f75-90f0-32b16f198a19
+- govdata.d8f39dce-7c4e-48cc-ae0b-ddc08c0a2d9f
+- govdata.d8f44afe-38cb-4b4b-b830-32366b09dedb
+- govdata.d9032649-1dda-46dd-80f8-3b5349559426
+- govdata.d90b7fb3-4047-4ede-ba90-1801b0af0896
+- govdata.d9276fb5-8b8b-43c5-8b17-01ece6a06be2
+- govdata.d931de7f-e4dc-442c-a502-69540d7793dc
+- govdata.d949d08c-f4ef-4e80-ba4c-ea09254a3d0b
+- govdata.d96afb05-9757-4e0e-b2c1-a062d6793cb1
+- govdata.d97891b7-e687-4f95-9ab4-d6ed8562c9d2
+- govdata.d984e5d0-f89f-4f53-ac8f-67117949d139
+- govdata.d995bf1a-dec4-46e4-a7c1-4e6718164084
+- govdata.d9a65566-45e5-4db2-89c7-a7aa65ee8ebe
+- govdata.d9a664b7-4192-4bce-9982-01eded5c76f1
+- govdata.d9af564a-1f9e-4b18-aa15-2eedb33c57c3
+- govdata.d9d49915-1da9-4bce-a83a-0c9c91514d17
+- govdata.d9f1bacf-1ad3-4bd9-926c-bbf4ce57ba8a
+- govdata.d9f7e8fd-3b3c-441f-8ad2-8df3cc58d9a4
+- govdata.da10c388-f36e-4304-ba68-e0638651ea24
+- govdata.da147114-dcc2-4769-b684-21e6c8fe666e
+- govdata.da2cc477-8d19-4e08-823a-ea6648a98a9e
+- govdata.da316b78-e588-457f-862c-34ddd5e7c378
+- govdata.da382dc0-a40f-4ad7-98b4-1f9206dfa34d
+- govdata.da3c05c7-9df1-409d-9d63-d067939ad014
+- govdata.da61357d-5c9d-4353-8f96-6529b86d35de
+- govdata.da67c480-cd38-4788-8994-265d9847e53a
+- govdata.da6a245e-731d-49ca-9a52-a2626e86f8ee
+- govdata.da77e734-6eb7-4a27-b9b8-bfd96309357c
+- govdata.da789bc9-0a66-42da-9514-ada61af03bac
+- govdata.da85e23c-26f2-4721-afa5-443df85a0155
+- govdata.daab9d86-3335-4d1e-835f-a30be8e65d67
+- govdata.daadbb95-69c9-4888-bf1c-c53818ce6271
+- govdata.dac13214-da54-43bd-beaf-1a0eea939698
+- govdata.dae2d69d-297d-47d8-b86d-b1ade3ad6d95
+- govdata.daef8003-f093-417b-b618-0688cbf2a6ef
+- govdata.db0c4fb3-107e-4170-8215-55ca464db1ee
+- govdata.db0d51e5-9cf5-4acc-9784-a28ae294c8bc
+- govdata.db11c97a-485d-4810-bd43-36983df90f7b
+- govdata.db131438-879c-4bd7-8d36-4ec90fe68bb9
+- govdata.db222bc0-9ff4-43b0-8836-3f580886edf0
+- govdata.db5255e6-1bb0-4fb5-b849-dc1391eb41fa
+- govdata.db5571c2-9dca-45c6-b2b8-6ec2d80bc7a3
+- govdata.db5612fa-f500-42c5-902c-71ff931cbe8f
+- govdata.db5d1f49-10c4-4d29-9484-efc7a7a0e293
+- govdata.db60b8c8-ee7a-47a7-b272-4d5d280fee81
+- govdata.db8878a8-e644-4c99-84d4-31321bf4210a
+- govdata.db8d9d65-15a4-4a9a-9cf2-1cc1d342f728
+- govdata.db9b4dca-21d9-4d08-87ac-8a9adeac29c8
+- govdata.dbc5593f-da38-47a8-8489-e9aab38bebb0
+- govdata.dbcb60b5-df83-4b78-9de7-a4c057ea2a40
+- govdata.dbd9b67a-8157-4fd7-820f-a3134b4e5b7f
+- govdata.dbda4c07-2160-4e71-ae97-ae462283ef81
+- govdata.dbe3d8e9-c891-4ae1-9547-2a39c9ca0157
+- govdata.dbff531a-748a-43f3-b8e2-c34e7f6040e9
+- govdata.dc102962-2c87-40aa-9345-dce9870a224c
+- govdata.dc2a6432-a3f0-4e35-9ba8-3dcdd5bbad86
+- govdata.dc376dc6-0d4b-4ce2-ba64-68c99f15ea53
+- govdata.dc5767c1-a986-41d1-bacf-8b8c8a8b7385
+- govdata.dc692600-52d0-4306-a0dc-cab4e78fd718
+- govdata.dc6cc009-3b05-4219-a7dc-007e49f832ad
+- govdata.dc7380a4-c219-498e-ad98-959065308e87
+- govdata.dc797715-3e26-4364-9b7b-142f3c76361d
+- govdata.dca04dce-040d-47ae-bd86-318d24b1ee7d
+- govdata.dca2a0c6-2c9b-4a23-8a2a-0f45f2876051
+- govdata.dcb4d629-88b2-4b41-8876-ef5093270b76
+- govdata.dcb5cc8b-ee3f-4148-8f25-b28b4fa2dd97
+- govdata.dccf0eee-7bef-4cd7-b0f7-613e7a13ac34
+- govdata.dcd32797-7dbb-4ba9-82a6-f37dd07a2b4f
+- govdata.dceec59f-52c2-4a11-b44d-c118d1a36245
+- govdata.dcfb9268-3d1e-412b-aefb-23a15f701992
+- govdata.dd10408b-f796-4e19-a3be-0b782ecf46bc
+- govdata.dd21c318-039c-490f-a87e-5a19064b2c34
+- govdata.dd22163f-dc8c-48c2-9dd1-920de9d79d36
+- govdata.dd343512-c2bd-4558-9fa7-f8ffc2dee108
+- govdata.dd360754-38af-42d6-8703-f12765b80132
+- govdata.dd3ad964-4dd4-4b61-b101-08c91d42f264
+- govdata.dd45b646-b0a2-4a1b-8bfb-aeed3bbdca18
+- govdata.dd51f0a4-da80-4df0-bda9-bf0d263f74c9
+- govdata.dd52f70f-3cba-495e-8cf4-aef1ba05a9b4
+- govdata.dd551c23-7ea8-4418-9004-7e635c577f50
+- govdata.dd679853-2918-4101-b8bd-0873cc95406a
+- govdata.dd7928af-8eb8-4ea7-9c3d-c0d3cfcf4dfb
+- govdata.dd7ed466-49a6-4a5f-aa06-47c34fc63646
+- govdata.dd7f59c2-bde1-4a9a-a493-8ef024417e52
+- govdata.dd9706c2-3f8b-438f-a598-2377cf282a62
+- govdata.dda29334-5f7e-4eeb-bf07-f409b245cb93
+- govdata.ddb3e122-62e6-48a2-8e10-83ff42009b0f
+- govdata.ddd92603-54a9-4cdf-865d-e7be5d0c46bc
+- govdata.dde1e130-fd15-4d2b-9d34-cad95256cfe6
+- govdata.de1341b1-694d-4e50-9705-5357a232823c
+- govdata.de43f597-d3dc-4e76-a9f1-f55966517ff4
+- govdata.de45b27c-4f8f-45a4-9532-fdf895d29cda
+- govdata.de4e90b5-191d-41e4-8f3b-5cb36f5f343d
+- govdata.de663e8e-d882-4414-9781-e678f357c261
+- govdata.de6eb807-3180-4fc5-9c4a-e9000de1a660
+- govdata.de706a86-2f5a-4bdc-b19c-b8bb9de21064
+- govdata.de994c8a-ffa6-400e-a5b3-3f66ce437937
+- govdata.de9ba054-f95b-49ce-8f7e-c655c08fd343
+- govdata.dea6b36f-0f29-4867-87a2-b32889efb008
+- govdata.dea795b7-8566-407f-a1cb-db9398bf0c7a
+- govdata.deaa7605-2938-454d-b1f5-2adf39057c16
+- govdata.deadcb9a-af0b-410f-b2c2-e453a5472c5a
+- govdata.deb14972-a290-4223-a961-a923ca7ebf50
+- govdata.decb5b4b-269f-4410-aecc-93a2d9d6ccdd
+- govdata.ded7cc97-6762-4e7b-b606-f8c925cc67f2
+- govdata.dedfafa0-a214-4d85-8325-297cef9cfae9
+- govdata.dee12f3f-00c6-44d1-b4d4-a896fdb01f88
+- govdata.dee243c8-585a-4a9b-9eac-3e6a0fde6088
+- govdata.df47d59f-1f8a-409f-8faf-caf959439199
+- govdata.df50dd3e-efa8-41a7-8851-b3de84ccb159
+- govdata.df67afe9-f273-461a-8ef2-0a80e46cc6db
+- govdata.df69b5e6-a87e-4512-9d05-a706b8709e55
+- govdata.df6b97e9-fca1-4bd6-86f8-b54bbcae6d3a
+- govdata.df9527aa-9d56-44f6-97a1-80bcf6d65ac0
+- govdata.dfb344cc-4622-4a78-b814-761814796f6b
+- govdata.dfbc0263-5bf6-447e-88bd-905a1a6335cc
+- govdata.dfc2d227-e7e7-4835-a620-c7c5b6e26a41
+- govdata.dfd14623-453d-4cd6-877b-7459f66a3f63
+- govdata.dfd92d73-500b-417a-bb71-ad1ab6847ff7
+- govdata.dfe3ad72-d3ad-4237-b17a-501a5fcc80fe
+- govdata.dfe844c1-deea-42e5-9b73-2165661cd04d
+- govdata.e004437b-d485-4baf-a143-8373c81c02b8
+- govdata.e01f6919-7dd5-4487-a70d-20e95a720a32
+- govdata.e034c00f-d8a4-42d8-90f3-e278ebbd4654
+- govdata.e044c958-3529-4f4e-900a-4a17d322a8a1
+- govdata.e06ec62b-0e9f-491c-95d3-72449bd5c132
+- govdata.e078e65d-b690-490d-9314-4ec4ab13931a
+- govdata.e07a844a-a101-4500-8749-3afb719a5400
+- govdata.e07b1c81-c8eb-4a72-a4e0-afb9fd5fe683
+- govdata.e07ea9d8-5e33-4069-b923-e6c87a5f4e70
+- govdata.e081fb2e-a79c-4a8d-a844-ef906ae26c46
+- govdata.e0ace485-d0f7-4d07-b757-7459f43ad2ec
+- govdata.e0b11ef7-140c-41d9-aa69-39aa7b8d232c
+- govdata.e0b80447-3194-47a7-9f98-a2be982e683e
+- govdata.e0bf14c3-39f0-48a8-91d2-2963c55c793b
+- govdata.e0c203a6-ba12-4065-9c01-40b809414988
+- govdata.e0c62b7c-1d03-4827-8615-c780c0b7ba8c
+- govdata.e0d88f38-c94b-4393-b7e4-977007e5ab87
+- govdata.e0eec4f8-ef0c-4d02-8df6-b3a627b0157f
+- govdata.e0f96cab-8f2c-42a8-9e0d-2057a191184c
+- govdata.e0fba672-8a11-4533-a1ca-5f815ee8bed5
+- govdata.e1070a57-3bc3-47e3-8255-57cf003afcb4
+- govdata.e1139ad7-b35a-4eb4-96b2-9ffee060544c
+- govdata.e11e1e8e-2504-41b1-b564-d7c89f095c6e
+- govdata.e140033b-e9c1-4fd0-8dfb-cad45b0ad6f0
+- govdata.e1423c42-bea2-4c3d-a59d-43252bbaa330
+- govdata.e150fc6a-f434-4ee5-9a39-89d44e2d5ec2
+- govdata.e151e4e7-41e9-4d78-8735-4b7d5d81c6bd
+- govdata.e158089f-9c26-4057-9730-b1db1f2d3552
+- govdata.e172e61f-906e-4eb4-a7ec-08002e6f3c54
+- govdata.e19335a4-04b6-44fb-b546-298cf321c72e
+- govdata.e196c965-cb4e-4c84-aed0-5761905c841a
+- govdata.e1a9855d-7df1-4bd9-a864-a9c92b0d45ee
+- govdata.e1ad570f-6fb1-437d-8548-b90005bbec3e
+- govdata.e1c6f85a-b2f7-46ea-8358-bb935b4b8a21
+- govdata.e1ce0b55-0090-46ad-9253-efe18014266d
+- govdata.e1d32858-7631-4813-8a3b-6b5e55ac83bf
+- govdata.e1e0ba70-fa16-49b0-822f-e598bce99949
+- govdata.e1e32175-1255-4848-83f3-cc6b53dbb4e3
+- govdata.e1e57a31-da6d-49ba-93f5-bb97308ca69b
+- govdata.e1ed67c2-e2a4-4598-9219-46a18cfbbc28
+- govdata.e1ed7c77-c8c9-49d0-8c99-99428a94a584
+- govdata.e1f04572-3590-42b5-85ee-09c5b09e3130
+- govdata.e1fa49e9-5858-417c-876c-61833f179859
+- govdata.e1ffb1df-f9b8-4dec-84f0-3dd4aeafbda5
+- govdata.e200083e-1db5-4d5a-9303-904c2e4113c8
+- govdata.e20a4eb8-4b19-4855-b5a7-cf7b1bb7c065
+- govdata.e21bf955-18d6-4bbe-88a3-355427b7edd6
+- govdata.e21ceb29-a2ac-4e5b-942b-d47eea4a4fff
+- govdata.e21f4cdc-397e-43b3-8073-8596d69b3e4e
+- govdata.e226fa89-08f8-4b6c-9306-2d3f344ad178
+- govdata.e24b12bb-dd75-4dfa-93eb-9f25ed44acdd
+- govdata.e26d4e99-f7cd-47eb-850a-d09ccaf133d5
+- govdata.e2773373-499e-4ed8-a386-c33c60e165fe
+- govdata.e27c9bdd-c10a-41fd-8390-304a17ed1a3b
+- govdata.e2814335-b8e1-417c-8a6b-b4111c05cf8b
+- govdata.e28f97a3-2e15-44d6-b8ae-4a4ec2e7d526
+- govdata.e28ff744-4a00-4051-bbdb-38391d3efaf2
+- govdata.e2a34866-2961-49f4-9efa-912951be1dcb
+- govdata.e2a5de6f-1809-4c28-9602-2adf5b4508d2
+- govdata.e2a7aed4-cfbc-49da-b576-00b66a291def
+- govdata.e2b1f719-2f2d-4181-ad1a-4b2ab36dfaea
+- govdata.e2cf1aa7-cdf3-4c01-a78a-6a08a03982a6
+- govdata.e2d0f79e-712d-412b-a280-079db6758d5c
+- govdata.e2d144b7-399c-4c55-99be-1987adef1adb
+- govdata.e2e2592f-b28e-45cd-8202-c2ed66fed5f9
+- govdata.e2e397c0-27be-4bbd-a7e9-b77b591e3510
+- govdata.e3039d59-0234-43d3-857a-f0367910b5d3
+- govdata.e3089e5d-601e-49fe-a276-2d92cef506d8
+- govdata.e30a0393-7703-4441-9f66-ea23ce9c797f
+- govdata.e3262a28-54d3-47f9-bdca-d7227eb6caaa
+- govdata.e359bef0-9bbf-4dd6-b67f-930ad3f0fb77
+- govdata.e35c8675-f191-45df-906e-fa1465276b82
+- govdata.e35f3d36-bdb5-4df7-9601-51f8ac01dc23
+- govdata.e36336fe-4efd-402c-a9b7-5f150dd3172d
+- govdata.e369908c-4672-4d9b-aaa8-d83f406f257f
+- govdata.e372c38a-1f0b-4a2a-8a20-fd00ba4a4629
+- govdata.e37405df-8249-4249-993f-9b205148a109
+- govdata.e3766df1-f520-4ab7-9406-2551fd713ca6
+- govdata.e38d595a-9119-4a26-94bf-19216faa6461
+- govdata.e3b07179-e866-4473-84e9-6e223ea9731c
+- govdata.e3b962c7-535e-4f80-9d1d-d673719332e7
+- govdata.e3cf6a24-1514-4f83-9c52-38d5e5e5c2f9
+- govdata.e3d264f4-09fa-4699-b719-a4cbd633a1f8
+- govdata.e3d4601c-3f87-4e6c-b90c-f20d8942b0bd
+- govdata.e3da2fbf-31db-4c86-824f-daf8f73667e1
+- govdata.e3e3d86e-2f5c-41be-ab4b-0fb706a8ee24
+- govdata.e409ae94-249d-4696-9416-2c392eb4bd64
+- govdata.e413d9be-3ddb-4472-8ed2-69aafab9a4f7
+- govdata.e41c565d-d018-4cb9-92d0-17d673f4ac18
+- govdata.e41fbc3c-9aa8-4b72-8c6a-e0a6ed6e4440
+- govdata.e42ece8a-7a0e-4830-94a9-8e01627217da
+- govdata.e43ab42b-b6ec-4a18-ad1d-049cb2802f13
+- govdata.e43fc0ad-cc65-4854-bc8c-431b424c8f74
+- govdata.e4454048-d24c-4a1b-b197-e38c0a2a9ab2
+- govdata.e44e4100-d9e3-4410-a0bd-d3f4ebb1f975
+- govdata.e45638e2-b7ef-4f8f-9252-b8aa6057ad2d
+- govdata.e45a4001-97af-4290-85ca-16e545759149
+- govdata.e45bc4a8-25cd-482e-b6f4-089d825977cc
+- govdata.e4605a09-5592-4f25-8999-7019771ca3ea
+- govdata.e467fe0f-c17d-4de5-8a52-2e2a55c5f88d
+- govdata.e4781666-416a-4cbe-8ade-c47bcb731716
+- govdata.e484d4f9-0667-4431-8b36-8d8c965697a0
+- govdata.e4a15c7f-e1c8-4642-8735-6d9a6fa8bbf1
+- govdata.e4b1d219-e3fe-4c50-b373-800ff7b02d14
+- govdata.e4ca4ad2-01bc-4ce1-9697-9c2bb5a12b48
+- govdata.e4cfa448-cab6-4d67-88bb-e1435068b9cf
+- govdata.e4e54452-0973-444b-a9af-513a517f0817
+- govdata.e4f44737-3c1e-43ed-8298-267e2d669f30
+- govdata.e4fa7753-6856-4696-8448-b59bffadfbcb
+- govdata.e512fef9-19f3-4423-bb13-ca747bd90faa
+- govdata.e51d2c7f-c09f-4c28-bce5-11968f2f2edc
+- govdata.e5334fa4-6a95-448f-b875-0c7192a35bab
+- govdata.e54527b8-fb82-4786-8f5c-859a53ceeceb
+- govdata.e5553842-b1e2-4dc2-b43b-227f76221132
+- govdata.e58289f2-74c5-485c-9197-042e3113909e
+- govdata.e5963169-4751-4919-af8f-a182d09a99d5
+- govdata.e5985b3f-5b19-4f89-b6f9-56282de32b45
+- govdata.e59f80aa-83c1-4510-830a-c1b47419ddbf
+- govdata.e5ae5fba-6c0e-418d-9421-983607d4672c
+- govdata.e5b4e2b2-cc31-4101-8c3c-0b8907db829a
+- govdata.e5c07ccd-bf38-4b0a-a56f-4ebb0a3f528f
+- govdata.e5c60cf1-00e8-490c-95c2-8959d559454c
+- govdata.e5e81b3e-45a3-49d2-8a5d-bd5b33671456
+- govdata.e5fe7fe9-b8c6-4a1c-b7fb-d49818bf1d56
+- govdata.e600c777-15fd-4282-9a6e-ed2c18f333d6
+- govdata.e60573e6-6368-4a35-9bdd-4946fcd3b565
+- govdata.e62d41fd-be88-4c08-a253-3a5f4cea387d
+- govdata.e63a999a-4fd0-4e5e-b2b2-10f5840bbe61
+- govdata.e641971b-efd7-403c-9f24-9acd8ad06bfb
+- govdata.e64bb253-5310-4e15-918a-4d37f6b68c1b
+- govdata.e6801741-262d-4442-904b-d6a6a384d2ed
+- govdata.e6870aa0-272d-4e03-bc34-eaf1cebea789
+- govdata.e68da88a-48a0-41f4-aa31-11115bf1b02b
+- govdata.e6a61e8e-0488-4544-9d32-d2f458f81c63
+- govdata.e6b749c3-7b5b-44d2-a2da-21742b7cf0da
+- govdata.e6cd5cc7-3765-48e6-9928-984c6c28dbec
+- govdata.e6d843b5-fc91-4bc0-b53a-9b6b36f42a7e
+- govdata.e6da0433-676b-403c-8fca-19ba12042816
+- govdata.e6ffb5f1-82a1-4506-a9b2-6ec259e723c1
+- govdata.e7084f0f-e793-47b7-9dc6-e9d69a488a0d
+- govdata.e72d1115-2556-4232-bd7c-17f8adc6d393
+- govdata.e741a513-6d50-488d-a455-55e1ce701002
+- govdata.e74b1fe7-42e2-42d2-b78d-a5f8368ae9e1
+- govdata.e75a8c7f-4d33-4114-858a-df8050df8359
+- govdata.e7603e9e-df1f-439f-8678-95a77a5b29d4
+- govdata.e7756216-6b5e-485c-ad39-1fc2af303281
+- govdata.e78dc466-5d0d-493c-8359-426dae776e2f
+- govdata.e7aceba7-e7f8-4511-af54-46030263dfe1
+- govdata.e7b68b0e-a85e-4a46-91f9-166b4fc77576
+- govdata.e7c8fa28-92c8-4cf2-9427-837e64126c02
+- govdata.e7ca5dd8-f42a-4044-b7c8-55fce38b5c1f
+- govdata.e7ea665d-400f-4452-afe5-238b29d584b1
+- govdata.e8166860-1863-4e0b-b5b6-10a729fe9140
+- govdata.e826e79c-85f5-4991-8390-11ac47106149
+- govdata.e830cf77-4ee8-41f8-a26a-f1c2f164f79e
+- govdata.e8376afe-595e-404f-8c60-4c51a30ba5e1
+- govdata.e8453809-a0e3-4efe-a471-bf136f266626
+- govdata.e85e8931-9914-4ea2-aa3d-a34534177247
+- govdata.e8629781-8f06-43db-bdc3-f91629bf90dc
+- govdata.e863c2dc-dfd4-4ccc-82f8-971710b5883a
+- govdata.e87406a0-cc9f-4234-ab6b-ca29d362709e
+- govdata.e880ca92-05aa-4c73-a950-6781d5605f6f
+- govdata.e88b2a59-3fdc-491e-a9ae-db8950932c6f
+- govdata.e89da085-be96-4523-9c18-a2f10ae2838b
+- govdata.e89e5b16-8519-4f90-b181-c0ddc103537f
+- govdata.e8c5ef05-5497-4cac-aa45-9141cfbc34ad
+- govdata.e8c9cb12-9ffa-4dff-b3df-48d4c81d17f1
+- govdata.e8cc4a9c-4d9d-490f-98be-130536aa86f2
+- govdata.e8cfbab6-66fe-4f84-8df9-50aead166fb0
+- govdata.e8e0f04e-5a03-408a-8e7d-6dfa76d26c9f
+- govdata.e8e347c9-13e7-4e32-9a4e-3e0fbbeaa056
+- govdata.e8e56565-8296-4c51-bcf1-9f66e3995812
+- govdata.e904dd43-d48f-474f-aace-3e82c2b26b46
+- govdata.e90b81f4-ef47-4a7c-b2b1-6797167e93d8
+- govdata.e91dd98d-6dd7-4300-b63d-bee8edca81a4
+- govdata.e935e60d-9aba-4b85-a067-c9e2f98df7b7
+- govdata.e938d2d5-74c6-4ccb-93ba-6cd7e4c64db6
+- govdata.e94d8b7d-bff5-4d6f-a79e-de27f201c10f
+- govdata.e9510490-631e-4ae8-ad98-99024bb2b00b
+- govdata.e953d2d9-3072-4289-b459-22ff6c79c13e
+- govdata.e9582367-8b28-47ae-804a-6bd238576d2b
+- govdata.e964ffc2-0528-448a-930f-94434f79cefa
+- govdata.e9691906-51f7-4c0c-955c-476350546faa
+- govdata.e96e5914-dbff-4561-8668-f4bb6533bbd1
+- govdata.e9783e50-6d30-4127-b07f-f081b41e4a43
+- govdata.e98020bb-4d64-47b3-bd02-c3cb41b6c948
+- govdata.e98393fb-7549-4966-b150-a14b09b1908b
+- govdata.e9853f76-10fe-422d-b304-87c7a8163290
+- govdata.e997e8f9-d7fe-4843-86d4-85ad0a8dc8a6
+- govdata.e99b3826-418d-42ec-ab47-63691aef40e7
+- govdata.e9accd14-1e87-409d-9946-afeab13a2881
+- govdata.e9bea261-73aa-436e-b109-4e122b68fd08
+- govdata.e9c39a26-75d2-46ca-801d-9a407ca39ca9
+- govdata.e9ca9b80-70de-43c6-a9d5-12c9f2b588f8
+- govdata.e9e1d829-049d-4b89-8e3b-5307a01ca8e5
+- govdata.e9eb0dce-d54e-4756-94cc-7522bd1bd6e2
+- govdata.ea0afa4a-9408-4cc4-9bb8-acd0ed1bd562
+- govdata.ea12f09a-9355-4bd1-a0f5-b4d898eaf5ff
+- govdata.ea1359f4-9c32-4a68-a5ae-9fe2acfaabbe
+- govdata.ea3abb51-bb69-4899-9179-d9e6d9dd850c
+- govdata.ea3b4f01-59d4-4e76-b9c3-b00e946a49fc
+- govdata.ea5bbd27-cd9c-41d1-a145-2614e6e15e97
+- govdata.ea63cd72-ad73-41d1-8644-73d26a22c95e
+- govdata.ea752499-baa2-4191-9a50-544e96747af0
+- govdata.ea84491e-c10e-480b-8da6-f835166484f9
+- govdata.eac5059f-ab91-4fe7-9dcc-48bbdd6ac302
+- govdata.eac603d1-7ec0-4625-aaf9-a9d2e6bc83ab
+- govdata.eacaf0dc-4bd1-479f-ba73-88ed84919b02
+- govdata.ead9f7d1-a91a-4f22-a003-d97d91b66bb8
+- govdata.eadc95b8-b1ac-483d-8a95-b278366059ec
+- govdata.eade39fc-a953-4303-bd5c-5c9d7a26c473
+- govdata.eaee0f93-294c-4748-9513-0a410e0e827b
+- govdata.eb0b34db-f92e-4e86-aed8-d0f98265150e
+- govdata.eb1c8d9c-8793-4eb5-b3b1-eb9432e32841
+- govdata.eb205806-4bc4-4417-b99c-0dd367f46c67
+- govdata.eb22f40c-2c79-49af-a753-3d9b64385529
+- govdata.eb23a5b8-3123-4f36-bf0a-bd894e464bc7
+- govdata.eb45a275-1a68-4794-a417-515bb71127f0
+- govdata.eb510c6f-6122-4591-9639-9448b17a07f2
+- govdata.eb579706-f180-4fc7-b974-ffa2f6ae0789
+- govdata.eb723222-f520-435d-8510-529c6d50e03a
+- govdata.eb787c19-ff91-46d6-9e91-4aa3a8beac46
+- govdata.eb811157-10c7-43e9-9f22-04cb56345c24
+- govdata.eb91f4f8-636f-4d67-8720-67c35626d09a
+- govdata.eba183c8-a963-4b03-996a-ed58dd1f4703
+- govdata.ebd07347-6ac6-4611-b441-96aafb772d37
+- govdata.ebe216c0-e60a-486e-96e9-5c081ff42844
+- govdata.ebf9fed9-01ec-4f8b-bba5-1eb027c9e870
+- govdata.ec14b14a-42a2-4c29-9d90-31d1234abcf3
+- govdata.ec1eb3d9-7849-439b-9b5a-5b611f171abf
+- govdata.ec2b2f3e-4cf3-4fd4-8a2a-8e0cb06be9d6
+- govdata.ec2fd786-d2f2-4b89-af68-2b5514690361
+- govdata.ec483a44-f9e5-43c8-8df9-6fee7b0f0bc0
+- govdata.ec49bd93-6f4c-491f-8e99-61b16ad88c19
+- govdata.ec5e4610-2900-45aa-a557-ef9ad9b3e001
+- govdata.ec67fc69-9307-43a7-9b42-4142030d3ddd
+- govdata.ec6ca909-1efb-4c75-a66c-03a2f9a183f0
+- govdata.ec6d8875-2497-4014-b424-8e6d6814cee6
+- govdata.ec8352e0-49c5-4fb6-9caa-d721a6910a76
+- govdata.ec9a2c7f-66dd-4d8f-addb-473a2dd870bc
+- govdata.eca1eabf-94b7-44ec-8270-4a394aa63bd4
+- govdata.ecc95c43-6b40-437f-a942-db30bc305f82
+- govdata.eccee64e-4947-45aa-a549-1a8fb263ca45
+- govdata.ecdd7313-8146-453b-a427-ec321f9bd9c4
+- govdata.eceec265-6ff9-4c62-b98c-ca16b217d60e
+- govdata.ed04af12-53fa-4eed-bfbb-2ee1af270f99
+- govdata.ed2ac728-131a-475f-98c5-321099d2a206
+- govdata.ed2b8dd5-dff5-43e2-946f-f2226d576fc6
+- govdata.ed2e5b3e-e11e-4676-afea-916b450afaa8
+- govdata.ed30aead-5aff-40d8-907c-d87c6c6ed920
+- govdata.ed3de766-5850-4658-8cd0-dbbeb0d17494
+- govdata.ed496b13-f513-4453-b64e-6d3493a38589
+- govdata.ed570848-79a2-4a2f-b14d-744b667180c1
+- govdata.ed5e7732-9a7c-478f-97f6-6da38f579f71
+- govdata.ed625c0f-3713-492a-be7f-3ae383e77304
+- govdata.ed7909af-a4f5-467b-ade8-74dcc57110c5
+- govdata.edb17ba6-8b09-4f07-a7b8-37e80199193d
+- govdata.edb4d369-c7ae-41ef-85a3-5a6c82d08aca
+- govdata.edba074d-f2c5-46b7-bbd1-d1bd9933222d
+- govdata.edc70744-fe51-4397-94e0-d3ac1676157a
+- govdata.edd881e0-8d9f-4402-997d-53fc9b72857f
+- govdata.ede2595f-c53f-4dc2-aa5d-b18983d20a9d
+- govdata.edf27268-ad8a-40a3-ac7a-49e407a4212e
+- govdata.edf3d3c8-2ece-4370-a216-39a39f44efe1
+- govdata.edfa4257-160f-4f46-98e2-5986cf386af3
+- govdata.ee3e2f58-4214-4777-bdce-afc176fd75ee
+- govdata.ee44b8cd-8004-4f35-9aa4-f3c5342a68ec
+- govdata.ee4774af-e7bd-488a-b54a-15f0faf37254
+- govdata.ee57d8eb-acdc-4bef-af78-2806449ad1bb
+- govdata.eea4f8bd-0ab5-4cc7-bd51-fbc738f459d6
+- govdata.eea83223-4444-4add-a03d-22b0c1697e89
+- govdata.eeaefc02-ac8d-44cd-8bc4-dcf5ea96be45
+- govdata.eeca575c-7ade-4c3d-b11c-79732c085da5
+- govdata.eed08429-3c89-4862-b273-ff7416e3dbaf
+- govdata.eedbe472-8ef6-4512-b05f-251cb50c2189
+- govdata.eee639ea-3542-4fab-9d4d-5596bf1ea467
+- govdata.eee823f0-8cb5-48e9-8f78-9a1e24d64ec4
+- govdata.eeeec348-60cd-472a-be29-a512392e014d
+- govdata.ef221292-ef06-4b62-ac20-6518083b7ef1
+- govdata.ef276651-2157-4e2b-a7b9-206b563b8b3b
+- govdata.f0700ac1-a83f-44da-aa2c-333e6b01c4aa
+- govdata.f0d933ef-02d5-458b-9829-8ef2127260cf
+- govdata.f257b78e-9797-4cab-9c9a-57ec32947532
+- govdata.f4183bda-067a-443d-9381-6d13cd0db1de
+- govdata.f47a9bc3-e810-4d8f-9156-37443c1e086a
+- govdata.f47dedbf-3ddd-4143-b704-b9d57eaadea7
+- govdata.fc024bae-25f8-4b81-9bb2-944050e29bce
+- govdata.fdf00010-73a0-4063-a066-70cb18435845

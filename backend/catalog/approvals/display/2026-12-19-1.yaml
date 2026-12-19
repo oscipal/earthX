@@ -1,0 +1,128 @@
+# A stack of display blocks of one harvest run (adr/0039 §8.4; A2 plan §6.4). Written by harvest-display, decided
+# by the rules of display_rules.yaml. Otto alone sets rejected or revoked_on; a run never does.
+created_on: 2026-12-19
+run: 1
+entries: 19
+sources:
+  govdata: 19
+fingerprint: de8b409bccdc1b4a42ce6706666e2dfa5ff863e50fd86d33cf6c720c51d38a4b
+decision: approved
+decided_on: 2026-12-19
+decided_by: rules
+revoked_on: null
+reasons: []
+sample:
+- dataset_id: govdata.84c3acfd-c43e-4cbc-98e4-6ae36ae7e3c3
+  profile: vector-file
+  why: new_host
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.11401e5f-7f66-4505-8042-1bea7f4b4861
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.000c93cd-9393-4fe9-9f3f-3035ed909174
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.013f0493-24c6-4b0b-8d48-00e3f963103a
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.028fc30c-a8ce-4ebf-a2fe-c37a669cacc3
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.07d756af-8840-4fbb-b25e-479e64afc9c1
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0a7e9308-4bdd-446b-96b8-bfed5834bc2d
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0a823181-35d7-426b-8260-f682c6e69faa
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0ad13739-6fab-47c7-8ebc-a91409071d3f
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0c931b75-903d-4c8e-8bf7-c3b530825406
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0c947e88-8663-45a4-9e5e-1e5d3212e347
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.0ebd1dc7-871b-44af-aada-bd6bbc057165
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.53bdf4a0-11ad-43f8-abd6-0de795da34b2
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.5b49f928-dde3-4344-97a1-896048cb7a1d
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.5db3c7fe-3a5f-4652-849f-6643d921edc1
+  profile: vector-file
+  why: narrow
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.6f2bebc7-116c-4455-adc8-d7c9454e999a
+  profile: vector-file
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.806c04a8-dc57-46b4-860f-5648900d828e
+  profile: vector-file
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.d2a8f4ab-15f4-4b61-8bb0-67107dc09c0a
+  profile: vector-file
+  why: random
+  check:
+    outcome: passed
+    reason: ok
+- dataset_id: govdata.eee083dc-ff75-4586-938a-9a1787be7f9d
+  profile: vector-file
+  why: random
+  check:
+    outcome: passed
+    reason: ok

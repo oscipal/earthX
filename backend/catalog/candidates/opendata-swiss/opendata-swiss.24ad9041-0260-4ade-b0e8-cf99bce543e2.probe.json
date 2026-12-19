@@ -1,0 +1,147 @@
+{
+ "collection": {
+  "description": "La Direction de la mensuration officielle (DMO), en partenariat avec l'institut national français de l'information géographique (IGN), a procédé à près de 1000 clichés aériens nocturnes couvrant une surface au sol de 700 km2 sur le canton de Genève et une partie de la France voisine. Véritable prouesse technique permettant d'appréhender le territoire sous un nouvel angle. Les résultats de ce travail permettront, à terme, de mieux gérer et planifier les réseaux d'éclairage public, de favoriser les économies d'énergie et de réduire les nuisances lumineuses sur certaines espèces de la faune et de la flore sauvages. Les photos aériennes nocturnes offrent au final un nouveau regard sur le territoire, en complément des nombreuses représentations diurnes déjà à disposition. Le vol pour l'acquisition des images a été réalisé dans la nuit du 14 au 15 avril 2013 entre 23h00 et 03h30 à 4200m d'altitude. Résolution du pixel au sol de 40 cm. Les orthophotos sont issues du couple caméra multi-spectrale et caméra panchromatique, de focales respectives 60mm et 120mm. La caméra IGN V2 grand format développée par l'IGN a été utilisée. Date d'acquisition : Avril 2013",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/IMAGE_AERIENNE_ORTHO_NOCTURNE_2013_04.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "24ad9041-0260-4ade-b0e8-cf99bce543e2",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/orthophotos-nocturnes-2013-pixels-40-cm"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.24ad9041-0260-4ade-b0e8-cf99bce543e2",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/orthophotos-nocturnes-2013-pixels-40-cm",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Orthophotos nocturnes 2013 (pixels 40 cm)",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-19",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 3,
+      "data_type": "uint8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 75000,
+      "nodata": null,
+      "overviews": 8,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 85000
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/IMAGE_AERIENNE_ORTHO_NOCTURNE_2013_04.tif",
+    "length": 3666170109,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}
