@@ -14,7 +14,13 @@ import pytest
 from earthx.catalog.boundaries import boundary_hosts
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.entry_files import EntryFileError
-from earthx.catalog.hosts import HostLimit, load_host_limits
+from earthx.catalog.hosts import (
+    HARVEST_MIN_INTERVAL_S,
+    HostLimit,
+    harvest_interval,
+    harvest_intervals,
+    load_host_limits,
+)
 from earthx.catalog.registry import ConfigError, DatasetRegistry, source_hosts
 from earthx.catalog.sources import read_sources
 from earthx.gateway.policy import MAX_INTERVAL_S
@@ -74,6 +80,9 @@ class TestTheReleasedFile:
         # M6-26 F9 = 1, provisional until swisstopo and BEV answer (Otto, 17.12.2026).
         assert (limits["data.geo.admin.ch"].connections, limits["data.geo.admin.ch"].interval_s) == (6, 0.25)
         assert (limits["data.bev.gv.at"].connections, limits["data.bev.gv.at"].interval_s) == (6, 0.5)
+        # QS-4 F21 = 3 (Otto, 19.12.2026): the harvest asks data.geo.admin.ch 3 s apart, every other host at least 1 s.
+        assert limits["data.geo.admin.ch"].harvest_interval_s == 3.0
+        assert [host for host, limit in limits.items() if limit.harvest_interval_s is not None] == ["data.geo.admin.ch"]
         assert (
             limits["earth-search.aws.element84.com"].connections,
             limits["earth-search.aws.element84.com"].interval_s,
@@ -174,6 +183,47 @@ class TestTheReadTimeout:
         body = f"    connections: 1\n    timeout_s: {value}\n    reason: why\n"
         with pytest.raises(EntryFileError, match="timeout_s is a number of seconds from 1 to 300"):
             load_host_limits(_hosts(tmp_path, _one(body)))
+
+
+class TestTheSpacingOfTheHarvest:
+    """QS-4 F21 = 3: the harvest keeps at least 1 s to every host, more where a line asks for it."""
+
+    def test_a_harvest_interval_is_optional_and_above_the_floor(self, tmp_path: Path) -> None:
+        body = "    connections: 6\n    interval_s: 0.25\n    harvest_interval_s: 3\n    reason: why\n"
+        limit = load_host_limits(_hosts(tmp_path, _one(body)))[BUCKET]
+        assert limit == HostLimit(6, 0.25, "why", harvest_interval_s=3.0)
+        assert isinstance(limit.harvest_interval_s, float)
+
+    @pytest.mark.parametrize("value", ["0.5", "1", str(MAX_INTERVAL_S + 1), "true", "'3'", ".nan", "null"])
+    def test_a_harvest_interval_at_or_below_the_floor_or_no_number_is_refused(self, tmp_path: Path, value: str) -> None:
+        body = f"    connections: 1\n    harvest_interval_s: {value}\n    reason: why\n"
+        if value == "null":
+            assert load_host_limits(_hosts(tmp_path, _one(body)))[BUCKET].harvest_interval_s is None
+            return
+        with pytest.raises(EntryFileError, match="harvest_interval_s is a number of seconds above 1"):
+            load_host_limits(_hosts(tmp_path, _one(body)))
+
+    @pytest.mark.parametrize(
+        ("limit", "expected"),
+        [
+            (None, HARVEST_MIN_INTERVAL_S),
+            (HostLimit(32, None, "bucket"), 1.0),
+            (HostLimit(6, 0.0, "none"), 1.0),
+            (HostLimit(6, 0.25, "worker"), 1.0),
+            (HostLimit(2, 60.0, "slow"), 60.0),
+            (HostLimit(6, 0.25, "fair use", harvest_interval_s=3.0), 3.0),
+            (HostLimit(6, 5.0, "longer line", harvest_interval_s=3.0), 5.0),
+        ],
+    )
+    def test_the_harvest_takes_the_longest_of_floor_line_and_harvest_interval(
+        self, limit: HostLimit | None, expected: float
+    ) -> None:
+        assert harvest_interval(limit) == expected
+
+    def test_every_host_of_the_file_is_asked_at_least_a_second_apart_by_the_harvest(self) -> None:
+        spacing = harvest_intervals(read_registry().host_limits)
+        assert min(spacing.values()) >= HARVEST_MIN_INTERVAL_S
+        assert spacing["data.geo.admin.ch"] == 3.0 and spacing["data.bev.gv.at"] == 1.0
 
 
 class TestWhereTheRegistryMeetsTheFile:
