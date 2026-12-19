@@ -106,6 +106,15 @@ export function formatMoment(iso: string, now: number = Date.now()): string {
   return `${MONTH_DAY.format(date)}${year}, ${HOUR_MINUTE.format(date)}`;
 }
 
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+// A day as a person writes it, in English whatever the browser's language: "31 Mar 2027" (the end of a user's key, M5-45). The text as it
+// came where it is no day.
+export function formatDayLong(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/u.test(day) && !Number.isNaN(date.getTime()) ? DAY_MONTH_YEAR.format(date) : day;
+}
+
 // A day of the browser's time, the same in every browser and language: "2026-12-03". The text as it came where it is no date.
 export function formatDay(iso: string): string {
   const date = new Date(iso);
