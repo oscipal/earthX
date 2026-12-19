@@ -63,6 +63,7 @@ import { moveLayerStep, moveLayerTo } from './layerOrder';
 import { askInfoAfterGap, cancelInfoQuestion } from './mapImageAsk';
 import { type ClickTarget, type InfoAnswer, type InfoPlace } from './mapImageInfo';
 import { fetchVectorStyle, styleOfLayer, vectorLayer, withVectorStyle } from './vector';
+import { fetchRasterLegend, listedRasterLayer } from './listedRaster';
 import { bandLayerOf, isResultExpired, restyledTileUrl } from './resultLayer';
 import { buildTileUrl, footprintsFC } from './mapLayers';
 import { assetOfLook, bandAssetsOf, bandLookOf, fixedRangeOf, withAsset } from './viewBand';
@@ -1812,6 +1813,16 @@ async function loadVectorStyle(set: SetState, get: GetState, layerId: string, en
   set({ layers: get().layers.map((l) => (l.id === layerId ? withVectorStyle(l, style) : l)) });
 }
 
+// Reads the legend of a listed raster layer from its TileJSON (A14b); a colour picture has none, and a TileJSON that does not come leaves the
+// layer without one, as the map draws its tiles all the same. A layer removed meanwhile is left alone.
+async function loadRasterLegend(set: SetState, get: GetState, layerId: string, entryId: string): Promise<void> {
+  const legend = await fetchRasterLegend(entryId);
+  if (!legend) return;
+  set({
+    layers: get().layers.map((l) => (l.id === layerId && l.listedRaster ? { ...l, listedRaster: { ...l.listedRaster, legend } } : l)),
+  });
+}
+
 // The filters of one dataset changed (DS-02c). Like the dates they are read at the next "Search", so a search on
 // screen that ran with others cannot be continued; the coverage map of this dataset follows at once, debounced.
 function changeSearchFilters(set: SetState, get: GetState, datasetId: string, inputs: FilterInputs): void {
@@ -2248,6 +2259,8 @@ export interface AppState {
   showMapImage: (collection: Collection) => void;
   // The same for the vector tiles of a listed entry (A4); the style is read once, after the layer is in the list.
   showVectorLayer: (collection: Collection) => Promise<void>;
+  // Adds the raster layer of a listed entry (A14b) and reads its legend from the TileJSON; one already there is shown instead.
+  showListedRaster: (collection: Collection) => Promise<void>;
   // The attributes of the feature a click on the map hit, or `null` for a click that hit none (A4, F5): the settings bar shows them.
   setFeatureHit: (hit: { layerId: string; properties: Record<string, unknown> } | null) => void;
   // A click on the map was taken by `target` (the topmost layer that hit, `mapImageInfo.ts::clickTargetOf`), or by nothing (A13, F5). A feature of a
@@ -2934,6 +2947,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ layers: [layer, ...s.layers], notice: `Added "${layer.name}" to layers.` });
     await loadVectorStyle(set, get, layer.id, collection.id);
   },
+  showListedRaster: async (collection) => {
+    const s = get();
+    const present = s.layers.find((l) => l.listedRaster?.entryId === collection.id);
+    if (present) {
+      // Its TileJSON was read when it came; a colour picture has no legend to read again.
+      set({ layers: s.layers.map((l) => (l === present ? { ...l, visible: true } : l)), notice: `"${present.name}" is in layers.` });
+      return;
+    }
+    const layer = listedRasterLayer(collection, `M${nextBatchId()}0`);
+    if (!layer) return;
+    set({ layers: [layer, ...s.layers], notice: `Added "${layer.name}" to layers.` });
+    await loadRasterLegend(set, get, layer.id, collection.id);
+  },
   setFeatureHit: (hit) => set({ featureHit: hit ? { layerId: hit.layerId, rows: attributeRows(hit.properties) } : null }),
   chooseClickTarget: (target) => {
     if (target?.kind === 'image') {
@@ -3180,7 +3206,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     // A map image has no scenes and no look: choosing it changes nothing of the search or the view.
-    if (l.derived === 'map_image' || l.derived === 'vector') return;
+    if (l.derived === 'map_image' || l.derived === 'vector' || l.derived === 'listed_raster') return;
     // Layer and search results are apart (Otto, 26.10.2026): the click shows the controls and the picture of
     // this layer and touches nothing the list holds — no tick, no open section, no choice of datasets. Only
     // what the view cannot do without follows: the dataset of its controls, and the AOI of a cropped view.

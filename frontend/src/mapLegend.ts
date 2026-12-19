@@ -84,9 +84,19 @@ function vectorLegend(layer: MapLayer): LegendEntry | null {
   return { id: layer.id, title: layerShownName(layer), content: { kind: 'vector', geometry: style.geometry, rows } };
 }
 
+// The legend of a listed raster layer (A14b), from its TileJSON: the classes of the file, or the grey bar of its stretch.
+function listedRasterLegend(layer: MapLayer): LegendEntry | null {
+  const legend = layer.listedRaster?.legend;
+  if (!legend) return null;
+  const content: LegendContent =
+    legend.kind === 'classes' ? { kind: 'classes', classes: legend.classes } : { kind: 'bar', colormap: '', min: legend.min, max: legend.max, unit: legend.unit };
+  return { id: layer.id, title: layerShownName(layer), content };
+}
+
 // The legend of one layer, visible or not; `null` where it has none.
 export function layerLegend(layer: MapLayer, datasets: readonly DatasetOption[]): LegendEntry | null {
   if (layer.derived === 'vector') return vectorLegend(layer);
+  if (layer.derived === 'listed_raster') return listedRasterLegend(layer);
   if (layer.derived === 'map_image') {
     const url = layer.mapImage?.legendUrl;
     return url ? { id: layer.id, title: layerShownName(layer), content: { kind: 'image', url } } : null;
