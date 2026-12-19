@@ -41,7 +41,9 @@ from earthx.gateway import (
     AddressBusy,
     Gateway,
     GatewayError,
+    GuardClosed,
     HostResting,
+    NetResting,
     Policy,
     ResponseTooLarge,
     RobotsDisallowed,
@@ -214,6 +216,9 @@ async def _read_root(gateway: Gateway, url: str, kind: str) -> RootCheck | None:
     """The check of one root; ``None`` where the address of its host had no turn for it in this run (QS-4)."""
     try:
         response = await gateway.get(url, headers={"accept": "application/json"})
+    except (GuardClosed, NetResting):
+        # M6-30: the guard of the run and a resting network book ``resting``, as decided there.
+        return RootCheck("resting")
     except AddressBusy:
         # The turn of the address is the next run's, not the next check's: the root keeps its check and stays due.
         return None

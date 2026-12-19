@@ -401,7 +401,8 @@ class TestProbe:
 
     @pytest.mark.anyio
     async def test_a_root_whose_address_has_no_turn_keeps_its_check_and_stays_due(self) -> None:
-        """``AddressBusy`` is the next run's turn, not a check: no ``resting`` that holds the root for 30 days (QS-4)."""
+        """``AddressBusy`` of the turn is the next run's, not a check: no ``resting`` that holds the root for 30 days
+        (QS-4); the guard and a resting network still book ``resting`` (M6-30, ``test_guard_closed.py``)."""
 
         class Busy:
             async def get(self, url: str, **_: object) -> httpx.Response:
