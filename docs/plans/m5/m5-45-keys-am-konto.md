@@ -1,6 +1,6 @@
 # M5-45 — Keys am Konto: Plan
 
-**Stand:** 19.12.2026, **Fassung 2: Antworten Ottos (§9a), PR 1 gebaut (§12)**.
+**Stand:** 19.12.2026, **Fassung 3: Antworten Ottos (§9a), PR 1 gebaut (§12), PR 2 gebaut (§13)**.
 **Aufgabe:** M5-45 aus `adr/0034` §10 (Zeile M5-45) und `adr/0043` §10 (Zeile M5-45: Bindung V1, keine anonymen
 Zeilen, Instanzschlüssel als Datei, Audit „Key gespeichert, entfernt, abgelehnt“, CSP, Formular nur angemeldet); M6-Plan
 §6 (Zeile M5-45). Auftrag Otto 19.12.2026, **Stufe B**, zwei Bau-PRs (Backend, Frontend); dieser Plan-PR zählt nicht.
@@ -645,3 +645,127 @@ Nacheinander, Pfade sortiert; alle grün:
 
 Gegen `main` rund 2550 hinzugefügte Zeilen ohne Locks: Plan rund 650, Tests rund 1000, Code mit Migration rund 800,
 Betrieb, Probe und übrige Doku rund 110. Das liegt deutlich über dem Richtwert 400, wie in §10 angekündigt.
+
+---
+
+## 13. Bericht PR 2 (Frontend und Probe, 19.12.2026)
+
+Draft-PR #591 auf dem Branch `claude/m5-45-keys-frontend-179770474832354`, gestapelt auf PR 1 (#589, F8 = 1): Basis ist
+der Branch von PR 1, solange dieser nicht gemergt ist. Nach dem Merge von PR 1 zeigt #591 gegen `main` nur noch seinen
+eigenen Teil.
+
+### 13.1 Gebaut
+
+| Teil | Dateien |
+|---|---|
+| Keys im Browser | `frontend/src/userKeys.ts` (`GET /keys`, `PUT` und `DELETE /keys/{provider}`, Texte nach §6.2 und §6.3); `accountStore.ts` (`keys` je Anbieter, nur Status; fragt nur mit `"keys": true` aus `GET /account`, nach dem Anmelden, beim Öffnen von Data catalogue und Panel; leer beim Abmelden, Verlust der Sitzung und Löschen); `account.ts` (`keys` im Profil); `numberFormat.ts` (`formatDayLong`: „31 Mar 2027“) |
+| Formular „Unlock“ | `components/DataCatalogue.tsx`: Speichern, Felder sofort leer, Status über den Feldern, Schloss mit Status (`lock-open` nur für `valid`), „Remove key“; `components/RemoveKeyButton.tsx` (Rückfrage, über dem Formular); `components/icons.ts` (`LockOpenIcon`); `catalogue.ts` (`STORE_KEY_OFF` statt „Storing keys comes later“); `index.css` |
+| Panel „Account“ | `components/AccountPanel.tsx`: Abschnitt „Keys“ zwischen „Usage“ und „Your data“, nur mit hinterlegtem Key |
+| Probe | `deploy/probe/compose.keys.yaml` (Schritte `prepare-keys` und `check-keys`, Kopie des Katalogs für `catalog-load` und `api`); `deploy/probe/keys/prepare.py`, `probe-keyed.yaml`, `check.py`; Haken in `scripts/stack-probe.ps1`: `prepare-<name>` vor `catalog-load`, `check-<name>` vor `down -v`, je nur, wenn das Overlay die Datei mitbringt; Regel in `docs/lokale-pruefung.md` |
+| Tests | `userKeys.test.ts`, `accountStore.test.ts`, `DataCatalogue.test.tsx`, `AccountPanel.test.tsx`, `uiRules.test.ts` (Esc in der Rückfrage); `frontend/e2e/data-catalogue.cjs` (angemeldet speichern, Rückfrage); `backend/tests/test_deploy_probe.py`, `test_deploy_setup.py` (Hosts der Probe unter `.invalid`) |
+| Doku | `docs/ui/leitfaden.md` §2, §3, §4, §10; dieser Abschnitt; Log |
+| WAL-Test | `backend/tests/test_deploy_wal.py`: ein pgBackRest-Befehl, der seine Sperre nicht bekommt (Exit 50), versucht es erneut, Warnungen gehen nach stderr. Der Test war in der CI von #589 einmal so gescheitert; nach Ottos Vorgabe in #589 nur neu gestartet, hier behoben (eigener Commit) |
+
+### 13.2 Abweichungen vom Plan
+
+1. **Haken der Probe als Compose-Dienste** statt `docker run` (§8.2): `prepare-keys` und `check-keys` stehen im Overlay
+   mit Profil `setup`, `prepare-keys` ohne Netz, `check-keys` nur im internen Netz `probe`. Das Skript ruft sie wie die
+   anderen Schritte mit `run --rm --no-deps` auf; das Ende braucht kein `-Overlay`, es findet die Dateien über das Label.
+2. **Fangwerte in `check.py`** statt in einer eigenen `canaries.txt` (§8.3): eine Quelle für Prüfung und Schreibweisen,
+   die ein Test gegen `backend/tests/canaries.py` abgleicht.
+3. **Keine zusätzlichen curl-Prüfungen von `/keys` im Start** (§8.3: `401`, `415`, `413`): Die Integrationstests von
+   PR 1 decken sie ab, K1 sieht `401` im Browser. PowerShell gibt es in der Sitzung nicht; jede weitere Zeile im Skript
+   wäre ungeprüft.
+4. **„Expires on“ ab heute:** Der Kalender und das Feld lassen keinen vergangenen Tag zu; „This key has expired“ kommt
+   nur von `api` (Test in `userKeys.test.ts`). K6 prüft darum den Secret mit Leerzeichen.
+5. **K11 ohne erneutes Speichern:** Nach K7 gilt die Grenze von fünf Eingaben noch bis zum Ende der Stunde.
+6. **`probe-keyed` in der Stufe `catalog`** mit `path_checked_at: null`: Mehr braucht das Schloss nicht, und ein Eintrag
+   darüber verlangte einen geprüften Weg (`adr/0034` §8.1).
+7. **Rückfrage über dem Formular** (`.dialog-backdrop.over-popover`): Die Browserprüfung fand sie im schmalen Fenster
+   unter dem Pop-up von „Unlock“.
+
+### 13.3 Lokale Prüfung (Gesamtprobe mit Overlay `keys` und Anbieter `probe`)
+
+Voraussetzung: Zertifikat der Probe aus `m6-35-ca` (PR 581) vorhanden und vertraut. Die Probe erreicht keine Quelle; der
+Anbieter `probe` und alle seine Hosts enden auf `.invalid`, kein Key wird geprüft (M5-46).
+
+**Start** (wie `m6-35-probe-start`, dazu S29, die Katalogkopie mit `probe` und `probe-keyed`; Dauer wie dort):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 591 -Name m5-45-keys-start
+```
+
+<!-- local-check:m5-45-keys-start -->
+```powershell
+# M5-45 PR 2, Gesamtprobe mit Overlay keys (Plan 13.3): wie m6-35-probe-start, dazu deploy\probe\compose.keys.yaml.
+# secrets-init (ohne Netz) schreibt einen Wegwerf-Instanzschluessel S29 ins Volume pgpass des Projekts; prepare-keys
+# (ohne Netz) kopiert den Katalog des Images nach $out\probe\catalog-keys und fuegt den synthetischen Anbieter probe
+# (Hosts unter .invalid) und den Eintrag probe-keyed hinzu; das Laden des Katalogs und api lesen diese Kopie.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe): nur das Projekt
+# earthx-stack-probe, seine Images earthx-stack-probe-* und der Ordner probe-ca neben $out (hier nur gelesen). Eigene
+# Volumes und Netze, kein Wert aus .env. Ottos Stack bleibt unberuehrt. Ende mit m5-45-keys-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+**Browser-Schritte K1–K11** (Chrome oder Edge, nach dem Start; App `https://earthx.localhost`, Basic Auth `probe` /
+`probe`; Mailpit `http://127.0.0.1:18026`; Wegwerf-Adresse `konto@probe.invalid`). Fangwerte zum Eintippen, erkennbar
+unecht: Key-ID `AKIAPROBEFANGWERT001`, Secret `probe-fangwert-secret-0000-0000`, mit Leerzeichen
+`probe-fangwert-secret 0000-0000`.
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| K1 | abgemeldet: Data catalogue, Gruppe des Eintrags „Probe keyed dataset“; „Unlock“; in einem zweiten Tab `https://earthx.localhost/keys` | Schloss mit „Needs a key from Probe Space Agency“, „Unlock“ und „Source“; Felder und „Unlock“ gesperrt mit „Sign in to store a key“; `/keys` antwortet `401` |
+| K2 | registrieren wie D2 (M6-35 §10.2), zurück im Data catalogue „Unlock“ | Felder bedienbar, Link „Create a key at Probe Space Agency“, „Expires on“ mit Kalender ab heute |
+| K3 | Key-ID und Secret (ohne Leerzeichen), „Expires on“ in drei Monaten, „Unlock“ | „Key stored. It is not checked yet.“; alle Felder leer; über den Feldern „Key stored, not checked yet · Expires …“; Schloss mit „Key stored, not checked yet“, weiter zu |
+| K4 | F12 → Application: Cookies, Local Storage, Session Storage; Network: der Aufruf von K3 | Cookie `__Host-earthx-keys` mit `HttpOnly`, `Secure`, `SameSite=Strict`; kein Fangwert im Speicher; `PUT /keys/probe`, Werte nur im Body, Antwort nur Status ohne Wert |
+| K5 | Seite neu laden; Panel „Account“ | Status bleibt; Abschnitt „Keys“ zwischen „Usage“ und „Your data“ mit „Probe Space Agency“ und „Key stored, not checked yet · Expires …“, ohne Eingabefeld |
+| K6 | „Unlock“: Secret mit Leerzeichen, Key-ID wie in K3, „Unlock“; dann im Feld „Expires on“ den gestrigen Tag tippen und das Feld verlassen | „Secret access key doesn't look like a key from Probe Space Agency“, ohne Wert; Felder leer; der Status bleibt der von K3; das Feld setzt den Tag auf heute |
+| K7 | weitere Eingaben, bis es die sechste in dieser Stunde ist (K3 und K6 zählen mit) | ab der sechsten „Too many tries. Try again in … min.“ |
+| K8 | InPrivate- bzw. Inkognito-Fenster, Basic Auth, mit `konto@probe.invalid` anmelden, Data catalogue | Schloss mit „Key stored in another browser – enter it here to use it“; im Panel derselbe Satz |
+| K9 | im ersten Fenster „Sign out“, Data catalogue, dann „Sign in“ | abgemeldet Formular gesperrt mit „Sign in to store a key“, kein Abschnitt „Keys“; nach dem Anmelden wieder „Key stored, not checked yet“ (das Gerätecookie bleibt, F2) |
+| K10 | Panel „Account“ → „Export my data“ | `account.json` mit `keys`: Anbieter, Status und Zeiten, kein Fangwert; danach Datei löschen |
+| K11 | Mülleimer bei „Probe Space Agency“ im Panel → „Cancel“, dann noch einmal → „Remove key“; danach „Delete account“ (wie D9) | nach „Cancel“ bleibt der Key; nach „Remove key“ kein Abschnitt „Keys“, Schloss „Needs a key from Probe Space Agency“; nach dem Löschen kein Cookie `__Host-earthx-keys` mehr |
+
+Rückmeldung je Schritt: `K<n>: ok` oder `K<n>: FEHLER <Kurzfassung>`, dazu `$out\lauf.txt` von Start und Ende.
+
+**Ende** (auch nach einem Fehler beim Start): wie `m6-35-probe-end`, dazu vor `down -v` der Schritt `check-keys`: die
+drei Fangwerte in allen Schreibweisen (wie `backend/tests/canaries.py`) in den Logs von `api`, `auth` und `proxy` und in
+jeder Zeile jeder Tabelle der Datenbank der Probe; erwartet `0 Treffer` und `identity.user_key: 0 Zeilen`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 591 -Name m5-45-keys-end
+```
+
+<!-- local-check:m5-45-keys-end -->
+```powershell
+# M5-45 PR 2, Ende der Gesamtprobe (Plan 13.3): wie m6-35-probe-end, dazu vor down -v der Schritt check-keys im
+# internen Netz der Probe: sucht die Fangwerte der Browser-Schritte K1-K11 in den Logs und in der Datenbank der Probe und
+# zaehlt die Zeilen von identity.user_key; er gibt nur Zahlen aus. Danach down -v (mit dem Wegwerf-S29 und der
+# Katalogkopie unter $out\probe), Entfernen der Images, Kontrolle nichts uebrig.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe): nur das Projekt
+# earthx-stack-probe und seine Images earthx-stack-probe-*. Zertifikat und Wurzel bleiben. Ottos Stack bleibt
+# unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+### 13.4 Läufe in der Sitzung
+
+Nacheinander; alle grün:
+
+- `backend/tests/test_deploy_probe.py`, `backend/tests/test_deploy_setup.py`: 256 passed, 3 skipped
+- `backend/tests/test_deploy_wal.py`: 111 passed, 1 skipped (der Docker-Test braucht einen Daemon, den die Sitzung nicht hat;
+  die Wiederholung bei Exit 50 lief in einem Trockenlauf mit einem nachgebauten `pgbackrest`)
+- `backend/tests/integration/test_identity_schema.py`, `test_migrations.py`, `test_user_key_routes.py`,
+  `backend/tests/test_decision_log_format.py`, `backend/tests/test_plans_layout.py` nach dem Merge von `main` in PR 1: 94 passed
+- echter `python -m earthx.catalog.load` mit der Kopie aus `prepare.py` gegen eine Wegwerf-Datenbank im Postgres der
+  Sitzung: durchgelaufen, `probe-keyed` mit Anbieter `probe` in `pgstac.collections`; Datenbank danach gelöscht
+- `docker compose config` mit `compose.yaml` und `compose.keys.yaml` (nur Zusammenführen)
+- Vitest: `account.test.ts`, `accountStore.test.ts`, `catalogue.test.ts`, `numberFormat.test.ts`, `uiRules.test.ts`,
+  `userKeys.test.ts`, `components/AccountPanel.test.tsx`, `components/DataCatalogue.test.tsx`
+- Browser: `frontend/e2e/data-catalogue.cjs` (hell und dunkel, 1280×800 und 360×740: PASS), `frontend/e2e/account-sign-in.cjs`
+  (40 Prüfungen, 0 Probleme)
+- `npx tsc -b --pretty false`, `npm run lint`, `ruff check backend deploy/probe/keys`,
+  `PYTHONPATH=backend lint-imports --config .importlinter`
+
