@@ -726,12 +726,14 @@ Nach Ottos Sollverhalten (QS-4): Ein Lauf, den der Unterbrecher oder ein ruhende
   - `test_deploy_harvest.py`: Shell, 77 wie 75 kein Fehler, aber ohne Bericht.
   - `integration/test_harvest_command.py`: Ein voller Lauf, danach ein Lauf mit ruhendem Host. Er sendet 0 Anfragen, setzt nichts auf `gone`, lässt alle Zustände und die Summe der Quelle gleich.
 
-### 24.4 Offene Frage
+### 24.4 Frage F22 (beantwortet)
 
 **F22 — Die 672 ungültigen Funde von bev-atom („ohne gültigen Link“).** Aus dem Code, nicht geprüft an der Datenbank: `atom.py` legt Einträge mit derselben Kennung zu einem Fund zusammen. Ein Fund ist `no_link`, wenn kein Eintrag einen HTML-Link (`describedby`/`alternate`) trägt und es keine Katalogseite gibt. Die Katalogseite entsteht nur aus einer Kennung, die `_CODE` erfüllt. Eine Kennung als URI (mit `/`) erfüllt `_CODE` nicht; ihr Fund bekommt einen Schlüssel `c-…` und keine Katalogseite. Ein Eintrag ohne Kennung bekommt `t-…` (Titel). 672 Funde ohne Link sprechen für eines von beiden. Der Block in §24.5 zählt die Schlüsselformen.
 1. Nach dem Block eine eigene Aufgabe für bev-atom (Kennung als URI lesen oder Link aus dem Feed), Stufe B **(Empfehlung)**
 2. Bleibt, wie es ist; bev-atom liefert weiter 0 Funde
 3. bev-atom abschalten, bis die Ursache klar ist
+
+**F22 = 1 (Otto, 19.12.2026):** eigene Aufgabe für bev-atom nach Ottos Prüflauf `bev-atom-stand` (§24.5). In diesem PR nur vermerkt, kein Code.
 
 ### 24.5 Prüfblock für Otto
 
@@ -776,3 +778,49 @@ foreach ($name in $queries.Keys) {
 Write-Host "Fertig: $out"
 ```
 <!-- /local-check -->
+
+### 24.6 Prüfung der Skripte gegen Windows PowerShell 5.1 (19.12.2026)
+
+PowerShell lief in der Sitzung nicht. Ich habe die Behandlung von 77 Zeile für Zeile gelesen. Stand der Zeilen: dieser Branch.
+
+**Stellen, die 77 erzeugen oder auswerten:**
+- `backend/earthx/discovery/harvest.py`:
+  - Z. 772 `EXIT_RESTING = 77`.
+  - Z. 1075 f.: `main` gibt 77 zurück, wenn ein Lauf `interrupted` mit `host_resting` endet. Diese Prüfung steht vor der auf `PAUSE_REASONS`; `failed` mit `host_resting` bleibt 1.
+- `scripts/harvest-cycle.ps1`:
+  - Z. 60 `$RestingCode = 77`.
+  - Z. 399–404, Ernten: `$Resting += $source`, Zeile in `quellen-pause.txt`, Hinweis.
+  - Z. 426–429, Bericht übersprungen.
+  - Indirekt: Z. 418 f. und 465 (Register und Kandidaten lesen nur `$Harvested`, eine ruhende Quelle steht nicht darin).
+- `deploy/harvest-cycle.sh`:
+  - Z. 55 `RESTING_CODE=77`.
+  - Z. 666–670, Ernten.
+  - Z. 705–708, Bericht übersprungen.
+  - Indirekt: Z. 684–692 und 746 f. (`harvested`).
+- `backend/earthx/discovery/cycle.py` `_pauses` liest den Code nicht, sondern `quellen-pause.txt`. Das README zeigt „Hinweis, planmäßige Pause (kein Fehler)“ mit der Zeile `<quelle>: Lauf … interrupted (der Host ruht …; der nächste Lauf setzt fort)`.
+- `discovery/schedule.py` (`harvest-tick`) startet keinen Harvest und sieht 77 nie.
+
+**PowerShell 5.1, geprüft:**
+1. **`$LASTEXITCODE`:**
+   - `Native` (Z. 88 ff.) liest `$LASTEXITCODE` direkt nach `& $exe @rest 2>&1 | ForEach-Object { Text-Of $_ }`. Nur native Programme setzen den Wert; `ForEach-Object` und `Text-Of` ändern ihn nicht.
+   - `docker compose run --rm` gibt den Exit-Code des Containers weiter, also 77.
+   - Die Funktion gibt nur `$code` aus. `AppendAllText`, `WriteAllLines` und die Zuweisungen schreiben nichts in die Pipeline. `$code` ist also eine Zahl, kein Array, und `-eq` vergleicht sie, statt zu filtern.
+   - 75 nimmt seit Fix 1 (§22) denselben Weg und wurde in Ottos Läufen so ausgewertet.
+2. **`$ErrorActionPreference`:**
+   - Global gilt `Stop` (Z. 40). `Native` setzt um den Aufruf `Continue` und stellt den alten Wert im `finally` zurück. stderr von `docker` wird damit zu Text und bricht nicht ab.
+   - Der Zweig für 77 ruft nur `[System.IO.File]::AppendAllText`, `Join-Path` und `Say` auf, die unter `Stop` nichts werfen.
+   - Kein `throw` im Zweig, also kein Abbruch des Laufs.
+3. **Reihenfolge:**
+   - `if ($code -eq 0)`, dann `elseif` 75, dann `elseif` 77, sonst Fehler. Die Fälle überschneiden sich nicht.
+   - Im Bericht steht die Prüfung auf `$Resting` vor der auf `$Harvested`. Sonst hieße die Meldung „Ernte gescheitert“.
+   - 76 (gestoppt) behandelt nur `deploy/harvest-cycle.sh`, in `step`, vor allen Zweigen. `harvest-cycle.ps1` kennt 76 nicht, weil der lokale Lauf keinen Stopp hat; 76 fiele dort wie bisher in den Fehlerzweig.
+4. **Variablen:**
+   - `$Harvested` und `$Resting` werden vor der Schleife als leere Arrays angelegt (Z. 386 f.). `+=` hängt Zeichenketten an; `-contains` vergleicht mit `$source` aus `Lines`, beides Zeichenketten.
+   - Alles liegt im selben Gültigkeitsbereich (Rumpf des Skripts, kein Skriptblock).
+   - Ein `Set-StrictMode` gibt es nicht. Die Variablen wären aber auch damit gesetzt.
+5. **Syntax 5.1:**
+   - Kein `??`, kein `?:` und kein `&&`. Die Texte sind ASCII („naechste“, „uebersprungen“); `test_harvest_cycle_script.py` prüft das.
+
+**Bash, geprüft:**
+- `"${resting[@]}"` mit leerem Array unter `set -u` ist ab Bash 4.4 erlaubt. Ein Ubuntu-Release der letzten Jahre bringt Bash 5 mit; die Version auf dem Server habe ich nicht geprüft.
+- `printf '%s\n'` ohne Argumente gibt eine leere Zeile aus, die `grep -qxF -- "$source"` nicht trifft.
