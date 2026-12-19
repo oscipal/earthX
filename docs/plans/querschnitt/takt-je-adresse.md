@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **08.12.2026:** PR 1 (QS-1a) gebaut, Stand und Übergabe an PR 2 in §11; F14–F18 = 1 (Otto, 08.12.2026, §7a), §3.1 nach F17 nachgeführt. **19.12.2026:** Nachtrag QS-4 Teil A (§13): Befund aus dem Harvest-Lauf, jeder Weg mit `gateway_kind` und Takt je Adresse, Frage F21, Block `takt-adresse-zaehlung` je Schritt. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **08.12.2026:** PR 1 (QS-1a) gebaut, Stand und Übergabe an PR 2 in §11; F14–F18 = 1 (Otto, 08.12.2026, §7a), §3.1 nach F17 nachgeführt. **19.12.2026:** Nachtrag QS-4 Teil A (§13): Befund aus dem Harvest-Lauf, jeder Weg mit `gateway_kind` und Takt je Adresse, Frage F21, Block `takt-adresse-zaehlung` je Schritt. F21 = 3 (Otto, 19.12.2026, §13.6): Abstand des Harvest mindestens 1 s, `data.geo.admin.ch` 3 s. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -741,4 +741,40 @@ Wie bisher ohne Adresse und ohne Host. Schrittnamen nennen höchstens die Kennun
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 587 -Name takt-adresse-zaehlung
 ```
 
-**Erwartet nach dem nächsten Harvest mit diesem PR:** „Anfragen ohne gateway_kind“ 0, in jedem Schritt; die Art je Schritt wie in §13.3. Für `data.geo.admin.ch` bis zur Antwort auf F21 dieselbe Last wie am 19.12. (der Weg heißt jetzt `catalog`, `items`, `file` oder `link`). Nach F21 Option 1 höchstens 60 je Minute in den Schritten des Harvest.
+**Erwartet nach dem nächsten Harvest mit diesem PR:** „Anfragen ohne gateway_kind“ 0, in jedem Schritt; die Art je Schritt wie in §13.3. Nach F21 = 3 (§13.6) in den Schritten des Harvest: `data.geo.admin.ch` höchstens 20 in einer Uhrzeitminute und 60 s gleitend, jeder andere Host höchstens 60. „Je Adresse“ kann darüber liegen, wo mehrere Hosts mit eigener Zeile auf einer Adresse liegen (§3.3 Regel 2). Läuft zur selben Zeit ein Auftrag des `worker`, gelten für ihn weiter 0,25 s; im Protokoll des Harvest steht er nicht.
+
+### 13.6 Antwort Otto (19.12.2026) und Umsetzung
+
+**F21 = 3.** Auf allen Wegen des Harvest gilt für `data.geo.admin.ch` ein Abstand von mindestens 3 s (20 Anfragen je Minute, die Fair-Use-Zahl von api.geo.admin.ch). Für jeden anderen Host gilt mindestens 1 s, auch für Hosts mit eigener Zeile. Die Aufträge des `worker` und die Kacheln behalten `interval_s` aus `hosts.yaml` (0,25 s für `data.geo.admin.ch`, M6-26 F9 bleibt).
+
+- **Wo die Werte stehen:**
+  - Die **3 s stehen in `hosts.yaml`**, als neues, freiwilliges Feld `harvest_interval_s` der Zeile von `data.geo.admin.ch`. Der Lader nimmt nur Werte über 1 s bis 300 s an.
+  - Die **Untergrenze 1 s steht im Code**, als `HARVEST_MIN_INTERVAL_S` in `catalog/hosts.py`.
+  - Gründe: Ein Wert, der einen Betreiber betrifft, gehört in die Zeile dieses Hosts, neben `interval_s` und den Grund. Er ist dort öffentlich (Crawler-Seite) und ändert sich ohne Code. Die Untergrenze ist eine Regel für alle Hosts; ein Wert unter 1 s in `hosts.yaml` kann sie nicht unterlaufen.
+- **Rechnung:** `harvest_interval(limit)` = das Größte aus 1 s, `interval_s` und `harvest_interval_s`. Ein Host ohne Zeile bekommt 1 s als `min_interval_s`.
+- **Wege des Harvest** (alle mit `harvest_intervals` und `min_interval_s = HARVEST_MIN_INTERVAL_S`):
+  - `harvest.source_policy` (Katalog; Items und Linkstichprobe laufen darüber);
+  - `linkcheck.link_policy`;
+  - `registers.root_policy`;
+  - `propose.file_policy`;
+  - `display_run.display_policy`, Probe und Prüfung der Kacheln, auch für die Planung der Warteschlange;
+  - `health.policy_for`;
+  - `materialize._policy_for`.
+- **Keine Wege des Harvest**, sie behalten die Zeile:
+  - `api.dependencies.policy_from_registry`, das Lesen der Aufträge;
+  - `readers.mapimage.map_image_policy`, die Kacheln;
+  - `build_geocoder`, die Ortssuche;
+  - `readers.access`, `readers.vector_source` und die Aufträge in `jobs/source_hosts.py`.
+- **Folgen:**
+  - Die Prüfung der Kacheln hielt auf Hosts mit Zeile ohne `interval_s` (Buckets, earth-search) bisher keinen Abstand. Jetzt hält sie 1 s.
+  - Die Linkprüfung schätzt die Dauer je Host jetzt mit demselben Abstand.
+  - `materialize` von swissALTI3D braucht für bis zu rund 1 000 Suchen etwa 50 statt 17 Minuten [A, aus M5-08 §4.2].
+  - Die rund 150 Anfragen des Harvest an `data.geo.admin.ch` dauern etwa 7,5 statt 2,5 Minuten.
+- **Koordination:** Harvest und `worker` buchen ihre Starts in derselben Zeile von `earthx_source_host`, jeder mit seinem eigenen Abstand. Zwei Anfragen des Harvest liegen trotzdem mindestens 3 s auseinander, denn jede Buchung schiebt den nächsten Start um ihren eigenen Abstand weiter. Ein Auftrag dazwischen fügt nur seine eigene Anfrage ein.
+- **Guard-Test** (`test_every_way_paced.py`):
+  - Jeder Weg des Harvest wird für Hosts mit Zeile 0,25 s, 0 s, ohne Abstand und mit `harvest_interval_s` 3 s gebaut, dazu für einen Host ohne Zeile. Unter 1 s ist rot, 3 s muss genau stimmen.
+  - Ein neuer Weg muss sagen, ob er dem Harvest dient.
+  - Der Katalog hält im Lauf mit Attrappen 1 s bzw. 3 s ein.
+  - Gegenprobe: Katalog und Dateien mit dem alten Zeilenwert → 4 Tests rot.
+  - Ein weiterer Test hält fest, dass die Kacheln 0,25 s behalten.
+- **Crawler-Seite** (`deploy/proxy/about/crawler.html`): neue Spalte „Harvest spacing“ und ein Satz zur Untergrenze, die aus dem Code geprüft wird (`harvest.min_interval_s`).
