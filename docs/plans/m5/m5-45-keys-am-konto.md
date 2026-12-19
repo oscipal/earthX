@@ -810,3 +810,16 @@ Nacheinander; alle grün:
 - `npx tsc -b --pretty false`, `npm run lint`, `ruff check backend deploy/probe/keys`,
   `PYTHONPATH=backend lint-imports --config .importlinter`
 
+Nach dem Review (§9b), nacheinander, alle grün:
+
+- `backend/tests/catalog/test_user_keys.py`, `backend/tests/earthx/identity`, `backend/tests/integration/test_account_log_canaries.py`,
+  `test_account_routes.py`, `test_account_sweep.py`, `test_api_account_lifespan.py`, `test_identity_schema.py`,
+  `test_user_key_canaries.py`, `test_user_key_routes.py`: 421 passed; nach dem Umbenennen der Log-Zeile
+  `test_account_sweep.py`, `test_user_key_canaries.py`, `test_user_key_routes.py`: 47 passed
+- `backend/tests/test_decision_log_format.py`, `test_deploy_probe.py`, `test_deploy_setup.py`,
+  `test_local_check_script.py`, `test_plans_layout.py`: 367 passed, 3 skipped
+- Vitest `userKeys.test.ts`, `accountStore.test.ts`, `components/DataCatalogue.test.tsx`,
+  `components/AccountPanel.test.tsx`, `uiRules.test.ts`: 510 passed; `frontend/e2e/data-catalogue.cjs`: PASS (hell und
+  dunkel, breit und schmal)
+- `npx tsc -b --pretty false`, `npm run lint`, `ruff check backend deploy/probe/keys`, `lint-imports` (19 kept)
+
