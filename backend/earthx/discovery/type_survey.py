@@ -31,8 +31,10 @@ import psycopg
 from earthx.catalog.datasets import registry
 from earthx.catalog.display_profiles import format_token, recognise
 from earthx.catalog.hosts import HostLimit
+from earthx.catalog.listed import BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.discovery.display_fetch import Unanswered, labelled
+from earthx.discovery.display_queue import _open
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
 from earthx.discovery.feature_capabilities import (
     JSON_ACCEPT,
@@ -54,7 +56,14 @@ MAX_SERVICES = 60
 BATCH = 5
 
 _XPLAN = re.compile(r"(?:BP|FP|SO|RP|LP)_[A-Za-z]")
-_INSPIRE = re.compile(r"inspire\.(?:jrc\.)?ec\.europa\.eu/schemas/([a-z][a-z0-9-]{0,15})/", re.IGNORECASE)
+_INSPIRE = re.compile(r"https?://inspire\.(?:jrc\.)?ec\.europa\.eu/schemas/([^/]{1,20})/", re.IGNORECASE)
+#: The short names of the INSPIRE application schemas that name a theme; any other counts as ``other`` (never the text of
+#: a foreign namespace).
+_THEMES = frozenset(
+    "ad af ac-mf am au base bio br bu-base bu-core2d bu-core3d cp ef el-bas el-cov el-tin el-vec er-b er-c ge-core gg gn "
+    "hb hh hy hy-n hy-p lc lcr lcv lu elu plu mr-core nz-core of oi pd pf ps sd so sr su-grid su-vector tn tn-a tn-c "
+    "tn-ra tn-ro tn-w us-emf us-govserv us-net-common".split()
+)
 _XMLNS = re.compile(rb"""xmlns:([A-Za-z_][\w.\-]{0,40})\s*=\s*["']([^"'<>]{1,300})["']""")
 _UUID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
 #: Words of a resource title that only name the kind of access, not the data (``generic``).
@@ -187,14 +196,16 @@ def type_pattern(offer: Offer) -> dict[str, Any]:
     namespaces = [offer.namespaces.get(t.name.split(":", 1)[0], "") if ":" in t.name else "" for t in offer.types]
     xplan = [t for t, uri in zip(offer.types, namespaces, strict=True)
              if _XPLAN.match(_local_name(t.name)) or "xplan" in uri.lower()]
-    themes = [found.group(1).lower() for uri in namespaces if (found := _INSPIRE.search(uri))]
-    prefixes = {t.name.split(":", 1)[0] if ":" in t.name else "" for t in offer.types}
+    themes = [found.group(1).lower() for uri in namespaces if (found := _INSPIRE.match(uri))]
+    prefixes = {t.name.split(":", 1)[0] for t in offer.types if ":" in t.name}
     count = len(offer.types)
     pattern = ("xplan" if 2 * len(xplan) >= count else "inspire" if 2 * len(themes) >= count
-               else "one_namespace" if len(prefixes) == 1 and count > 1 else "mixed")
+               else "no_prefix" if not prefixes else "one_namespace" if len(prefixes) == 1 else "mixed")
     return {"pattern": pattern, "xplan_types": len(xplan),
             "xplan_plans": sum(_local_name(t.name).endswith("_Plan") for t in xplan),
-            "inspire_types": len(themes), "inspire_themes": sorted(set(themes)), "prefixes": len(prefixes)}
+            "inspire_types": len(themes),
+            "inspire_themes": sorted({theme if theme in _THEMES else "other" for theme in themes}),
+            "prefixes": len(prefixes)}
 
 
 def _loose(text: str | None) -> str:
@@ -225,8 +236,8 @@ def _identifier(entry: Entry, item: TypeInfo) -> bool:
 RULES: dict[str, Callable[[Entry, TypeInfo], bool]] = {
     "uuid": lambda e, t: bool(_uuids((e.identifier, *e.links)) & _uuids((*t.metadata, t.name, t.title, *t.keywords))),
     "identifier": _identifier,
-    "entry_title": lambda e, t: _key(e.title) in _names(t),
     "resource_title": lambda e, t: bool(_key(e.resource_title)) and _key(e.resource_title) in _names(t),
+    "entry_title": lambda e, t: _key(e.title) in _names(t),
     "keyword": lambda e, t: bool({_key(word) for word in e.keywords} & _names(t)),
     "title_part": _part,
 }
@@ -279,7 +290,7 @@ def describe(service: Service, offer: Offer | str) -> dict[str, Any]:
 # --- the database ----------------------------------------------------------------------------------------------------
 
 _AMBIGUOUS = """
-SELECT e.dataset_id, e.content -> 'earthx:distributions', e.content ->> 'title', e.content -> 'keywords',
+SELECT c.host, e.content -> 'earthx:distributions', e.content ->> 'title', e.content -> 'keywords',
        e.content -> 'earthx:listing' ->> 'source_url', s.extracted ->> 'identifier', s.extracted ->> 'landing_url'
 FROM public.earthx_display_check c
 JOIN public.earthx_listed_entry e ON e.dataset_id = c.dataset_id AND e.state = 'published'
@@ -297,17 +308,21 @@ WHERE e.state = 'published' AND jsonb_typeof(e.content -> 'earthx:distributions'
 _PROFILES = {PROFILE.name: PROFILE}
 
 
-def service_of(distributions: object) -> tuple[str, str, str, Mapping[str, Any]] | None:
-    """Host, kind and capabilities of the first ``https`` feature service of an entry (the one the queue takes)."""
+def service_of(
+    distributions: object, blocked: frozenset[str] = frozenset(), probed: str | None = None
+) -> tuple[str, str, str, Mapping[str, Any]] | None:
+    """Host, kind and capabilities of the first feature service of an entry the queue could take: ``https``, without
+    user, password or key (abort rule 2), not on a host of ``blocked.yaml`` and, where ``probed`` names it, on the host
+    of the check."""
     for resource in distributions if isinstance(distributions, list) else ():
-        if not isinstance(resource, dict) or recognise(resource, _PROFILES) is None:
+        if not isinstance(resource, dict) or recognise(resource, _PROFILES) is None or not _open(resource):
             continue
         href = str(resource.get("href") or "").strip()
         try:
             host = host_of(href)
         except (GatewayError, ValueError):
             continue
-        if not href.lower().startswith("https://"):
+        if not href.lower().startswith("https://") or host in blocked or (probed is not None and host != probed):
             continue
         kind = service_kind(href, format_token(resource.get("format")))
         return host, kind, oapif_start(href)[1] if kind == "oapif" else wfs_capabilities_url(href), resource
@@ -318,13 +333,15 @@ def _texts(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
 
 
-def pick_services(rows: Iterable[Sequence[Any]], shared_by: Mapping[str, int], count: int) -> tuple[list[Service], int]:
+def pick_services(
+    rows: Iterable[Sequence[Any]], shared_by: Mapping[str, int], count: int, blocked: frozenset[str] = frozenset()
+) -> tuple[list[Service], int]:
     """At most ``count`` services of the ``type_ambiguous`` entries, one per host (the one with the most entries), the
     hosts with the most entries first; and how many entries there were."""
     services: dict[str, Service] = {}
     total = 0
-    for _dataset, distributions, title, keywords, source_url, identifier, landing in rows:
-        found = service_of(distributions)
+    for probed, distributions, title, keywords, source_url, identifier, landing in rows:
+        found = service_of(distributions, blocked, probed)
         if found is None:
             continue
         host, kind, url, resource = found
@@ -344,13 +361,15 @@ def _bucket(size: int) -> str:
     return "1" if size == 1 else "2-5" if size <= 5 else "6-20" if size <= 20 else "21-100" if size <= 100 else ">100"
 
 
-def shared(rows: Iterable[Sequence[Any]]) -> tuple[dict[str, int], dict[str, dict[str, dict[str, int]]]]:
+def shared(
+    rows: Iterable[Sequence[Any]], blocked: frozenset[str] = frozenset()
+) -> tuple[dict[str, int], dict[str, dict[str, dict[str, int]]]]:
     """Per capabilities address the entries on it; and per source (and ``all``) the services and entries by how many
     entries share a service (one service, many entries)."""
     entries: dict[str, set[str]] = defaultdict(set)
     sources: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     for dataset, source, distributions in rows:
-        if (found := service_of(distributions)) is None:
+        if (found := service_of(distributions, blocked)) is None:
             continue
         entries[found[2]].add(dataset)
         sources[str(source)][found[2]].add(dataset)
@@ -386,13 +405,13 @@ async def survey(
             oapif = service.kind == "oapif"
             try:
                 answer = await fetch(service.url, accept=JSON_ACCEPT if oapif else "*/*")
+                if answer.status != 200:
+                    return describe(service, "capabilities_http")
+                return describe(service, read_offer(answer.body, service.kind))
             except Unanswered as error:
                 return describe(service, error.reason)
             except Exception:  # one broken answer must not end the count; only a code is kept
                 return describe(service, "survey_error")
-            if answer.status != 200:
-                return describe(service, "capabilities_http")
-            return describe(service, read_offer(answer.body, service.kind))
 
         for start in range(0, len(services), BATCH):
             batch = services[start:start + BATCH]
@@ -415,11 +434,15 @@ def totals(rows: Sequence[dict[str, Any]], ambiguous: int) -> dict[str, Any]:
         "size_pattern": dict(sorted(Counter(f"{row['size']} {row['pattern']}" for row in done).items())),
         "rules": rules,
         "first_one": dict(sorted(sum((Counter(row["first_one"]) for row in done), Counter()).items())),
-        "filter_equal": sum(bool(row["filter_equal"]) for row in done),
+        "filter_equal": sum(row["filter_equal"] is True for row in done),
+        "filter_unknown": sum(row["filter_equal"] is None for row in done),
         "resource_id": sum(bool(row["resource_id"]) for row in done),
         "metadata_links": dict(sorted(Counter(row["metadata_links"] for row in done).items())),
         "entries_in_datasets": sum(row["entries_in_datasets"] for row in done),
     }
+
+
+_FILTER = {True: "ja", False: "nein", None: "unbekannt"}
 
 
 def _line(row: dict[str, Any]) -> str:
@@ -428,7 +451,7 @@ def _line(row: dict[str, Any]) -> str:
         return f"{head}, {row['code']}"
     first = " ".join(f"{k}:{v}" for k, v in row["first_one"].items())
     return (f"{head}, {row['types']} Typen {row['pattern']}, Metadaten {row['types_with_metadata']}"
-            f" ({row['metadata_links']}), Filter {'ja' if row['filter_equal'] else 'nein'}, erste Regel {first}")
+            f" ({row['metadata_links']}), Filter {_FILTER[row['filter_equal']]}, erste Regel {first}")
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -452,14 +475,16 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     try:
         user_agent_from_env()
         hosts = registry().host_limits
+        blocked = frozenset(line.host for line in load_blocked() if line.scope is BlockScope.HOST and line.host)
     except (ValueError, ConfigError) as error:
         print(f"Typen-Zaehlung: {error}", flush=True)
         return 1
     try:
         with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-type-survey") as conn:
             conn.execute("SET default_transaction_read_only = on")
-            on_service, buckets = shared(conn.execute(_SERVICES).fetchall())
-            services, ambiguous = pick_services(conn.execute(_AMBIGUOUS).fetchall(), on_service, args.max_services)
+            on_service, buckets = shared(conn.execute(_SERVICES).fetchall(), blocked)
+            services, ambiguous = pick_services(conn.execute(_AMBIGUOUS).fetchall(), on_service, args.max_services,
+                                                blocked)
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)

@@ -87,6 +87,16 @@ def test_the_pattern_of_the_type_names() -> None:
     assert survey.type_pattern(_offer(WFS_20))["pattern"] == "one_namespace"
     mixed = Offer("2.0.0", (TypeInfo("a:x"), TypeInfo("b:y")))
     assert survey.type_pattern(mixed)["pattern"] == "mixed"
+    many = survey.read_offer(b'{"collections": [{"id": "a"}, {"id": "b"}]}', "oapif")
+    assert survey.type_pattern(many)["pattern"] == "no_prefix"  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("uri", ["http://evil.example/inspire.ec.europa.eu/schemas/geheimer-plan/",
+                                 "https://inspire.ec.europa.eu/schemas/geheimer-plan/4.0"])
+def test_a_theme_is_only_a_known_code_of_an_inspire_namespace(uri: str) -> None:
+    body = INSPIRE.replace(b"http://inspire.ec.europa.eu/schemas/cp/4.0", uri.encode())
+    themes = survey.type_pattern(_offer(body))["inspire_themes"]
+    assert "geheimer-plan" not in themes and set(themes) <= {"au", "other"}
 
 
 @pytest.mark.parametrize(("entry", "rule", "outcome"), [
@@ -133,8 +143,10 @@ def _distributions(href: str, fmt: str = "WFS", title: str | None = "WFS") -> li
     return [{"href": "https://example.org/page.html", "format": "HTML"}, {"href": href, "format": fmt, "title": title}]
 
 
-def _row(dataset: str, href: str, title: str = "Plan", **values: object) -> tuple[object, ...]:
-    return (dataset, _distributions(href), title, values.get("keywords", ["a"]), values.get("source"),
+def _row(href: str, title: str = "Plan", **values: object) -> tuple[object, ...]:
+    """A row of ``_AMBIGUOUS``: the host of the check first."""
+    host = href.split("/")[2]
+    return (host, _distributions(href), title, values.get("keywords", ["a"]), values.get("source"),
             values.get("identifier"), None)
 
 
@@ -149,18 +161,30 @@ def test_the_service_of_an_entry_is_its_first_https_feature_service_by_capabilit
     assert survey.service_of(None) is None
 
 
+def test_the_service_is_one_the_queue_could_take_on_the_host_of_the_check() -> None:
+    keyed = {"href": "https://a.example.org/wfs?SERVICE=WFS&apikey=s3cret", "format": "WFS"}
+    other = {"href": "https://b.example.org/wfs?SERVICE=WFS", "format": "WFS"}
+    third = {"href": "https://c.example.org/wfs?SERVICE=WFS", "format": "WFS"}
+    assert survey.service_of([keyed, other])[0] == "b.example.org"
+    assert survey.service_of([{**keyed, "href": "https://user:pw@a.example.org/wfs?SERVICE=WFS"}]) is None
+    assert survey.service_of([other, third], frozenset({"b.example.org"}))[0] == "c.example.org"
+    assert survey.service_of([other, third], probed="c.example.org")[0] == "c.example.org"
+    assert survey.service_of([other], probed="c.example.org") is None
+
+
 def test_one_service_per_host_the_one_with_the_most_entries_hosts_by_entries() -> None:
     rows = [
-        _row("e1", "https://a.example.org/wfs1?SERVICE=WFS"),
-        _row("e2", "https://a.example.org/wfs2?SERVICE=WFS&TYPENAMES=x"),
-        _row("e3", "https://a.example.org/wfs2?SERVICE=WFS&TYPENAMES=y"),
-        _row("e4", "https://b.example.org/wfs?SERVICE=WFS"),
-        (*_row("e5", "https://c.example.org/x.zip")[:1], [{"href": "https://c.example.org/x.zip"}], *(None,) * 5),
+        _row("https://a.example.org/wfs1?SERVICE=WFS"),
+        _row("https://a.example.org/wfs2?SERVICE=WFS&TYPENAMES=x"),
+        _row("https://a.example.org/wfs2?SERVICE=WFS&TYPENAMES=y"),
+        _row("https://b.example.org/wfs?SERVICE=WFS"),
+        ("c.example.org", [{"href": "https://c.example.org/x.zip"}], *(None,) * 5),
     ]
     picked, total = survey.pick_services(rows, {}, 10)
     assert total == 4 and [(s.host, len(s.entries)) for s in picked] == [("a.example.org", 2), ("b.example.org", 1)]
     assert "wfs2" in picked[0].url
     assert len(survey.pick_services(rows, {}, 1)[0]) == 1
+    assert [s.host for s in survey.pick_services(rows, {}, 10, frozenset({"a.example.org"}))[0]] == ["b.example.org"]
 
 
 def test_entries_that_share_a_service_are_counted_per_source() -> None:
@@ -246,6 +270,17 @@ def test_each_service_is_asked_once_for_its_capabilities_and_only_that() -> None
     row = rows[0]
     assert (row["types"], row["pattern"], row["entries_on_service"], row["entries_in_datasets"]) == (4, "xplan", 9, 0)
     assert row["first_one"] == {"entry_title": 1, "none": 1} and row["resource_title"] == {"generic": 1, "none": 1}
+    oapif = next(row for row in rows if row["host"] == "o.example.org")
+    assert oapif["filter_equal"] is None and "Filter unbekannt" in survey._line(oapif)
+
+
+def test_a_broken_answer_is_a_code_and_does_not_end_the_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(_body: bytes, _kind: str) -> Offer:
+        raise RuntimeError("https://a.example.org/secret")
+
+    monkeypatch.setattr(survey, "read_offer", broken)
+    rows, _, _ = _survey(["a.example.org", "b.example.org"])
+    assert [row["code"] for row in rows] == ["survey_error", "survey_error"]
 
 
 def test_robots_is_a_code_and_the_host_is_not_asked() -> None:
@@ -280,6 +315,56 @@ def test_the_output_names_no_address_type_title_keyword_or_id() -> None:
 def test_the_numbers_are_bounded(argv: list[str]) -> None:
     with pytest.raises(SystemExit):
         survey._parse_args(argv)
+
+
+class _Connection:
+    """The two queries of ``main`` answered with made-up rows."""
+
+    def __init__(self, ambiguous: list[tuple[object, ...]], services: list[tuple[object, ...]]) -> None:
+        self.answers = {survey._AMBIGUOUS: ambiguous, survey._SERVICES: services}
+        self.asked: list[str] = []
+
+    def __enter__(self) -> _Connection:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def execute(self, query: str, *_: object) -> _Connection:
+        self.asked.append(query)
+        self.rows = self.answers.get(query, [])
+        return self
+
+    def fetchall(self) -> list[tuple[object, ...]]:
+        return self.rows
+
+
+def test_a_whole_run_prints_and_writes_hosts_codes_and_numbers_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    href = "https://a.example.org/wfs?SERVICE=WFS&TYPENAMES=xplan:BP_Plan"
+    ambiguous = [_row(href, "Flächennutzungsplan", identifier=PLAN_ID), _row(href, "Gewässer")]
+    connection = _Connection(ambiguous, [("e1", "govdata", _distributions(href)), ("e2", "govdata", _distributions(href))])
+    monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/1.0 (+https://example.org/contact)")
+    monkeypatch.setattr(survey.psycopg, "connect", lambda *_a, **_k: connection)
+    monkeypatch.setattr(survey, "load_blocked", lambda: ())
+    out = tmp_path / "typen.json"
+    assert survey.main(["--max-services", "2", "--json", str(out)], _opener(_server([]), [])) == 0
+    printed = capsys.readouterr().out
+    assert connection.asked[0] == "SET default_transaction_read_only = on"
+    assert "a.example.org wfs: 2 Eintraege (2 am Dienst), 4 Typen xplan" in printed
+    assert "Dienste nach Eintraegen je Dienst (govdata): 2-5: 1 Dienste/2 Eintraege" in printed
+    for text in (printed, out.read_text(encoding="utf-8")):
+        assert "://" not in text and "BP_Plan" not in text and PLAN_ID not in text and "Gewässer" not in text
+
+
+def test_a_bad_user_agent_ends_with_1_before_any_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("no connection without a user agent")
+
+    monkeypatch.setenv("EARTHX_USER_AGENT", "x" * 500)
+    monkeypatch.setattr(survey.psycopg, "connect", refuse)
+    assert survey.main(["--max-services", "1"]) == 1
 
 
 def test_without_a_database_it_ends_with_3_and_names_no_address(
