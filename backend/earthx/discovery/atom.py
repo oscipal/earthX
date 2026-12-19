@@ -10,7 +10,13 @@ What this module refuses to trust: the feed's author (it may be a person; the so
 metadata link that is no page for people (CSW, XML: never the link "Source", adr/0033 §5), and any position that is no
 point on the globe. The field names follow the INSPIRE Technical Guidance for download services and were checked at
 Otto's capture of 28.11.2026 (plan §8): every entry of the BEV feed carries code, namespace, polygon, rights, summary
-and the links ``alternate`` (dataset feed) and ``describedby`` (``application/xml``); all 672 share one code.
+and the links ``alternate`` (dataset feed) and ``describedby`` (``application/xml``).
+
+A source with ``series_prefix`` (the BEV, QS-5): Otto's check of 19.12.2026 showed that each of the 672 entries has a
+code of its own, the DOI of one tile, model and date (``https://doi.org/…``), so the rule above gave one find per entry.
+There only the entries whose title starts with the prefix ("Serie …") become finds, one per title without its dates
+(one per model), the dates its states; every other entry is :class:`Skipped`, neither a find nor invalid (F24). The DOI
+of the newest entry of a series is its ``doi`` and its link "Source" (F23); a tile is never the link.
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 from xml.etree.ElementTree import Element, ParseError
 
@@ -31,7 +38,17 @@ from earthx.discovery.extract import Distribution, Extracted, Invalid, ShapeErro
 from earthx.discovery.links import LinkRank, checked_link, choose_link, link_candidates
 from earthx.discovery.stac import Fetch, StacListing
 
-__all__ = ["NS", "extract_dataset", "feed_pages", "group_entries", "summarize", "title_without_dates"]
+__all__ = [
+    "NOT_SERIES",
+    "NS",
+    "Skipped",
+    "extract_dataset",
+    "feed_pages",
+    "group_entries",
+    "group_series",
+    "summarize",
+    "title_without_dates",
+]
 
 NS = {
     "atom": "http://www.w3.org/2005/Atom",
@@ -47,6 +64,16 @@ _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
 _DATES = re.compile(r"\b(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?)\b")
 _DAY = re.compile(r"\b(?:(?P<d>\d{1,2})\.(?P<m>\d{1,2})\.(?P<y>\d{4})|(?P<iso>\d{4}-\d{2}-\d{2}))\b")
 _HTML = re.compile(r"<[^>]{0,500}>")
+_DOI_URL = re.compile(r"https://doi\.org/(10\.[0-9]{4,9}/[A-Za-z0-9._;()/:-]{1,200})")
+#: Why an entry of a series source is no find (QS-5, F24).
+NOT_SERIES = "not_series"
+
+
+@dataclass(frozen=True, slots=True)
+class Skipped:
+    """An entry the source's settings leave out on purpose: no find and not invalid, counted by its reason."""
+
+    reason: str
 
 
 def _text(element: Element | None, path: str) -> str | None:
@@ -127,6 +154,23 @@ def group_entries(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any
     for entry in entries:
         shared = bool(entry["code"]) and len(namespaces[entry["code"]]) > 1
         groups.setdefault(_group_key(entry["code"], entry["namespace"], shared, entry["title"]), []).append(entry)
+    return _newest_first(groups)
+
+
+def _in_series(title: str, prefix: str) -> bool:
+    return title == prefix or title.startswith(prefix + " ")
+
+
+def group_series(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The entries of a series source by the hash of their title without its dates, whatever their codes; each group
+    newest first. The caller keeps only the entries of the series."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        groups.setdefault(_group_key(None, None, False, entry["title"]), []).append(entry)
+    return _newest_first(groups)
+
+
+def _newest_first(groups: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
     for group in groups.values():
         group.sort(key=lambda e: (_day_of(e["title"], e["updated"]) or "", e["updated"] or ""), reverse=True)
     return groups
@@ -138,12 +182,17 @@ def _union(boxes: list[tuple[float, float, float, float]]) -> list[float] | None
     return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
 
 
-def summarize(group: list[dict[str, Any]], feed_title: str | None, rights: str | None) -> dict[str, Any]:
+def summarize(
+    group: list[dict[str, Any]], feed_title: str | None, rights: str | None, *, series: bool = False
+) -> dict[str, Any]:
     """What a find keeps of its entries (newest first): the newest whole, of all the others only their titles, days,
-    boxes and rights. The BEV names one dataset in 672 entries (Otto's capture, 28.11.2026); all of them would bring
-    the raw answer near its limit of 1 MB, and only the newest names the links."""
+    boxes and rights. A feed may name one dataset in hundreds of entries; all of them would bring the raw answer near
+    its limit of 1 MB, and only the newest names the links. A find of a series source says so (``series``): a raw
+    answer without it was kept before the rule and is never valid under it."""
     titles = sorted({title_without_dates(e["title"]) for e in group})
+    marker = {"series": True} if series else {}
     return {
+        **marker,
         "feed_title": feed_title,
         "rights": rights,
         "count": len(group),
@@ -177,10 +226,23 @@ async def feed_pages(
     feed_title = (_text(root, "atom:title") or "")[:500] or None
     entries = [plain for entry in raw if (plain := _entry(entry)) is not None]
     page: list[tuple[str | None, Any]] = [(None, {}) for _ in range(len(raw) - len(entries))]
-    for key, group in sorted(group_entries(entries).items()):
-        page.append((key, summarize(group, feed_title, rights)))
+    prefix = source.filter.series_prefix
+    if prefix is None:
+        groups = group_entries(entries)
+    else:
+        series = [entry for entry in entries if _in_series(entry["title"], prefix)]
+        page += [(None, Skipped(NOT_SERIES)) for _ in range(len(entries) - len(series))]
+        groups = group_series(series)
+    for key, group in sorted(groups.items()):
+        page.append((key, summarize(group, feed_title, rights, series=prefix is not None)))
     yield page
     listing.complete = True
+
+
+def _doi(code: object) -> str | None:
+    """The DOI name of a code that is a DOI at ``https://doi.org/``, else ``None``."""
+    match = _DOI_URL.fullmatch(code.strip()) if isinstance(code, str) else None
+    return match[1] if match else None
 
 
 def _html(link: Mapping[str, Any]) -> bool:
@@ -202,8 +264,12 @@ def extract_dataset(
 ) -> Extracted:
     """The intermediate form of one dataset of the feed (:func:`summarize`); :class:`Invalid` with its reason."""
     assert isinstance(source.filter, AtomFilter)
+    series = source.filter.series_prefix is not None
     newest = document.get("newest")
     if not isinstance(newest, dict) or not isinstance(document.get("states"), list):
+        raise Invalid("shape")
+    if series and document.get("series") is not True:
+        # A raw answer kept before the source became a series source: one tile, never a find of it.
         raise Invalid("shape")
     title = _title(document, newest)
     if title is None:
@@ -211,7 +277,9 @@ def extract_dataset(
     code = newest.get("code") if isinstance(newest.get("code"), str) and _CODE.fullmatch(newest["code"]) else None
     links = [link for link in newest.get("links") or () if isinstance(link, dict)]
     page = source.catalog_page.replace("{id}", code) if source.catalog_page and code else None
+    doi = _doi(newest.get("code")) if series else None
     candidates = [
+        *(((LinkRank.DATASET_PAGE, "https://doi.org/" + doi),) if doi else ()),
         *(
             (LinkRank.DATASET_PAGE, link.get("href"))
             for link in links
@@ -237,7 +305,7 @@ def extract_dataset(
         title=title,
         description=description.strip(),
         publisher=source.filter.publisher,
-        doi=None,
+        doi=doi,
         licence_statements=tuple(dict.fromkeys(t for s in statements if (t := text_of(s)))),
         bbox=bbox,
         geometry=None,

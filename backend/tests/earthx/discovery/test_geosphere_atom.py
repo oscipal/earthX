@@ -329,8 +329,8 @@ class TestAtom:
 
     @pytest.mark.anyio
     async def test_tiles_of_one_dataset_are_one_find_named_after_the_feed(self) -> None:
-        # Otto's capture (28.11.2026): the BEV feed names one dataset identifier in all its 672 entries, one per tile,
-        # model and reference date.
+        # A feed that names one dataset identifier in all its entries, one per tile, model and reference date. (M5-21
+        # §8 read the BEV feed so; Otto's check of 19.12.2026 found a code per entry, see test_atom_series.py.)
         entries = [
             _entry(
                 f"ALS {model} CRS3035RES50000mN{north}E4800000 Höhenraster 1m Stichtag 15.09.{year}",
