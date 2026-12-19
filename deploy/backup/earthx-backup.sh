@@ -14,7 +14,8 @@
 #
 # restore-test (monthly, earthx-restore-test.service): the newest complete set into a throwaway container from the
 # image of the running postgres, on an internal network; counts against the manifest, pg_amcheck, catalog-load with
-# the image of the running api; RPO and RTO. The container, its volume and the network are gone afterwards.
+# the image of the running api; RPO and RTO. The container, its volume and the network are gone afterwards. Then
+# `earthx-wal restore-test`, the restore to a point in time from the WAL archive (M6-23); the heartbeat after both.
 # restore (by hand, after a total loss, docs/betrieb.md §6): the same way into the postgres of the platform, which
 # must run alone and hold no table yet.
 #
@@ -40,6 +41,9 @@ PART_BYTES=${EARTHX_BACKUP_PART_BYTES:-4294967296}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PG_STEPS=${EARTHX_BACKUP_PG_STEPS:-$HERE/pg-steps.sh}
 [ -f "$PG_STEPS" ] || PG_STEPS=/usr/local/lib/earthx/backup-pg-steps.sh
+# The second part of the restore test, with pgBackRest (M6-23); it says so and ends with 0 while the archive is off.
+WAL=${EARTHX_BACKUP_WAL:-$HERE/earthx-wal.sh}
+[ -f "$WAL" ] || WAL=/usr/local/sbin/earthx-wal
 
 # The second database of the cluster (deploy/auth/db.sh).
 AUTH_DB=keycloak
@@ -458,6 +462,8 @@ cmd_restore_test() {
   remove_throwaways
   [ -z "$(docker ps -aq --filter "label=$RESTORE_LABEL")" ] || die "a throwaway container is left"
   log "restore-test $stamp: ok; the throwaway container and its network are removed"
+  # One heartbeat S17 for both parts (M6-23 plan §7.1).
+  bash "$WAL" restore-test || die "restore-test with pgBackRest: FAILED; no heartbeat (docs/betrieb.md §12.3)"
   heartbeat monitoring/restore_test_heartbeat_url
 }
 
