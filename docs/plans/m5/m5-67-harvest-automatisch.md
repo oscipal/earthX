@@ -683,3 +683,144 @@ Je Host ein Befund `SCHUTZ <Host>` mit den Zahlen des Hosts und den geschützten
 - **F18 = 1, F19 = 1:** PR B wie vorgeschlagen.
 - **A28 (Nachtrag beim Umsetzen):** Ein geschütztes Ergebnis ist im nächsten Lauf wieder fällig (Priorität 2 wie `unchecked`), nicht erst nach 30 Tagen. Vorher galten durchgefallene, geschützte Ergebnisse des Probelaufs als frisch: Die Regeln dieses Nachtrags (404 ohne Schutz, Prüfung je Linkform) hätten für RLP, bydata, `open.rlp.de` usw. erst nach einem Monat gegriffen, und die Einträge wären so lange sichtbar geblieben. Ein Schutz entscheidet nichts; also wird erneut geprüft. Kosten: Hosts, die dauerhaft geschützt bleiben (z. B. `www.gkd.bayern.de` mit rund 7 800 Links bei 1 s, etwa 2,2 h), werden in jedem Lauf geprüft und teilen sich das Budget mit dem Rest; die Hosts laufen parallel.
 - **Schätzung des nächsten (ersten echten) Laufs [A]:** Der Probelauf hätte 9 213 veröffentlichte Einträge verborgen. Dazu kommen, weil der Schutz sie nicht mehr hält: rund 2 300 tote Links (`open.rlp.de` 1 268, `registry.gdi-de.org/id/de.bw` 1 043) und rund 1 800 Links der Formen ohne sichere Prüfung (Mobilithek 803, Berlin 402, Kanton Bern 211, Solothurn 154, Stadt Bern 133, Kiel 64, St. Gallen 47). Zusammen **etwa 13 000** von rund 102 000 sichtbaren Einträgen (Spanne grob 11 000–16 000). Unsicher: die rund 10 300 Links der `api`-Formen (bestehen sie, bleiben sie sichtbar; fällt bei einer Form ein großer Anteil durch, greift wieder der Schutz) und die 56 500 GovData-Katalogseiten über die CKAN-API (erwartet fast alle bestanden). Die Zahlen der Gruppen zählen Links aller Zustände, nicht nur veröffentlichte; die Schätzung ist deshalb eher eine Obergrenze. Die Laufdateien nennen nach dem Lauf die genaue Zahl.
+
+## 24. QS-4 Teil B: Ein ruhender Host beendet den Lauf als Pause (19.12.2026, Stufe A)
+
+Auftrag QS-4 von Otto (Text, ohne eigene Plan-Datei), Teil B. Teil A (Takt je Adresse) steht in `docs/plans/querschnitt/takt-je-adresse.md` §13.
+
+### 24.1 Befund
+
+Protokoll des Harvest-Laufs vom 19.12.2026:
+
+```text
+bev-atom: Lauf 119 (voll) interrupted (der Host ruht (Unterbrecher oder Platz zu weit weg))
+Ernte bev-atom gescheitert: Der Harvest endete mit Fehler (Exit-Code 1). Grund: Stand der Quelle: gültig 0 (davon Ausdehnung unbekannt 0), ungültig 672 (ohne gültigen Link 672)
+bev-atom: 0 Herausgeber in der Datenbank, 0 Zeilen (0 neu oder geändert), je 32 Lizenzen; Funde ohne Herausgeber: 0
+```
+
+### 24.2 Ursache, belegt aus dem Code
+
+1. **Exit-Code 1 kam aus A24 (§22 Punkt 2).** `host_resting` zählte dort ausdrücklich als Fehler, nicht als Pause. `harvest.main` gab für jedes `interrupted` außerhalb von `PAUSE_REASONS` den Exit-Code 1 zurück. Das Skript schrieb die Quelle in `quellen-fehler.txt` und meldete „Ernte … gescheitert“.
+2. **„Grund“ ist nicht die Ursache.** Das Skript nimmt als Grund die letzte Zeile der Ausgabe, die ein Signalwort trägt (`Reason`, `reason()` in `deploy/harvest-cycle.sh`): erst „failed“, dann „error … invalid …“. Die Ursache stand in der Zeile davor (`interrupted (der Host ruht …)`). „ungültig 672“ traf das Signalwort `invalid` nicht (deutsch), es war einfach die letzte Zeile.
+3. **„Stand der Quelle“ zählt den ganzen Bestand, nicht diesen Lauf.** `source_summary` (`catalog/harvest_store.py:378`) zählt alle Zeilen von `earthx_record_state` der Quelle, nach Zustand und Grund, ohne Bezug auf den Lauf. `run_harvest` ruft es nach **jedem** Lauf auf (`discovery/harvest.py:713`), auch nach einem unterbrochenen. Danach schreibt `finish_run` diese Summe als `invalid` in die Zeile des Laufs (`run.counts.invalid = sum(summary.invalid.values())`). Die Zahl in der Zeile eines Laufs ist also ebenfalls der Bestand.
+4. **Der unterbrochene Lauf hat keinen Fund bewertet.** `HostResting` endet in `run_harvest` als `interrupted`/`host_resting` (Zeile 676 f.). Danach passiert:
+   - Kein Fund ist gelesen. Der Unterbrecher greift vor der ersten Antwort des Feeds; `_Fetcher` gibt `HostResting` ohne 429 und ohne Fehlerserie weiter (Zeile 337 ff.).
+   - Nichts wird `gone`. `mark_gone` läuft nur nach einer vollständig gelesenen Liste (`listing.complete`, Zeile 517 ff.), und dahin kommt der Lauf nicht.
+   - `_settle` läuft und leitet nur Funde neu ab, deren Extraktor veraltet ist oder deren Link nicht mehr zu den Sammelseiten passt (Zeile 583 ff.). Es liest dafür nur die gespeicherten Rohantworten und schickt keine Anfrage. Ein unveränderter Extraktor ergibt dieselben Zustände.
+
+   **Antwort auf die Frage von Otto:** Die 672 stammen aus früheren Läufen. Der unterbrochene Lauf hat keinen Fund als „ohne gültigen Link“ gezählt, den er nicht besucht hat. Er hat überhaupt keinen Fund neu bewertet. Er hat nur den Bestand ausgegeben. Belegt ist das zusätzlich durch die Laufdateien seit dem 01.12.: bev-atom steht in jedem Lauf mit „Funde 0“.
+5. **Kein Eintrag verborgen oder zurückgestuft.** Bei Exit-Code 1 lässt das Skript den Bericht der Quelle aus. Damit gibt es in diesem Lauf kein `settle_missing` und keinen neuen Stapel. Die Zeile von `grants` nennt 0 Herausgeber und 0 Zeilen. bev-atom hat ohnehin keinen gültigen Fund, also keinen Eintrag in `earthx_listed_entry`, der verborgen werden könnte; ein Stapel braucht mindestens einen Eintrag (`entries > 0`, Migration 032). Der Block in §24.5 zeigt es aus der Datenbank.
+6. **Lücke, die bleibt:** Das Skript ließ den Bericht zwar aus, aber nur, weil es den Lauf als Fehler ansah. Eine Einordnung als Pause mit Exit-Code 75 hätte den Bericht laufen lassen (A24: „0 und 75 sind Erfolg, der Bericht der Quelle läuft weiter“). Der Bericht hätte dann einen neuen Stapel gebildet und `settle_missing` über einen Bestand ausgeführt, den der Lauf nicht gelesen hat. Bei bev-atom ohne Einträge folgenlos, bei einer Quelle mit Einträgen nicht. Deshalb bekommt der ruhende Host einen eigenen Code statt 75.
+
+### 24.3 Lösung ([#588](https://github.com/oscipal/earthX/pull/588))
+
+Nach Ottos Sollverhalten (QS-4): Ein Lauf, den der Unterbrecher oder ein ruhender Host stoppt, ist eine planmäßige Pause. Er ändert keinen Zustand eines Eintrags und keinen Stapel, und der nächste Lauf setzt fort.
+
+- `harvest.main`: `interrupted` mit `host_resting` gibt den neuen Exit-Code **77** zurück (`EXIT_RESTING`). Der Code ist verschieden von 75 (`EXIT_PAUSED`) und 76 (`EXIT_STOPPED`). Der Text der Zeile endet mit „der nächste Lauf setzt fort“.
+- `scripts/harvest-cycle.ps1` und `deploy/harvest-cycle.sh`: 77 ist kein Fehler. Die Quelle kommt in `quellen-pause.txt` mit dem Hinweis „Der Host von <quelle> ruht, der naechste Lauf setzt fort; kein Bericht in diesem Lauf“. Der Bericht der Quelle wird übersprungen: kein `settle_missing`, kein neuer Stapel, kein `grants` aus diesem Stand.
+- Zustände der Funde: unverändert (siehe 24.2 Punkt 4). Ein Lauf eines vollen Durchgangs behält wie bei jeder Unterbrechung seinen Platz; bev-atom (Atom-Feed, ein Abruf) liest im nächsten Lauf den Feed neu.
+- **Abweichung von A24:** `host_resting` war dort Fehler. Diese Einordnung ersetzt die Anweisung von Otto (QS-4). Für `robots`, `upstream`, `lease_expired` und `shape` bleibt A24, wie es ist.
+- **Tests:**
+  - `test_harvest_cli.py`: 77 für `host_resting`, 1 für `failed`/`host_resting`, 77 verschieden von 75 und 76.
+  - `test_harvest_cycle_script.py`: PowerShell, Pause ohne Bericht.
+  - `test_deploy_harvest.py`: Shell, 77 wie 75 kein Fehler, aber ohne Bericht.
+  - `integration/test_harvest_command.py`: Ein voller Lauf, danach ein Lauf mit ruhendem Host. Er sendet 0 Anfragen, setzt nichts auf `gone`, lässt alle Zustände und die Summe der Quelle gleich.
+
+### 24.4 Frage F22 (beantwortet)
+
+**F22 — Die 672 ungültigen Funde von bev-atom („ohne gültigen Link“).** Aus dem Code, nicht geprüft an der Datenbank: `atom.py` legt Einträge mit derselben Kennung zu einem Fund zusammen. Ein Fund ist `no_link`, wenn kein Eintrag einen HTML-Link (`describedby`/`alternate`) trägt und es keine Katalogseite gibt. Die Katalogseite entsteht nur aus einer Kennung, die `_CODE` erfüllt. Eine Kennung als URI (mit `/`) erfüllt `_CODE` nicht; ihr Fund bekommt einen Schlüssel `c-…` und keine Katalogseite. Ein Eintrag ohne Kennung bekommt `t-…` (Titel). 672 Funde ohne Link sprechen für eines von beiden. Der Block in §24.5 zählt die Schlüsselformen.
+1. Nach dem Block eine eigene Aufgabe für bev-atom (Kennung als URI lesen oder Link aus dem Feed), Stufe B **(Empfehlung)**
+2. Bleibt, wie es ist; bev-atom liefert weiter 0 Funde
+3. bev-atom abschalten, bis die Ursache klar ist
+
+**F22 = 1 (Otto, 19.12.2026):** eigene Aufgabe für bev-atom nach Ottos Prüflauf `bev-atom-stand` (§24.5). In diesem PR nur vermerkt, kein Code.
+
+### 24.5 Prüfblock für Otto
+
+Liest nur die lokale Datenbank, ruft keine Quelle ab. Er zeigt:
+- die letzten Läufe von bev-atom (ohne Nummern);
+- den Bestand nach Zustand, Grund und Form des Schlüssels, mit dem Tag, an dem ein Fund zuletzt gesehen wurde;
+- die Zustandswechsel seit dem 01.12.;
+- die Einträge und Stapel der Quelle;
+- den Unterbrecher von `data.bev.gv.at`: `paused_at` gesetzt heißt Unterbrecher, sonst war der Platz zu weit weg.
+
+Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 588 -Name bev-atom-stand
+```
+
+Erwartung:
+- Der Lauf vom 19.12. steht als `interrupted`/`host_resting` mit 0 Anfragen.
+- In `zustand.csv` sind alle 672 ungültig mit `no_link`, zuletzt gesehen vor dem 19.12.
+- In `wechsel.csv` gibt es keinen Wechsel am 19.12.
+- `eintraege.csv` und `stapel.csv` sind leer.
+
+<!-- local-check:bev-atom-stand -->
+```powershell
+$queries = [ordered]@{
+    'laeufe'    = "SELECT to_char(started_at, 'YYYY-MM-DD HH24:MI') AS start, kind, status, coalesce(stop_reason, '') AS stop_reason, requests, found_new, found_changed, found_unchanged, invalid, gone FROM public.earthx_harvest_run WHERE source_id = 'bev-atom' ORDER BY started_at DESC LIMIT 15"
+    'zustand'   = "SELECT s.state, coalesce(s.reason, '') AS reason, CASE WHEN s.source_key LIKE 'c-%' THEN 'kennung-uri' WHEN s.source_key LIKE 't-%' THEN 'titel' ELSE 'kennung' END AS schluessel, r.started_at::date AS zuletzt_gesehen, count(*) AS funde, count(DISTINCT s.extractor_version) AS versionen, max(s.updated_at)::date AS zuletzt_geaendert FROM public.earthx_record_state s JOIN public.earthx_harvest_run r ON r.run_id = s.last_seen_run WHERE s.source_id = 'bev-atom' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
+    'wechsel'   = "SELECT at::date AS tag, coalesce(from_state, '') AS von, to_state AS nach, coalesce(reason, '') AS reason, count(*) AS funde FROM public.earthx_state_transition WHERE source_id = 'bev-atom' AND at >= date '2026-12-01' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
+    'eintraege' = "SELECT state, count(*) AS eintraege FROM public.earthx_listed_entry WHERE source_id = 'bev-atom' GROUP BY 1 ORDER BY 1"
+    'stapel'    = "SELECT created_at::date AS tag, state, entries FROM public.earthx_listing_batch WHERE source_id = 'bev-atom' ORDER BY created_at DESC LIMIT 10"
+    'host'      = "SELECT host, failures, pauses, to_char(paused_at, 'YYYY-MM-DD HH24:MI') AS paused_at, to_char(paused_until, 'YYYY-MM-DD HH24:MI') AS paused_until, to_char(updated_at, 'YYYY-MM-DD HH24:MI') AS updated_at FROM public.earthx_source_host WHERE host = 'data.bev.gv.at'"
+}
+
+foreach ($name in $queries.Keys) {
+    $sql = "COPY (" + $queries[$name] + ") TO STDOUT WITH (FORMAT csv, HEADER, DELIMITER ';');`n"
+    $lines = $sql | docker compose exec -T postgres sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
+    if ($LASTEXITCODE -ne 0) { throw "psql scheiterte bei $name (Exit $LASTEXITCODE)" }
+    $lines | Set-Content -Encoding UTF8 (Join-Path $out "$name.csv")
+    Write-Host ('{0,-10} {1} Zeilen' -f $name, [math]::Max(0, @($lines).Count - 1))
+    $lines | ForEach-Object { Write-Host "  $_" }
+}
+Write-Host "Fertig: $out"
+```
+<!-- /local-check -->
+
+### 24.6 Prüfung der Skripte gegen Windows PowerShell 5.1 (19.12.2026)
+
+PowerShell lief in der Sitzung nicht. Ich habe die Behandlung von 77 Zeile für Zeile gelesen. Stand der Zeilen: dieser Branch mit QS-4 Teil A (#587) aus `main`.
+
+**Stellen, die 77 erzeugen oder auswerten:**
+- `backend/earthx/discovery/harvest.py`:
+  - Z. 778 `EXIT_RESTING = 77`.
+  - Z. 1081 f.: `main` gibt 77 zurück, wenn ein Lauf `interrupted` mit `host_resting` endet. Diese Prüfung steht vor der auf `PAUSE_REASONS`; `failed` mit `host_resting` bleibt 1.
+- `scripts/harvest-cycle.ps1`:
+  - Z. 60 `$RestingCode = 77`.
+  - Z. 399–404, Ernten: `$Resting += $source`, Zeile in `quellen-pause.txt`, Hinweis.
+  - Z. 426–429, Bericht übersprungen.
+  - Indirekt: Z. 418 f. und 465 (Register und Kandidaten lesen nur `$Harvested`, eine ruhende Quelle steht nicht darin).
+- `deploy/harvest-cycle.sh`:
+  - Z. 55 `RESTING_CODE=77`.
+  - Z. 666–670, Ernten.
+  - Z. 705–708, Bericht übersprungen.
+  - Indirekt: Z. 684–692 und 746 f. (`harvested`).
+- `backend/earthx/discovery/cycle.py` `_pauses` liest den Code nicht, sondern `quellen-pause.txt`. Das README zeigt „Hinweis, planmäßige Pause (kein Fehler)“ mit der Zeile `<quelle>: Lauf … interrupted (der Host ruht …; der nächste Lauf setzt fort)`.
+- `discovery/schedule.py` (`harvest-tick`) startet keinen Harvest und sieht 77 nie.
+
+**PowerShell 5.1, geprüft:**
+1. **`$LASTEXITCODE`:**
+   - `Native` (Z. 88 ff.) liest `$LASTEXITCODE` direkt nach `& $exe @rest 2>&1 | ForEach-Object { Text-Of $_ }`. Nur native Programme setzen den Wert; `ForEach-Object` und `Text-Of` ändern ihn nicht.
+   - `docker compose run --rm` gibt den Exit-Code des Containers weiter, also 77.
+   - Die Funktion gibt nur `$code` aus. `AppendAllText`, `WriteAllLines` und die Zuweisungen schreiben nichts in die Pipeline. `$code` ist also eine Zahl, kein Array, und `-eq` vergleicht sie, statt zu filtern.
+   - 75 nimmt seit Fix 1 (§22) denselben Weg und wurde in Ottos Läufen so ausgewertet.
+2. **`$ErrorActionPreference`:**
+   - Global gilt `Stop` (Z. 40). `Native` setzt um den Aufruf `Continue` und stellt den alten Wert im `finally` zurück. stderr von `docker` wird damit zu Text und bricht nicht ab.
+   - Der Zweig für 77 ruft nur `[System.IO.File]::AppendAllText`, `Join-Path` und `Say` auf, die unter `Stop` nichts werfen.
+   - Kein `throw` im Zweig, also kein Abbruch des Laufs.
+3. **Reihenfolge:**
+   - `if ($code -eq 0)`, dann `elseif` 75, dann `elseif` 77, sonst Fehler. Die Fälle überschneiden sich nicht.
+   - Im Bericht steht die Prüfung auf `$Resting` vor der auf `$Harvested`. Sonst hieße die Meldung „Ernte gescheitert“.
+   - 76 (gestoppt) behandelt nur `deploy/harvest-cycle.sh`, in `step`, vor allen Zweigen. `harvest-cycle.ps1` kennt 76 nicht, weil der lokale Lauf keinen Stopp hat; 76 fiele dort wie bisher in den Fehlerzweig.
+4. **Variablen:**
+   - `$Harvested` und `$Resting` werden vor der Schleife als leere Arrays angelegt (Z. 386 f.). `+=` hängt Zeichenketten an; `-contains` vergleicht mit `$source` aus `Lines`, beides Zeichenketten.
+   - Alles liegt im selben Gültigkeitsbereich (Rumpf des Skripts, kein Skriptblock).
+   - Ein `Set-StrictMode` gibt es nicht. Die Variablen wären aber auch damit gesetzt.
+5. **Syntax 5.1:**
+   - Kein `??`, kein `?:` und kein `&&`. Die Texte sind ASCII („naechste“, „uebersprungen“); `test_harvest_cycle_script.py` prüft das.
+
+**Bash, geprüft:**
+- `"${resting[@]}"` mit leerem Array unter `set -u` ist ab Bash 4.4 erlaubt. Ein Ubuntu-Release der letzten Jahre bringt Bash 5 mit; die Version auf dem Server habe ich nicht geprüft.
+- `printf '%s\n'` ohne Argumente gibt eine leere Zeile aus, die `grep -qxF -- "$source"` nicht trifft.

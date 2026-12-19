@@ -184,6 +184,8 @@ def build_geocoder(environ: Mapping[str, str] | None = None) -> tuple[Gateway, G
             max_response_bytes=_GEOCODER_MAX_RESPONSE_BYTES,
             max_connections_per_host=_GEOCODER_CONNECTIONS_PER_HOST,
             read_timeout_s=_GEOCODER_READ_TIMEOUT_S,
+            group_by_address=True,
+            kind="geocode",
         )
         inspect_url(config.base_url, policy)
     except GatewayError:
@@ -225,6 +227,7 @@ def policy_from_registry(registry: DatasetRegistry, *, instances: int = 1) -> Po
         # host of a full entry has a line and stays apart (§3.3), so today this groups none: it readies the route.
         group_by_address=True,
         address_separate=address_separate_of(registry.host_limits),
+        kind="read",
     )
 
 

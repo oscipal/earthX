@@ -68,12 +68,14 @@ class World:
         return httpx.Response(200, json=ROOT)
 
     def gateway(self, policy: Policy) -> Gateway:
-        async def nosleep(_: float) -> None:
-            return None
+        now = [0.0]
 
-        return Gateway(
-            policy, transport=httpx.MockTransport(self.handle), resolve=lambda h, p: ("93.184.216.34",), sleep=nosleep
-        )
+        async def sleep(seconds: float) -> None:
+            # Time passes only while the gateway waits: the roots on one address take their turns one by one (QS-4).
+            now[0] += seconds
+
+        return Gateway(policy, transport=httpx.MockTransport(self.handle), resolve=lambda h, p: ("93.184.216.34",),
+                       clock=lambda: now[0], sleep=sleep)
 
     def opener(self):  # type: ignore[no-untyped-def]
         @asynccontextmanager

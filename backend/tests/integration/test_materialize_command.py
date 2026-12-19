@@ -529,15 +529,16 @@ class TestAStacApiSource:
 class TestCommandLimits:
     """M5-08 plan §4.2 and M5-36: the caps and spacing per host come from the registry's hosts.yaml."""
 
-    def test_the_fsdi_gets_a_quarter_second_and_six_connections_from_the_registry(self) -> None:
-        # M6-26 F9: 0.25 s, provisional until swisstopo answers.
+    def test_the_fsdi_gets_the_three_seconds_of_the_harvest_and_six_connections_from_the_registry(self) -> None:
+        # QS-4 F21 = 3: materialize is a way of the harvest; the line's 0.25 s (M6-26 F9) is the worker's.
         policy = _policy_for(registry().get("swissalti3d"), registry().host_limits)
-        assert policy.interval_for("data.geo.admin.ch") == 0.25
+        assert policy.interval_for("data.geo.admin.ch") == 3.0
         assert policy.connections_for("data.geo.admin.ch") == 6
 
-    def test_a_bucket_keeps_no_spacing(self) -> None:
+    def test_a_bucket_keeps_the_floor_of_the_harvest(self) -> None:
+        # QS-4 F21 = 3: a line without spacing gets the floor of one second; a run lists a few dozen pages.
         policy = _policy_for(COP_DEM_GLO_30, registry().host_limits)
-        assert policy.interval_for("copernicus-dem-30m.s3.amazonaws.com") == 0.0
+        assert policy.interval_for("copernicus-dem-30m.s3.amazonaws.com") == 1.0
         assert policy.connections_for("copernicus-dem-30m.s3.amazonaws.com") == 32
 
     def test_only_the_hosts_of_the_run_are_taken(self) -> None:

@@ -10,7 +10,8 @@ from earthx.catalog.datasets import read_registry
 from earthx.catalog.harvest_store import HarvestBusy, RunCounts, SourceSummary
 from earthx.catalog.sources import read_sources
 from earthx.discovery import harvest as harvest_module
-from earthx.discovery.harvest import EXIT_PAUSED, PAUSE_REASONS, HarvestResult, main, source_policy
+from earthx.discovery.harvest import EXIT_PAUSED, EXIT_RESTING, PAUSE_REASONS, HarvestResult, main, source_policy
+from earthx.discovery.source_gateway import EXIT_STOPPED
 
 
 def test_an_unknown_source_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
@@ -28,7 +29,8 @@ def test_the_policy_asks_only_the_source_host_with_its_limits_and_robots() -> No
     policy = source_policy(source, read_registry().host_limits)
     assert policy.allowed_hosts == frozenset({"data.geo.admin.ch"})
     assert policy.obey_robots
-    assert (policy.connections_for("data.geo.admin.ch"), policy.interval_for("data.geo.admin.ch")) == (6, 0.25)
+    # The line says 0.25 s for the jobs of the worker; the harvest asks 3 s apart (QS-4 F21 = 3).
+    assert (policy.connections_for("data.geo.admin.ch"), policy.interval_for("data.geo.admin.ch")) == (6, 3.0)
 
 
 def test_a_ckan_source_asks_its_catalogue_host_with_two_connections_and_a_second_apart() -> None:
@@ -108,15 +110,17 @@ def _ended(monkeypatch: pytest.MonkeyPatch, status: str, stop_reason: str | None
         ("interrupted", "page_budget", EXIT_PAUSED),
         ("interrupted", "request_budget", EXIT_PAUSED),
         ("interrupted", "rate_limited", EXIT_PAUSED),
-        # What needs a look stays a failure: a robots.txt that forbids, a source that does not answer, a resting host,
-        # a lease that ran out, a listing that cannot be read.
+        # A host the breaker rests is a pause without report (QS-4): the next run goes on.
+        ("interrupted", "host_resting", EXIT_RESTING),
+        # What needs a look stays a failure: a robots.txt that forbids, a source that does not answer, a lease that ran
+        # out, a listing that cannot be read.
         ("interrupted", "robots", 1),
         ("interrupted", "upstream", 1),
-        ("interrupted", "host_resting", 1),
         ("interrupted", "lease_expired", 1),
         ("failed", "shape", 1),
         # A status of a failure never counts as a pause, whatever its reason says.
         ("failed", "page_budget", 1),
+        ("failed", "host_resting", 1),
     ],
 )
 def test_only_a_pause_on_purpose_has_its_own_exit_code(
@@ -130,4 +134,5 @@ def test_only_a_pause_on_purpose_has_its_own_exit_code(
 def test_the_exit_code_of_a_pause_is_none_of_the_codes_a_shell_or_docker_uses() -> None:
     # 0 is success, 1 a failure, 2 a usage error (argparse), 125-127 are docker's own, above 128 a signal.
     assert EXIT_PAUSED not in {0, 1, 2} and 3 <= EXIT_PAUSED < 125
+    assert 3 <= EXIT_RESTING < 125 and EXIT_RESTING not in {EXIT_PAUSED, EXIT_STOPPED}
     assert PAUSE_REASONS == {"page_budget", "request_budget", "rate_limited"}

@@ -68,7 +68,7 @@ from earthx.catalog.harvest_store import (
     stored_links,
     write_find,
 )
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_interval
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
 from earthx.discovery.atom import extract_dataset, feed_pages
@@ -110,7 +110,7 @@ from earthx.gateway import (
 )
 from earthx.logging import configure_logging
 
-__all__ = ["EXIT_PAUSED", "PAUSE_REASONS", "HarvestResult", "SourceResting", "main", "run_harvest"]
+__all__ = ["EXIT_PAUSED", "EXIT_RESTING", "PAUSE_REASONS", "HarvestResult", "SourceResting", "main", "run_harvest"]
 
 
 LOGGER = logging.getLogger(__name__)
@@ -744,30 +744,41 @@ async def run_harvest(
 
 
 def source_policy(source: SourceConfig, hosts: Mapping[str, HostLimit]) -> Policy:
-    """The source's host alone, with its limits from hosts.yaml (M5-36), and robots.txt obeyed (adr/0025 §6.2) but for
-    the path of the source's robots exception, if its file names one (Otto, 18.11.2026)."""
+    """The source's host alone, with its limits from hosts.yaml (M5-36) at the spacing of the harvest (at least 1 s, QS-4
+    F21), and robots.txt obeyed (adr/0025 §6.2) but for
+    the path of the source's robots exception, if its file names one (Otto, 18.11.2026). It groups by address like every
+    way (QS-4); the source's host has a line and keeps its own turn (Takt je Adresse §3.3)."""
     limit = hosts[source.host]
     exception = source.robots_exception
     return Policy(
         allowed_hosts=frozenset({source.host}),
         host_connections={source.host: limit.connections},
-        host_intervals={} if limit.interval_s is None else {source.host: limit.interval_s},
+        host_intervals={source.host: harvest_interval(limit)},
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         host_read_timeouts={} if limit.timeout_s is None else {source.host: limit.timeout_s},
         obey_robots=True,
         robots_exceptions={} if exception is None else {source.host: (exception.path,)},
         retry_rate_limited=False,
+        group_by_address=True,
+        address_separate=address_separate_of(hosts),
+        kind="catalog",
     )
 
 
 #: The exit code of a run that paused on purpose and keeps its place (M5-67 fix 1, 24.11.2026): the next run goes on, so
 #: for ``scripts/harvest-cycle.ps1`` it is a success with a note, not a failure. 75 is ``EX_TEMPFAIL`` of ``sysexits.h``.
 EXIT_PAUSED = 75
-#: The stop reasons that are such a pause: a budget of the run reached, and the source asking for a rest. Everything else
-#: that ends a run early (robots, an unreachable source, a resting host, a lost lease) stays a failure with exit code 1.
+#: The stop reasons that are such a pause: a budget of the run reached, and the source asking for a rest. A resting host
+#: has its own code (:data:`EXIT_RESTING`); everything else that ends a run early (robots, an unreachable source, a lost
+#: lease) stays a failure with exit code 1.
 PAUSE_REASONS = frozenset({"page_budget", "request_budget", "rate_limited"})
+#: The exit code of a run the breaker or a resting host stopped (QS-4, Otto 19.12.2026): a pause on purpose like 75, but
+#: what the run has read goes to no report, so no stack and no entry changes before the next run goes on. Next to 75 and
+#: ``EXIT_STOPPED`` (76) of the stop; ``scripts/harvest-cycle.ps1`` and ``deploy/harvest-cycle.sh`` know all three.
+EXIT_RESTING = 77
 
 _STOP_TEXT = {
-    "host_resting": "der Host ruht (Unterbrecher oder Platz zu weit weg)",
+    "host_resting": "der Host ruht (Unterbrecher oder Platz zu weit weg); der nächste Lauf setzt fort",
     "robots": "robots.txt verbietet den Abruf; eine Ausnahme braucht robots_exception in der Quell-Datei",
     "request_budget": "Obergrenze der Anfragen je Lauf erreicht",
     "shape": "Antwort der Quelle nicht lesbar",
@@ -1067,6 +1078,8 @@ def main(argv: list[str] | None = None) -> int:
     print(report(source, result))
     if result.status == "done":
         return 0
+    if result.status == "interrupted" and result.stop_reason == "host_resting":
+        return EXIT_RESTING
     return EXIT_PAUSED if result.status == "interrupted" and result.stop_reason in PAUSE_REASONS else 1
 
 

@@ -200,6 +200,20 @@ def test_a_harvest_that_paused_on_purpose_is_a_success_with_a_note() -> None:
     assert "quellen-fehler.txt" in failed and "$Harvested" not in failed
 
 
+def test_a_harvest_whose_host_rests_is_a_pause_without_report() -> None:
+    """QS-4: the breaker or a resting host stopped the run; noted as a pause, never harvested, so no report and no
+    stack in this run, and never an error."""
+    from earthx.discovery.harvest import EXIT_RESTING
+
+    assert f"$RestingCode = {EXIT_RESTING}\n" in CODE
+    loop = _between("foreach ($source in $Sources)", "$Step = 'Lizenzen'")
+    resting = loop[loop.index("-eq $RestingCode") : loop.index("} else {")]
+    assert "$Resting += $source" in resting and "quellen-pause.txt" in resting
+    assert "$Harvested" not in resting and "quellen-fehler.txt" not in resting
+    reports = _between("$Step = 'Bericht'", "$Step = 'Linkpruefung'")
+    assert reports.index("$Resting -contains $source") < reports.index("Compose \"report $source\"")
+
+
 def test_every_failing_step_names_the_line_that_says_why() -> None:
     assert "function Reason" in CODE and "$script:LastOutput = $out" in CODE
     for line in CODE.splitlines():
