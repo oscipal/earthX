@@ -197,6 +197,7 @@ def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Po
         host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
         min_interval_s=_DEFAULT_INTERVAL_S,
+        group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,
         obey_robots=True,
@@ -204,6 +205,7 @@ def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Po
         max_response_bytes=MAX_ROOT_BYTES,
         read_timeout_s=20.0,
         retry_rate_limited=False,
+        kind="register",
     )
 
 

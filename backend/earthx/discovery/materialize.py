@@ -61,7 +61,7 @@ from earthx.adapters import (
 )
 from earthx.adapters.spec import UnitsMaterializer, spec_table
 from earthx.catalog.datasets import registry
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.pgstac import (
     MaterializeRunRecord,
     PgstacError,
@@ -282,6 +282,9 @@ def _policy_for(config: DatasetConfig, hosts: Mapping[str, HostLimit]) -> Policy
         host_connections={host: limit.connections for host, limit in limits.items()},
         host_intervals={host: limit.interval_s for host, limit in limits.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in limits.items() if limit.timeout_s is not None},
+        group_by_address=True,
+        address_separate=address_separate_of(hosts),
+        kind="materialize",
     )
 
 

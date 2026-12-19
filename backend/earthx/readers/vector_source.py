@@ -141,6 +141,7 @@ def _source_policy(host: str, **limits: object) -> Policy:
         retry_rate_limited=False,
         read_timeout_s=READ_TIMEOUT_S,
         log_paths=False,
+        kind="vector",
         **limits,  # type: ignore[arg-type]
     )
 

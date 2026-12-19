@@ -191,9 +191,8 @@ def _expected_numbers() -> dict[str, str]:
     tiles = [check_of_tiles, mapimage.map_image_policy(none)]
     # F13 (Takt je Adresse): our own check of the tiles keeps the spacing of every step, a visitor's tiles keep none.
     assert mapimage.map_image_policy(none).min_interval_s == 0
-    # The steps that read listed hosts group them by address; the register of catalogues reads hosts with a line only.
-    assert all(policy.group_by_address for policy in [*one_by_one[1:], *tiles])
-    assert not one_by_one[0].group_by_address
+    # Every step groups hosts without a line by address (QS-4), the register of catalogues too.
+    assert all(policy.group_by_address for policy in [*one_by_one, *tiles])
     assert Policy(allowed_hosts=none).retry_rate_limited, "a visitor's reads try a 429 again"
     return {
         "unlisted.connections": _same([policy.max_connections_per_host for policy in one_by_one]),

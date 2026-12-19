@@ -368,6 +368,7 @@ def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Poli
         max_response_bytes=4 * HEAD_BYTES,
         read_timeout_s=30.0,
         retry_rate_limited=False,
+        kind="file",
     )
 
 
@@ -388,7 +389,7 @@ async def fetch_items(gateway: Gateway, source: SourceConfig, collection_id: str
     """At most :data:`MAX_ITEMS` items of a STAC collection, and ``ok`` or why there are none."""
     url = f"{source.endpoint.rstrip('/')}/collections/{collection_id}/items"
     try:
-        response = await gateway.get(url, params={"limit": MAX_ITEMS}, retry=False)
+        response = await gateway.get(url, params={"limit": MAX_ITEMS}, retry=False, kind="items")
         features = response.json().get("features")
     except GatewayError as error:
         return [], _failed(url, error).reason

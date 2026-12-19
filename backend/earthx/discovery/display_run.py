@@ -270,6 +270,7 @@ def display_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], *, p
         max_response_bytes=max_bytes,
         read_timeout_s=20.0,
         retry_rate_limited=False,
+        kind="display",
     )
 
 

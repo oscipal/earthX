@@ -68,7 +68,7 @@ from earthx.catalog.harvest_store import (
     stored_links,
     write_find,
 )
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HostLimit, address_separate_of
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
 from earthx.discovery.atom import extract_dataset, feed_pages
@@ -745,7 +745,8 @@ async def run_harvest(
 
 def source_policy(source: SourceConfig, hosts: Mapping[str, HostLimit]) -> Policy:
     """The source's host alone, with its limits from hosts.yaml (M5-36), and robots.txt obeyed (adr/0025 §6.2) but for
-    the path of the source's robots exception, if its file names one (Otto, 18.11.2026)."""
+    the path of the source's robots exception, if its file names one (Otto, 18.11.2026). It groups by address like every
+    way (QS-4); the source's host has a line and keeps its own turn (Takt je Adresse §3.3)."""
     limit = hosts[source.host]
     exception = source.robots_exception
     return Policy(
@@ -756,6 +757,9 @@ def source_policy(source: SourceConfig, hosts: Mapping[str, HostLimit]) -> Polic
         obey_robots=True,
         robots_exceptions={} if exception is None else {source.host: (exception.path,)},
         retry_rate_limited=False,
+        group_by_address=True,
+        address_separate=address_separate_of(hosts),
+        kind="catalog",
     )
 
 

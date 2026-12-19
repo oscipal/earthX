@@ -498,6 +498,7 @@ def link_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], rules: 
         max_response_bytes=rules.max_page_bytes,
         read_timeout_s=20.0,
         retry_rate_limited=False,
+        kind="link",
     )
 
 
@@ -621,7 +622,7 @@ async def _collection_round(
             pattern = link_pattern(item.url, item.identifiers)
             host = _host(item.url) or "invalid"
             try:
-                response = await gateway.get(f"{source.endpoint}/collections/{collection}")
+                response = await gateway.get(f"{source.endpoint}/collections/{collection}", kind="link")
                 body = response.json()
                 same = isinstance(body, dict) and body.get("id") == collection
             except GatewayError as error:
@@ -668,7 +669,7 @@ async def _catalogue_round(
             query = "name:(" + " OR ".join(f'"{name}"' for name in names) + ")"
             try:
                 response = await gateway.get(
-                    f"{source.endpoint}/package_search", params={"fq": query, "rows": len(names), "fl": "name"}
+                    f"{source.endpoint}/package_search", params={"fq": query, "rows": len(names), "fl": "name"}, kind="link"
                 )
                 body = response.json()
                 present = {row.get("name") for row in body["result"]["results"]} if body.get("success") else None

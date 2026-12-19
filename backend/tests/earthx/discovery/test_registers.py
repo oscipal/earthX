@@ -310,13 +310,17 @@ def _public(host: str, port: int) -> tuple[str, ...]:
 
 
 def _opener(handler: Callable[[httpx.Request], httpx.Response], policies: list[Policy]):  # type: ignore[no-untyped-def]
-    async def nosleep(_: float) -> None:
-        return None
+    now = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        # Time passes only while the gateway waits: the roots on one address take their turns one by one (QS-4).
+        now[0] += seconds
 
     @asynccontextmanager
     async def open_gateway(policy: Policy) -> AsyncIterator[Gateway]:
         policies.append(policy)
-        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=_public, sleep=nosleep) as gateway:
+        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=_public, clock=lambda: now[0],
+                           sleep=sleep) as gateway:
             yield gateway
 
     return open_gateway
