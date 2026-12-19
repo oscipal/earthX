@@ -3539,8 +3539,20 @@ button.pm-open:hover {
   color: var(--accent);
   font-size: var(--text-sm);
 }
-.catalogue-key-unlock {
-  align-self: flex-start;
+/* "Unlock" and, with a stored key, "Remove key" beside it (M5-45). */
+.catalogue-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* The status of a stored key above the fields; a rejected or expired one in the colour of an error (M5-45 plan §6.2). */
+.catalogue-key-status {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.catalogue-key-status.warn,
+.catalogue-lock.warn {
+  color: var(--danger);
 }
 .catalogue-error {
   padding: var(--space-1);
@@ -4646,27 +4658,35 @@ button.pm-open:hover {
   flex-direction: column;
 }
 .account-email,
-.account-passkey {
+.account-passkey,
+.account-key {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
 .account-address,
-.account-passkey-name {
+.account-passkey-name,
+.account-key-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.account-passkey-name {
+.account-passkey-name,
+.account-key-name {
   flex: 1 1 auto;
 }
-.account-passkey-date {
+.account-passkey-date,
+.account-key-status {
   flex: none;
   font-size: var(--text-xs);
 }
-.account-passkeys {
+.account-key-status.warn {
+  color: var(--danger);
+}
+.account-passkeys,
+.account-keys {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

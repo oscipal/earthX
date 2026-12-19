@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { profileOf, type AccountState } from '../account';
 import { navigation, useAccountStore } from '../accountStore';
-import { accountDocument, usageDocument } from '../fixtures/account';
+import { accountDocument, keyDocument, usageDocument } from '../fixtures/account';
 import { lockedWithoutReason } from '../fixtures/lockedControls';
 import { useAppStore } from '../store';
 import AccountPanel, { SIGN_IN_TIP } from './AccountPanel';
@@ -203,5 +203,48 @@ describe('the terms of use (§2.7)', () => {
     expect([...dialog()!.querySelectorAll('button')].every((b) => b.disabled)).toBe(true);
     act(() => useAccountStore.setState({ termsBusy: false, termsError: 'Your answer did not arrive. Try again.' }));
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toBe('Your answer did not arrive. Try again.');
+  });
+});
+
+describe('the keys (M5-45 plan §6.4)', () => {
+  const withKeys = (keys: Record<string, unknown>[]) => {
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'DELETE' ? new Response(null, { status: 204 }) : new Response(JSON.stringify({ keys }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    return fetcher;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('has no section "Keys" without a stored key', async () => {
+    withKeys([keyDocument({ status: 'none', expires_on: null })]);
+    show('signedIn', { keys: true });
+    await act(async () => {});
+    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Email', 'Passkeys', 'Your data']);
+  });
+
+  it('lists a stored key between "Usage" and "Your data", with its status and the bin, and no field to enter one', async () => {
+    withKeys([keyDocument({ status: 'invalid' })]);
+    show('signedIn', { keys: true, role: 'operator' });
+    await act(async () => {});
+    expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Email', 'Passkeys', 'Usage', 'Keys', 'Your data']);
+    const row = container.querySelector('.account-key')!;
+    expect(row.querySelector('.account-key-name')!.textContent).toBe('Example Space Agency');
+    expect(row.querySelector('.account-key-status')!.textContent).toBe('Key rejected – click to renew · Expires 31 Mar 2027');
+    expect(row.querySelector('.account-key-status')!.classList.contains('warn')).toBe(true);
+    expect(container.querySelector('section[aria-label="Keys"] input')).toBeNull();
+    expect(row.querySelector('button')!.getAttribute('aria-label')).toBe('Remove key for Example Space Agency');
+  });
+
+  it('removes the key after its question and drops the section', async () => {
+    const fetcher = withKeys([keyDocument()]);
+    show('signedIn', { keys: true });
+    await act(async () => {});
+    act(() => container.querySelector<HTMLButtonElement>('.account-key button')!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(dialog.querySelector('.hint')!.textContent).toBe('Its datasets stay locked until you enter a key again.');
+    await act(async () => dialog.querySelector<HTMLButtonElement>('.btn.danger')!.click());
+    expect(fetcher.mock.calls.some(([url, init]) => url === '/keys/example' && init?.method === 'DELETE')).toBe(true);
+    expect(container.querySelector('section[aria-label="Keys"]')).toBeNull();
   });
 });

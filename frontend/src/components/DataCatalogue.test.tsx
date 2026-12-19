@@ -12,7 +12,9 @@ import App from '../App';
 import { openDatasetInAddress } from '../datasetLink';
 import { datasetsFrom } from '../datasets';
 import { resetJobs, useProcessingStore } from '../processingStore';
+import { profileOf } from '../account';
 import { useAccountStore } from '../accountStore';
+import { accountDocument, keyDocument } from '../fixtures/account';
 import { useAppStore } from '../store';
 import type { Collection } from '../types';
 
@@ -597,13 +599,13 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     expect(document.cookie).toBe('');
   });
 
-  it('says that storing keys comes later once signed in (M6-18 §2.4)', () => {
-    useAccountStore.setState({ state: 'signedIn' });
+  it('says that keys cannot be stored here, signed in on a platform without an instance key (M5-45 §6.1)', () => {
+    useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument({ keys: false })) });
     click(action('Keyed radar'));
     const form = popup()!;
-    expect(form.querySelector('.catalogue-key-unlock')!.getAttribute('data-tip')).toBe('Storing keys comes later');
-    expect(form.querySelector('input[name="secret_access_key"]')!.getAttribute('data-tip')).toBe('Storing keys comes later');
-    useAccountStore.setState({ state: 'unknown' });
+    expect(form.querySelector('.catalogue-key-unlock')!.getAttribute('data-tip')).toBe("Keys can't be stored here");
+    expect(form.querySelector('input[name="secret_access_key"]')!.getAttribute('data-tip')).toBe("Keys can't be stored here");
+    useAccountStore.setState({ state: 'unknown', profile: null });
   });
 
   it('closes the form with a second click on "Unlock"', () => {
@@ -611,6 +613,144 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     expect(popup()).not.toBeNull();
     click(action('Keyed radar'));
     expect(popup()).toBeNull();
+  });
+});
+
+// M5-45 §6: signed in, where keys can be stored, the form stores the key and shows its status; one key holds for every dataset of its provider.
+describe('the key of a dataset stored at the account (M5-45)', () => {
+  const PROVIDER = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key', 'expires_on'], create_key_url: 'https://www.example.org/keys' };
+  const access = { cors: null, account: 'free_account', account_provider: 'example', account_paths: ['W3'], provider: PROVIDER };
+  const KEYED = collection('keyed', 'Keyed radar', 'radar', { 'earthx:access': access });
+  const SECOND = collection('keyed-2', 'Keyed optical', 'radar', { 'earthx:access': access });
+  const ID = 'AKIATESTCANARY000001';
+  const SECRET = 'test-canary-secret-0000-0000';
+  const popup = () => document.querySelector<HTMLElement>('.catalogue-key-popup');
+  const field = (name: string) => popup()!.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  const unlock = () => popup()!.querySelector<HTMLElement>('.catalogue-key-unlock')!;
+  const lock = (title: string) => entry(title).querySelector<HTMLElement>('.catalogue-lock')!;
+  const type = (input: HTMLInputElement, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  let stored: Record<string, unknown>[];
+  let putAnswer: () => Response;
+  let sent: { method: string; body: string; url: string }[];
+
+  beforeEach(async () => {
+    stored = [];
+    sent = [];
+    putAnswer = () => new Response(JSON.stringify(keyDocument()), { status: 200 });
+    const catalogue = backend([...COLLECTIONS, KEYED, SECOND]).fetchStub;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (!url.startsWith('/keys')) return catalogue(input, init);
+        sent.push({ method: init?.method ?? 'GET', body: String(init?.body ?? ''), url });
+        if (init?.method === 'PUT') return putAnswer();
+        if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+        return new Response(JSON.stringify({ keys: stored }), { status: 200 });
+      }),
+    );
+    useAccountStore.setState({ state: 'signedIn', profile: profileOf(accountDocument({ keys: true })), keys: {} });
+    act(() => useAppStore.setState({ datasets: datasetsFrom([...FULL, KEYED, SECOND]) }));
+    click(symbol());
+    await act(async () => {});
+  });
+
+  afterEach(() => useAccountStore.setState({ state: 'unknown', profile: null, keys: {} }));
+
+  it('asks for the statuses when the window opens and shows the closed lock without a key', () => {
+    expect(sent.filter((r) => r.method === 'GET')).toHaveLength(1);
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+  });
+
+  it('stores a key, empties the fields at once and keeps the values nowhere but in the one body', async () => {
+    click(action('Keyed radar'));
+    expect(field('access_key_id').readOnly).toBe(false);
+    expect(unlock().getAttribute('aria-disabled')).toBeNull();
+    type(field('access_key_id'), ID);
+    type(field('secret_access_key'), SECRET);
+    click(unlock());
+    expect(field('access_key_id').value).toBe('');
+    expect(field('secret_access_key').value).toBe('');
+    await act(async () => {});
+    const put = sent.find((r) => r.method === 'PUT')!;
+    expect(put.url).toBe('/keys/example');
+    expect(JSON.parse(put.body)).toEqual({ access_key_id: ID, secret_access_key: SECRET });
+    expect(popup()!.querySelector('[role="status"]')!.textContent).toBe('Key stored. It is not checked yet.');
+    expect(popup()!.querySelector('.catalogue-key-status')!.textContent).toBe('Key stored, not checked yet · Expires 31 Mar 2027');
+    // Both datasets of the provider change together; unchecked stays closed.
+    for (const title of ['Keyed radar', 'Keyed optical']) {
+      expect(lock(title).getAttribute('data-tip')).toBe('Key stored, not checked yet');
+    }
+    const kept = JSON.stringify(useAccountStore.getState()) + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(kept.includes(ID) || kept.includes(SECRET)).toBe(false);
+    expect(window.location.href.includes(ID)).toBe(false);
+    expect(document.body.innerHTML.includes(ID) || document.body.innerHTML.includes(SECRET)).toBe(false);
+  });
+
+  it.each([
+    [422, { detail: 'secret_access_key: want 16 to 256 printable characters' }, null, "Secret access key doesn't look like a key from Example Space Agency"],
+    [422, { detail: 'expires_on: the key has expired' }, null, 'This key has expired'],
+    [429, { detail: 'Too many tries; try again later' }, '1200', 'Too many tries. Try again in 20 min.'],
+    [500, {}, null, 'The key could not be stored. Try again later.'],
+  ])('says a refusal %i in the form, naming a field at most, and empties the fields', async (status, body, retry, text) => {
+    putAnswer = () => new Response(JSON.stringify(body), { status, headers: retry ? { 'Retry-After': retry } : {} });
+    click(action('Keyed radar'));
+    type(field('secret_access_key'), SECRET);
+    click(unlock());
+    await act(async () => {});
+    expect(field('secret_access_key').value).toBe('');
+    const alert = popup()!.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toBe(text);
+    expect(alert.textContent!.includes(SECRET)).toBe(false);
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+  });
+
+  it.each([
+    [{ status: 'valid' }, 'Key for Example Space Agency is valid', true, false],
+    [{ status: 'invalid' }, 'Key rejected – click to renew', false, true],
+    [{ status: 'expired' }, 'Key expired – click to renew', false, true],
+    [{ status: 'unchecked', here: false }, 'Key stored in another browser – enter it here to use it', false, false],
+  ])('shows the status %o at the lock', async (status, text, open, warn) => {
+    stored = [keyDocument(status)];
+    await act(async () => useAccountStore.getState().loadKeys());
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe(text);
+    expect(lock('Keyed radar').classList.contains('warn')).toBe(warn);
+    expect(lock('Keyed radar').querySelector('svg')!.getAttribute('class')!.includes('lock-open')).toBe(open);
+  });
+
+  it('removes a stored key after its question, Cancel keeping it', async () => {
+    stored = [keyDocument()];
+    await act(async () => useAccountStore.getState().loadKeys());
+    click(action('Keyed radar'));
+    const remove = popup()!.querySelector<HTMLElement>('.catalogue-key-remove')!;
+    expect(remove.textContent).toBe('Remove key');
+    click(remove);
+    const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(dialog()!.querySelector('h2')!.textContent).toBe('Remove the key for Example Space Agency?');
+    expect(document.activeElement?.textContent).toBe('Cancel');
+    click(dialog()!.querySelector<HTMLElement>('.btn:not(.danger)')!);
+    expect(dialog()).toBeNull();
+    expect(sent.some((r) => r.method === 'DELETE')).toBe(false);
+    click(popup()!.querySelector<HTMLElement>('.catalogue-key-remove')!);
+    click(dialog()!.querySelector<HTMLElement>('.btn.danger')!);
+    await act(async () => {});
+    expect(sent.find((r) => r.method === 'DELETE')!.url).toBe('/keys/example');
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+    expect(popup()!.querySelector('.catalogue-key-remove')).toBeNull();
+  });
+
+  it('ends the session on a 401 of api and forgets the statuses', async () => {
+    stored = [keyDocument()];
+    await act(async () => useAccountStore.getState().loadKeys());
+    putAnswer = () => new Response(JSON.stringify({ detail: 'sign in first' }), { status: 401, headers: { 'WWW-Authenticate': 'Session' } });
+    click(action('Keyed radar'));
+    click(unlock());
+    await act(async () => {});
+    expect(useAccountStore.getState()).toMatchObject({ state: 'signedOut', sessionEnded: true, keys: {} });
   });
 });
 
