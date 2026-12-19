@@ -781,12 +781,12 @@ Write-Host "Fertig: $out"
 
 ### 24.6 Prüfung der Skripte gegen Windows PowerShell 5.1 (19.12.2026)
 
-PowerShell lief in der Sitzung nicht. Ich habe die Behandlung von 77 Zeile für Zeile gelesen. Stand der Zeilen: dieser Branch.
+PowerShell lief in der Sitzung nicht. Ich habe die Behandlung von 77 Zeile für Zeile gelesen. Stand der Zeilen: dieser Branch mit QS-4 Teil A (#587) aus `main`.
 
 **Stellen, die 77 erzeugen oder auswerten:**
 - `backend/earthx/discovery/harvest.py`:
-  - Z. 772 `EXIT_RESTING = 77`.
-  - Z. 1075 f.: `main` gibt 77 zurück, wenn ein Lauf `interrupted` mit `host_resting` endet. Diese Prüfung steht vor der auf `PAUSE_REASONS`; `failed` mit `host_resting` bleibt 1.
+  - Z. 778 `EXIT_RESTING = 77`.
+  - Z. 1081 f.: `main` gibt 77 zurück, wenn ein Lauf `interrupted` mit `host_resting` endet. Diese Prüfung steht vor der auf `PAUSE_REASONS`; `failed` mit `host_resting` bleibt 1.
 - `scripts/harvest-cycle.ps1`:
   - Z. 60 `$RestingCode = 77`.
   - Z. 399–404, Ernten: `$Resting += $source`, Zeile in `quellen-pause.txt`, Hinweis.
