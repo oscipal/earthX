@@ -124,7 +124,7 @@ async def keys(accounts: Accounts) -> Counter[str]:
     async with accounts.pool.connection() as conn:
         counts.update(await store.expire_keys(conn, versions=versions))
     if +counts:
-        LOGGER.info("expired keys", extra={"counts": dict(sorted((+counts).items()))})
+        LOGGER.info("user keys", extra={"counts": dict(sorted((+counts).items()))})
     return +counts
 
 
