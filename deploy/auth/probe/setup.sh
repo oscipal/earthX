@@ -2,14 +2,14 @@
 # The probe only (M6-17a, docs/plans/m6/m6-17a-idp-betrieb.md §5; M6-17b §5.1): in the container `auth` of the project
 # earthx-auth-probe, never on the server. Reads the realm earthx as the import left it, one line `ok` or `FEHLER` per
 # value of plan §3.5, then opens it for the browser steps: registration on, mail to Mailpit, the return addresses on
-# http://localhost:18080 and the account op@probe.invalid with the role operator, without a password; Otto sets one
-# through "Forgot password?" and then registers a security key. Prints no value of a secret; exit 1 when a value
-# differs.
+# PROBE_ORIGIN (http://localhost:18080 without it; https://earthx.localhost in the stack probe of M6-35) and the account
+# op@probe.invalid with the role operator, without a password; Otto sets one through "Forgot password?" and then
+# registers a security key. Prints no value of a secret; exit 1 when a value differs.
 set -euo pipefail
 
 KCADM=/opt/keycloak/bin/kcadm.sh
 CONFIG=/tmp/kcadm.config
-ORIGIN=http://localhost:18080
+ORIGIN=${PROBE_ORIGIN:-http://localhost:18080}
 OPERATOR=op@probe.invalid
 fails=0
 
@@ -68,7 +68,7 @@ case $profile in
 esac
 client=$(kc get clients -r earthx -q clientId=earthx-api --fields id --format csv --noquotes)
 redirects=$(kc get "clients/$client" -r earthx --fields redirectUris --format csv --noquotes)
-expect "client earthx-api redirectUris" "$redirects" "https://localhost:18080/account/callback"
+expect "client earthx-api redirectUris" "$redirects" "https://${EARTHX_DOMAIN:?}/account/callback"
 # M6-17b A6 = 1: the realm role in the id_token of api, claim earthx_roles.
 mapper=$(kc get "clients/$client/protocol-mappers/models" -r earthx | tr -d ' \n')
 case $mapper in

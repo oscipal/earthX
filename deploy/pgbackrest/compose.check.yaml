@@ -1,0 +1,129 @@
+# The local check of M6-23 (docs/plans/m6/m6-23-sicherung-wal.md §9, §17): a throwaway project on Otto's computer,
+# started by the local check m6-23-wal-start and removed with its volumes by m6-23-wal-ende (W13 = 1: up and down for
+# this project alone).
+#
+# Its own project name, no published port, no file, volume or network of the local stack. The block copies this
+# folder to $out and starts from there, so the project outlives the switch back to Otto's branch; it writes throwaway
+# secrets to check-secrets/ beside this file there. `postgres` is the service of compose.prod.yaml with this branch's
+# image, start.sh and pgbackrest.conf, the archive on; `s3` is Silo (MinIO's successor, pinned by digest, P1) as repo2
+# in place of Scaleway, with versions and Object Lock, over TLS with a certificate of its own. The PGBACKREST_
+# variables point repo2 at it; only here, never on the server. Both sit on internal networks alone, without a way out.
+name: earthx-wal-check
+
+services:
+  certs:
+    image: ${EARTHX_WAL_CHECK_IMAGE:-earthx-wal-check/postgres:pr2}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        [ -s /certs/public.crt ] || { openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=s3
+        -addext subjectAltName=DNS:s3 -keyout /certs/private.key -out /certs/public.crt 2>/dev/null
+        && chmod 0644 /certs/private.key /certs/public.crt; }
+    user: root
+    network_mode: none
+    volumes:
+      - certs:/certs
+
+  s3:
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    command: ["server", "/data", "--certs-dir", "/certs"]
+    depends_on:
+      certs: {condition: service_completed_successfully}
+    environment:
+      MC_CONFIG_DIR: /tmp/.mc
+    volumes:
+      - s3-data:/data
+      - certs:/certs:ro
+      - ./check.sh:/earthx/check.sh:ro
+      - ./check-policy.json:/earthx/check-policy.json:ro
+    # The image reads its root user and password from /run/secrets/access_key and secret_key.
+    secrets:
+      - access_key
+      - secret_key
+      - source: wal-s3-access-key
+        target: /run/secrets/wal_access_key
+      - source: wal-s3-secret-key
+        target: /run/secrets/wal_secret_key
+    networks: [backup-out]
+
+  postgres:
+    image: ${EARTHX_WAL_CHECK_IMAGE:-earthx-wal-check/postgres:pr2}
+    entrypoint: ["bash", "/earthx/pgbackrest-start.sh"]
+    init: true
+    depends_on: [s3]
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=earthx archive-push %p
+      - -c
+      - archive_timeout=60
+      - -c
+      - wal_compression=zstd
+    environment:
+      POSTGRES_USER: earthx
+      POSTGRES_DB: earthx
+      # No TCP leaves the internal networks; the checks go over the socket.
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: --data-checksums
+      EARTHX_WAL_ARCHIVE: "on"
+      EARTHX_WAL_BUCKET: earthx-wal-check
+      EARTHX_BACKUP_REGION: fr-par
+      PGBACKREST_REPO2_S3_ENDPOINT: s3
+      PGBACKREST_REPO2_STORAGE_PORT: "9000"
+      PGBACKREST_REPO2_STORAGE_VERIFY_TLS: "n"
+      PGBACKREST_REPO2_S3_URI_STYLE: path
+      # m6-23-wal-ausfall starts postgres anew with a small queue, so the drop shows within minutes.
+      PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX: ${EARTHX_WAL_CHECK_QUEUE_MAX:-32GiB}
+    volumes:
+      - ./start.sh:/earthx/pgbackrest-start.sh:ro
+      - ./pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./check.sh:/earthx/check.sh:ro
+      - postgres-data:/var/lib/postgresql/data
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - pgbackrest-spool:/var/spool/pgbackrest
+    tmpfs:
+      - /etc/pgbackrest/conf.d:mode=0700
+    secrets:
+      - source: wal-s3-access-key
+        target: /run/secrets/wal/s3_access_key
+      - source: wal-s3-secret-key
+        target: /run/secrets/wal/s3_secret_key
+      - source: wal-cipher-pass
+        target: /run/secrets/wal/cipher_pass
+      - source: auth-db-pass
+        target: /run/secrets/auth-db-password
+    networks: [default, backup-out]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "earthx", "-d", "earthx"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+networks:
+  default:
+    internal: true
+  backup-out:
+    internal: true
+
+volumes:
+  certs: {}
+  s3-data: {}
+  postgres-data: {}
+  pgbackrest-repo: {}
+  pgbackrest-spool: {}
+
+secrets:
+  access_key:
+    file: ./check-secrets/s3_root_user
+  secret_key:
+    file: ./check-secrets/s3_root_password
+  wal-s3-access-key:
+    file: ./check-secrets/s3_access_key
+  wal-s3-secret-key:
+    file: ./check-secrets/s3_secret_key
+  wal-cipher-pass:
+    file: ./check-secrets/cipher_pass
+  auth-db-pass:
+    file: ./check-secrets/auth_db_password

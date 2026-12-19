@@ -29,7 +29,9 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+    # Over TCP: on the first start the entrypoint of the image runs a temporary server on the socket only, which
+    # pg_isready without -h already calls ready; it then shuts down for the real one (M6-35, first run).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10

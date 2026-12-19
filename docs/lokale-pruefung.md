@@ -74,3 +74,26 @@ Vorbild für den Aufbau eines Blocks ist `a2a-zaehlung` in `docs/plans/anzeige/a
 - **Keine Rückfrage im Block** (`Read-Host`): Der Block läuft ohne Eingabe.
 - **Ausgaben, die Otto weitergibt**, enthalten keine Secrets, internen URLs, Kennungen oder exakten AOIs (`CLAUDE.md`, Unverrückbar).
 - **Der Plan nennt den Aufruf** mit PR-Nummer und Namen, damit Otto ihn nur noch einfügt.
+
+## Gesamtprobe
+
+Die Gesamtprobe (M6-35, `docs/plans/m6/m6-35-lokale-gesamtprobe.md`) startet Oberfläche, `api` und Keycloak des
+Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie gilt eine **dauerhafte Ausnahme** von
+„kein `up`/`down`“ (F7 = 1, Otto 18.12.2026), eng begrenzt:
+
+- **Nur** das Compose-Projekt `earthx-stack-probe`, seine Images `earthx-stack-probe-*` und der Ordner
+  `..\earthx-ausgaben\probe-ca\` (Zertifikat und Wurzel der Probe). Bau, Start, `exec`, Schreiben in die Datenbank des
+  Projekts, `down -v` und Entfernen der Images sind dort erlaubt; nirgends sonst.
+- Alles läuft über `scripts/stack-probe.ps1` (`-Action ca`, `start`, `end`, `ca-remove`, optional `-Overlay <name>`).
+  Der Block ruft nur das Skript auf; Compose-Befehle stehen nicht im Block, darum greift die Vorprüfung nicht.
+- **Kopf jedes Blocks:** Er nennt die Ausnahme mit F7, Datum und diesem Abschnitt, das Projekt, die Images und den
+  Ordner, und was der Block davon anfasst.
+- Ports nur auf `127.0.0.1`: 443 (Proxy) und 18026 (Mailpit). Ist 443 belegt, bricht der Start vor allem anderen ab
+  und nennt den Prozess.
+- Keine Werte aus `.env`, keine Volumes oder Netze von Ottos Stack, keine Quelle; Secrets sind Wegwerfwerte in
+  `$out\probe` und werden beim Ende gelöscht.
+- Zertifikat: eigene Wurzel nur für `earthx.localhost` in `Cert:\CurrentUser\Root`, ihr Schlüssel wird nie
+  gespeichert; das Zertifikat gilt 365 Tage, danach ersetzt `-Action ca` Wurzel und Zertifikat.
+- **Erweitern:** Eine spätere Aufgabe (etwa M5-45) legt `deploy/probe/compose.<name>.yaml` an und ruft
+  `stack-probe.ps1 -Action start -Overlay <name>` auf. Sie braucht keine neue Frage, solange sie in diesen Grenzen
+  bleibt; ein anderes Projekt, andere Ports oder Pfade außerhalb von `$out` und `probe-ca` fragen neu.
