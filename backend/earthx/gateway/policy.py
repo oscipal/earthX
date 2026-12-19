@@ -43,6 +43,8 @@ _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 _DIGITS = re.compile(r"^[0-9]+$")
 # RFC 9309 §2.2.1: a product token is letters, "_" and "-"; never "*", so no list of ours can claim the star group.
 _TOKEN = re.compile(r"[A-Za-z_-]{1,32}")
+#: What a request is for in its log line (``gateway_kind``): a short code, so no address, id or AOI can travel in it.
+KIND_CODE = re.compile(r"[a-z][a-z_]{0,23}")
 
 
 def normalize_host(host: str) -> str:
@@ -279,8 +281,13 @@ class Policy:
     # EARTHX_CRAWLER_AGENT_FORMER unless a test names one; the token of the local default User-Agent always joins it
     # and the current token never stays in it (``__post_init__``).
     former_tokens: tuple[str, ...] = field(default_factory=former_tokens_from_env)
+    # The way the requests under this policy belong to (``catalog``, ``link`` …), logged as ``gateway_kind`` where the
+    # request names no kind of its own (QS-4): every line of the log says which way sent it. A short code only.
+    kind: str | None = None
 
     def __post_init__(self) -> None:
+        if self.kind is not None and (not isinstance(self.kind, str) or not KIND_CODE.fullmatch(self.kind)):
+            raise ValueError("kind is a short code of lower-case letters")
         if not isinstance(self.group_by_address, bool):
             raise ValueError("group_by_address is True or False")
         if not isinstance(self.guard, bool):
