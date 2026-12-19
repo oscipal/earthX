@@ -1,6 +1,6 @@
 # Takt je Adresse in `gateway` (V7, A13 F13)
 
-**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **08.12.2026:** PR 1 (QS-1a) gebaut, Stand und Übergabe an PR 2 in §11; F14–F18 = 1 (Otto, 08.12.2026, §7a), §3.1 nach F17 nachgeführt. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
+**Stand:** 07.12.2026, **Fassung 4:** F1–F12 = 1 (Otto, 05.12.2026, §7a); Ausgangswert der Zählung in §6a; F13 = 1 (Otto, 07.12.2026, §7a, §7b). **08.12.2026:** PR 1 (QS-1a) gebaut, Stand und Übergabe an PR 2 in §11; F14–F18 = 1 (Otto, 08.12.2026, §7a), §3.1 nach F17 nachgeführt. **19.12.2026:** Nachtrag QS-4 Teil A (§13): Befund aus dem Harvest-Lauf, jeder Weg mit `gateway_kind` und Takt je Adresse, Frage F21, Block `takt-adresse-zaehlung` je Schritt. **Aufgabe:** `docs/go-live.md` V7; `docs/plans/anzeige/a13-wms-klick.md` §15.3 und §8.2a (F13 bestätigt, Otto 03.12.2026: eigene Aufgabe für alle Schritte, vor dem täglichen Harvest auf dem Server). **Stufe B**; dieser PR ist nur der Plan (kein Code). Draft-PR [#529](https://github.com/oscipal/earthX/pull/529).
 
 **Grundlage:** `architekturplan.md` 3.1 (Modulgrenzen; `gateway` darf nichts Fachliches importieren); `adr/0002` (Sitzungen rufen keine Quelle ab; Tests mit Attrappen); `adr/0039` §8.4, §8.7 Punkt 7; `KLAERUNGEN.md` B8, B9, B13 (Nachtrag M5-36 zu `hosts.yaml`); `docs/plans/m6/m6-11-ausgehende-ip.md` §2, §7c (Q9, Tabelle der Dienste), §7a (Q7: IPv4 bevorzugt), §9 (Folgeaufgabe `worker`); `docs/plans/anzeige/a13-wms-klick.md` §15, §8.2a; M6-Plan §6 (M6-16); `docs/lokale-pruefung.md`. Code gelesen [P]: `backend/earthx/gateway/` (`client.py`, `checks.py`, `resolver.py`, `slots.py`, `pacer.py`, `coordinator.py`, `policy.py`), `backend/catalog/hosts.yaml`, `backend/earthx/catalog/source_hosts.py`, Migration `022_source_host.sql`, `backend/earthx/jobs/source_hosts.py`, `backend/earthx/discovery/{display_run,display_queue,display_load,source_gateway,cycle}.py`, `backend/earthx/readers/{mapimage,access}.py`, `backend/earthx/api/map_image_route.py`, `backend/earthx/logging.py`, `scripts/harvest-cycle.ps1`, `scripts/local-check.ps1`.
 
@@ -87,6 +87,8 @@ Problem: Hinter einer CDN-Adresse liegen fremde Sites ohne gemeinsamen Server; s
 1. Gruppiert wird nur, wo die `Policy` es verlangt (`group_by_address=True`). Das setzen die Politiken der Wege mit gelisteten Hosts (§4, PR 2); `policy_from_registry`, `source_gateway` für die Kataloge und alle anderen bleiben aus.
 2. Hosts mit eigener Zeile in `hosts.yaml` werden nie gruppiert: ihre Grenzen sind einzeln mit dem Anbieter abgestimmt, und dort liegen S3 und große APIs.
 3. Hosts (und ihre Subdomains) in der neuen Liste `address_separate` in `hosts.yaml` werden nie gruppiert. Sie ist anfangs leer; Otto trägt Hosts ein, wenn die Zählung (§6, `gruppen-hosts.txt`) eine CDN-Gruppe zeigt.
+
+**Nachtrag QS-4 (19.12.2026, §13.3):** Regel 1 gilt jetzt für jeden Weg, auch Katalog, Register, Health-Check und `materialize`; Regel 2 und 3 bleiben.
 
 **Fehlerrichtung:** Eine fälschlich gruppierte CDN-Adresse macht nur langsamer; eine fälschlich nicht gruppierte Adresse eines kleinen Servers belastet ihn wie heute. Die Regel irrt in die sichere Richtung.
 
@@ -194,7 +196,7 @@ Keine Sitzung ruft eine Quelle ab (`adr/0002`). Alle Tests mit **Attrappe des Re
 
 **Ausgabe:**
 
-- `zaehlung.txt` (zum Weitergeben, nur Zahlen): Zeilen, Hosts, nicht auflösbare Hosts, Adressen, Adressen mit mindestens zwei Hosts; höchste Last je Host und je Adresse als Anfragen im Lauf, in einer Uhrzeitminute, in 60 s gleitend und gleichzeitig; Minuten mit mehr als 60 Anfragen an eine Adresse; die zehn Adressen mit der höchsten Last (Rang, Hosts, die vier Zahlen, Anfragen je Art).
+- `zaehlung.txt` (zum Weitergeben; Zahlen und die Namen der Schritte, die eine Quelle nennen können, keine Hosts): Zeilen, Hosts, nicht auflösbare Hosts, Adressen, Adressen mit mindestens zwei Hosts; höchste Last je Host und je Adresse als Anfragen im Lauf, in einer Uhrzeitminute, in 60 s gleitend und gleichzeitig; Minuten mit mehr als 60 Anfragen an eine Adresse; die zehn Adressen mit der höchsten Last (Rang, Hosts, die vier Zahlen, Anfragen je Art).
 - `gruppen-hosts.txt` (**nur für Otto, nicht weitergeben**, F10): je Adresse mit mindestens zwei Hosts deren Rang aus `zaehlung.txt` und die Hostnamen, ohne Adresse. Daraus erkennt Otto CDN-Gruppen für `address_separate`.
 
 **Erwartet:** vor PR 1 etwa die Zahlen aus A13 (§1.3) oder höher, weil jetzt alle Schritte zählen (Ergebnis §6a). Nach PR 2: je Adresse gleichzeitig höchstens die Verbindungen eines Hosts (1 in der Probe, 2 in der Prüfung); mit F13 = 1 zusätzlich höchstens 60 Anfragen je Adresse in 60 s.
@@ -219,15 +221,22 @@ foreach ($name in @('zaehlung.txt', 'zaehlung.json', 'gruppen-hosts.txt', 'zaehl
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
 $py = @'
-import collections, json, sys
+import collections, json, re, sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from earthx.gateway import AddressRejected, resolve_host
 
+STEP = re.compile(r'[a-z][a-z ]{0,20}( [a-z0-9][a-z0-9.-]{0,40})?')
 rows = []
+step = '-'
 with open('/lauf/protokoll.txt', encoding='utf-8', errors='replace') as f:
     for line in f:
         line = line.strip()
+        if line.startswith('== '):
+            # Only the short labels of the run (harvest <quelle>, linkcheck ...); a command line is no step name.
+            label = line[3:].strip()
+            step = label if STEP.fullmatch(label) else '(andere)'
+            continue
         if not line.startswith('{') or 'gateway request' not in line:
             continue
         try:
@@ -238,7 +247,7 @@ with open('/lauf/protokoll.txt', encoding='utf-8', errors='replace') as f:
         if d.get('message') != 'gateway request' or not d.get('gateway_host'):
             continue
         took = float(d.get('gateway_duration_ms') or 0) / 1000.0
-        rows.append((d['gateway_host'], end - took, end, d.get('gateway_kind') or '-'))
+        rows.append((d['gateway_host'], end - took, end, d.get('gateway_kind') or '-', step))
 if not rows:
     print('FEHLER keine Zeile gateway request im Protokoll')
     sys.exit(2)
@@ -262,17 +271,19 @@ def load(items):
             j += 1
         slide = max(slide, i - j + 1)
     now = most = 0
-    for _, step in sorted([(s, 1) for s, _, _ in items] + [(e, -1) for _, e, _ in items]):
-        now += step
+    for _, delta in sorted([(s, 1) for s, _, _ in items] + [(e, -1) for _, e, _ in items]):
+        now += delta
         most = max(most, now)
     return {'requests': len(ends), 'minute': max(minutes.values()), 'sliding': slide, 'concurrent': most,
             'minutes_over_60': sum(1 for n in minutes.values() if n > 60)}
 
 by_host = collections.defaultdict(list)
 by_address = collections.defaultdict(list)
-for host, start, end, kind in rows:
+by_step = collections.defaultdict(lambda: collections.defaultdict(list))
+for host, start, end, kind, step in rows:
     by_host[host].append((start, end, kind))
     by_address[address[host] or 'host:' + host].append((start, end, kind))
+    by_step[step][address[host] or 'host:' + host].append((start, end, kind))
 members = collections.defaultdict(set)
 for host in hosts:
     members[address[host] or 'host:' + host].add(host)
@@ -293,7 +304,16 @@ result = {
     'per_address': {f: top([g[1] for g in groups], f) for f in ('hosts', 'requests', 'minute', 'sliding', 'concurrent')},
     'minutes_over_60': sum(g[1]['minutes_over_60'] for g in groups),
     'top': [dict(rank=i + 1, **g[1]) for i, g in enumerate(groups[:10])],
+    'without_kind': sum(1 for r in rows if r[3] == '-'),
+    'steps': [],
 }
+for name, per_address in by_step.items():
+    loads = [load(v) for v in per_address.values()]
+    items = [i for v in per_address.values() for i in v]
+    result['steps'].append({'step': name, 'requests': len(items), 'without_kind': sum(1 for i in items if i[2] == '-'),
+                            'minute': max(x['minute'] for x in loads), 'sliding': max(x['sliding'] for x in loads),
+                            'concurrent': max(x['concurrent'] for x in loads),
+                            'kinds': dict(collections.Counter(i[2] for i in items).most_common())})
 text = [
     'Zeilen gateway request: %d' % result['lines'],
     'Hosts: %d, davon jetzt nicht aufloesbar: %d' % (result['hosts'], result['unresolved']),
@@ -307,6 +327,11 @@ text = [
 for t in result['top']:
     kinds = ', '.join('%s %d' % kv for kv in t['kinds'].items())
     text.append('  {rank}. Hosts {hosts}, im Lauf {requests}, Uhrzeitminute {minute}, 60 s {sliding}, gleichzeitig {concurrent}; '.format(**t) + kinds)
+text.append('Anfragen ohne gateway_kind: %d von %d' % (result['without_kind'], result['lines']))
+text.append('Je Schritt des Laufs: Anfragen, ohne gateway_kind, hoechste Last je Adresse (Uhrzeitminute, 60 s gleitend, gleichzeitig), Arten:')
+for t in result['steps']:
+    kinds = ', '.join('%s %d' % kv for kv in t['kinds'].items())
+    text.append('  {step}: {requests}, ohne {without_kind}, {minute} / {sliding} / {concurrent}; '.format(**t) + kinds)
 with open('/aus/zaehlung.txt', 'w', encoding='utf-8') as f:
     f.write('\n'.join(text) + '\n')
 with open('/aus/zaehlung.json', 'w', encoding='utf-8') as f:
@@ -657,3 +682,63 @@ Zusammen mit „Aufträge des `worker` an `hosts.yaml`“ (M6-11 §9):
 
 - ~~Verklemmungstest für `read_slots` mit gegenläufigen Reihenfolgen von Host und Adresse~~ erledigt (`test_limits_addresses.py`; für die Kacheln `test_tile_address_places.py`, M6-26).
 - Postgres-Simulation gemischter Grenzen (Probe mit Grenze 1 gegen Kachelroute mit Grenze 2, F18); bis dahin nur Beobachtung mit `takt-adresse-wartezeit`.
+
+## 13. QS-4 Teil A: Befund aus dem Harvest-Lauf 19.12.2026 (Nachtrag 19.12.2026)
+
+Text-Auftrag Otto vom 19.12.2026 (QS-4), Stufe B. Draft-PR [#587](https://github.com/oscipal/earthX/pull/587), Branch `claude/practical-lamport-w0xzpt`.
+
+### 13.1 Befund [M, Ottos Zählung aus `protokoll.txt`]
+
+- `data.geo.admin.ch`: 106 Anfragen in der Uhrzeitminute 2026-12-19T03:46, 114 in 60 s gleitend, gleichzeitig 1. Im ganzen Lauf 149 Anfragen an diese Adresse, davon 139 ohne `gateway_kind`, 7 `robots`, 3 `file`.
+- Lauf vom 17.12.2026: dieselbe Form (96 in 60 s, ein Host).
+- `ckan.govdata.de` bleibt bei 60 je Minute (Zeile mit 1 s); das ist richtig.
+
+### 13.2 Ursache [P, wo nicht anders vermerkt]
+
+1. **Der Abstand ist der Wert aus `hosts.yaml`, kein Weg ohne Takt.** `data.geo.admin.ch` hat dort `connections: 6`, `interval_s: 0.25`, seit Commit „Space FSDI at 0.25 s and BEV at 0.5 s, provisionally“ (M6-26 F9 = 1, Otto 17.12.2026, vorläufig, bis swisstopo antwortet; vorher 1.0). Gemergt mit [#571](https://github.com/oscipal/earthX/pull/571) am 17.12.2026 um 19:52. Der Lauf vom 17.12. begann um 21:56 (Branch `harvest/2026-12-17-2156`) und war damit der erste Lauf mit 0,25 s. Das erklärt, warum die Form erst dort auftritt [A aus P].
+2. **Jeder Weg nimmt die Zeile:** Katalogseiten des Harvest, Items im Verify der Kandidaten und die Stichprobe der Linkprüfung über `harvest.source_policy`; Dateien im Verify über `propose.file_policy`; Links über `linkcheck.link_policy`; der Anzeige-Lauf über `display_run.display_policy`. Alle Wege laufen mit Koordinator über Postgres (`open_source_gateway`), also im Takt des Hosts. Ein Host mit eigener Zeile wird nach §3.3 Regel 2 nie nach Adresse gruppiert. Seine Adresse hat damit keinen eigenen Takt, es gilt der Takt des Hosts: 0,25 s, also bis zu 240 Anfragen je Minute.
+3. **106 je Minute bei 1 gleichzeitig** passen zu einer Schleife, die eine Anfrage nach der anderen schickt (`propose._verify` ruft `fetch_items` und `check_file` nacheinander; die Seiten des Harvest und die Stichprobe der Linkprüfung ebenso): rund 0,57 s je Anfrage, also Antwortzeit plus Wartezeit bis zum nächsten 0,25-s-Takt [A]. Mit 1 s wären es höchstens 60 gewesen.
+4. **Ohne `gateway_kind`:** Bis zu diesem PR nannte nur der Anzeige-Lauf seine Anfragen (`display_run.gateway_fetch`, dazu `robots`). Harvest, Verify (Items und Dateien), Linkprüfung, Register, Health-Check und `materialize` schickten ohne Art. Aus dem Code allein lässt sich nicht sagen, welcher dieser Wege wie viele der 139 schickte. Laut Lauf-README hat das Verify von `fsdi-stac` gut 60 Kandidaten geprüft (neu 8, geändert 2, kein lesbares Format 49, Verify gescheitert 1), je Kandidat eine Seite Items und je Datei `HEAD` und `Range`. Das passt zu einer Minute mit rund 100 Anfragen [A]. Die Zuordnung je Schritt zeigt der erweiterte Block (§13.5) schon für den Lauf vom 19.12.
+5. **Die Erwartung in §6 und §12** („höchstens 60 Anfragen je Adresse in 60 s“) stammt aus der Zeit mit 1 s für `data.geo.admin.ch`. Sie gilt für Hosts ohne Zeile (Vorgabe 1 s, F13). Für einen Host mit Zeile gilt sie nur, wenn sein `interval_s` mindestens 1 s ist. QS-1 sagt einem Host mit eigener Zeile dessen Zeile zu, nicht 1 s (§3.3 Regel 2, §3.4).
+
+### 13.3 Lösung (gebaut)
+
+- **`Policy.kind`** (`gateway/policy.py`): ein kurzer Code des Wegs, geprüft wie das `kind` einer Anfrage (`KIND_CODE`). `gateway` loggt `gateway_kind` = Art der Anfrage, sonst Art der `Policy`. `robots` und ein ausdrücklich genanntes `kind` bleiben. Eine `Policy` ohne `kind` (Tests, `policy_from_env`) loggt wie bisher `null`.
+- **Jeder Weg nennt seine Art:** `catalog` (`harvest.source_policy`), `items` (Items im Verify, an der Anfrage), `file` (`propose.file_policy`), `link` (`link_policy` und an den Anfragen der Stichprobe über `source_policy`), `register`, `health`, `materialize`, `display` (der Anzeige-Lauf nennt seine Anfragen weiter einzeln), `read` (`policy_from_registry`, `read_access_for`), `geocode`, `map_image`, `vector`.
+- **Takt je Adresse auf jedem Weg:** neu gruppieren auch `harvest.source_policy`, `registers.root_policy`, `health.policy_for`, `materialize._policy_for` und die Politik der Ortssuche. §3.3 Regel 1 („nur die Wege mit gelisteten Hosts“) gilt damit für alle Wege; **Regel 2 bleibt**: Hosts mit eigener Zeile und `address_separate` behalten ihren eigenen Takt. Wirkung heute: Nur Wurzeln von Registern ohne Zeile, die sich eine Adresse teilen, warten jetzt aufeinander. Katalog, Health-Check und `materialize` lesen nur Hosts mit Zeile; dort ändert sich nichts.
+- **Ausnahmen mit Grund**, im Guard-Test aufgezählt: `readers.access.read_access_for` (Aufträge lesen Hosts voller Einträge, jeder mit Zeile; die Takte hält der Aufseher, M6-26), `readers.vector_source._source_policy` (ein Host je Gateway; Host und Adresse hält der Aufseher, M6-26; ein zweiter Takt im Prozess ließ bei den Tests mit stehender Uhr jeden Abruf als `host_resting` enden) und die `Policy`-Objekte, die nichts senden (`api.intake`: Allowlist für `inspect_url` und `within`; `check_hrefs`, `process_gdal_options`).
+- **Guard-Test** `backend/tests/earthx/test_every_way_paced.py`: (1) Er sucht im Syntaxbaum jede `Policy(...)` in `backend/earthx` außerhalb von `gateway`. Jede muss ein bekannter Weg mit `kind` und `group_by_address=True`, eine Ausnahme mit `kind` oder eine Prüfung ohne Senden sein; eine neue ist rot, bis sie eingeordnet ist. (2) Die Politik jedes Harvest-Schritts (Probe, Prüfung der Kacheln, Links, Dateien, Register) schickt über einen Gateway mit Attrappen zwei Anfragen an zwei Hosts ohne Zeile auf einer Adresse. Die zweite muss mindestens 1 s warten, und jede Zeile muss die Art des Schritts nennen. Der Katalog hält den Abstand seiner Zeile und nennt `catalog`. Gegenprobe: `file_policy` ohne Gruppierung und ohne `kind` → 2 Tests rot.
+- **Nach dem Review (Subagent, 19.12.2026):**
+  - Der laufende Teil zählt jetzt auch die Abrufe von `robots.txt` mit. Vorher blieb er für Probe, Kacheln, Links und Register grün, obwohl dort die Gruppierung fehlte: Hinter `robots.txt` von B hielt schon der eigene Abstand von B die Sekunde ein. Jetzt müssen alle Anfragen an die Adresse mindestens 1 s auseinanderliegen. Gegenprobe: `display_policy`, `link_policy` und `root_policy` ohne Gruppierung → 4 Tests rot.
+  - Der Syntaxbaum wird ganz durchsucht. Erfasst werden auch `Policy(...)` auf Modulebene und `gateway.Policy(...)`. Jedes `replace(policy, …)`, das `group_by_address`, `address_separate`, `min_interval_s`, `host_intervals` oder `kind` setzt, ist ein eigener Eintrag mit Grund. Heute gibt es einen: `processing.raster_convert` gruppiert die Politik des Lesens.
+  - Jeder Weg außer der Ortssuche muss `address_separate` setzen (§3.3 Regel 2). Ein Weg, der gruppiert, ohne die Hosts mit Zeile auszunehmen, wird rot.
+  - `kind="robots"` ist für die Politik eines Wegs verboten: Mit diesem Wert trennt die Zählung `robots.txt` vom Weg.
+  - **Register:** Seit `root_policy` gruppiert, kann eine Wurzel auf `AddressBusy` treffen, eine Unterart von `HostResting`. Bisher wurde das als Prüfung `resting` geschrieben und sperrte die Wurzel für 30 Tage (`RECHECK_DAYS`). Jetzt behält die Wurzel bei `AddressBusy` ihre alte Prüfung, bleibt fällig und wird in der Zusammenfassung als `address_busy` gezählt. `GuardClosed` und `NetResting` sind ebenfalls Unterarten von `AddressBusy`; sie buchen weiter `resting`, wie M6-30 es festlegt (`test_guard_closed.py`).
+  - **Randfall, nicht geändert:** Leitet `robots.txt` einer Quelle auf einen fremden Host ohne Zeile um, nimmt auch dieser Abruf den Takt der Adresse. Ist sie in Postgres pausiert, endet der Lauf mit `host_resting`. Das ist so gewollt: Eine pausierte Adresse bekommt keine Anfrage. Mit QS-4 Teil B ([#588](https://github.com/oscipal/earthX/pull/588)) gilt dieser Fall als Pause, nicht als Fehler.
+  - **Reichweite:** Für Katalog, Health-Check, `materialize`, Lesen und Ortssuche ändert die Gruppierung heute nichts. Alle ihre Hosts haben eine Zeile, und Regel 2 nimmt sie aus. Der Guard stellt sicher, dass jeder Weg den Takt der Adresse nimmt. Wie dicht eine Zeile in `hosts.yaml` taktet, prüft er nicht; das ist F21.
+- **Angepasst:** `tests/catalog/test_address_separate.py`: Der Test „genau fünf Politiken gruppieren“ geht im Guard-Test auf. Das Register gruppiert jetzt und hält einen Host mit Zeile getrennt. `tests/compose/test_crawler_page.py`: Auch das Register gruppiert, der Text der Infoseite („Hosts not in this table that share one server address keep these limits together“) stimmt schon. Die Register-Tests (`test_registers.py`, `test_harvest_registers.py`) liefen mit einem `sleep`, bei dem keine Zeit vergeht. Mit dem Takt der Adresse warten ihre Wurzeln jetzt aufeinander, deshalb läuft ihre Uhr beim Warten weiter.
+- **Nicht geändert:** `hosts.yaml`. `data.geo.admin.ch` bleibt bei 0,25 s (F9 = 1, „Änderung an `hosts.yaml` nur mit Ottos OK“). Nach dem nächsten Lauf sieht die Last auf dieser Adresse deshalb aus wie am 19.12., bis F21 beantwortet ist.
+
+### 13.4 Frage
+
+**F21 — Abstand für `data.geo.admin.ch` (und andere Hosts mit Zeile unter 1 s) im Harvest?** Hintergrund: api.geo.admin.ch nennt 20 Anfragen je Minute im 24/7-Schnitt als Fair Use, und die Nutzungsbedingungen der FSDI raten von hoher Bot-Last ab [S, Ottos Angabe im Auftrag, in der Sitzung nicht geprüft]. Ein Lauf schickt rund 150 Anfragen am Tag dorthin, im Tagesschnitt also weit unter 20 je Minute, aber in Spitzen über 100 je Minute. Betroffen ist auch `data.bev.gv.at` (0,5 s).
+
+1. **Untergrenze 1 s auf den Wegen des Harvest** (Katalog, Items, Dateien, Links, Register, Anzeige-Lauf, Health-Check, `materialize`), auch für Hosts mit Zeile. Die Aufträge des `worker` und die Kacheln behalten die Zeile (F9: 0,25 s; G3). Der Lauf bleibt so bei höchstens 60 je Minute je Host, und die Aufträge bleiben so schnell wie nach F9. Umsetzung: `max(Zeile, 1 s)` in den Politiken der Harvest-Wege, im Guard-Test geprüft; etwa 30 Zeilen, in diesem PR **(Empfehlung)**
+2. `hosts.yaml` für `data.geo.admin.ch` zurück auf 1,0 s, auf allen Wegen (nimmt F9 für die Aufträge zurück; Ausschnitte von swissALTI3D wieder rund viermal langsamer, M6-26 §0 Punkt 4)
+3. Wie 1, aber 3 s für `data.geo.admin.ch` im Harvest (20 je Minute, die Fair-Use-Zahl als Spitze). Die rund 150 Anfragen dauern dann etwa 7,5 statt 2,5 min
+4. Nichts ändern: 0,25 s gilt bis zur Antwort von swisstopo. Die Erwartung in §6 und §12 wird auf Hosts ohne Zeile beschränkt
+
+### 13.5 Prüfblock für Otto
+
+Der Block `takt-adresse-zaehlung` (§6) ist erweitert. Er ordnet jede Zeile `gateway request` dem Schritt des Laufs zu, nach der Zeile `== <Schritt>`, die `harvest-cycle.ps1` vor jede Ausgabe schreibt. Neu in `zaehlung.txt` und `zaehlung.json`:
+
+- die Zahl der Anfragen ohne `gateway_kind`;
+- je Schritt: Anfragen, davon ohne `gateway_kind`, höchste Last je Adresse (Uhrzeitminute, 60 s gleitend, gleichzeitig) und Anfragen je Art.
+
+Wie bisher ohne Adresse und ohne Host. Schrittnamen nennen höchstens die Kennung einer Quelle (`harvest fsdi-stac`). Läuft er jetzt, zeigt er den Lauf vom 19.12. je Schritt, also welcher Weg die 139 Anfragen schickte.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 587 -Name takt-adresse-zaehlung
+```
+
+**Erwartet nach dem nächsten Harvest mit diesem PR:** „Anfragen ohne gateway_kind“ 0, in jedem Schritt; die Art je Schritt wie in §13.3. Für `data.geo.admin.ch` bis zur Antwort auf F21 dieselbe Last wie am 19.12. (der Weg heißt jetzt `catalog`, `items`, `file` oder `link`). Nach F21 Option 1 höchstens 60 je Minute in den Schritten des Harvest.

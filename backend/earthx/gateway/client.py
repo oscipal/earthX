@@ -34,7 +34,6 @@ import errno
 import json
 import logging
 import random
-import re
 import ssl
 import threading
 import time
@@ -79,7 +78,7 @@ from earthx.gateway.guard import (
     GuardLimits,
     net_key,
 )
-from earthx.gateway.policy import Policy, host_of, inspect_url, product_token
+from earthx.gateway.policy import KIND_CODE, Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe, robots_fingerprint
 from earthx.gateway.slots import ReadSlots
@@ -87,15 +86,14 @@ from earthx.gateway.slots import ReadSlots
 LOGGER = logging.getLogger("earthx.gateway")
 
 #: What a request is for, as a caller names it (``capabilities``, ``tile`` …), logged with each attempt; never more than
-#: a short code, so no address, id or AOI can travel in it (A3b).
+#: a short code, so no address, id or AOI can travel in it (A3b). Without one, the line names the way of the policy (QS-4).
 _KIND: ContextVar[str | None] = ContextVar("gateway_kind", default=None)
-_KIND_CODE = re.compile(r"[a-z][a-z_]{0,23}")
 
 
 @contextmanager
 def _named(kind: str | None) -> Iterator[None]:
     """Name the requests within as ``kind`` in their log lines."""
-    if kind is not None and not _KIND_CODE.fullmatch(kind):
+    if kind is not None and not KIND_CODE.fullmatch(kind):
         raise ValueError("kind is a short code of lower-case letters")
     token = _KIND.set(kind)
     try:
@@ -1189,7 +1187,7 @@ class Gateway:
                 "gateway_attempt": attempt,
                 "gateway_redirects": redirects,
                 "gateway_error": error,
-                "gateway_kind": _KIND.get(),
+                "gateway_kind": _KIND.get() or self._policy.kind,
                 "gateway_wait_ms": round(wait * 1000),
                 "gateway_address_hosts": group.hosts if group else None,
                 # The run's first attempt at a new address of a guarded host (M6-30 V5); absent otherwise.

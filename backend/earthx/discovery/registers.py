@@ -38,9 +38,12 @@ from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, read_sources
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.gateway import (
+    AddressBusy,
     Gateway,
     GatewayError,
+    GuardClosed,
     HostResting,
+    NetResting,
     Policy,
     ResponseTooLarge,
     RobotsDisallowed,
@@ -197,6 +200,7 @@ def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Po
         host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
         min_interval_s=_DEFAULT_INTERVAL_S,
+        group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,
         obey_robots=True,
@@ -204,12 +208,20 @@ def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Po
         max_response_bytes=MAX_ROOT_BYTES,
         read_timeout_s=20.0,
         retry_rate_limited=False,
+        kind="register",
     )
 
 
-async def _read_root(gateway: Gateway, url: str, kind: str) -> RootCheck:
+async def _read_root(gateway: Gateway, url: str, kind: str) -> RootCheck | None:
+    """The check of one root; ``None`` where the address of its host had no turn for it in this run (QS-4)."""
     try:
         response = await gateway.get(url, headers={"accept": "application/json"})
+    except (GuardClosed, NetResting):
+        # M6-30: the guard of the run and a resting network book ``resting``, as decided there.
+        return RootCheck("resting")
+    except AddressBusy:
+        # The turn of the address is the next run's, not the next check's: the root keeps its check and stays due.
+        return None
     except RobotsDisallowed:
         return RootCheck("robots")
     except UpstreamError as error:
@@ -238,19 +250,20 @@ OpenGateway = Callable[[Policy], AbstractAsyncContextManager[Gateway]]
 async def probe_roots(
     catalogues: Mapping[str, tuple[str, str]], hosts: Mapping[str, HostLimit], open_gateway: OpenGateway
 ) -> dict[str, RootCheck]:
-    """The root of every catalogue of ``catalogues`` (key → url, kind), all under one policy."""
+    """The root of every catalogue of ``catalogues`` (key → url, kind), all under one policy; a root whose address had no
+    turn in this run is left out, its file keeps the check it had."""
     if not catalogues:
         return {}
     policy = root_policy(frozenset(host_of(url) for url, _ in catalogues.values()), hosts)
     gate = asyncio.Semaphore(PARALLEL)
     async with open_gateway(policy) as gateway:
 
-        async def one(key: str, url: str, kind: str) -> tuple[str, RootCheck]:
+        async def one(key: str, url: str, kind: str) -> tuple[str, RootCheck | None]:
             async with gate:
                 return key, await _read_root(gateway, url, kind)
 
         done = await asyncio.gather(*(one(key, url, kind) for key, (url, kind) in catalogues.items()))
-    return dict(done)
+    return {key: check for key, check in done if check is not None}
 
 
 def _day(value: object) -> date | None:
@@ -397,6 +410,8 @@ async def run_registers(
         run.due += len(keys)
         checks = await probe_roots({k: (found[k]["url"], found[k]["kind"]) for k in keys}, hosts, open_gateway)
         run.results.update(check.result for check in checks.values())
+        if busy := len(keys) - len(checks):
+            run.results["address_busy"] += busy
         folder.mkdir(parents=True, exist_ok=True)
         for key in sorted(set(found) | (gone & set(existing))):
             document = candidate_document(
