@@ -11,8 +11,10 @@
   [#592](https://github.com/oscipal/earthX/pull/592).
 - **Stand 19.12.2026, nach dem Lauf `a24-typen`:** Otto hat den Block am 19.12.2026 um 22:28 laufen lassen (20 Dienste,
   67 Einträge, 132 s; Kurzfassung in §7) und F1–F5 beantwortet: alle 1, F4 mit Obergrenze 25 Typen statt 10 (§5.1).
-  Neu offen: F6 Basel (erst nach PR 2) und F7, wie die Typen eines Blocks in der Karte erscheinen (vor PR 3). Der
-  Schnitt in §6 folgt den Antworten.
+  Neu offen waren F6 Basel (erst nach PR 2) und F7, wie die Typen eines Blocks in der Karte erscheinen.
+- **Stand 19.12.2026, F7 und Schnitt:** Otto hat F7 = 1 beantwortet (§5.2) und den Schnitt festgelegt: höchstens zwei
+  PRs je Aufgabe. A24 hat PR 1 (dieser Plan) und PR 2 (§6). Der Block aus allen Typen eines Dienstes ist die eigene
+  Aufgabe **A24b** mit eigenem Kürzel, im eigenen Abschnitt dieser Datei (§10). F6 bleibt vorgemerkt.
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -41,16 +43,19 @@ Belegstufen wie in `adr/0039`: **M** in dieser Sitzung gemessen (nur Tests mit e
    `MetadataURL`; O3 XPlan-Regel mit Filter je Plan; O4 alle Typen eines kleinen Dienstes als Ebenen eines Blocks;
    O5 Dienste mit sehr vielen Typen auslassen.
    **Entschieden (Otto, 19.12.2026, §5.1):**
-   - O1 und O2 kommen in PR 2.
-   - O4 kommt in PR 3, bis 25 Typen und nur bei einem Eintrag je Dienst oder einem gemeinsamen Metadaten-Link.
+   - O1 und O2 kommen in A24 PR 2.
+   - O4 ist die eigene Aufgabe A24b, bis 25 Typen und nur bei einem Eintrag je Dienst oder einem gemeinsamen
+     Metadaten-Link.
    - O3 bleibt vorerst Notiz.
    - Für den Rest gilt O5.
-5. **Fragen F1–F5 (§5)**, beantwortet mit 1 (F4 mit 25 Typen). **Offen sind:**
-   - F6, eine eigene Zuordnung für Basel, erst nach PR 2;
-   - F7, wie die Typen eines Blocks in der Karte erscheinen, vor PR 3.
-   **Schnitt (§6):**
-   - PR 2: O1 und O2 sowie der Probelauf mit Titeln.
-   - PR 3: alle Typen als ein Block (O4). Die Grenzen für 25 Typen stehen in §6.2.
+5. **Fragen F1–F5 (§5)**, beantwortet mit 1 (F4 mit 25 Typen); **F7 = 1**: eine Kachelebene mit der Spalte
+   `earthx_type`, Farbe je Typ, der Inspector zeigt den Typ (§5.2). **Vorgemerkt:** F6, eine eigene Zuordnung für
+   Basel, erst nach A24 PR 2.
+   **Schnitt (höchstens zwei PRs je Aufgabe):**
+   - A24 PR 2 (§6): Die Probe findet den Typ über die Kennung im `MetadataURL`, den Titel der Ressource, den Titel des
+     Eintrags und ein Schlagwort; dazu der Probelauf mit Titeln.
+   - A24b (§10): alle Typen eines Dienstes als ein Block (O4, F7), in höchstens zwei PRs. Die Grenzen für 25 Typen
+     stehen in §10.3.
 
 ---
 
@@ -294,19 +299,22 @@ Get-Content (Join-Path $out 'dauer.txt')
 | F1 | 1 | — | PR 2: Titel der Ressource, dann Titel und Schlagworte des Eintrags; nur „genau gleich, genau ein Typ“ |
 | F2 | 1 | — | PR 2: Kennung per Join aus `earthx_record_state`, Abgleich über UUID bzw. Kennung im `MetadataURL`, vor den Titeln |
 | F3 | 1, XPlan bleibt vorerst Notiz | nur 2 von 20 Diensten `xplan`, je 1 Eintrag | kein PR 2b; Wiedervorlage, wenn mehr XPlan-Dienste auftauchen |
-| F4 | 1 mit **höchstens 25 Typen** statt 10 | mit 10 nur 5 Dienste; mit 25 zusätzlich 4 Dienste mit genau einem Eintrag (11–24 Typen) | PR 3: alle Typen als Ebenen eines Blocks, nur wenn der Dienst genau einen Eintrag hat oder alle Typen denselben Metadaten-Link teilen; Grenzen in §6.2 |
+| F4 | 1 mit **höchstens 25 Typen** statt 10 | mit 10 nur 5 Dienste; mit 25 zusätzlich 4 Dienste mit genau einem Eintrag (11–24 Typen) | A24b (§10): alle Typen als Ebenen eines Blocks, nur wenn der Dienst genau einen Eintrag hat oder alle Typen denselben Metadaten-Link teilen; Grenzen in §10.3 |
 | F5 | 1 | — | Notiz `type_ambiguous` bleibt für den Rest, gezählt, keine Arbeit |
 
-### 5.2 Neu offen (vormerken, nicht bauen)
+### 5.2 Nach dem Lauf neu: F6 (vorgemerkt) und F7 (beantwortet)
 
 | Frage | Optionen | Empfehlung |
 |---|---|---|
-| **F6** Basel: `wfs.geo.bs.ch` hat an allen 490 Typen einen `MetadataURL`. Weder UUID noch Kennung passen zu den 37 Einträgen. Braucht Basel eine eigene Zuordnung, z. B. über die Kennungen von opendata.swiss bzw. geocat.ch? | 1 nach PR 2 eine Zählung je Typ, die die Kennung im `MetadataURL` mit den Kennungen der Einträge aus opendata.swiss/geocat.ch vergleicht, dann entscheiden · 2 Basel bleibt Notiz (F5) · 3 eine Zuordnung von Hand in einer Datei | **1**: 490 Typen mit Link sind der beste Fall für O2, nur die Form der Kennung passt nicht; erst messen, welche Form sie hat. Wiedervorlage erst nach PR 2 (Otto, 19.12.2026) |
-| **F7** „Ebenen eines Blocks“ bei F4: Wie werden die bis zu 25 Typen eines Blocks in der Karte gezeigt? | 1 eine Ebene der Kacheln mit allen Typen; die Spalte `earthx_type` nennt den Typ, Farbe je Typ über die Klassen des Stils, Inspector zeigt den Typ · 2 eine Ebene der Kacheln je Typ, einzeln schaltbar in der Ebenenliste | **1**: MVT-Route, Ebene „Vector“ und Inspector bleiben, wie sie sind, und PR 3 bleibt unter 400 Zeilen. 2 braucht eine Liste je Block im Frontend und einen Stil je Typ. Vor PR 3 zu beantworten |
+| **F6** Basel: `wfs.geo.bs.ch` hat an allen 490 Typen einen `MetadataURL`. Weder UUID noch Kennung passen zu den 37 Einträgen. Braucht Basel eine eigene Zuordnung, z. B. über die Kennungen von opendata.swiss bzw. geocat.ch? | 1 nach PR 2 eine Zählung je Typ, die die Kennung im `MetadataURL` mit den Kennungen der Einträge aus opendata.swiss/geocat.ch vergleicht, dann entscheiden · 2 Basel bleibt Notiz (F5) · 3 eine Zuordnung von Hand in einer Datei | **1**: 490 Typen mit Link sind der beste Fall für O2, nur die Form der Kennung passt nicht; erst messen, welche Form sie hat. Wiedervorlage erst nach A24 PR 2 (Otto, 19.12.2026). **Vorgemerkt, nicht gebaut** |
+| **F7** „Ebenen eines Blocks“ bei F4: Wie werden die bis zu 25 Typen eines Blocks in der Karte gezeigt? | 1 eine Ebene der Kacheln mit allen Typen; die Spalte `earthx_type` nennt den Typ, Farbe je Typ über die Klassen des Stils, Inspector zeigt den Typ · 2 eine Ebene der Kacheln je Typ, einzeln schaltbar in der Ebenenliste | **1**: MVT-Route, Ebene „Vector“ und Inspector bleiben, wie sie sind, und der Bau bleibt klein. 2 braucht eine Liste je Block im Frontend und einen Stil je Typ. **Otto, 19.12.2026: 1.** Die Legende zeigt die Typen mit Farbe nach `docs/ui/leitfaden.md`; wie viele Farben unterscheidbar bleiben und was ab dann gilt (z. B. eine gemeinsame Farbe für den Rest), legt der Bau fest (A24b, §10.4) |
 
-## 6. Schnitt für den Bau
+## 6. Schnitt für den Bau: A24 PR 2
 
-### 6.1 PR 2: Typ über Schlüssel des Eintrags (F1, F2)
+Höchstens zwei PRs je Aufgabe (Otto, 19.12.2026): A24 hat PR 1 (dieser Plan) und PR 2. Der Block aus allen Typen ist
+die eigene Aufgabe A24b (§10).
+
+### 6.1 A24 PR 2: Typ über Schlüssel des Eintrags (F1, F2)
 
 Eigene Session nach dem Merge von PR 1, Stufe B.
 
@@ -337,92 +345,11 @@ Eigene Session nach dem Merge von PR 1, Stufe B.
 - **Keine Migration.** Bräuchte ein späterer PR eine, wäre die nächste freie Nummer auf `main` **060**:
   `059_user_keys.sql` ist seit dem 19.12.2026 vergeben.
 
-### 6.2 PR 3: alle Typen eines Dienstes als ein Block (F4)
+### 6.2 Nicht in A24
 
-Eigene Session nach dem Merge von PR 2, Stufe B.
-
-**Regel:** Erst wenn kein Schritt aus PR 2 genau einen Typ trifft, wird ein Dienst ein Block mit allen Typen, und nur,
-wenn alles hier gilt:
-
-- höchstens **25** Typen (`MAX_WHOLE_TYPES`; Typen anderer `itemType` zählen bei OAPIF nicht mit);
-- der Dienst hat genau einen Eintrag **oder** alle Typen haben denselben `MetadataURL`.
-  - „Ein Eintrag“ zählt die Warteschlange aus den Zeilen, die sie ohnehin liest: veröffentlichte Einträge, deren erste
-    Dienst-Ressource dieselbe Adresse der Capabilities hat, wie in `type_survey.service_of`.
-  - Die Probe bekommt die Zahl an der Ressource mit.
-
-Sonst bleibt es bei `type_ambiguous`. Neue Einzelheit `whole:shared` bzw. `whole:types_gt_25`, damit der Bericht zeigt,
-woran es lag.
-
-**Probe (höchstens 3 Anfragen, wie heute):**
-
-- Capabilities, dann die erste Seite des ersten Typs. Die Zahl je Typ fragt die Probe **nicht**: Bei 25 Typen wären das
-  25 Anfragen, und `REQUESTS_PER_ENTRY` (8) im Budget der Warteschlange stimmte nicht mehr.
-- Fassung (F6 aus A4b): die Beschreibungen aller Typen und die erste Seite des ersten Typs. Eine Änderung mitten in
-  einem anderen Typ sieht sie nicht; dafür gibt es die Erneuerung nach 180 Tagen (A4b §10c).
-- Ein Typ ohne Paging führt nicht zur Notiz `paging_missing` in der Probe. Er wird im Import geprüft (unten).
-
-**Import (Kind, `processing/vector_import.py`):**
-
-- Je Typ eine Zahl (`RESULTTYPE=hits`), dann seine Seiten. Alle Grenzen gelten für den **ganzen Block**, nicht je Typ.
-  `_service_pages` zählt über alle Typen weiter:
-
-| Grenze | Wert | wirkt bei 25 Typen |
-|---|---|---|
-| Seiten je Import (`ImportLimits.max_pages`) | 500 | Summe über alle Typen; jeder Typ braucht mindestens eine Seite, also mindestens 25 |
-| Objekte (`max_service_features`) | 500 000 | Summe der Zahlen bzw. der gelesenen Objekte; darüber `too_many` |
-| Bytes der Seiten (`max_source_bytes`) | 1 GB | Summe; eine Seite höchstens 64 MB |
-| Zeit (`ImportLimits.seconds`) | 1 800 s | **eine** Frist für Zahlen, Seiten und Werkzeuge des ganzen Imports (`_Runner`, `deadline` in `_service_pages`) |
-| Speicher (`memory_bytes`) | 4 GB je Werkzeug, Worker 6 GB | unverändert, weil die Zahl der Objekte über alle Typen gedeckelt ist |
-| Spalten (`max_columns`) | 100 | über die Vereinigung der Spalten aller Typen |
-
-- **Obergrenze an Anfragen je Block:**
-
-  | Schritt | Anfragen | Bemerkung |
-  |---|---|---|
-  | Probe | höchstens 3 | Capabilities, erste Seite; bei OAPIF 2 |
-  | erster Import | höchstens **525** | 25 Zahlen und 500 Seiten |
-  | Nachprüfung (alle 20 Tage) | höchstens 3 | wie die Probe |
-  | Erneuerung (nach 180 Tagen) | höchstens 525 | wie ein neuer Import |
-
-  - Dazu kommt je Host einmal `robots.txt`.
-  - Wiederholungen eines `5xx` durch `gateway` sind keine eigene Anfrage des Plans, zählen aber beim Anbieter.
-- **Zeit:**
-  - Bei 1 s Abstand brauchen 525 Anfragen mindestens 525 s; das passt in die Frist von 1 800 s.
-  - Ein Host mit `interval_s` 16 schafft in 1 800 s rund 110 Anfragen. Ein Block mit 25 Typen hat dort höchstens rund
-    85 Seiten; größere enden als `time_limit`, wie heute bei einem einzelnen Typ (A4b §10c).
-- **Seitenbudget je Host** (`service_pages_per_host` 1 800, F4 aus A4b): Die Schätzung eines Blocks ist
-  `min(Summe je Typ, 500)`. Ein Typ ohne Zahl zählt wie heute mit 50 Seiten, also 25 × 50 = 1 250, gedeckelt auf 500.
-  - Ein Block belegt so höchstens 500 der 1 800 Seiten eines Hosts und Laufs.
-  - Der erste Auftrag eines Hosts passt immer (A4b §10a).
-  - `address_shared` gilt unverändert.
-- **Paging je Typ:**
-  - Ein Typ ohne Paging und mit mehr Objekten, als auf eine Seite passen, beendet den Import mit `paging_missing`. Ein
-    Block ohne diesen Typ wäre unvollständig.
-  - `paging_unstable` und `truncated` gelten je Typ und beenden den ganzen Import.
-- **Zusammenführen (nach der Empfehlung zu F7) [A]:**
-  - Alle Typen kommen in **eine** Ebene der Kacheln (`-l` wie heute), mit einer Spalte `earthx_type` mit dem Titel des
-    Typs (sonst seinem lokalen Namen). So bleiben MVT-Route, Stil, Ebene „Vector“ und Inspector unverändert; der
-    Inspector zeigt den Typ als Attribut.
-  - Gemischte Geometrien (Punkte, Linien, Flächen) brauchen `-nlt GEOMETRY` statt `PROMOTE_TO_MULTI` beim Anhängen ans
-    GeoPackage (`vector_import.py:981`).
-  - Der Stil aus A4 kennt nur **eine** Geometrieart je Ebene: `auto_style` schreibt `geometry`, und `vectorParts` in
-    `frontend/src/vectorStyle.ts` zeichnet entweder Fläche mit Umriss, Linie oder Kreis. Für Blöcke mit gemischten
-    Typen braucht PR 3 deshalb eine Art `mixed`: Fläche, Linie und Kreis, je mit Filter auf die Geometrieart.
-  - Farben nach `earthx_type` über die vorhandenen Klassen des Stils [A].
-  - Das ist die einzige Änderung im Frontend. Wird PR 3 damit zu groß, kommen zuerst nur Dienste, deren Typen alle
-    dieselbe Geometrieart haben; das Frontend folgt in PR 3b.
-  - Eigene Ebenen je Typ in der Karte (eigene Layer in der Ebenenliste) wären mehr Arbeit im Frontend. Sie sind nicht
-    Teil dieses Schnitts [A].
-- **Tests:** 25 und 26 Typen, zwei Einträge am Dienst, gemeinsamer und verschiedene Metadaten-Links. Dazu die Grenzen
-  über die Summe (500 Seiten, 500 000 Objekte, 1 GB, Frist), ein Typ ohne Paging und gemischte Geometrien.
-- **Prüflauf:** die 9 Dienste aus §7 (5 mit höchstens 10 Typen, 4 mit 11–24 Typen und einem Eintrag) durch Probe und Kind,
-  ohne Upload, wie `a4b-seiten`.
-- **Richtwert:** unter 400 Zeilen; keine Migration. Im Frontend ändert sich nur `vectorParts`.
-
-### 6.3 Nicht im Schnitt
-
+- Alle Typen eines Dienstes als ein Block (F4, F7): eigene Aufgabe A24b (§10).
 - XPlan mit Filter (F3 = 1): bleibt Notiz.
-- Basel (F6): erst nach PR 2.
+- Basel (F6): vorgemerkt, erst nach A24 PR 2.
 - Dienste mit mehr als 25 Typen ohne Treffer: bleiben Notiz (F5).
 
 ## 7. Ergebnis der Zählung
@@ -480,3 +407,122 @@ notiert sind; Dauer 132 s. Kurzfassung nach Ottos Auswertung (keine Adressen):
   Fehlerpfad, Reihenfolge der Regeln und Lücken der Tests sind eingearbeitet.
 - **Nicht geprüft:** der Block unter PowerShell 5.1 (gibt es in der Sitzung nicht; die Vorprüfung deckt
   `test_local_check_script.py` ab) und jede echte Antwort eines Dienstes (`adr/0002`).
+
+## 10. A24b — alle Typen eines Dienstes als ein Block (F4, F7)
+
+Eigene Aufgabe mit eigenem Kürzel **A24b** (Otto, 19.12.2026), bisher „PR 3“ dieses Plans. Dieser Abschnitt ist ihr
+Plan; A24b braucht keinen eigenen Plan-PR. Höchstens zwei PRs (§10.2), jeder in einer eigenen Session, Stufe B.
+A24b PR 1 beginnt erst nach dem Merge von A24 PR 2, weil die Regel auf dessen Typwahl folgt. Kürzel in PR-Titel und
+Log-Zeile: A24b.
+
+### 10.1 Regel
+
+Erst wenn kein Schritt aus A24 PR 2 genau einen Typ trifft, wird ein Dienst ein Block mit allen Typen, und nur, wenn
+alles hier gilt:
+
+- höchstens **25** Typen (`MAX_WHOLE_TYPES`; Typen anderer `itemType` zählen bei OAPIF nicht mit);
+- der Dienst hat genau einen Eintrag **oder** alle Typen haben denselben `MetadataURL`.
+  - „Ein Eintrag“ zählt die Warteschlange aus den Zeilen, die sie ohnehin liest: veröffentlichte Einträge, deren erste
+    Dienst-Ressource dieselbe Adresse der Capabilities hat, wie in `type_survey.service_of`.
+  - Die Probe bekommt die Zahl an der Ressource mit.
+
+Sonst bleibt es bei `type_ambiguous`. Neue Einzelheit `whole:shared` bzw. `whole:types_gt_25`, damit der Bericht zeigt,
+woran es lag.
+
+### 10.2 Schnitt in zwei PRs
+
+1. **A24b PR 1, Backend:** Regel in Warteschlange und Probe (§10.1), Import über alle Typen mit den Grenzen aus
+   §10.3, Spalte `earthx_type`, eine Ebene der Kacheln (§10.4). Nur Blöcke, deren Typen **eine** Geometrieart haben;
+   ein Block mit gemischten Arten endet im Import mit einem eigenen Grund (Name im Bau), der Eintrag bleibt ohne
+   Block. Die Karte zeigt den Block mit dem Stil wie heute (`auto_style`); der Inspector zeigt `earthx_type` schon
+   als Attribut. Frontend unverändert.
+2. **A24b PR 2, Farbe je Typ und gemischte Geometrien:** Stil mit Klassen nach `earthx_type`, Legende der Typen
+   (§10.4), Art `mixed` im Stil und `-nlt GEOMETRY` beim Zusammenführen; damit fällt die Grenze „eine Geometrieart“
+   aus PR 1 weg.
+
+Je PR unter 400 Zeilen, keine Migration (nächste freie Nummer auf `main` wäre **060**). Wird ein PR größer, kommt
+weniger hinein, kein dritter PR.
+
+### 10.3 Grenzen bei 25 Typen (F4: Seitenbudget, Frist, Speicher, Anfragen)
+
+**Probe (höchstens 3 Anfragen, wie heute):**
+
+- Capabilities, dann die erste Seite des ersten Typs. Die Zahl je Typ fragt die Probe **nicht**: Bei 25 Typen wären das
+  25 Anfragen, und `REQUESTS_PER_ENTRY` (8) im Budget der Warteschlange stimmte nicht mehr.
+- Fassung (F6 aus A4b): die Beschreibungen aller Typen und die erste Seite des ersten Typs. Eine Änderung mitten in
+  einem anderen Typ sieht sie nicht; dafür gibt es die Erneuerung nach 180 Tagen (A4b §10c).
+- Ein Typ ohne Paging führt nicht zur Notiz `paging_missing` in der Probe. Er wird im Import geprüft (unten).
+
+**Import (Kind, `processing/vector_import.py`):**
+
+- Je Typ eine Zahl (`RESULTTYPE=hits`), dann seine Seiten. Alle Grenzen gelten für den **ganzen Block**, nicht je Typ.
+  `_service_pages` zählt über alle Typen weiter:
+
+| Grenze | Wert | wirkt bei 25 Typen |
+|---|---|---|
+| Seiten je Import (`ImportLimits.max_pages`) | 500 | Summe über alle Typen; jeder Typ braucht mindestens eine Seite, also mindestens 25 |
+| Objekte (`max_service_features`) | 500 000 | Summe der Zahlen bzw. der gelesenen Objekte; darüber `too_many` |
+| Bytes der Seiten (`max_source_bytes`) | 1 GB | Summe; eine Seite höchstens 64 MB |
+| Zeit (`ImportLimits.seconds`) | 1 800 s | **eine** Frist für Zahlen, Seiten und Werkzeuge des ganzen Imports (`_Runner`, `deadline` in `_service_pages`) |
+| Speicher (`memory_bytes`) | 4 GB je Werkzeug, Worker 6 GB | unverändert, weil die Zahl der Objekte über alle Typen gedeckelt ist |
+| Spalten (`max_columns`) | 100 | über die Vereinigung der Spalten aller Typen |
+
+- **Obergrenze an Anfragen je Block:**
+
+  | Schritt | Anfragen | Bemerkung |
+  |---|---|---|
+  | Probe | höchstens 3 | Capabilities, erste Seite; bei OAPIF 2 |
+  | erster Import | höchstens **525** | 25 Zahlen und 500 Seiten |
+  | Nachprüfung (alle 20 Tage) | höchstens 3 | wie die Probe |
+  | Erneuerung (nach 180 Tagen) | höchstens 525 | wie ein neuer Import |
+
+  - Dazu kommt je Host einmal `robots.txt`.
+  - Wiederholungen eines `5xx` durch `gateway` sind keine eigene Anfrage des Plans, zählen aber beim Anbieter.
+- **Zeit:**
+  - Bei 1 s Abstand brauchen 525 Anfragen mindestens 525 s; das passt in die Frist von 1 800 s.
+  - Ein Host mit `interval_s` 16 schafft in 1 800 s rund 110 Anfragen. Ein Block mit 25 Typen hat dort höchstens rund
+    85 Seiten; größere enden als `time_limit`, wie heute bei einem einzelnen Typ (A4b §10c).
+- **Seitenbudget je Host** (`service_pages_per_host` 1 800, F4 aus A4b): Die Schätzung eines Blocks ist
+  `min(Summe je Typ, 500)`. Ein Typ ohne Zahl zählt wie heute mit 50 Seiten, also 25 × 50 = 1 250, gedeckelt auf 500.
+  - Ein Block belegt so höchstens 500 der 1 800 Seiten eines Hosts und Laufs.
+  - Der erste Auftrag eines Hosts passt immer (A4b §10a).
+  - `address_shared` gilt unverändert.
+- **Paging je Typ:**
+  - Ein Typ ohne Paging und mit mehr Objekten, als auf eine Seite passen, beendet den Import mit `paging_missing`. Ein
+    Block ohne diesen Typ wäre unvollständig.
+  - `paging_unstable` und `truncated` gelten je Typ und beenden den ganzen Import.
+
+### 10.4 Darstellung (F7 = 1)
+
+- **Eine Ebene der Kacheln** mit allen Typen (`-l` wie heute) und einer Spalte `earthx_type` mit dem Titel des Typs
+  (sonst seinem lokalen Namen). MVT-Route, Ebene „Vector“ und Inspector bleiben, wie sie sind; der Inspector zeigt
+  den Typ als Attribut (A24b PR 1).
+- **Farbe je Typ** über die Klassen des Stils, Spalte `earthx_type` (A24b PR 2). Heute gilt:
+  - Die Palette hat 12 Farben (`PALETTE_SIZE`, Tokens `--data-class-0` … `--data-class-11` in `tokens.css`, nach
+    Okabe-Ito); `vector_style.MAX_CLASSES` ist 12.
+  - Mehr Klassen als Farben ergeben heute **eine** Farbe für die ganze Ebene (`vectorStyle.ts::parseClasses`).
+  - Ein Block hat bis zu 25 Typen. Ohne neue Regel bekäme jeder Block mit mehr als 12 Typen eine Farbe.
+- **Legende** nach `docs/ui/leitfaden.md` §7 (`MapLegend`, `LegendBody`): Typen als Liste Farbfeld · Name, ab sieben
+  Zeilen zwei Spalten, unter 900 px eine; Farben von Daten nur als Ausnahme von „keine feste Farbe außerhalb
+  `tokens.css`“ (`.class-swatch`), hell und dunkel.
+- **Im Bau festzulegen (Otto, 19.12.2026):** wie viele Farben unterscheidbar bleiben und was ab dann gilt, z. B. eine
+  gemeinsame Farbe für den Rest mit einer Zeile in der Legende. A24b PR 2 legt das fest, begründet es mit dem
+  Leitfaden und trägt die Regel dort und im Entscheidungslog ein.
+- **Gemischte Geometrien** (Punkte, Linien, Flächen; A24b PR 2): `-nlt GEOMETRY` statt `PROMOTE_TO_MULTI` beim
+  Anhängen ans GeoPackage (`vector_import.py:981`). Der Stil aus A4 kennt nur **eine** Geometrieart je Ebene:
+  `auto_style` schreibt `geometry`, und `vectorParts` in `frontend/src/vectorStyle.ts` zeichnet entweder Fläche mit
+  Umriss, Linie oder Kreis. Dazu kommt eine Art `mixed`: Fläche, Linie und Kreis, je mit Filter auf die Geometrieart.
+- Eigene Ebenen je Typ in der Ebenenliste (F7 Option 2) sind nicht Teil von A24b.
+
+### 10.5 Tests und Prüfläufe
+
+- **A24b PR 1:** 25 und 26 Typen, zwei Einträge am Dienst, gemeinsamer und verschiedene Metadaten-Links; die Grenzen
+  über die Summe (500 Seiten, 500 000 Objekte, 1 GB, Frist); ein Typ ohne Paging; gemischte Geometrien enden mit dem
+  eigenen Grund. **Prüflauf:** die 9 Dienste aus §7 (5 mit höchstens 10 Typen, 4 mit 11–24 Typen und einem Eintrag)
+  durch Probe und Kind, ohne Upload, wie `a4b-seiten`.
+- **A24b PR 2:** Stil und Legende mit wenigen Typen, mit so vielen, wie Farben unterscheidbar bleiben, und mit 25;
+  gemischte Geometrien; Browserprüfung hell und dunkel in den Größen des Leitfadens.
+
+### 10.6 Nicht in A24b
+
+- XPlan mit Filter (F3 = 1), Basel (F6) und Dienste mit mehr als 25 Typen (F5), wie §6.2.
