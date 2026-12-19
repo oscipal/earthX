@@ -149,7 +149,7 @@ Kein Cookie, kein Analytics, keine Schriften von fremden Servern [P, Suche in `f
 |---|---|---|---|---|---|
 | K1 | Konto (`identity`, eigenes Schema, eigene Rolle) | interne Kennung, `(iss, sub)` von Keycloak, Rolle, Zustimmung zu den Nutzungsbedingungen; **keine E-Mail, kein Name, keine IP** (Nachtrag M6-15: `adr/0043` §7.1) | bis „Konto löschen“; ruhend 24 Monate mit Vorwarnung per Mail | M6-Plan M6-17; `architekturplan.md` 10; `adr/0043` §7.3 | E11 |
 | K2 | Sitzung | Cookie (`HttpOnly`), Kennung als Hash in der Tabelle | 14 Tage ohne Nutzung, höchstens 30 (Nachtrag M6-15) | `adr/0043` §7.1 | E11 |
-| K3 | Keys der Nutzer | Chiffrat (AES-256-GCM), Anbieter, Status, `last_used_at`; keine IP, kein User-Agent, keine AOI | 30 Tage ohne Nutzung; „Remove key“ sofort | `adr/0034` §5.2 | — |
+| K3 | Keys der Nutzer | Chiffrat (AES-256-GCM), Anbieter, Art, Status, Ablauf, `stored_at`, `last_used_at`, je Konto; Gerätecookie `__Host-earthx-keys` (nur ein Zufallsschlüssel, `HttpOnly`, `SameSite=Strict`, erst beim ersten Speichern); Zähler der Eingaben je Konto (nur Zeitpunkt); keine IP, kein User-Agent, keine AOI, kein Hash des Keys (Nachtrag M5-45) | 30 Tage ohne Nutzung oder bis zum angegebenen Ablauf; „Remove key“ und „Delete account“ sofort; Zähler 1 Stunde; Cookie 30 Tage, gelöscht mit dem Konto | `adr/0034` §5.2; `docs/plans/m5/m5-45-keys-am-konto.md` §2 | E11 |
 | K4 | Freigabe je Lauf | Chiffrat unter dem Instanzschlüssel | ≤ 24 h, am Ende des Laufs gelöscht | `adr/0034` §5.4 | — |
 | K5 | Audit-Log | Zeitpunkt, Ereignis, Konto, Anbieter eines Keys, Lauf; nie Inhalt, keine IP, keine E-Mail | 90 Tage (Nachtrag M6-15) | `adr/0034` §10, `adr/0043` §7.1 | E11 |
 | K6 | Grenzen und Kontingente je Nutzer | Zähler je Konto | offen | M6-Plan F16 | E11 |
