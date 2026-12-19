@@ -137,6 +137,8 @@ from earthx.api.item_source import (
     check_item_holdings,
     malformed_item_detail,
 )
+from earthx.api.listed_raster_route import ListedRasters, open_listed_rasters
+from earthx.api.listed_raster_route import router as listed_raster_router
 from earthx.api.mosaic_selection import FootprintSelection, Selection, SelectionStore, outline_source
 from earthx.api.result_tiles import ROUTER_PREFIX as RESULT_ROUTER_PREFIX
 from earthx.api.result_tiles import ResultSources, build_result_factory
@@ -2438,6 +2440,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.earthx_mosaic_selections = None if pool is None else SelectionStore(pool)
         app.state.earthx_results = _result_sources()
         app.state.earthx_overviews = _overview_sources()
+        app.state.earthx_listed_rasters = _listed_rasters(app, pool)
         # The chunks of NetCDF references (adr/0029 A2): a view of one time step asks for the same chunk once per
         # tile, so the serving process keeps them, as GDAL keeps its `/vsicurl/` blocks (plan M5-11 F6). At the start
         # of serving, not when the module is imported, so that no other process that imports it keeps any.
@@ -2463,6 +2466,23 @@ def _result_sources() -> ResultSources | None:
     except StoreConfigError as error:
         LOGGER.warning("job results are not served: %s", error)
         return None
+
+
+def _listed_rasters(app: FastAPI, pool) -> ListedRasters | None:
+    """The raster blocks of listed entries (A14b), or ``None`` without a database: they live in the catalogue.
+
+    Without the `S3_*` environment the copies answer ``503``; files read in place are served as before.
+    """
+    if pool is None:
+        return None
+    try:
+        store = Store.from_environ()
+    except StoreConfigError as error:
+        LOGGER.warning("copies of raster files are not served: %s", error)
+        store = None
+    registry = app.state.earthx_registry
+    return open_listed_rasters(pool, store, registry.host_limits, instances=source_instances_from_env(),
+                               resolve=app.state.earthx_resolver)
 
 
 def _overview_sources() -> overview_tiles.OverviewSources | None:
@@ -2610,6 +2630,9 @@ def build_app(
     app.state.earthx_results = None
     app.state.earthx_overviews = None
     app.include_router(build_result_factory().router, prefix=RESULT_ROUTER_PREFIX, tags=["Results"])
+    # The raster files of listed entries (A14b): a copy from the store, a file of a source through the gateway's rules.
+    app.state.earthx_listed_rasters = None
+    app.include_router(listed_raster_router, tags=["Listed rasters"])
     app.add_api_route(
         SCENE_ORDER_ROUTE,
         scene_order,
