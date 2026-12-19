@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from earthx.identity.user_keys import InstanceKeys, parse_instance_keys
+
 ACCESS_ENV = "EARTHX_ACCESS"
 LOCKED = "locked"
 ACCOUNTS = "accounts"
@@ -65,6 +67,8 @@ class IdentityConfig:
     smtp: SmtpConfig | None = None
     #: The version of the terms of use every account must accept before it runs jobs; empty: nobody is asked (T4).
     terms_version: str = ""
+    #: The instance key of the users' keys (S29, M5-45); ``None``: keys are off and `/keys` answers ``404``.
+    user_keys: InstanceKeys | None = field(default=None, repr=False)
 
     @property
     def enabled(self) -> bool:
@@ -106,6 +110,7 @@ def from_environ(environ: Mapping[str, str] | None = None) -> IdentityConfig:
         db_passfile=_required(values, "EARTHX_IDENTITY_PGPASSFILE"),
         smtp=_smtp(values),
         terms_version=_terms_version(values),
+        user_keys=_user_keys(values),
     )
 
 
@@ -114,6 +119,23 @@ def _terms_version(values: Mapping[str, str]) -> str:
     if value and not _TERMS_VERSION.fullmatch(value):
         raise ConfigError("EARTHX_TERMS_VERSION: want 1 to 32 letters, digits, dots, hyphens or underscores")
     return value
+
+
+def _user_keys(values: Mapping[str, str]) -> InstanceKeys | None:
+    """S29 (M5-45 plan §3.3): unset or an empty file is off; a file that cannot be read or has another form stops the
+    start, naming the variable."""
+    name = "EARTHX_USER_KEYS_FILE"
+    path = values.get(name, "").strip()
+    if not path:
+        return None
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise ConfigError(f"{name}: the file cannot be read") from None
+    try:
+        return parse_instance_keys(text)
+    except ValueError as error:
+        raise ConfigError(f"{name}: {error}") from None
 
 
 def _required(values: Mapping[str, str], name: str) -> str:
