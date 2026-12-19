@@ -42,7 +42,6 @@ export function keyDocument(overrides: Record<string, unknown> = {}): Record<str
     provider: 'example',
     title: 'Example Space Agency',
     status: 'unchecked',
-    here: true,
     expires_on: '2027-03-31',
     checked_at: null,
     stored: '2026-12-19T10:00:00+00:00',

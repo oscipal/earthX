@@ -139,7 +139,7 @@ const ACCOUNT = {
   role: 'user', email: 'someone@example.invalid', email_verified: true, passkeys: [], usage: null, keys: true,
   links: { change_email: `${LOGIN}UPDATE_EMAIL`, change_password: `${LOGIN}UPDATE_PASSWORD`, add_passkey: `${LOGIN}webauthn-register-passwordless`, delete_account: '/account/login?fresh=1' },
 };
-const KEY_STATUS = { provider: 'example', title: 'Example Space Agency', status: 'unchecked', here: true, expires_on: null, checked_at: null, stored: '2026-12-19T10:00:00Z' };
+const KEY_STATUS = { provider: 'example', title: 'Example Space Agency', status: 'unchecked', expires_on: null, checked_at: null, stored: '2026-12-19T10:00:00Z' };
 const KEY_ID = 'AKIAMADEUPVALUE00001';
 const KEY_SECRET = 'made-up-secret-0000-0000';
 

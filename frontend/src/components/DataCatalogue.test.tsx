@@ -713,7 +713,6 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     [{ status: 'valid' }, 'Key for Example Space Agency is valid', true, false],
     [{ status: 'invalid' }, 'Key rejected – click to renew', false, true],
     [{ status: 'expired' }, 'Key expired – click to renew', false, true],
-    [{ status: 'unchecked', here: false }, 'Key stored in another browser – enter it here to use it', false, false],
   ])('shows the status %o at the lock', async (status, text, open, warn) => {
     stored = [keyDocument(status)];
     await act(async () => useAccountStore.getState().loadKeys());

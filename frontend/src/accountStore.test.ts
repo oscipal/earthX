@@ -258,7 +258,7 @@ describe('the statuses of the keys (M5-45 plan §6.3)', () => {
       },
     ]) {
       signedIn(true);
-      useAccountStore.setState({ keys: { example: { provider: 'example', title: 'E', status: 'valid', here: true, expires_on: null } } });
+      useAccountStore.setState({ keys: { example: { provider: 'example', title: 'E', status: 'valid', expires_on: null } } });
       await end();
       expect(useAccountStore.getState().keys).toEqual({});
     }

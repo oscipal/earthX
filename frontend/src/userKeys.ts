@@ -12,8 +12,6 @@ export interface UserKey {
   provider: string;
   title: string;
   status: KeyState;
-  // Whether this browser opens the stored key (its cookie); a key stored in another browser is `false` here (F1).
-  here: boolean;
   expires_on: string | null;
 }
 
@@ -28,7 +26,6 @@ function keyOf(value: unknown): UserKey | null {
     provider: v.provider,
     title: v.title,
     status: v.status as KeyState,
-    here: v.here === true,
     expires_on: typeof v.expires_on === 'string' ? v.expires_on : null,
   };
 }
@@ -140,7 +137,6 @@ export function expiresText(day: string): string {
 // The status of a provider's key in words (plan §6.2), for the tooltip of the lock and the line of the form; `warn` for the warning colour.
 export function keyStatusText(title: string, key: UserKey | undefined): { text: string; open: boolean; warn: boolean } {
   if (!key || key.status === 'none') return { text: `Needs a key from ${title}`, open: false, warn: false };
-  if (!key.here) return { text: 'Key stored in another browser – enter it here to use it', open: false, warn: false };
   if (key.status === 'valid') return { text: `Key for ${title} is valid`, open: true, warn: false };
   if (key.status === 'invalid') return { text: 'Key rejected – click to renew', open: false, warn: true };
   if (key.status === 'expired') return { text: 'Key expired – click to renew', open: false, warn: true };

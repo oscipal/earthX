@@ -13,7 +13,7 @@ const answer = (status: number, body?: unknown, headers: Record<string, string> 
 describe('the statuses of GET /keys', () => {
   it('keeps a status per provider and leaves out what is none', () => {
     const keys = keysOf({ keys: [keyDocument(), keyDocument({ provider: 'other', status: 'stolen' }), { provider: 1 }, null] });
-    expect(keys).toEqual({ example: { provider: 'example', title: 'Example Space Agency', status: 'unchecked', here: true, expires_on: '2027-03-31' } });
+    expect(keys).toEqual({ example: { provider: 'example', title: 'Example Space Agency', status: 'unchecked', expires_on: '2027-03-31' } });
     expect(keysOf(null)).toEqual({});
     expect(keysOf({ keys: 'x' })).toEqual({});
   });
@@ -78,7 +78,6 @@ describe('the words of the form (plan §6.2, §6.3)', () => {
   it.each([
     [undefined, 'Needs a key from Example', false, false],
     [keyDocument({ status: 'none' }), 'Needs a key from Example', false, false],
-    [keyDocument({ status: 'valid', here: false }), 'Key stored in another browser – enter it here to use it', false, false],
     [keyDocument({ status: 'valid' }), 'Key for Example is valid', true, false],
     [keyDocument({ status: 'unchecked' }), 'Key stored, not checked yet', false, false],
     [keyDocument({ status: 'invalid' }), 'Key rejected – click to renew', false, true],
