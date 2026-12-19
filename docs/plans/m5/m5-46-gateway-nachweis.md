@@ -1,6 +1,6 @@
 # M5-46 — gateway mit Nachweis des Nutzers, Prüfweg und Prüfung der Keys: Plan
 
-**Stand:** 19.12.2026, **Fassung 1: Plan mit Fragen G1–G11 (§9)**. Gebaut wird erst nach den Antworten Ottos.
+**Stand:** 19.12.2026, **Fassung 1: Plan mit Fragen G1–G11 (§9)**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
 **Aufgabe:** M5-46 aus `adr/0034` §10 (Zeile M5-46) mit den Nachträgen Ottos vom 19.12.2026 (Keys am Konto ohne
 Gerätecookie; „ungültig heißt löschen“); Auftrag Otto 19.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der zweite auf
 einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht.
