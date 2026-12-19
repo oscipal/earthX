@@ -9,8 +9,8 @@ nor Last-Modified, so the hash of each find decides. Nothing of a dataset feed o
 What this module refuses to trust: the feed's author (it may be a person; the source file names the publisher), a
 metadata link that is no page for people (CSW, XML: never the link "Source", adr/0033 §5), and any position that is no
 point on the globe. The field names follow the INSPIRE Technical Guidance for download services and were checked at
-Otto's capture of 28.11.2026 (plan §8): every entry of the BEV feed carries code, namespace, polygon, rights, summary
-and the links ``alternate`` (dataset feed) and ``describedby`` (``application/xml``).
+Otto's capture of 28.11.2026 (plan §8): every entry of the BEV feed carries code, polygon, rights, summary and the links
+``alternate`` (dataset feed) and ``describedby`` (``application/xml``); its namespace is empty (check of 19.12.2026).
 
 A source with ``series_prefix`` (the BEV, QS-5): Otto's check of 19.12.2026 showed that each of the 672 entries has a
 code of its own, the DOI of one tile, model and date (``https://doi.org/…``), so the rule above gave one find per entry.
