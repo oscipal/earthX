@@ -1,0 +1,20 @@
+# Overlay `keys` of the stack probe (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §12; docs/lokale-pruefung.md,
+# "Gesamtprobe", "Erweitern"): `scripts/stack-probe.ps1 -Action start -Overlay keys` switches the user keys on in api.
+#
+# Only a throwaway instance key S29 with one version, drawn inside the step `secrets-init` (no network, before api) into
+# the volume `pgpass` that api already mounts read-only; never in $out, never shown. The step keeps its own command of
+# compose.yaml and adds the key after it. No provider, no source, no new port, volume or network: the synthetic
+# provider and the form follow with PR 2 (plan §10, F7).
+services:
+  secrets-init:
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -m 0600 /in/pgpass /in/identity_pgpass /out/
+        && umask 077
+        && python -c 'import secrets; print(1, secrets.token_hex(32))' > /out/user_keys
+
+  api:
+    environment:
+      EARTHX_USER_KEYS_FILE: /run/pgpass/user_keys
