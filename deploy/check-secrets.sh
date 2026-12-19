@@ -35,6 +35,9 @@ SECRET_FILES=(
   identity/db_password
   identity/pgpass
   identity/smtp_password
+  wal/s3_access_key
+  wal/s3_secret_key
+  wal/cipher_pass
 )
 S3_PROCESSES=(s3-api s3-tiler s3-jobs)
 # The secrets of Keycloak's clients (S21, S22), which api reads from M6-17b on: empty while EARTHX_ACCESS is not
@@ -43,11 +46,18 @@ CLIENT_FILES=(
   auth/client_secret
   auth/service_secret
 )
+# The key of the application earthx-wal at Scaleway and the passphrase of repo2 (M6-23, S26, S27), which postgres reads
+# at its start: empty while EARTHX_WAL_ARCHIVE is not on.
+WAL_FILES=(
+  wal/s3_access_key
+  wal/s3_secret_key
+  wal/cipher_pass
+)
 # The files processes on the host read, not compose: the backup and its restore test (M6-08), the watcher and the
 # heartbeat of the harvest run, Beszel's agent (M6-09), the key of the harvest run's GitHub App (S8, M6-10;
 # docs/betrieb.md §9.1). The heartbeats, the ntfy topic, the hub's key and the App's key may be empty, which turns them
 # off (Beszel or the App: not set up yet).
-HEARTBEATS=(backup restore_test watch_critical watch_warning harvest)
+HEARTBEATS=(backup restore_test watch_critical watch_warning harvest wal)
 HOST_FILES=(
   backup/s3_access_key
   backup/s3_secret_key
@@ -58,6 +68,7 @@ HOST_FILES=(
   monitoring/watch_critical_heartbeat_url
   monitoring/watch_warning_heartbeat_url
   monitoring/harvest_heartbeat_url
+  monitoring/wal_heartbeat_url
   monitoring/ntfy_topic
   monitoring/beszel_hub_key
   github-app/private_key.pem
@@ -69,6 +80,8 @@ EMPTY_ALLOWED+='github-app/private_key.pem '
 # M6-17a: no key of the relay is no mail (Keycloak's vault). M6-17b: the client secrets until accounts, and no key of
 # identity's own account at the relay is no mail of the app (S25, I15).
 EMPTY_ALLOWED+='auth-vault/earthx_smtp__password auth/client_secret auth/service_secret identity/smtp_password '
+# M6-23: the files of the WAL archive until it is on, and its heartbeat.
+EMPTY_ALLOWED+='wal/s3_access_key wal/s3_secret_key wal/cipher_pass monitoring/wal_heartbeat_url '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -108,6 +121,8 @@ OPTIONAL_SETTINGS=(
   EARTHX_OPERATORS
   EARTHX_IDENTITY_SMTP_USER
   EARTHX_CRAWLER_AGENT_FORMER
+  EARTHX_WAL_ARCHIVE
+  EARTHX_WAL_BUCKET
 )
 # The relay of Keycloak's mails (M6-17a, KLAERUNGEN B8 I13): the host deploy/firewall/docker-user.sh lets Keycloak
 # reach on port 587, the user and the sender, with the key in auth-vault/; all four or none (no mail yet).
@@ -427,6 +442,25 @@ for part in s3_access_key s3_secret_key; do
     fi
   done
 done
+# The WAL archive (M6-23, S26, S27): its own key at Scaleway, never that of the dump or of a process at Hetzner, and a
+# passphrase as openssl rand -base64 48 writes it.
+for part in s3_access_key s3_secret_key; do
+  rel=wal/$part
+  [ -n "${values[$rel]+set}" ] || continue
+  if [[ ${values[$rel]} =~ ^[A-Za-z0-9+/=._-]{16,}$ ]]; then ok "$rel: form"; else
+    fail "$rel: want at least 16 characters of A-Z a-z 0-9 + / = . _ -"
+  fi
+  for other in "backup/$part" "${S3_PROCESSES[@]/%//${part#s3_}}"; do
+    if [ -n "${values[$other]+set}" ] && [ "${values[$other]}" = "${values[$rel]}" ]; then
+      fail "$rel equals $other; the WAL archive has its own key (application earthx-wal)"
+    fi
+  done
+done
+if [ -n "${values[wal/cipher_pass]+set}" ]; then
+  if [[ ${values[wal/cipher_pass]} =~ ^[A-Za-z0-9+/=]{64,}$ ]]; then ok "wal/cipher_pass: form"; else
+    fail "wal/cipher_pass: want at least 64 of A-Z a-z 0-9 + / = (openssl rand -base64 48)"
+  fi
+fi
 if [ -n "${values[backup/age_recipient]+set}" ]; then
   if [[ ${values[backup/age_recipient]} =~ ^age1[0-9a-z]{58}$ ]]; then ok "backup/age_recipient: form"; else
     fail "backup/age_recipient: want one line age1... from age-keygen"
@@ -520,9 +554,35 @@ case $access_level in
     ;;
   *) fail "settings: EARTHX_ACCESS: want locked or accounts" ;;
 esac
+# The WAL archive (M6-23, W10 = 1): off until the go-live; on needs its bucket, its key and its passphrase.
+wal_archive=$(setting EARTHX_WAL_ARCHIVE)
+case $wal_archive in
+  "" | off) ok "settings: EARTHX_WAL_ARCHIVE off" ;;
+  on)
+    wal_ok=1
+    for rel in "${WAL_FILES[@]}"; do
+      [ -n "${values[$rel]+set}" ] || { fail "settings: EARTHX_WAL_ARCHIVE=on needs $rel"; wal_ok=0; }
+    done
+    wal_bucket=$(setting EARTHX_WAL_BUCKET)
+    if [[ ! $wal_bucket =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
+      fail "settings: EARTHX_WAL_ARCHIVE=on needs EARTHX_WAL_BUCKET, a bucket name (3-63 of a-z 0-9 . -)"
+      wal_ok=0
+    elif [ "$wal_bucket" = "$(setting EARTHX_BACKUP_BUCKET)" ] || [ "$wal_bucket" = "$(setting S3_BUCKET)" ]; then
+      fail "settings: EARTHX_WAL_BUCKET is the bucket of the dump or of the platform; the archive has its own (W3 = 1)"
+      wal_ok=0
+    fi
+    [ "$wal_ok" -eq 0 ] || ok "settings: EARTHX_WAL_ARCHIVE on"
+    ;;
+  *) fail "settings: EARTHX_WAL_ARCHIVE: want on or off" ;;
+esac
 case $(setting EARTHX_SIGNUP) in
   "") ;;
-  open) ok "settings: EARTHX_SIGNUP open" ;;
+  # adr/0043 §5.2: no accounts of others without the backup with WAL (I11).
+  open)
+    if [ "$wal_archive" = on ]; then ok "settings: EARTHX_SIGNUP open"; else
+      fail "settings: EARTHX_SIGNUP=open needs EARTHX_WAL_ARCHIVE=on (adr/0043 §5.2, I11)"
+    fi
+    ;;
   *) fail "settings: EARTHX_SIGNUP: want open or empty" ;;
 esac
 # The version of the terms of use (M6-18 §2.7, T4): empty until M6-12 part B brings the text; the form of migration 055.

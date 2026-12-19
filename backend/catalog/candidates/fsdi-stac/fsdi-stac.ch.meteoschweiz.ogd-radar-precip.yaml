@@ -35,8 +35,8 @@ harvested:
   - 47.81
   extent_basis: source
   temporal:
-  - '2026-12-06T04:00:20.183185Z'
-  - '2026-12-06T04:00:20.188143Z'
+  - '2026-12-18T04:00:33.931072Z'
+  - '2026-12-18T04:00:33.933062Z'
   source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-precip
   landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-radar-precip
   distributions: []
@@ -60,40 +60,40 @@ licence:
     terms_url: null
   legal_status: cleared
   decided_by: rules
-  decided_on: 2026-12-06
+  decided_on: 2026-12-19
 verify:
-  checked_on: 2026-12-06
+  checked_on: 2026-12-19
   files:
-  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261122-ch/cpc2632600000_00060.001.h5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261205-ch/cpc2633900000_00060.001.h5
     outcome: passed
     reason: ok
     status: 206
     media_type: application/x-hdf5
-    length: 222858
+    length: 52156
     accept_ranges: bytes
     partial: true
     cors: any
     final_host: data.geo.admin.ch
     format:
       format: hdf5
-  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261123-ch/cpc2632700009_00060.001.h5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261206-ch/cpc2634000000_00060.001.h5
     outcome: passed
     reason: ok
     status: 206
     media_type: application/x-hdf5
-    length: 347406
+    length: 50160
     accept_ranges: bytes
     partial: true
     cors: any
     final_host: data.geo.admin.ch
     format:
       format: hdf5
-  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261124-ch/cpc2632800008_00060.001.h5
+  - href: https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261207-ch/cpc2634100000_00060.001.h5
     outcome: passed
     reason: ok
     status: 206
     media_type: application/x-hdf5
-    length: 103724
+    length: 42558
     accept_ranges: bytes
     partial: true
     cors: any

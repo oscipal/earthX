@@ -40,66 +40,68 @@ Diesen Abschnitt schreibt jeder Lauf neu (zwischen den Markierungen); was nicht 
 abgehakt unter „Erledigt“.
 
 <!-- auto:start -->
-- [ ] **A11 UMPROJEKTION** · seit 2026-12-16 · zuletzt 2026-12-17 · 247 von 387 geprobten Kartendiensten mit K1/K2 ohne EPSG:3857; Schwelle aus `adr/0039` §4.1 überschritten, A11 ist Ottos Entscheidung.
-- [ ] **SCHUTZ www.gkd.bayern.de** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 2601 durchgefallen, 4024 ohne Antwort, 216 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-  - `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/{x}`: 275 durchgefallen, 434 ohne Antwort, 3 bestanden
-  - `www.gkd.bayern.de/de/grundwasser/chemie/kelheim/{x}`: 184 durchgefallen, 241 ohne Antwort, 0 bestanden
-  - `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/{x}`: 145 durchgefallen, 217 ohne Antwort, 0 bestanden
-  - `www.gkd.bayern.de/de/fluesse/biologie/kelheim/{x}`: 88 durchgefallen, 196 ohne Antwort, 30 bestanden
-  - `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/{x}`: 126 durchgefallen, 156 ohne Antwort, 0 bestanden
-  - und 58 weitere Muster, siehe `linkpruefung.md`
-- [ ] **SCHUTZ odlinfo.bfs.de** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 294 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-  - `odlinfo.bfs.de/ODL/DE/themen/{x}/karte/_documents/{x}?id`: 294 durchgefallen, 0 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ portal-chemnitz.opendata.arcgis.com** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 0 durchgefallen, 138 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+- [ ] **ANZEIGE MUSTER data.geobasis-bb.de vector-file zip_none** · seit 2026-12-19 · zuletzt 2026-12-19 · 7 Blöcke nicht bestanden; sie warten bzw. sind verborgen.
+- [ ] **ANZEIGE MUSTER www.geoportal.hessen.de vector-file no_geometry** · seit 2026-12-19 · zuletzt 2026-12-19 · 7 Blöcke nicht bestanden; sie warten bzw. sind verborgen.
+- [ ] **ANZEIGE MUSTER www.imis.bfs.de vector-file tool_failed** · seit 2026-12-19 · zuletzt 2026-12-19 · 6 Blöcke nicht bestanden; sie warten bzw. sind verborgen.
+- [ ] **SCHUTZ www.gkd.bayern.de** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 76 durchgefallen, 7661 ohne Antwort, 7 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+  - `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/kelheim/{x}`: 6 durchgefallen, 782 ohne Antwort, 0 bestanden
+  - `www.gkd.bayern.de/de/grundwasser/chemie/kelheim/{x}`: 4 durchgefallen, 478 ohne Antwort, 0 bestanden
+  - `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/isar/{x}`: 3 durchgefallen, 411 ohne Antwort, 0 bestanden
+  - `www.gkd.bayern.de/de/fluesse/biologie/kelheim/{x}`: 3 durchgefallen, 358 ohne Antwort, 0 bestanden
+  - `www.gkd.bayern.de/de/grundwasser/oberesstockwerk/passau/{x}`: 2 durchgefallen, 299 ohne Antwort, 0 bestanden
+  - und 63 weitere Muster, siehe `linkpruefung.md`
+- [ ] **SCHUTZ odlinfo.bfs.de** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 264 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+  - `odlinfo.bfs.de/ODL/DE/themen/{x}/karte/_documents/{x}?id`: 264 durchgefallen, 0 ohne Antwort, 0 bestanden
+- [ ] **SCHUTZ portal-chemnitz.opendata.arcgis.com** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 0 durchgefallen, 138 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
   - `portal-chemnitz.opendata.arcgis.com/datasets/{x}`: 0 durchgefallen, 93 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ opendata.soest.de** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 0 durchgefallen, 96 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-  - `opendata.soest.de/dataset/{id}`: 0 durchgefallen, 96 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ geodienste.hamburg.de** · seit 2026-11-27 · zuletzt 2026-12-17 · Host: 78 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-  - `geodienste.hamburg.de/{x}//{x}/{x}`: 53 durchgefallen, 0 ohne Antwort, 0 bestanden
-  - `geodienste.hamburg.de/download?f&url`: 25 durchgefallen, 0 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ archiv.transparenz.hamburg.de** · seit 2026-11-27 · zuletzt 2026-12-17 · Host: 25 durchgefallen, 0 ohne Antwort, 37 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+- [ ] **SCHUTZ opendata.soest.de** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 0 durchgefallen, 97 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+  - `opendata.soest.de/dataset/{id}`: 0 durchgefallen, 97 ohne Antwort, 0 bestanden
+- [ ] **SCHUTZ geodienste.hamburg.de** · seit 2026-11-27 · zuletzt 2026-12-19 · Host: 76 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+  - `geodienste.hamburg.de/{x}//{x}/{x}`: 52 durchgefallen, 0 ohne Antwort, 0 bestanden
+  - `geodienste.hamburg.de/download?f&url`: 24 durchgefallen, 0 ohne Antwort, 0 bestanden
+- [ ] **SCHUTZ archiv.transparenz.hamburg.de** · seit 2026-11-27 · zuletzt 2026-12-19 · Host: 25 durchgefallen, 0 ohne Antwort, 37 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
   - `archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/{x}`: 25 durchgefallen, 0 ohne Antwort, 37 bestanden
-- [ ] **SCHUTZ data.hub.geosphere.at** · seit 2026-11-30 · zuletzt 2026-12-17 · Host: 32 durchgefallen, 0 ohne Antwort, 11 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+- [ ] **SCHUTZ data.hub.geosphere.at** · seit 2026-11-30 · zuletzt 2026-12-19 · Host: 32 durchgefallen, 0 ohne Antwort, 11 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
   - `data.hub.geosphere.at/dataset/{x}`: 32 durchgefallen, 0 ohne Antwort, 11 bestanden
-- [ ] **SCHUTZ www.duva-server.de** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 0 durchgefallen, 38 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+- [ ] **SCHUTZ www.duva-server.de** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 0 durchgefallen, 38 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
   - `www.duva-server.de/{x}/dataset/{x}`: 0 durchgefallen, 38 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ visualize.admin.ch** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 37 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-  - `visualize.admin.ch/en/browse?dataSource&dataset&previous`: 25 durchgefallen, 0 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ geoportal.aachen.de** · seit 2026-11-25 · zuletzt 2026-12-17 · Host: 29 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-  - `geoportal.aachen.de/extern/?basemap&blop&hl&lang&layers&x&y&zl`: 20 durchgefallen, 0 ohne Antwort, 0 bestanden
-- [ ] **SCHUTZ biel-bienne.mapplus.ch** · seit 2026-11-27 · zuletzt 2026-12-17 · Host: 21 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-- [ ] **SCHUTZ www.stadt-muenster.de** · seit 2026-11-27 · zuletzt 2026-12-17 · Host: 14 durchgefallen, 0 ohne Antwort, 6 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
-- [ ] **UNGEPRUEFT https://data.geo.so.ch?filter={id}** · seit 2026-11-27 · zuletzt 2026-12-17 · 154 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **UNGEPRUEFT https://datenregister.berlin.de/dataset/{id}** · seit 2026-11-27 · zuletzt 2026-12-17 · 402 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **UNGEPRUEFT https://map.bern.ch/geoportal/#/produkt/{id}** · seit 2026-11-27 · zuletzt 2026-12-17 · 208 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **UNGEPRUEFT https://metadata.geo.sg.ch/produkte/{id}** · seit 2026-11-27 · zuletzt 2026-12-17 · 47 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **UNGEPRUEFT https://mobilithek.info//offers/{id}** · seit 2026-11-27 · zuletzt 2026-12-17 · 1545 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **UNGEPRUEFT https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code={c** · seit 2026-11-27 · zuletzt 2026-12-17 · 212 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **UNGEPRUEFT https://www.kiel.de/opendata/index.php?id={id}** · seit 2026-11-27 · zuletzt 2026-12-17 · 76 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
-- [ ] **MUSTER www.govdata.de/suche/daten/{x}** · seit 2026-12-06 · zuletzt 2026-12-17 · 161 durchgefallen, 0 nicht prüfbar, 3627 bestanden. Beispiele: „govdata.02c3fec1-0cda-483f-9baa-1040db770f50“ <https://www.govdata.de/suche/daten/automatische-zahlstellen-auf-der-bundesstrasse-b305-20155ef96>; „govdata.035cad17-692f-4499-bfa0-86d0404cec2a“ <https://www.govdata.de/suche/daten/umweltplakette-nutzfahrzeuge0fb3a>; „govdata.07d4c0a6-da41-44e8-b363-5f290aa40b6a“ <https://www.govdata.de/suche/daten/bezirkskarten-krefeld62844>
-- [ ] **WARNZEICHEN W1 fsdi-stac** · seit 2026-11-25 · zuletzt 2026-12-17 · 2 Einträge warten. Beispiele: „HQStat flood statistics“ <https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.hydrologie-hochwasserstatistik>; „NQStat low-flow statistics“ <https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.hydrologie-niedrigwasserstatistik>
-- [ ] **WARNZEICHEN W7 geosphere** · seit 2026-11-29 · zuletzt 2026-12-17 · 3 Einträge warten. Beispiele: „TAG“ <https://data.hub.geosphere.at/dataset/klima-v1-1d>; „STD“ <https://data.hub.geosphere.at/dataset/klima-v1-1h>; „MON“ <https://data.hub.geosphere.at/dataset/klima-v1-1m>
-- [ ] **WARNZEICHEN W1 govdata** · seit 2026-11-25 · zuletzt 2026-12-17 · 73 Einträge warten. Beispiele: „Statistisches Jahrbuch 2015 - Bottrop“ <https://www.govdata.de/suche/daten/statistisches-jahrbuch-2015-bottrop81f57>; „LRVTwin: Standardbahn - Statistiken zu Messfahrten“ <https://mobilithek.info//offers/859831730563682304>; „Wahlkreise - Bundestagswahl 2025“ <https://www.govdata.de/suche/daten/wahlkreise-bundestagswahl-20256dd1a>
-- [ ] **WARNZEICHEN W2 govdata** · seit 2026-11-25 · zuletzt 2026-12-17 · 33 Einträge warten. Beispiele: „Bevölkerungsstand 2023 / Bevölkerung 65 Jahre und älter, Veränderung gegenüber 2“ <https://www.geoportal.rlp.de/map?LAYER%5Bzoom%5D=1&LAYER%5Bid%5D=86329>; „Unfallatlas“ <https://unfallatlas.statistikportal.de/?BL=HE>; „Entnahme“ <https://www.govdata.de/suche/daten/entnahme6f9b7>
-- [ ] **WARNZEICHEN W3 govdata** · seit 2026-11-30 · zuletzt 2026-12-17 · 3 Einträge warten. Beispiele: „Geologische Karte 1: 50'' - Tektonik“ <https://www.umwelt.sachsen.de/umwelt/geologie/index.html>; „Haltestellen RMV“ <https://opendata.rmv.de/site/start.html>; „Vogelschutzgebiete“ <https://www.lfu.bayern.de/natur/natura2000_abgrenzungen/index.htm>
-- [ ] **WARNZEICHEN W4 govdata** · seit 2026-11-25 · zuletzt 2026-12-17 · 19 Einträge warten. Beispiele: „ATKIS-DGM 1“ <https://hvbg.hessen.de/landesvermessung/geotopographie/3d-daten/digitale-gelaendemodelle>; „Förderung nach dem Stipendiumprogramm-Gesetz (Deutschlandstipendium)“ <https://www.govdata.de/suche/daten/forderung-nach-dem-stipendiumprogramm-gesetz-deutschlandstipendium312ed>; „Wanderungsstatistik“ <https://www.govdata.de/suche/daten/wanderungsstatistikcf9b3>
-- [ ] **WARNZEICHEN W5 govdata** · seit 2026-11-25 · zuletzt 2026-12-17 · 20 Einträge warten. Beispiele: „DELFI-Realtime SIRI ET (Test)“ <https://mobilithek.info//offers/754669461266382848>; „Flächenentwicklungsplan für deutsche Seegebiete 2024 Draft“ <https://mobilithek.info//offers/-3460808345040004682>; „Görlitz Rail Test Center CV Dataset 2024 (RailGoerl24)“ <https://mobilithek.info//offers/-2671679833264802437>
-- [ ] **WARNZEICHEN W6 govdata** · seit 2026-11-25 · zuletzt 2026-12-17 · 1034 Einträge warten. Beispiele: „govdata.11a29574-214f-4b83-a569-8844eb75fd86“; „govdata.158ba1f8-7f6b-49c6-acff-66a0ffb2b8b3“; „govdata.20381ca5-8266-4057-a915-c89747286e2a“
-- [ ] **WARNZEICHEN W1 opendata-swiss** · seit 2026-11-25 · zuletzt 2026-12-17 · 1 Einträge warten. Beispiele: „Einsatzstatistik Rettungsdienst Zug (RDZ)“ <https://opendata.swiss/de/dataset/einsatzstatistik-rettungsdienst-zug-rdz>
-- [ ] **WARNZEICHEN W2 opendata-swiss** · seit 2026-11-29 · zuletzt 2026-12-17 · 1 Einträge warten. Beispiele: „Installations de production d’électricité“ <https://opendata.fr.ch/explore/dataset/08_02_production_energie_par_type/>
-- [ ] **WARNZEICHEN W6 opendata-swiss** · seit 2026-12-06 · zuletzt 2026-12-17 · 6 Einträge warten. Beispiele: „opendata-swiss.2b9883ab-4bf9-4d74-bcdb-fa033ce76310“; „opendata-swiss.32b51104-7af4-40d7-8f4e-d3ccfcece6e6“; „opendata-swiss.3abd30e3-aecf-42c8-ada3-01952952020e“
-- [ ] **STAPEL fsdi-stac 40** · seit 2026-12-17 · zuletzt 2026-12-17 · bleibt pending: nach den Warnzeichen bleibt kein Eintrag. Freigabedatei `2026-12-17-fsdi-stac.yaml`.
-- [ ] **STAPEL govdata 43** · seit 2026-12-17 · zuletzt 2026-12-17 · bleibt pending: 13371 Einträge, mehr als 5000. Freigabedatei `2026-12-17-govdata.yaml`.
-- [ ] **LIZENZ mdd-nrw-nutzungsbedingungen** · seit 2026-11-25 · zuletzt 2026-12-17 · 27 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Nutzung der Daten nur nach Rücksprache mit dem Dateneigentüm** · seit 2026-11-27 · zuletzt 2026-12-17 · 7 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Es gelten die Lizenzbedingungen „Datenlizenz Deutschland Nam** · seit 2026-12-16 · zuletzt 2026-12-17 · 6 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Alle veröffentlichten Statistiken - jeweils mit Stand 31.12.** · seit 2026-11-30 · zuletzt 2026-12-17 · 3 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ AGB siehe WWW.Shell-Autohof.de** · seit 2026-11-30 · zuletzt 2026-12-17 · 2 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Datenlizenz Deutschland - Namensnennung - Version 2.0** · seit 2026-12-16 · zuletzt 2026-12-17 · 2 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Der hier beschriebene Online-Dienst ist mit seinen Inhalten** · seit 2026-12-16 · zuletzt 2026-12-17 · 2 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Die hier angebotenen Geodaten und Geodatendienste des BKG st** · seit 2026-12-17 · zuletzt 2026-12-17 · 2 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Die Landemeldestelle für den Verkehrswarndienst Baden-Württe** · seit 2026-11-30 · zuletzt 2026-12-17 · 2 Funde warten auf eine Einstufung von Otto.
-- [ ] **LIZENZ Nutzungsbedingungen: Es gelten die Lizenzbedingungen „Datenl** · seit 2026-12-16 · zuletzt 2026-12-17 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **SCHUTZ visualize.admin.ch** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 36 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+  - `visualize.admin.ch/en/browse?dataSource&dataset&previous`: 24 durchgefallen, 0 ohne Antwort, 0 bestanden
+- [ ] **SCHUTZ geoportal.aachen.de** · seit 2026-11-25 · zuletzt 2026-12-19 · Host: 32 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+- [ ] **SCHUTZ www.offenedaten-koeln.de** · seit 2026-12-19 · zuletzt 2026-12-19 · Host: 0 durchgefallen, 23 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+  - `www.offenedaten-koeln.de/dataset/{x}`: 0 durchgefallen, 23 ohne Antwort, 0 bestanden
+- [ ] **SCHUTZ biel-bienne.mapplus.ch** · seit 2026-11-27 · zuletzt 2026-12-19 · Host: 21 durchgefallen, 0 ohne Antwort, 0 bestanden; nichts verborgen, nichts freigegeben, liegt eher an der Prüfung.
+- [ ] **UNGEPRUEFT https://data.geo.so.ch?filter={id}** · seit 2026-11-27 · zuletzt 2026-12-19 · 154 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **UNGEPRUEFT https://datenregister.berlin.de/dataset/{id}** · seit 2026-11-27 · zuletzt 2026-12-19 · 402 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **UNGEPRUEFT https://map.bern.ch/geoportal/#/produkt/{id}** · seit 2026-11-27 · zuletzt 2026-12-19 · 208 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **UNGEPRUEFT https://metadata.geo.sg.ch/produkte/{id}** · seit 2026-11-27 · zuletzt 2026-12-19 · 47 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **UNGEPRUEFT https://mobilithek.info//offers/{id}** · seit 2026-11-27 · zuletzt 2026-12-19 · 1548 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **UNGEPRUEFT https://www.agi.dij.be.ch/de/start/geoportal/geodaten/detail.html?type=geoproduct&code={c** · seit 2026-11-27 · zuletzt 2026-12-19 · 212 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **UNGEPRUEFT https://www.kiel.de/opendata/index.php?id={id}** · seit 2026-11-27 · zuletzt 2026-12-19 · 78 Links ohne sichere Prüfung, ihre Einträge bleiben unsichtbar.
+- [ ] **MUSTER www.govdata.de/suche/daten/{x}** · seit 2026-12-06 · zuletzt 2026-12-19 · 187 durchgefallen, 0 nicht prüfbar, 3448 bestanden. Beispiele: „govdata.00ff159d-24c2-437f-8791-6b4e7b1d4a48“ <https://www.govdata.de/suche/daten/fahrradladenf7d4c>; „govdata.02a227f1-cc5e-41e8-8d76-f73c68bc2f81“ <https://www.govdata.de/suche/daten/automatische-zahlstellen-auf-der-bundesstrasse-b31n-20031c8e4>; „govdata.02c3fec1-0cda-483f-9baa-1040db770f50“ <https://www.govdata.de/suche/daten/automatische-zahlstellen-auf-der-bundesstrasse-b305-20155ef96>
+- [ ] **WARNZEICHEN W1 fsdi-stac** · seit 2026-11-25 · zuletzt 2026-12-19 · 2 Einträge warten. Beispiele: „HQStat flood statistics“ <https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.hydrologie-hochwasserstatistik>; „NQStat low-flow statistics“ <https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.hydrologie-niedrigwasserstatistik>
+- [ ] **WARNZEICHEN W7 geosphere** · seit 2026-11-29 · zuletzt 2026-12-19 · 3 Einträge warten. Beispiele: „TAG“ <https://data.hub.geosphere.at/dataset/klima-v1-1d>; „STD“ <https://data.hub.geosphere.at/dataset/klima-v1-1h>; „MON“ <https://data.hub.geosphere.at/dataset/klima-v1-1m>
+- [ ] **WARNZEICHEN W1 govdata** · seit 2026-11-25 · zuletzt 2026-12-19 · 83 Einträge warten. Beispiele: „Statistisches Jahrbuch 2015 - Bottrop“ <https://www.govdata.de/suche/daten/statistisches-jahrbuch-2015-bottrop81f57>; „LRVTwin: Standardbahn - Statistiken zu Messfahrten“ <https://mobilithek.info//offers/859831730563682304>; „Wahlkreise - Bundestagswahl 2025“ <https://www.govdata.de/suche/daten/wahlkreise-bundestagswahl-20256dd1a>
+- [ ] **WARNZEICHEN W2 govdata** · seit 2026-11-25 · zuletzt 2026-12-19 · 41 Einträge warten. Beispiele: „Bevölkerungsstand 2023 / Bevölkerung 65 Jahre und älter, Veränderung gegenüber 2“ <https://www.geoportal.rlp.de/map?LAYER%5Bzoom%5D=1&LAYER%5Bid%5D=86329>; „Unfallatlas“ <https://unfallatlas.statistikportal.de/?BL=HE>; „Entnahme“ <https://www.govdata.de/suche/daten/entnahme6f9b7>
+- [ ] **WARNZEICHEN W3 govdata** · seit 2026-11-30 · zuletzt 2026-12-19 · 3 Einträge warten. Beispiele: „Geologische Karte 1: 50'' - Tektonik“ <https://www.umwelt.sachsen.de/umwelt/geologie/index.html>; „Haltestellen RMV“ <https://opendata.rmv.de/site/start.html>; „Vogelschutzgebiete“ <https://www.lfu.bayern.de/natur/natura2000_abgrenzungen/index.htm>
+- [ ] **WARNZEICHEN W4 govdata** · seit 2026-11-25 · zuletzt 2026-12-19 · 17 Einträge warten. Beispiele: „ATKIS-DGM 1“ <https://hvbg.hessen.de/landesvermessung/geotopographie/3d-daten/digitale-gelaendemodelle>; „Förderung nach dem Stipendiumprogramm-Gesetz (Deutschlandstipendium)“ <https://www.govdata.de/suche/daten/forderung-nach-dem-stipendiumprogramm-gesetz-deutschlandstipendium312ed>; „Wanderungsstatistik“ <https://www.govdata.de/suche/daten/wanderungsstatistikcf9b3>
+- [ ] **WARNZEICHEN W5 govdata** · seit 2026-11-25 · zuletzt 2026-12-19 · 20 Einträge warten. Beispiele: „DELFI-Realtime SIRI ET (Test)“ <https://mobilithek.info//offers/754669461266382848>; „Flächenentwicklungsplan für deutsche Seegebiete 2024 Draft“ <https://mobilithek.info//offers/-3460808345040004682>; „Görlitz Rail Test Center CV Dataset 2024 (RailGoerl24)“ <https://mobilithek.info//offers/-2671679833264802437>
+- [ ] **WARNZEICHEN W6 govdata** · seit 2026-11-25 · zuletzt 2026-12-19 · 1546 Einträge warten. Beispiele: „govdata.11a29574-214f-4b83-a569-8844eb75fd86“; „govdata.158ba1f8-7f6b-49c6-acff-66a0ffb2b8b3“; „govdata.20381ca5-8266-4057-a915-c89747286e2a“
+- [ ] **WARNZEICHEN W1 opendata-swiss** · seit 2026-11-25 · zuletzt 2026-12-19 · 1 Einträge warten. Beispiele: „Einsatzstatistik Rettungsdienst Zug (RDZ)“ <https://opendata.swiss/de/dataset/einsatzstatistik-rettungsdienst-zug-rdz>
+- [ ] **WARNZEICHEN W2 opendata-swiss** · seit 2026-11-29 · zuletzt 2026-12-19 · 1 Einträge warten. Beispiele: „Installations de production d’électricité“ <https://opendata.fr.ch/explore/dataset/08_02_production_energie_par_type/>
+- [ ] **WARNZEICHEN W6 opendata-swiss** · seit 2026-12-06 · zuletzt 2026-12-19 · 6 Einträge warten. Beispiele: „opendata-swiss.2b9883ab-4bf9-4d74-bcdb-fa033ce76310“; „opendata-swiss.32b51104-7af4-40d7-8f4e-d3ccfcece6e6“; „opendata-swiss.3abd30e3-aecf-42c8-ada3-01952952020e“
+- [ ] **STAPEL govdata 48** · seit 2026-12-19 · zuletzt 2026-12-19 · bleibt pending: 6692 Einträge, mehr als 5000. Freigabedatei `2026-12-19-govdata.yaml`.
+- [ ] **LIZENZ mdd-nrw-nutzungsbedingungen** · seit 2026-11-25 · zuletzt 2026-12-19 · 27 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Es gelten die Lizenzbedingungen „Datenlizenz Deutschland Nam** · seit 2026-12-16 · zuletzt 2026-12-19 · 8 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Nutzung der Daten nur nach Rücksprache mit dem Dateneigentüm** · seit 2026-11-27 · zuletzt 2026-12-19 · 7 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Alle veröffentlichten Statistiken - jeweils mit Stand 31.12.** · seit 2026-11-30 · zuletzt 2026-12-19 · 3 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ AGB siehe WWW.Shell-Autohof.de** · seit 2026-11-30 · zuletzt 2026-12-19 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Datenlizenz Deutschland - Namensnennung - Version 2.0** · seit 2026-12-16 · zuletzt 2026-12-19 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Der hier beschriebene Online-Dienst ist mit seinen Inhalten** · seit 2026-12-16 · zuletzt 2026-12-19 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Die hier angebotenen Geodaten und Geodatendienste des BKG st** · seit 2026-12-17 · zuletzt 2026-12-19 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Die Landemeldestelle für den Verkehrswarndienst Baden-Württe** · seit 2026-11-30 · zuletzt 2026-12-19 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **LIZENZ Dieser Datensatz kann gemäß der "Creative Commons – Zero –** · seit 2026-12-19 · zuletzt 2026-12-19 · 2 Funde warten auf eine Einstufung von Otto.
+- [ ] **QUELLE bev-atom** · seit 2026-12-19 · zuletzt 2026-12-19 · Harvest gescheitert: Der Harvest endete mit Fehler (Exit-Code 1). Grund: Stand der Quelle: gültig 0 (davon Ausdehnung unbekannt 0), ungültig 672 (ohne gültigen Link 672) Bericht übersprungen: ohne Ernte entfällt er in diesem Lauf.
 <!-- auto:end -->
 
 ## Lesehilfe: Notizen der Raster-Dateien in `anzeige.md` (A14)
@@ -267,3 +269,8 @@ A14a F3). Kein Befund für sich: Ein Befund ist ein Host oder Profil, bei dem ei
 - [x] **MUSTER www.gkd.bayern.de/de/meteo/globalstrahlung/main_unten/{x}** · 2026-12-16 bis 2026-12-17 · im Lauf vom 2026-12-17 nicht mehr aufgetreten
 - [x] **STAPEL govdata 38** · 2026-12-16 bis 2026-12-17 · im Lauf vom 2026-12-17 nicht mehr aufgetreten
 - [x] **LIZENZ Nutzungsbedingungen: Es gelten die Lizenzbedingungen der Cre** · 2026-11-30 bis 2026-12-17 · im Lauf vom 2026-12-17 nicht mehr aufgetreten
+- [x] **A11 UMPROJEKTION** · 2026-12-16 bis 2026-12-19 · im Lauf vom 2026-12-19 nicht mehr aufgetreten
+- [x] **SCHUTZ www.stadt-muenster.de** · 2026-11-27 bis 2026-12-19 · im Lauf vom 2026-12-19 nicht mehr aufgetreten
+- [x] **STAPEL fsdi-stac 40** · 2026-12-17 bis 2026-12-19 · im Lauf vom 2026-12-19 nicht mehr aufgetreten
+- [x] **STAPEL govdata 43** · 2026-12-17 bis 2026-12-19 · im Lauf vom 2026-12-19 nicht mehr aufgetreten
+- [x] **LIZENZ Nutzungsbedingungen: Es gelten die Lizenzbedingungen „Datenl** · 2026-12-16 bis 2026-12-19 · im Lauf vom 2026-12-19 nicht mehr aufgetreten

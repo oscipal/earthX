@@ -1,0 +1,147 @@
+{
+ "collection": {
+  "description": "L'irradiation solaire correspond à l'énergie solaire incidente sur une surface (pixel) durant une période donnée. Elle exprimée en kWh /m2, c'est-à-dire en quantité d'énergie solaire par m2. La couche raster de l'irradiation solaire annuelle est est élaborée à l'échelle du Grand Genève qui englobe le Canton de Genève, le District de Nyon (Canton de Vaud) et plusieurs communautés de communes francaises des départements de l'Ain et de la Haute-Savoie. Elle est calculée à partir du modèle numérique d'altitude (données LIDAR) et de données météorologiques (Metenorm). La présente version s'appuie sur les données LIDAR 2017 pour le Canton de Genève, LIDAR 2015 pour la partie vaudoise, et LIDAR 2014 pour la partie francaise (les potentiels calculés ne tiennent pas compte de bâtiments construits après cette date). Résolution de la grille numérique : 0.5m X 0.5m. L'élaboration de cette couche, courant été 2019, s'inscrit dans le cadre du programme INTERREG V France-Suisse et du projet G2 Solaire. Ce dernier permet à la fois de mettre à jour le précédent cadastre solaire genevois de 2016 (sous mandat de l'OCEN - Office cantonal de l'énergie - et des SIG - Services industriels genevois), et de l'étendre sur le reste du Grand Genève. Concernant l'approche méthodologique utilisée: - Voir rapport cadastre solaire phase 1 - Potentiel irradiation brutes (décembre 2011) http://ge.ch/sitg/geodata/SITG/CATALOGUE/INFORMATIONS_COMPLEMENTAIRES/RAPPORT_CADASTRE_SOLAIRE_PHASE_1_2011.pdf - Voir rapport cadastre solaire phase 2 - Potentiel photovoltaïque et termique (octobre 2014) http://ge.ch/sitg/geodata/SITG/CATALOGUE/INFORMATIONS_COMPLEMENTAIRES/RAPPORT_CADASTRE_SOLAIRE_PHASE_2_2014.pdf",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "boundaries",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [
+   {
+    "format": "API",
+    "href": "https://raster.sitg.ge.ch/arcgis/rest/services",
+    "media_type": null,
+    "title": "0"
+   },
+   {
+    "format": "TIFF",
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/SCANE_SOLAIRE_BRUT_ANNUEL.tif",
+    "media_type": "image/tiff",
+    "title": "TIFF_COG"
+   }
+  ],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "place",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": null,
+   "attribution_required": false,
+   "attribution_unmodified": null,
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_open"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-23",
+   "license_rule": "opendata-swiss/Kanton Genf/opendata-swiss-open",
+   "publisher": "Kanton Genf",
+   "source_id": "opendata-swiss",
+   "source_key": "d1d0049b-2b8e-4300-9dbf-9f8c7f3ce461",
+   "source_rank": 3,
+   "source_url": "https://opendata.swiss/de/dataset/irradiation-solaire-annuelle"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.9548,
+      46.1305,
+      6.2812,
+      46.3318
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      null,
+      null
+     ]
+    ]
+   }
+  },
+  "id": "opendata-swiss.d1d0049b-2b8e-4300-9dbf-9f8c7f3ce461",
+  "keywords": [
+   "boundaries",
+   "addresses",
+   "cadastre"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://opendata.swiss/de/dataset/irradiation-solaire-annuelle",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_open",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Kanton Genf",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Irradiation solaire annuelle",
+  "type": "Collection"
+ },
+ "items": [],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-19",
+  "data_region": null,
+  "files": [
+   {
+    "accept_ranges": "bytes",
+    "cors": "any",
+    "final_host": "ge.ch",
+    "format": {
+     "big_tiff": true,
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "float32",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 60801,
+      "nodata": "255",
+      "overviews": 7,
+      "tile_size": [
+       512,
+       512
+      ],
+      "tiled": true,
+      "width": 60801
+     }
+    },
+    "href": "https://ge.ch/sitg/geodata/SITG/COG-DATA/SCANE_SOLAIRE_BRUT_ANNUEL.tif",
+    "length": 10281978180,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 0
+ }
+}

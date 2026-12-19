@@ -490,8 +490,10 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S24 | Passwort der Rolle `earthx_identity` in Postgres: 32+ Zeichen `0-9a-f`, nicht gleich S1 oder S18; dazu dieselbe Zeile als pgpass `postgres:5432:<POSTGRES_DB>:earthx_identity:<passwort>` | Verbindung von `identity` zum Schema `identity` (A5) | `identity/db_password`, `identity/pgpass` | `postgres` (Wert, für `deploy/identity/db.sh`); `api` (pgpass) | M6-17b |
 | S25 | Schlüssel des eigenen Zugangs von `identity` am Mail-Relay (eine Zeile), leer = keine Mail der App; mit `EARTHX_IDENTITY_SMTP_USER` beide oder keiner, nur mit dem Relay aus S20 und nie derselbe Zugang wie Keycloak | Hinweis an die alte Adresse, Vorwarnung vor dem Löschen ruhender Konten (I15) | `identity/smtp_password` | `api` (`EARTHX_IDENTITY_SMTP_PASSWORD_FILE`) | M6-17b |
 | S23 | Schlüssel des Caches der Ortssuche: 64 Zeichen `0-9a-f` | Schlüssel der Cache-Zeilen als HMAC statt Hash des Suchtexts (M6-16 E4); ohne gültige Datei bleibt die Ortssuche aus | `geocode/cache_key` | `api` (`EARTHX_GEOCODE_KEY_FILE`) | M6-16 |
-
-**Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys).
+| S26 | Schlüssel der Application `earthx-wal` bei Scaleway (eigene Application, verschieden von S6 und von allen Schlüsseln bei Hetzner); leer erlaubt, solange `EARTHX_WAL_ARCHIVE` nicht `on` ist | WAL-Archiv und Sicherungen in `repo2`; darf nur `ListBucket`, `ListBucketVersions`, `GetObject`, `GetObjectVersion`, `PutObject`, `DeleteObject` (§10.6) | `wal/s3_access_key`, `wal/s3_secret_key` | `postgres` (Einstieg `deploy/pgbackrest/start.sh`, schreibt sie in ein tmpfs für pgBackRest) | M6-23 |
+| S27 | Passphrase von `repo2`: eine Zeile, 64+ Zeichen `A-Za-z0-9+/=` (`openssl rand -base64 48`); leer erlaubt wie S26 | pgBackRest verschlüsselt `repo2` mit AES-256 beim Server; ohne sie ist `repo2` nicht lesbar | `wal/cipher_pass` | `postgres` | M6-23 |
+| S28 | Herzschlag der Sicherung mit WAL: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt (Periode 1 Tag, Gnade 2 h) | `monitoring/wal_heartbeat_url` | `earthx-wal` | M6-23 |
+**Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys). **Nachtrag M6-23 (W4 = 1):** Für S27 gilt dasselbe; `archive-push` verschlüsselt laufend, die Passphrase muss also auf dem Server liegen. Object Lock schützt `repo2` vor dem Löschen, nicht vor dem Lesen.
 
 **Nicht auf dem Server:**
 
@@ -619,7 +621,7 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 
 ### 9.4 Notfallpaket
 
-**Inhalt:** das ganze Verzeichnis `/etc/earthx/secrets` (Secrets und `compose.env`; ab M6-08 mit der age-Identität, nach einer Rotation von S7 auch mit der alten, solange Sicherungen damit leben). Daneben, unverschlüsselt, ein Manifest: Dateinamen und Datum der letzten Änderung, keine Werte. **Nicht hinein:** Passphrase (S15), Wiederherstellungscodes (S14), Deploy-Schlüssel (S10, wird neu erzeugt), Admin-Schlüssel (S12). Wie wiederhergestellt wird, steht in §6.
+**Inhalt:** das ganze Verzeichnis `/etc/earthx/secrets` (Secrets und `compose.env`; ab M6-08 mit der age-Identität, nach einer Rotation von S7 auch mit der alten, solange Sicherungen damit leben; ab M6-23 mit S26 und S27, Paket 6: ohne S27 ist `repo2` nicht lesbar). Daneben, unverschlüsselt, ein Manifest: Dateinamen und Datum der letzten Änderung, keine Werte. **Nicht hinein:** Passphrase (S15), Wiederherstellungscodes (S14), Deploy-Schlüssel (S10, wird neu erzeugt), Admin-Schlüssel (S12). Wie wiederhergestellt wird, steht in §6.
 
 **Erstellen** (als Admin auf dem Server; `age -p` fragt die Passphrase zweimal verdeckt ab, nie leer lassen, sonst erzeugt age selbst eine):
 
@@ -1171,6 +1173,96 @@ Bei anderem `FEHLER` oder `BELEGT`: §14.
 
 Lokale Branches `harvest/*` bleiben liegen; Otto löscht sie bei Bedarf mit `git branch -D`. `git pull --ff-only` am Anfang holt weiter die Merges des Servers.
 
+### 10.6 Go-Live: WAL-Archiv (M6-23)
+
+**Vor Stufe 3** (`EARTHX_SIGNUP=open`, `adr/0043` §7.5, I11), nach M6-23 PR 1 und PR 2 (Restore-Test mit Zeitpunkt). Plan:
+`docs/plans/m6/m6-23-sicherung-wal.md` (§4 Ziele und Rechte, §5 Plan, §8 Alarm). Bucket-Name und Application-ID stehen nur im
+Passwortmanager und in `compose.env`. Bis Schritt 9 bleibt `EARTHX_WAL_ARCHIVE` aus; `earthx-wal.timer` endet bis dahin jede Nacht mit
+`WAL archive off …; nothing to do` und Exit 0. Aktive Arbeit rund 2 Stunden [A].
+
+| # | Schritt | Wo | Dauer |
+|---|---|---|---|
+| 1 | **Zweiter Bucket** im Projekt `earthx-sicherung`, `fr-par`, Standard (Multi-AZ); **beim Anlegen Versionierung und Object Lock aktivieren**. Nicht der Bucket des Dumps: dessen Lebenszyklus ließe `archive.info` nach 31 Tagen ablaufen (Plan §4.2) | Console | 5 min |
+| 2 | eigener API-Schlüssel für die Einrichtung, **Ablauf nach einem Tag** | Console | 3 min |
+| 3 | **Application** `earthx-wal` ohne Policy, ein API-Schlüssel ohne Ablauf (S26); Application-ID in den Passwortmanager | Console | 5 min |
+| 4 | Standard-Aufbewahrung, Lebenszyklus, Bucket Policy mit dem Schlüssel aus 2 (unten), wie §10.3 Schritt 5 | Ottos Rechner | 20 min |
+| 5 | **Proben** des Buckets mit `deploy/backup/probe-bucket.sh` in der Fassung von M6-23 PR 2 | Ottos Rechner | 10 min |
+| 6 | S26, S27, S28 und `EARTHX_WAL_BUCKET` auf dem Server (unten); `check-secrets.sh`: `settings: EARTHX_WAL_ARCHIVE off`, kein `FAIL` | Server | 10 min |
+| 7 | **Notfallpaket 6** (mit S26, S27), prüfen (§9.4) | Server, PC | 30 min |
+| 8 | `sudo /srv/earthx/betrieb/deploy/setup.sh` erneut: Kette `EARTHX-BACKUP`, `earthx-wal` und Timer | SSH-Admin | 10 min |
+| 9 | **Einschalten** (unten): `EARTHX_WAL_ARCHIVE=on`, `check-secrets.sh`, Freigabe der Firewall, Release (Postgres startet neu), gleich danach `earthx-wal stanza-create` | Server, Deploy | 20 min |
+| 10 | **erste Sicherung von Hand** (§17.2): beide Ziele voll | SSH-Admin | 30 min |
+| 11 | S28 bei healthchecks.io (Periode 1 Tag, Gnade 2 h, wie S16), URL in die Datei; Wächter `--dry-run`: `ok wal: archived` | healthchecks.io, Server | 10 min |
+| 12 | **erster Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung (M6-23 PR 2, §12.3) | SSH-Admin | 30 min |
+| 13 | erst danach Stufe 3 (`EARTHX_SIGNUP=open`); `check-secrets.sh` lehnt `open` ohne `EARTHX_WAL_ARCHIVE=on` ab | Server | — |
+
+**Schritt 4.** `lock.json` wie in §10.3. Dazu im Ordner `scaleway`:
+
+`lifecycle-wal.json` — anders als beim Dump läuft keine aktuelle Version ab; das macht `expire` von pgBackRest mit einer Löschmarke.
+Alte Versionen gehen einen Tag nach dem Ende ihrer Sperre, verwaiste Löschmarken danach, abgebrochene Uploads nach einem Tag:
+
+```json
+{"Rules": [
+  {"ID": "noncurrent-after-lock", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "orphaned-delete-markers", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "Expiration": {"ExpiredObjectDeleteMarker": true}},
+  {"ID": "incomplete-uploads", "Status": "Enabled", "Filter": {"Prefix": ""},
+   "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}
+]}
+```
+
+`policy-wal.json` — `DeleteObject` ohne Versions-ID setzt unter der Sperre nur eine Löschmarke; `ListBucketVersions` und
+`GetObjectVersion` braucht nur die Wiederherstellung über `--repo-target-time`. Nicht darin: `DeleteObjectVersion`,
+`PutObjectRetention`, `PutObjectLegalHold`, `BypassGovernanceRetention`, `AbortMultipartUpload`, alles an Bucket, Lock, Policy und
+Lebenszyklus:
+
+```json
+{"Version": "2023-04-17", "Id": "earthx-wal", "Statement": [
+  {"Sid": "Owner", "Effect": "Allow", "Principal": {"SCW": "user_id:<user-id>"},
+   "Action": "s3:*", "Resource": ["<bucket>", "<bucket>/*"]},
+  {"Sid": "WalList", "Effect": "Allow", "Principal": {"SCW": "application_id:<application-id>"},
+   "Action": ["s3:ListBucket", "s3:ListBucketVersions"], "Resource": "<bucket>"},
+  {"Sid": "WalObjects", "Effect": "Allow", "Principal": {"SCW": "application_id:<application-id>"},
+   "Action": ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion", "s3:DeleteObject"], "Resource": "<bucket>/*"}
+]}
+```
+
+Gesetzt wie §10.3 Schritt 5, mit `lifecycle-wal.json` und `policy-wal.json`.
+
+**Schritt 6, auf dem Server**, in der Shell aus §9:
+
+```bash
+mkdir -p -m 0700 wal && read -rsp 'access key: ' v && printf '%s\n' "$v" > wal/s3_access_key && read -rsp 'secret key: ' v && printf '%s\n' "$v" > wal/s3_secret_key; unset v; echo
+openssl rand -base64 48 | tr -d '\n' > wal/cipher_pass && echo >> wal/cipher_pass
+: > monitoring/wal_heartbeat_url
+printf 'EARTHX_WAL_ARCHIVE=off\nEARTHX_WAL_BUCKET=%s\n' '<bucket>' >> compose.env
+/srv/earthx/betrieb/deploy/check-secrets.sh
+```
+
+Die Region ist die des Dumps (`EARTHX_BACKUP_REGION`). `check-secrets.sh` lehnt S26 ab, wenn es gleich S6 oder einem Schlüssel bei
+Hetzner ist, und `EARTHX_WAL_BUCKET`, wenn es der Bucket des Dumps oder der Plattform ist.
+
+**Schritt 9, Einschalten.** `EARTHX_WAL_ARCHIVE=on` in `compose.env` (Zeile ersetzen), dann:
+
+```bash
+/srv/earthx/betrieb/deploy/check-secrets.sh
+sudo systemctl start earthx-auth-egress.service && sudo iptables -S EARTHX-BACKUP | grep -c -- '--dport 443'
+```
+
+Erwartet: `settings: EARTHX_WAL_ARCHIVE on`, kein `FAIL`; eine Zahl ≥ 1 (Adressen des Endpunkts, ohne sie zu nennen). Dann ein Release
+(§4.1), damit Postgres mit `archive_mode=on` startet, und **gleich danach**, bevor der Wächter nach 15 min meldet:
+
+```bash
+sudo -u earthx earthx-wal stanza-create
+```
+
+Erwartet: `subkeys repo2: ok` und `stanza-create: done`. Bis dahin sammelt Postgres das WAL in `pg_wal`; danach schiebt es nach.
+Der `check` darin dauert meist Sekunden, bis zu 60 s sind erwartet: Nach den Fehlern vor der Stanza nimmt der Archiver von Postgres die
+Arbeit spätestens mit seinem Weckintervall von 60 s wieder auf (Plan §16.3). Im Journal stehen bis dahin Zeilen `archive command
+failed`, erwartet; `terminating any other active server processes` darf dabei **nicht** stehen (dann fehlt `init: true`, Plan §16.3).
+**Rückweg:** `EARTHX_WAL_ARCHIVE=off`, Release. Was in den Zielen liegt, läuft mit Aufbewahrung und Sperre ab.
+
 ## 11. Ausgehende Anfragen (M6-11)
 
 Wie die Plattform Quellen abruft und was dabei für den Betrieb gilt. Plan `docs/plans/m6/m6-11-ausgehende-ip.md`, Entscheidung `adr/0042` §7.3 (F11 = 1).
@@ -1460,3 +1552,60 @@ Kind regards,
 **Host sperren** (M6-31, F3 = 1): Ein Host einer Quelle, dessen Betreiber uns fernhalten will oder der sich schädlich verhält, kommt in die Liste `blocked` in `backend/catalog/hosts.yaml`, mit `reason` (`provider_request`, `misbehaving` oder `other`) und `blocked_on` (Tag), sonst nichts; per PR wie jede Änderung am Katalog. `gateway` lehnt den Host und seine Subdomains vor jeder Auflösung ab, für alle Dienste; Aufrufer führen ihn wie einen ruhenden Host. Ein voller Eintrag auf dem Host scheitert dann und wird im selben oder nächsten PR ausgeschieden (`retired.yaml`). **Die Liste wirkt erst mit dem nächsten Release.** Für Eiliges ist die Netzsperre da (Schritt 3), bis das Release läuft. Ziele aus einer Abuse-Meldung kommen nie in diese Liste (F10): Für sie gilt nur die Netzsperre.
 
 **Wiederholung** (F8): Eine zweite Meldung in 90 Tagen heißt, Linkprüfung, Anzeige, Register und Kandidaten laufen nicht mehr vom Server, sondern wieder lokal (Rückfall R1 im Plan), bis die Schutzschalter (M6-30) gebaut und gemessen sind. Nach einer dritten: eigener Ausgang für den Harvest (R3 oder R4), Entscheidung Otto.
+
+## 17. WAL-Archiv (M6-23)
+
+Grundlage: `adr/0042` §6.4 (F9, Teil 2), `adr/0043` §7.5 (I11), Plan `docs/plans/m6/m6-23-sicherung-wal.md`. Neben dem nächtlichen
+Dump (§12), der als zweiter Weg bleibt (W6 = 1).
+
+### 17.1 Was läuft
+
+- **Laufend:** Postgres archiviert jede WAL-Datei mit pgBackRest aus dem eigenen Image (`archive_command`), über eine Warteschlange
+  unter `/var/spool/pgbackrest` (`archive-async`) in beide Ziele: `repo1` im Volume `pgbackrest-repo` auf der Platte und `repo2` im
+  eigenen Bucket bei Scaleway, dort mit AES-256 verschlüsselt (S27). `archive_timeout=60`: auch ohne Last spätestens jede Minute eine
+  Datei. Verlust bei Totalverlust: wenige Minuten (RPO, Plan §5.2).
+- **Täglich 02:15 UTC** `earthx-wal.timer` → `earthx-wal.service` (als `earthx`) → `earthx-wal backup`: sonntags voll, sonst
+  differentiell, erst `repo1`, dann `repo2`; ein Ziel, das ausfällt, hält das andere nicht auf. Danach `check` (ein WAL-Wechsel kommt in
+  beiden an) und der Herzschlag S28. pgBackRest läuft im Container von `postgres`, als `postgres`.
+- **Aufbewahrung:** `repo1` 2 Vollsicherungen (rund 14 Tage), `repo2` 4 (rund 28 Tage, mit Sperre und Lebenszyklus bis 32 Tage nach
+  einer Löschung, Plan §4.3). `expire` läuft nach jeder Sicherung und setzt in `repo2` nur Löschmarken.
+- **Init:** `postgres` läuft unter dem Init von Docker (`init: true`). Ohne ihn räumt der Postmaster die Hintergrundprozesse von
+  `archive-async` ab und startet bei jedem Fehler des Archivs alle Prozesse neu (Plan §16.3).
+- **Sperre** `/run/lock/earthx.lock` geteilt wie der Dump; hält ein Deploy sie, wartet `earthx-wal` bis 2 h, dann Exit 4.
+- **Ausgang:** `postgres` erreicht draußen nur TCP 443 des Endpunkts `s3.<region>.scw.cloud` und, solange der erlaubt ist, DNS der
+  Resolver (Netz `backup-out`, Bridge `br-earthx-bk`, Kette `EARTHX-BACKUP`; KLAERUNGEN B8 I16). Bei `EARTHX_WAL_ARCHIVE=off` nichts.
+  `earthx-auth-egress.timer` löst den Endpunkt alle 15 min neu auf.
+- **Wächter (§13):** kritisch `wal: not archived for n min` ab 15 min, kritisch `wal: EARTHX_WAL_ARCHIVE=on, but archive_mode is off`;
+  Warnung `wal: pg_wal holds n GiB` ab 8 GiB.
+
+### 17.2 Von Hand, Ergebnis, Fehler
+
+```bash
+sudo systemctl start earthx-wal && journalctl -u earthx-wal -n 20 --no-pager
+sudo -u earthx earthx-wal check
+sudo -u earthx earthx-wal info
+```
+
+Erwartet: `backup repo1: done`, `backup repo2: done`, `backup: done in both repositories`; bei `info` die Sicherungen je Ziel und
+`subkeys repo2: ok`. Die Ausgabe ist die von pgBackRest, mit `<bucket>` statt des Buckets; Schlüssel nennt pgBackRest nicht.
+
+| Exit | Meldung (Beispiel) | Was tun |
+|---|---|---|
+| 0 | `WAL archive off (EARTHX_WAL_ARCHIVE in compose.env); nothing to do` | erwartet bis §10.6 Schritt 9 |
+| 1 | `archive_mode is off in the running postgres` | Schalter gesetzt, aber noch kein Release: Release (§4.1) |
+| 1 | `backup failed in repo2; no heartbeat` | darüber die Meldung von pgBackRest; Netz, Schlüssel (S26) oder Scaleway; `repo1` ist gesichert. Nächste Nacht oder von Hand neu |
+| 1 | `check after the backups failed: WAL does not reach both repositories` | wie die Zeile darüber; `dc exec -u postgres postgres pgbackrest --stanza=earthx check` zeigt das Ziel |
+| 1 | `subkeys repo2: … weak` | Meldung von pgBackRest vom 04.10.2026: neue Stanza in einem neuen Pfad (Plan §4.4, Rotation), Rückmeldung |
+| 4 | `busy: another run holds …` | später von Hand starten |
+| 0 | `heartbeat: FAILED (curl exit …)` | Sicherung ist da; URL in S28 prüfen |
+
+**Ziel fällt aus** (Scaleway nicht erreichbar): `archive-push` meldet Postgres die Dateien erst als archiviert, wenn sie in beiden
+Zielen sind; bis dahin bleiben sie in `pg_wal`, der Wächter meldet nach 15 min. Über 32 GiB in der Warteschlange
+(`archive-push-queue-max`) verwirft pgBackRest WAL für das ausgefallene Ziel, damit die Platte nicht vollläuft; `repo2` hat dann eine
+Lücke bis zur nächsten Vollsicherung. Nach der Störung darum eine Vollsicherung in `repo2`:
+
+```bash
+dc exec -u postgres postgres pgbackrest --stanza=earthx --repo=2 --type=full backup
+```
+
+**Wiederherstellen** mit Zeitpunkt, nach Totalverlust und nur der Datenbank `keycloak`: mit M6-23 PR 2 (§6, §12.3, §12.4).

@@ -1,0 +1,12 @@
+# Daily at 02:15 UTC (plan §5.1): after the dump (01:15), before the reboot window (04:00), far from the start of the
+# harvest run (20:15). Full on Sundays, differential otherwise. Persistent: a run missed while the server was off runs
+# right after the next boot. Installed by deploy/setup.sh.
+[Unit]
+Description=EarthX daily backups with pgBackRest
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

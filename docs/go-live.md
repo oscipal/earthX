@@ -46,6 +46,7 @@ Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihe
 | P6 | Harvest mit GitHub-App, erster Lauf H8 | nach P5, V6 und V7 | ~2 h, dazu Lauf und Erstbefüllung |
 | P7 | Aufheben der Zugangssperre | nach V9, V10; zuletzt | nach M6-12 §7 |
 | P8 | Konten: dauerhafter Admin von Keycloak, Versanddienst, Relay (M6-17a) | nach P5; vor `EARTHX_ACCESS=accounts` (M6-17b) | ~2 h, dazu DNS-Wartezeit |
+| P9 | Vor Stufe 3: WAL-Archiv mit pgBackRest (M6-23) | nach P8 und M6-23 PR 2; vor `EARTHX_SIGNUP=open` | ~2 h |
 
 Zwischen P1 und P5.1 endet `earthx-backup.service` jede Nacht mit Exit 1 (`setup.sh` schaltet den Timer ein, Secrets bzw. `postgres` fehlen); `systemctl --failed` zeigt das, erwartet. Der Wächter prüft keine Units und meldet nichts, solange seine URLs leer sind. `earthx-harvest.timer` wird übersprungen, solange S8 leer ist (`docs/betrieb.md` §10.5). `earthx-harvest-prune.timer` (Frist der Ausgaben, M6-22) läuft ab `setup.sh` ohne Secret und löscht erst nach 90 Tagen etwas; ein erfolgreicher Lauf (P6.6) hinterlässt `fertig` in seinem Ordner (`docs/betrieb.md` §14). Die Frist des Postfachs der Funktionsadresse (Entwurf, prüft der Anwalt) steht in `docs/betrieb.md` §11; sie ist kein Schritt dieser Anleitung.
 
@@ -200,6 +201,25 @@ Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak h
 | P8.14 | **Notfallpaket 5** (mit S21, S22, S24, S25), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
 | P8.15 | **Firewall von M6-17b PR 2:** nach dem Release `sudo deploy/setup.sh` erneut (setzt `docker-user.sh` mit der Kette `EARTHX-SMTP`); dann die Prüfung „Port 587 der übrigen Container“ | SSH-Admin | `EARTHX-SMTP` mit denselben Adressen wie `EARTHX-AUTH`, keine Zeile `earthx-smtp-blocked` | `setup.sh` erneut (idempotent) | 10 min | `docs/betrieb.md` §4.2 |
 
+### P9 — Vor Stufe 3: WAL-Archiv (M6-23)
+
+Nach P8 und nach M6-23 PR 2, vor `EARTHX_SIGNUP=open` (`adr/0043` §7.5, I11). Befehle und Dateien: `docs/betrieb.md` §10.6, Betrieb
+§17. Bis P9.7 bleibt `EARTHX_WAL_ARCHIVE` aus; `earthx-wal.timer` endet bis dahin mit `nothing to do`.
+
+| # | Schritt | Wo | Erwartet | Rückweg | Dauer | Quelle |
+|---|---|---|---|---|---|---|
+| P9.1 | Zweiter Bucket mit Versionierung und Object Lock, kurzlebiger eigener Schlüssel, Application `earthx-wal` mit Schlüssel ohne Ablauf | Scaleway | Bucket, Application-ID im Passwortmanager | Bucket leer löschen, Application löschen | 15 min | §10.6 Schritte 1–3 |
+| P9.2 | Sperre, Lebenszyklus, Policy (`lifecycle-wal.json`, `policy-wal.json`) | Ottos Rechner | drei Befehle ohne Ausgabe, `COMPLIANCE` und `30` | wie §10.3 Schritt 5 | 20 min | §10.6 Schritt 4 |
+| P9.3 | Proben mit `probe-bucket.sh` (M6-23 PR 2) | Ottos Rechner | `probe: all as wanted` | kein Go-Live des Archivs, Rückmeldung | 10 min | §10.6 Schritt 5 |
+| P9.4 | S26, S27, S28 (leer), `EARTHX_WAL_BUCKET`; `check-secrets.sh` | Secrets-Shell | `settings: EARTHX_WAL_ARCHIVE off`, kein `FAIL` | Dateien leeren | 10 min | §10.6 Schritt 6 |
+| P9.5 | **Notfallpaket 6** (mit S26, S27), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
+| P9.6 | `setup.sh` erneut | SSH-Admin | Kette `EARTHX-BACKUP`, `earthx-wal.timer` aktiv | `setup.sh` erneut (idempotent) | 10 min | §10.6 Schritt 8 |
+| P9.7 | **Einschalten:** `EARTHX_WAL_ARCHIVE=on`, `check-secrets.sh`, `earthx-auth-egress.service`, Release, sofort `earthx-wal stanza-create` | Secrets-Shell, Deploy, SSH-Admin | `settings: EARTHX_WAL_ARCHIVE on`; Zahl ≥ 1 der Regeln für Port 443; `subkeys repo2: ok`, `stanza-create: done` | `EARTHX_WAL_ARCHIVE=off`, Release | 20 min | §10.6 Schritt 9 |
+| P9.8 | erste Sicherung von Hand | SSH-Admin | `backup: done in both repositories` (beide voll) | §17.2 | 30 min | §17.2 |
+| P9.9 | S28 bei healthchecks.io (1 Tag, Gnade 2 h); `earthx-watch --dry-run` | healthchecks.io, SSH-Admin | `heartbeat: sent` beim nächsten Lauf; `ok wal: archived` | Datei leeren | 10 min | §10.6 Schritt 11 |
+| P9.10 | **Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung (M6-23 PR 2) | SSH-Admin | `ok`, Marke vor dem Zeitpunkt ja, danach nein | Tabelle in §12.3 | 30 min | §12.3 |
+| P9.11 | erst danach Stufe 3 (`EARTHX_SIGNUP=open`) | Secrets-Shell | `check-secrets.sh` ohne `FAIL` | `EARTHX_SIGNUP` zurück | — | `adr/0043` §5.2 |
+
 ## 3. Offene Prüfpunkte am Server
 
 | Punkt | Was | Schritt |
@@ -221,6 +241,7 @@ Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak h
 | erster Lauf H8 | Git-Weg, Annahmen aus M6-10 §12b (Client-ID als `iss`, Rumpf des Tokens, Merge mit `sha`) | P6.6 |
 | O-S2 | Lebenszyklus gegen Sperre, alte Versionen, Löschmarken | D3 |
 | Keycloak am Server (M6-17a) | erster Start mit `start` (Dauer), Netz `auth-out` mit Bridge `br-earthx-kc`, `kcadm` mit zweitem Faktor | P4.19, P8.4 |
+| WAL-Archiv (M6-23) | `gw_priority` von `backup-out` als einziger Standardweg von `postgres`, Kette `EARTHX-BACKUP`, Rechte von `earthx-wal` bei Scaleway (Löschmarke statt Löschen), erste Sicherung beider Ziele | P9.3, P9.7, P9.8 |
 | Oberfläche der Konten (M6-18) | lokal D1–D10 in der Gesamtprobe (M6-35, grün am 19.12.2026); am Server Doppelschloss Stufe 2 mit Testkonto aus der Admin-Konsole, Passkey an der echten Domain, Löschen, CSP mit fremden Hosts | P8.13a |
 
 ## 4. Nach dem Go-Live

@@ -28,7 +28,10 @@ REPO_URL=https://github.com/oscipal/earthX.git
 LOCK=/run/lock/earthx.lock
 # The signing key of Docker's apt repository (download.docker.com/linux/ubuntu/gpg, checked 30.11.2026).
 DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
-COMPOSE_MIN=2.24.4
+# compose.prod.yaml needs !reset (Compose 2.24.4), the image mount of the proxy (Docker 28.1) and gw_priority, the only
+# way out of postgres (M6-23, I16: Compose 2.33.0 with compose-go 2.4.8, Docker 28.0).
+COMPOSE_MIN=2.33.0
+DOCKER_MIN=28.1.0
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 ADMIN=""
@@ -255,8 +258,12 @@ put /etc/systemd/system/earthx-backup.service 0644 <"$HERE/systemd/earthx-backup
 put /etc/systemd/system/earthx-backup.timer 0644 <"$HERE/systemd/earthx-backup.timer" || true
 put /etc/systemd/system/earthx-restore-test.service 0644 <"$HERE/systemd/earthx-restore-test.service" || true
 put /etc/systemd/system/earthx-restore-test.timer 0644 <"$HERE/systemd/earthx-restore-test.timer" || true
+# M6-23: the backups with pgBackRest, the same lock shared; with EARTHX_WAL_ARCHIVE off each run ends at once.
+put /usr/local/sbin/earthx-wal 0755 <"$HERE/backup/earthx-wal.sh" || true
+put /etc/systemd/system/earthx-wal.service 0644 <"$HERE/systemd/earthx-wal.service" || true
+put /etc/systemd/system/earthx-wal.timer 0644 <"$HERE/systemd/earthx-wal.timer" || true
 systemctl daemon-reload
-systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer
+systemctl enable -q --now earthx-backup.timer earthx-restore-test.timer earthx-wal.timer
 # The nightly harvest run (M6-10), which holds the same lock shared. Its script stays in the checkout of the
 # operation. On from here on (R6): until the GitHub App is set up (docs/betrieb.md §10.5), a run stops at its checks
 # before any step.
@@ -313,17 +320,21 @@ fi
 systemctl enable -q --now docker.service
 compose=$(docker compose version --short)
 [ "$(printf '%s\n%s\n' "$COMPOSE_MIN" "${compose#v}" | sort -V | head -n1)" = "$COMPOSE_MIN" ] \
-  || die "Docker Compose $compose is older than $COMPOSE_MIN (compose.prod.yaml needs !reset)"
+  || die "Docker Compose $compose is older than $COMPOSE_MIN (compose.prod.yaml needs !reset and gw_priority)"
+engine=$(docker version --format '{{.Server.Version}}')
+[ "$(printf '%s\n%s\n' "$DOCKER_MIN" "$engine" | sort -V | head -n1)" = "$DOCKER_MIN" ] \
+  || die "Docker $engine is older than $DOCKER_MIN (image mount of the proxy, gw_priority of postgres)"
 usermod -aG docker "$SERVICE_USER"
-note "Docker $(docker version --format '{{.Server.Version}}'), Compose $compose"
+note "Docker $engine, Compose $compose"
 
 # --- 10. Egress and ingress of containers: DOCKER-USER ----------------------------------------------------------
-step "10/12 containers: no private networks, blocked networks, inbound only 80 and 443, Keycloak out only to the relay (DOCKER-USER)"
+step "10/12 containers: no private networks, blocked networks, inbound only 80 and 443, Keycloak out only to the relay, postgres only to the backup (DOCKER-USER)"
 put /usr/local/sbin/earthx-docker-user 0755 <"$HERE/firewall/docker-user.sh" || true
 # M6-31: blocked networks of /etc/earthx/blocked-nets (earthx-block add|remove|list, docs/betrieb.md §16).
 put /usr/local/sbin/earthx-block 0755 <"$HERE/firewall/netblock.sh" || true
 put /etc/systemd/system/earthx-docker-user.service 0644 <"$HERE/systemd/earthx-docker-user.service" || true
-# M6-17a (I13): the relay's allows for Keycloak follow its addresses every 15 minutes.
+# M6-17a (I13): the relay's allows for Keycloak follow its addresses every 15 minutes; since M6-23 (I16) those of the
+# backup's S3 endpoint for postgres too.
 put /etc/systemd/system/earthx-auth-egress.service 0644 <"$HERE/systemd/earthx-auth-egress.service" || true
 put /etc/systemd/system/earthx-auth-egress.timer 0644 <"$HERE/systemd/earthx-auth-egress.timer" || true
 systemctl daemon-reload

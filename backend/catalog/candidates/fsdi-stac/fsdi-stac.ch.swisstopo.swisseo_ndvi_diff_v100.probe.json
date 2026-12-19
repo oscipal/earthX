@@ -54,7 +54,7 @@
     "interval": [
      [
       "2018-07-31T23:59:59Z",
-      "2026-08-31T23:59:59Z"
+      "2026-09-30T23:59:59Z"
      ]
     ]
    }
@@ -517,7 +517,7 @@
  ],
  "verify": {
   "account": "none",
-  "checked_on": "2026-11-29",
+  "checked_on": "2026-12-19",
   "data_region": null,
   "files": [
    {
@@ -530,6 +530,7 @@
       "bands": 1,
       "data_type": "int16",
       "epsg": 2056,
+      "geo_keys_read": true,
       "height": 25112,
       "nodata": "32701",
       "overviews": 7,
@@ -559,6 +560,7 @@
       "bands": 1,
       "data_type": "int16",
       "epsg": 2056,
+      "geo_keys_read": true,
       "height": 25112,
       "nodata": "32701",
       "overviews": 7,
@@ -588,6 +590,7 @@
       "bands": 1,
       "data_type": "int16",
       "epsg": 2056,
+      "geo_keys_read": true,
       "height": 25112,
       "nodata": "32701",
       "overviews": 7,
