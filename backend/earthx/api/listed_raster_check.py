@@ -8,10 +8,13 @@ in place asks its source, through the same route, policy and places as the tiler
 
 * the raster blocks by state, those visible that wait for their check (A14a F8) or their values, and the blocks a tile
   can be drawn of (the entries that count for A22), by way, format and look;
-* a sample of up to ``--sample`` entries of each way (copy and in place): for each, the tile at the middle of its extent
-  at the first, a middle and the last level, cold and then warm, with status, seconds, KB and the requests GDAL made;
+* a sample of up to ``--sample`` entries of each way (copy and in place): for each, first a view of the map, the
+  12 tiles (4 × 3) around the middle of its extent at a middle level asked at once, as a browser asks them, with the
+  seconds until the last came, statuses and the requests GDAL made; the route holds them to the places of the host and
+  its address. Then the tile at the middle at the first, a middle and the last level, cold and then warm, with status,
+  seconds, KB and requests;
 * per host (the store as ``store``): tiles, requests in all and per tile at most, the addresses its name resolves to and
-  the places its policy allows. The tiles are read one after another, so a host holds one place at a time.
+  the places its policy allows.
 
 **No id, address, extent or URL** is printed; an entry of the sample is ``sample <n>``, an error names its class only.
 """
@@ -43,7 +46,7 @@ from earthx.gateway.gdal import counting_gdal_lines
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
 
-__all__ = ["HostTally", "center_tile", "main", "zooms_of"]
+__all__ = ["HostTally", "center_tile", "main", "view_tiles", "zooms_of"]
 
 _TMS = morecantile.tms.get("WebMercatorQuad")
 STORE = "store"
@@ -65,6 +68,15 @@ def center_tile(block: BlockAddress, z: int) -> tuple[int, int, int]:
     lon = lon - 360.0 if lon > 180.0 else lon
     tile = _TMS.tile(lon, (south + north) / 2, z)
     return tile.z, tile.x, tile.y
+
+
+def view_tiles(block: BlockAddress, z: int) -> list[tuple[int, int, int]]:
+    """The 12 tiles (4 × 3) of a view of the map around the middle of the block at level ``z``, inside the level."""
+    _, cx, cy = center_tile(block, z)
+    side = 2**z
+    xs = sorted({min(max(cx + dx, 0), side - 1) for dx in (-2, -1, 0, 1)})
+    ys = sorted({min(max(cy + dy, 0), side - 1) for dy in (-1, 0, 1)})
+    return [(z, x, y) for y in ys for x in xs]
 
 
 @dataclass
@@ -145,17 +157,44 @@ async def _measure(service: ListedRasters, picked: Sequence[str]) -> list[str]:
         block, look = found
         host = STORE if look.mode == "convert" else host_of(block.endpoint)
         lines.append(f"sample {number}: {_described(look)}, Stufen {block.min_zoom}-{block.max_zoom}")
+        lines.append(await _view(request, dataset_id, block))
         for z in zooms_of(block):
             tile = center_tile(block, z)
             for warmth in ("kalt", "warm"):
                 status, seconds, size, requests = await _tile(request, dataset_id, tile)
                 hosts[host].add(status, requests)
                 lines.append(f"  z{z} {warmth}: {status}, {seconds:.2f} s, {size / 1024:.1f} KB, {requests} Anfragen")
-    lines.append("Anfragen je Host (Kacheln nacheinander, ein Platz je Host und Adresse zugleich):")
+    lines.append("Anfragen je Host (Kacheln einzeln, ohne die Ansichten):")
     for host, tally in sorted(hosts.items()):
         lines.append(f"  {host}: {tally.tiles} Kacheln, {tally.requests} Anfragen, höchstens {tally.most} je Kachel,"
                      f" Status {dict(sorted(tally.statuses.items()))}{_places(service, host)}")
     return lines
+
+
+async def _view(request: Any, dataset_id: str, block: BlockAddress) -> str:
+    """The tiles of a view asked at once: seconds until the last, statuses and the requests of all of them."""
+    zooms = zooms_of(block)
+    tiles = view_tiles(block, zooms[len(zooms) // 2])
+    with counting_gdal_lines() as counter:
+        started = time.perf_counter()
+        answers = await asyncio.gather(*(_answer(request, dataset_id, tile) for tile in tiles))
+        seconds = time.perf_counter() - started
+    statuses: dict[int, int] = defaultdict(int)
+    for status, _ in answers:
+        statuses[status] += 1
+    size = sum(length for _, length in answers)
+    return (f"  Ansicht z{tiles[0][0]}, {len(tiles)} Kacheln zugleich: {seconds:.2f} s, {size / 1024:.1f} KB,"
+            f" {counter.requests} Anfragen, Status {dict(sorted(statuses.items()))}")
+
+
+async def _answer(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> tuple[int, int]:
+    z, x, y = tile
+    try:
+        response = await listed_raster_tile(request, dataset_id, z, x, y, bidx=None, rescale=None, colormap_name=None)
+    except Exception as error:  # noqa: BLE001 — the class only, never the text: it may name the address
+        print(f"  Fehler: {type(error).__name__}", file=sys.stderr)
+        return 0, 0
+    return response.status_code, len(response.body)
 
 
 async def _tile(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> tuple[int, float, int, int]:
