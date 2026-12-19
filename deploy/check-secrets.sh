@@ -35,6 +35,7 @@ SECRET_FILES=(
   identity/db_password
   identity/pgpass
   identity/smtp_password
+  identity/user_keys
   wal/s3_access_key
   wal/s3_secret_key
   wal/cipher_pass
@@ -82,6 +83,8 @@ EMPTY_ALLOWED+='github-app/private_key.pem '
 EMPTY_ALLOWED+='auth-vault/earthx_smtp__password auth/client_secret auth/service_secret identity/smtp_password '
 # M6-23: the files of the WAL archive until it is on, and its heartbeat.
 EMPTY_ALLOWED+='wal/s3_access_key wal/s3_secret_key wal/cipher_pass monitoring/wal_heartbeat_url '
+# M5-45: no instance key is no keys of the users (S29); /keys is a 404 then.
+EMPTY_ALLOWED+='identity/user_keys '
 
 # What compose.prod.yaml requires (`${X:?…}`) and docker-compose.yml reads for Postgres; the same names as
 # .env.prod.example. A value may come from the environment instead of the file, as release.sh passes the images.
@@ -225,6 +228,33 @@ for rel in "${ALL_FILES[@]}"; do
     fi
     values[$rel]=$value
     ok "$rel: $keys key(s)"
+    continue
+  fi
+  if [ "$rel" = identity/user_keys ]; then
+    # One to three lines `<version> <64 of 0-9a-f>` (S29, M5-45 plan §3.1): the highest seals, the others still open
+    # during a rotation; each version and each key once.
+    lines=0
+    bad=0
+    declare -A seen_versions=() seen_keys=()
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -z "$line" ] && continue
+      lines=$((lines + 1))
+      if [[ $line =~ ^([1-9][0-9]{0,3})\ ([0-9a-f]{64})$ ]]; then
+        [ -n "${seen_versions[${BASH_REMATCH[1]}]+set}" ] && bad=1
+        [ -n "${seen_keys[${BASH_REMATCH[2]}]+set}" ] && bad=1
+        seen_versions[${BASH_REMATCH[1]}]=1
+        seen_keys[${BASH_REMATCH[2]}]=1
+      else
+        bad=1
+      fi
+    done <<<"$value"
+    unset line seen_versions seen_keys
+    if [ "$bad" -eq 1 ] || [ "$lines" -gt 3 ]; then
+      fail "$rel: want 1 to 3 lines '<version 1-9999> <64 characters of 0-9a-f>', each version and key once"
+      continue
+    fi
+    values[$rel]=$value
+    ok "$rel: $lines version(s)"
     continue
   fi
   if [ "$rel" = github-app/private_key.pem ]; then

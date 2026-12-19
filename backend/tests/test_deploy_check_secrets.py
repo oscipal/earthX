@@ -162,6 +162,8 @@ def box(tmp_path: Path) -> Secrets:
     box.write("identity/db_password", identity_password)
     box.write("identity/pgpass", f"postgres:5432:earthx:earthx_identity:{identity_password}")
     box.write("identity/smtp_password", "")
+    # M5-45: the users' keys are off until the instance key S29 is made.
+    box.write("identity/user_keys", "")
     # M6-23: the WAL archive is off until the go-live, its files empty.
     for rel in ("wal/s3_access_key", "wal/s3_secret_key", "wal/cipher_pass", "monitoring/wal_heartbeat_url"):
         box.write(rel, "")
@@ -370,7 +372,56 @@ def test_the_files_of_keycloak_and_identity_are_mounted() -> None:
     assert clients == ["auth/client_secret", "auth/service_secret"]
     mounted = set(_script_array("SECRET_FILES"))
     assert {"auth/db_password", "auth/admin_password", SMTP_KEY, *clients} <= mounted
-    assert {"identity/db_password", "identity/pgpass", "identity/smtp_password"} <= mounted
+    assert {"identity/db_password", "identity/pgpass", "identity/smtp_password", "identity/user_keys"} <= mounted
+
+
+# --- the instance key of the users' keys (S29, M5-45, docs/plans/m5/m5-45-keys-am-konto.md §3) -------------------
+
+USER_KEYS = "identity/user_keys"
+
+
+def test_without_the_instance_key_the_users_keys_are_off(box: Secrets) -> None:
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert f"ok    {USER_KEYS}: empty, off" in result.stdout.splitlines()
+
+
+def test_the_instance_key_with_one_version_and_during_a_rotation(box: Secrets) -> None:
+    one = f"1 {_value('user_keys/1', HEX, 64)}"
+    two = f"2 {_value('user_keys/2', HEX, 64)}"
+    for content, count in ((one, 1), (f"{one}\n{two}", 2)):
+        box.write(USER_KEYS, content)
+        result = box.run()
+        assert result.returncode == 0, result.stdout
+        assert f"ok    {USER_KEYS}: {count} version(s)" in result.stdout.splitlines()
+        _assert_no_value_in(result.stdout, [content])
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["{a}"],
+        ["0 {a}"],
+        ["10000 {a}"],
+        ["1 {a}x"],
+        ["1 {A}"],
+        ["1  {a}"],
+        ["1 {a}", "1 {b}"],
+        ["1 {a}", "2 {a}"],
+        ["1 {a}", "2 {b}", "3 {c}", "4 {d}"],
+    ],
+)
+def test_an_instance_key_of_another_form_fails_without_its_value(box: Secrets, lines: list[str]) -> None:
+    keys = {name: _value(f"user_keys/{name}", HEX, 64) for name in "abcd"}
+    content = "\n".join(line.format(**keys, A=keys["a"].upper()) for line in lines)
+    box.write(USER_KEYS, content)
+    result = box.run()
+    assert result.returncode == 1
+    assert _fails(result) == [
+        f"{USER_KEYS}: want 1 to 3 lines '<version 1-9999> <64 characters of 0-9a-f>', each version and key once"
+    ]
+    for key in keys.values():
+        assert key not in result.stdout and key.upper() not in result.stdout
 
 
 # --- the accounts (M6-17b, docs/plans/m6/m6-17b-konten-backend.md §3.5) --------------------------------------------
