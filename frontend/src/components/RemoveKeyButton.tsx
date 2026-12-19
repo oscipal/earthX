@@ -25,7 +25,7 @@ function RemoveKeyDialog({ host, name, onRemove, onCancel }: { host: Element; na
   };
   return createPortal(
     // The question stands over the form of "Unlock": a press on it is no press beside that form.
-    <div className="dialog-backdrop" onClick={onCancel} onPointerDown={(event) => event.stopPropagation()}>
+    <div className="dialog-backdrop over-popover" onClick={onCancel} onPointerDown={(event) => event.stopPropagation()}>
       <div
         className="panel dialog-panel"
         role="alertdialog"

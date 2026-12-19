@@ -3762,6 +3762,10 @@ button.pm-open:hover {
   justify-content: center;
   z-index: 20;
 }
+/* A question asked from a pop-up ("Remove key" in the form of "Unlock", M5-45) stands over that pop-up. */
+.dialog-backdrop.over-popover {
+  z-index: 60;
+}
 .dialog-panel {
   width: 360px;
   max-width: calc(100vw - 32px);
