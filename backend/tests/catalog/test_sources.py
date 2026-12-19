@@ -87,6 +87,8 @@ class TestGeosphereAndAtom:
         assert geosphere.host == "dataset.api.hub.geosphere.at"
         assert atom.protocol is SourceProtocol.INSPIRE_ATOM and atom.filter.publisher == "BEV"
         assert atom.filter.service_feed.startswith(atom.endpoint + "/") and atom.host == "data.bev.gv.at"
+        # Only the series of the BEV become finds, its tiles are skipped (QS-5, F24).
+        assert atom.filter.series_prefix == "Serie"
 
     @pytest.mark.parametrize(
         ("filter_text", "message"),

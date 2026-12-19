@@ -1,8 +1,9 @@
 # The INSPIRE ATOM download service "ALS EL Höhendaten" of the BEV (seed adr/0025 F6, M5-21 plan §5): the service feed
 # the entry bev-als-dgm reads its tiles from. One request a run; no ETag (M5-09 §2.4), the hash per find decides.
-# Entries with the same dataset identifier are one find with its states (adr/0025 §9). Otto's capture of 28.11.2026: all
-# 672 entries (tiles, models, reference dates) share one identifier, so the feed is one find, not tiles (plan F7);
-# switched on with that (plan F8).
+# Each of the 672 entries (tiles, models, reference dates) has a code of its own, the DOI of the tile (Otto's check
+# bev-atom-roh, 19.12.2026; M5-21 §8 had it as one code for all). So only the series entries become finds, one per model
+# with its reference dates as states; the tiles are skipped (QS-5, F24, plan m5-67 §25). The DOI of the newest series
+# entry is the link "Source" (F23).
 source_id: bev-atom
 protocol: inspire-atom
 endpoint: https://data.bev.gv.at/geonetwork/srv/atom
@@ -11,6 +12,8 @@ catalog_page: https://data.bev.gv.at/geonetwork/srv/api/records/{id}
 filter:
   service_feed: https://data.bev.gv.at/geonetwork/srv/atom/describe/service?uuid=208cff7a-c8aa-42fe-bf4f-2b8156e37528
   publisher: BEV
+  # Titles "Serie ALS DTM|DSM Höhenraster 1m Stichtag …"; the tiles start with "ALS ".
+  series_prefix: Serie
 max_requests_per_run: 5
 max_pages_per_run: null
 rows_per_page: null
