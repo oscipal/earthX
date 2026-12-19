@@ -570,5 +570,20 @@ Jobs am Konto (drei Stand-ins, „Usage“ mit Minuten) folgen mit PR 2 (§3).
   importierten Realm (alte Fassung der Datei) ergeben dasselbe; sie stehen in `docs/betrieb.md` §4.3 und als P8.11a.
   Der Startblock prüft den Weg jetzt selbst mit einem Prüfkonto (§10.1); Anmeldeformular und Rücksprung mit `code`
   sind mit 26.8.3 gemessen, der Teil mit `curl.exe` ist [A].
+- **Dritter Lauf (19.12.2026, Stand `935ef5f7`):** Start ok (Prüfkonto: `GET /account` `200`, `DELETE` `204`),
+  D1–D9 ok, D10 ohne CSP-Meldung [M, Otto]. Der Endblock prüfte nichts: `docker ps --format '{{.Label "…"}}'`
+  kam ohne die inneren Anführungszeichen bei `docker` an (Windows PowerShell 5.1 entfernt sie bei nativen Programmen),
+  `docker` endete mit `template: function "com" not defined`, und der Block hielt das für „kein Projekt“ und räumte nur
+  auf [M, am Rechner nachgestellt]. Jetzt: Container über `docker ps -aq`, ihre Labels mit `docker inspect --format
+  '{{json .Config.Labels}}'` als JSON (`.Labels` von `docker ps` ist eine Zeichenkette mit Kommas, die Dateien enthalten
+  selbst Kommas). Nur ohne jeden Container des Projekts räumt der Block ohne Befund auf; Labels nicht lesbar,
+  verschiedene Dateien, fehlende Dateien oder `docker ps` ohne Antwort sind `FEHLER`, die Prüfungen laufen dann nicht.
+  Ein Test lehnt `"` in Argumenten nativer Aufrufe des Skripts ab; sonst hatte keiner eins (die Blöcke rufen nur das
+  Skript). Mit pwsh und einem Stand-in für `docker` geprüft [M]; PowerShell 5.1 selbst [A].
+- **Vierter Lauf, kurz** (nur der Endblock ist neu): `m6-35-probe-end` (Rest von Lauf 3, falls noch etwas steht),
+  `m6-35-probe-start`, D2, D6, D9 **gleich danach** (die Rückfrage nach 10 min lief in Lauf 3 schon), `m6-35-probe-end`,
+  dann `m6-35-probe-end` **noch einmal**. Erwartet beim ersten Ende: `mails:` mindestens 2 (D2, D6), `konten in
+  identity: 0`, jede Suche in den Logs `0 Treffer`, `down -v`, „nichts uebrig“, kein `FEHLER`. Beim zweiten Ende nur
+  „Kein Container des Projekts; es wird nur aufgeraeumt.“ und „nichts uebrig“, ohne `FEHLER`.
 - **Nicht in der Sitzung geprüft** (kein Docker, kein Windows): Schannel mit der Wurzel, Dialog von `certutil`,
   `Get-NetTCPConnection`, Bau und Start der Images. Das prüft der erste Lauf von `m6-35-ca` und `m6-35-probe-start`.
