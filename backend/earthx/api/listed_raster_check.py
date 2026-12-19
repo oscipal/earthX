@@ -1,0 +1,222 @@
+"""A14b: what Otto's local check reads of the raster blocks of listed entries (plan ``a14-raster-dateien.md`` §10b, block
+``a14b-raster``).
+
+    python -m earthx.api.listed_raster_check [--sample 2]
+
+Run by hand in the image of the tiler (``docker compose run --rm --no-deps tiler …``), never in CI: a tile of a file read
+in place asks its source, through the same route, policy and places as the tiler. It prints numbers only:
+
+* the raster blocks by state, those visible that wait for their check (A14a F8) or their values, and the blocks a tile
+  can be drawn of (the entries that count for A22), by way, format and look;
+* a sample of up to ``--sample`` entries of each way (copy and in place): for each, the tile at the middle of its extent
+  at the first, a middle and the last level, cold and then warm, with status, seconds, KB and the requests GDAL made;
+* per host (the store as ``store``): tiles, requests in all and per tile at most, the addresses its name resolves to and
+  the places its policy allows. The tiles are read one after another, so a host holds one place at a time.
+
+**No id, address, extent or URL** is printed; an entry of the sample is ``sample <n>``, an error names its class only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+import time
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
+import morecantile
+
+from earthx.api.dependencies import cache_pool
+from earthx.api.listed_raster_route import ListedRasters, listed_raster_tile, open_listed_rasters
+from earthx.catalog.datasets import registry as dataset_registry
+from earthx.catalog.display_checks import servable_sql
+from earthx.catalog.display_store import RASTER_READY
+from earthx.catalog.display_tiles import BlockAddress
+from earthx.catalog.listed_raster import RasterLook
+from earthx.gateway import CachingResolver, host_of, source_instances_from_env
+from earthx.gateway.gdal import counting_gdal_lines
+from earthx.objectstore.errors import StoreConfigError
+from earthx.objectstore.results import Store
+
+__all__ = ["HostTally", "center_tile", "main", "zooms_of"]
+
+_TMS = morecantile.tms.get("WebMercatorQuad")
+STORE = "store"
+
+
+def zooms_of(block: BlockAddress) -> tuple[int, ...]:
+    """The first, a middle and the last level of the block (A14a F6), each once."""
+    low = block.min_zoom if block.min_zoom is not None else 0
+    high = block.max_zoom if block.max_zoom is not None else low
+    return tuple(sorted({low, (low + high) // 2, high}))
+
+
+def center_tile(block: BlockAddress, z: int) -> tuple[int, int, int]:
+    """The tile at the middle of the block's extent (across the antimeridian where west > east)."""
+    if block.bounds is None:
+        return z, 0, 0
+    west, south, east, north = block.bounds
+    lon = (west + east + (360.0 if west > east else 0.0)) / 2
+    lon = lon - 360.0 if lon > 180.0 else lon
+    tile = _TMS.tile(lon, (south + north) / 2, z)
+    return tile.z, tile.x, tile.y
+
+
+@dataclass
+class HostTally:
+    """What the tiles of one host cost: tiles, requests in all and per tile at most."""
+
+    tiles: int = 0
+    requests: int = 0
+    most: int = 0
+    statuses: dict[int, int] = field(default_factory=lambda: defaultdict(int))
+
+    def add(self, status: int, requests: int) -> None:
+        self.tiles += 1
+        self.requests += requests
+        self.most = max(self.most, requests)
+        self.statuses[status] += 1
+
+
+_COUNTS = """
+    SELECT r.mode, r.format, r.look, count(*)
+    FROM public.earthx_listed_display d
+    JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
+    JOIN public.earthx_display_raster r ON r.dataset_id = d.dataset_id AND r.version = d.version
+    WHERE d.kind = 'raster' AND {condition}
+    GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+"""
+_STATES = "SELECT state, count(*) FROM public.earthx_listed_display WHERE kind = 'raster' GROUP BY 1 ORDER BY 1"
+_WAITING = (
+    "SELECT count(*) FROM public.earthx_listed_display d WHERE d.kind = 'raster' AND d.state = 'display_visible'"
+    " AND NOT " + RASTER_READY.format(d="d")
+)
+_SAMPLE = """
+    SELECT d.dataset_id
+    FROM public.earthx_listed_display d
+    JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
+    JOIN public.earthx_display_raster r ON r.dataset_id = d.dataset_id AND r.version = d.version
+    WHERE d.kind = 'raster' AND r.mode = %(mode)s AND {condition}
+    ORDER BY random() LIMIT %(limit)s
+"""
+
+
+async def _rows(service: ListedRasters, sql: str, params: dict | None = None) -> list[tuple]:
+    async with service.pool.connection() as conn, conn.cursor() as cur:
+        await cur.execute(sql, params)
+        return list(await cur.fetchall())
+
+
+async def _counts(service: ListedRasters) -> list[str]:
+    condition, params = servable_sql(service.terms, service.rules, service.blocked_hosts)
+    lines = ["Raster-Blöcke je Zustand: " + (", ".join(f"{s} {n}" for s, n in await _rows(service, _STATES)) or "keine")]
+    (waiting,) = (await _rows(service, _WAITING))[0]
+    lines.append(f"sichtbar, aber ohne Werte der Fassung oder ungeprüfte Fassung (F8): {waiting}")
+    drawable = await _rows(service, _COUNTS.format(condition=condition), dict(params))
+    lines.append(f"Kacheln möglich (zählen für A22): {sum(row[3] for row in drawable)}")
+    lines += [f"  {mode} {fmt} {look}: {n}" for mode, fmt, look, n in drawable]
+    return lines
+
+
+async def _sample(service: ListedRasters, per_way: int) -> list[str]:
+    condition, params = servable_sql(service.terms, service.rules, service.blocked_hosts)
+    picked: list[str] = []
+    for mode in ("convert", "direct"):
+        rows = await _rows(service, _SAMPLE.format(condition=condition), {**params, "mode": mode, "limit": per_way})
+        picked += [row[0] for row in rows]
+    return picked
+
+
+async def _measure(service: ListedRasters, picked: Sequence[str]) -> list[str]:
+    # The route itself, with what it reads of a request: the service on the state of the app. No HTTP in between.
+    request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(earthx_listed_rasters=service)))
+    lines: list[str] = []
+    hosts: dict[str, HostTally] = defaultdict(HostTally)
+    for number, dataset_id in enumerate(picked, start=1):
+        found = await service.block(dataset_id)
+        if not isinstance(found, tuple):
+            lines.append(f"sample {number}: nicht mehr zu zeigen")
+            continue
+        block, look = found
+        host = STORE if look.mode == "convert" else host_of(block.endpoint)
+        lines.append(f"sample {number}: {_described(look)}, Stufen {block.min_zoom}-{block.max_zoom}")
+        for z in zooms_of(block):
+            tile = center_tile(block, z)
+            for warmth in ("kalt", "warm"):
+                status, seconds, size, requests = await _tile(request, dataset_id, tile)
+                hosts[host].add(status, requests)
+                lines.append(f"  z{z} {warmth}: {status}, {seconds:.2f} s, {size / 1024:.1f} KB, {requests} Anfragen")
+    lines.append("Anfragen je Host (Kacheln nacheinander, ein Platz je Host und Adresse zugleich):")
+    for host, tally in sorted(hosts.items()):
+        lines.append(f"  {host}: {tally.tiles} Kacheln, {tally.requests} Anfragen, höchstens {tally.most} je Kachel,"
+                     f" Status {dict(sorted(tally.statuses.items()))}{_places(service, host)}")
+    return lines
+
+
+async def _tile(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> tuple[int, float, int, int]:
+    z, x, y = tile
+    with counting_gdal_lines() as counter:
+        started = time.perf_counter()
+        try:
+            response = await listed_raster_tile(request, dataset_id, z, x, y, bidx=None, rescale=None,
+                                                colormap_name=None)
+        except Exception as error:  # noqa: BLE001 — the class only, never the text: it may name the address
+            print(f"  Fehler: {type(error).__name__}", file=sys.stderr)
+            return 0, time.perf_counter() - started, 0, counter.requests
+        seconds = time.perf_counter() - started
+    return response.status_code, seconds, len(response.body), counter.requests
+
+
+def _described(look: RasterLook) -> str:
+    way = "Kopie" if look.mode == "convert" else "direkt"
+    return f"{way}, {look.format}, {look.bands} Band(e), {look.data_type}, Look {look.look}"
+
+
+def _places(service: ListedRasters, host: str) -> str:
+    if host == STORE or service._reads is None:
+        return ""
+    try:
+        addresses = len(set(service.resolve(host, 443)))
+    except OSError as error:
+        return f", Adressen: {type(error).__name__}"
+    return f", {addresses} Adresse(n), {service._reads.policy.connections_for(host)} Plätze erlaubt"
+
+
+def _store() -> Store | None:
+    try:
+        return Store.from_environ()
+    except StoreConfigError:
+        return None
+
+
+async def run(per_way: int) -> list[str]:
+    registry = dataset_registry()
+    async with cache_pool() as pool:
+        service = open_listed_rasters(pool, _store(), registry.host_limits, instances=source_instances_from_env(),
+                                      resolve=CachingResolver())
+        lines = await _counts(service)
+        if service.store is None:
+            lines.append("Kopien: dieser Prozess hat keinen Schlüssel für den Objektspeicher (503)")
+        lines += await _measure(service, await _sample(service, per_way))
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m earthx.api.listed_raster_check", description=__doc__.split("\n")[0])
+    parser.add_argument("--sample", type=int, default=2, choices=range(0, 6), metavar="0-5",
+                        help="entries per way (copy, in place)")
+    args = parser.parse_args(argv)
+    # GDAL writes its requests as debug lines; the counter reads them and keeps only the numbers.
+    os.environ["CPL_DEBUG"] = "ON"
+    for line in asyncio.run(run(args.sample)):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

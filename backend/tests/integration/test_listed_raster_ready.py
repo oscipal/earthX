@@ -9,11 +9,14 @@ rolled-back connection of a test; nothing goes out.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import replace
 
 import psycopg
 import pytest
 
+from earthx.api.listed_raster_check import _counts
+from earthx.api.listed_raster_route import ListedRasters
 from earthx.catalog.display_checks import servable_block, servable_hosts, servable_sql
 from earthx.catalog.display_search import DisplayFilter, display_page, kinds_of
 from earthx.catalog.listed_search import ListedFilter, listed_page
@@ -129,3 +132,23 @@ def test_earthx_display_never_names_a_raster_block_that_cannot_be_drawn(conn: ps
     raster_ready(conn, "dem")
     assert _display(conn)["kind"] == "raster"
 
+
+def test_the_local_check_counts_what_a_tile_can_be_drawn_of(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem")
+    shown(conn, "dem-moved", kind="raster", host="files.example.org")
+    raster_ready(conn, "dem-moved", mode="direct", job_version="ffff0000")
+
+    class Pool:
+        @asynccontextmanager
+        async def connection(self):  # noqa: ANN202
+            yield AsyncFace(conn)
+
+    service = ListedRasters(Pool(), TERMS, RULES, frozenset(), None)
+    lines = asyncio.run(_counts(service))
+    assert lines == [
+        "Raster-Blöcke je Zustand: display_visible 2",
+        "sichtbar, aber ohne Werte der Fassung oder ungeprüfte Fassung (F8): 1",
+        "Kacheln möglich (zählen für A22): 1",
+        "  convert geotiff grey: 1",
+    ]
