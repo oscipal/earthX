@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from earthx.gateway.errors import HostBlocked, UrlRejected, UrlTooLong
+from earthx.gateway.sigv4 import PROVIDER_ID
 
 ALLOWED_HOSTS_ENV = "EARTHX_ALLOWED_HOSTS"
 USER_AGENT_ENV = "EARTHX_USER_AGENT"
@@ -286,6 +287,9 @@ class Policy:
     # request names no kind of its own (QS-4): every line of the log says which way sent it. A short code only;
     # ``robots`` is the gateway's own, for robots.txt on every way.
     kind: str | None = None
+    # Per host, the provider whose user key a request to it may be signed with (M5-46 plan §3.2, ``credential`` in
+    # hosts.yaml): that host only, no subdomain, and only a host the allowlist allows. Every other host gets no key.
+    key_hosts: Mapping[str, str] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         if self.kind is not None and (not isinstance(self.kind, str) or not KIND_CODE.fullmatch(self.kind)):
@@ -318,6 +322,20 @@ class Policy:
             for host, paths in self.robots_exceptions.items()
         }
         object.__setattr__(self, "robots_exceptions", MappingProxyType(exceptions))
+        object.__setattr__(self, "key_hosts", MappingProxyType(self._key_hosts()))
+
+    def _key_hosts(self) -> dict[str, str]:
+        if not isinstance(self.key_hosts, Mapping):
+            raise ValueError("key_hosts maps host names to provider ids")
+        hosts: dict[str, str] = {}
+        for name, provider in self.key_hosts.items():
+            host = normalize_host(name)
+            if not isinstance(provider, str) or not PROVIDER_ID.fullmatch(provider):
+                raise ValueError(f"key host {host!r} names no provider id")
+            if self.blocks_host(host) or not self.allows_host(host):
+                raise ValueError(f"key host {host!r} is not on the allowlist")
+            hosts[host] = provider
+        return hosts
 
     def host_interval(self, host: str) -> float | None:
         """The entry of ``host`` in ``host_intervals`` or of its nearest parent, ``None`` if there is none."""

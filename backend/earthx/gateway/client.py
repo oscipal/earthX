@@ -34,6 +34,7 @@ import errno
 import json
 import logging
 import random
+import re
 import ssl
 import threading
 import time
@@ -81,6 +82,7 @@ from earthx.gateway.guard import (
 from earthx.gateway.policy import KIND_CODE, Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe, robots_fingerprint
+from earthx.gateway.sigv4 import SIGNED_HEADER_NAMES, S3Signing
 from earthx.gateway.slots import ReadSlots
 
 LOGGER = logging.getLogger("earthx.gateway")
@@ -115,6 +117,10 @@ MAX_ATTEMPTS = 3
 BACKOFF_S = (0.5, 1.0, 2.0)
 MAX_RETRY_AFTER_S = 10.0
 EXCERPT_CHARS = 500
+#: Of the error answer to a request with a key, only the S3 code is read, from this many bytes (M5-46 plan §3.2, G6).
+_CODE_BYTES = 4096
+# No XML parser for an answer of a source: a plain match of the one element, so no entity can expand.
+_S3_CODE = re.compile(rb"<Code>([A-Za-z]{1,64})</Code>")
 #: RFC 9309 §2.3.1.2: a crawler follows at least five redirects of a robots.txt.
 MAX_ROBOTS_REDIRECTS = 5
 # RFC 9309 §2.4: a robots.txt is cached for at most 24 hours.
@@ -442,6 +448,7 @@ class Gateway:
         retry: bool = True,
         kind: str | None = None,
         first_bytes: int | None = None,
+        signing: S3Signing | None = None,
     ) -> GatewayResponse:
         """Fetch a URL, assembling the query string here.
 
@@ -459,12 +466,16 @@ class Gateway:
         ``first_bytes`` reads at most that many bytes of a 2xx body and closes the connection there, whatever the body's
         length (A14: a server that ignores ``Range`` sends a whole file of gigabytes); ``truncated`` says whether more
         followed. Any other body is read under the policy's limit as without it; ``first_bytes`` never raises it.
+
+        ``signing`` signs the request with a user's key (M5-46 plan §3.2), but only the first hop, only to a host whose
+        line in ``key_hosts`` names the same provider, and only a URL without query; anything else goes unsigned, with
+        no error. An error answer to it carries no excerpt, only the S3 code (``UpstreamError.code``).
         """
         if first_bytes is not None and (isinstance(first_bytes, bool) or not isinstance(first_bytes, int)
                                         or not 0 < first_bytes <= self._policy.max_response_bytes):
             raise ValueError("first_bytes must be a positive integer within the policy's max_response_bytes")
         with _named(kind):
-            return await self._send("GET", url, params=params, headers=headers, retry=retry,
+            return await self._send("GET", url, params=params, headers=headers, retry=retry, signing=signing,
                                     sink=None if first_bytes is None else _Head(first_bytes))
 
     async def head(
@@ -475,6 +486,7 @@ class Gateway:
         retry: bool = True,
         within: Policy | None = None,
         kind: str | None = None,
+        signing: S3Signing | None = None,
     ) -> GatewayResponse:
         """``HEAD`` a URL: the headers only, ``content`` stays empty (M4-07b).
 
@@ -486,10 +498,10 @@ class Gateway:
         ``within`` narrows, never widens: every hop has to pass this policy's
         allowlist as well. The process's own policy names every dataset's hosts, and a
         caller that asks about one dataset's object must not take its answer from
-        another's host after a redirect.
+        another's host after a redirect. ``signing`` as for :meth:`get`.
         """
         with _named(kind):
-            return await self._send("HEAD", url, headers=headers, retry=retry, within=within)
+            return await self._send("HEAD", url, headers=headers, retry=retry, within=within, signing=signing)
 
     async def download(
         self,
@@ -500,6 +512,7 @@ class Gateway:
         headers: Mapping[str, str] | None = None,
         retry: bool = True,
         within: Policy | None = None,
+        signing: S3Signing | None = None,
     ) -> GatewayResponse:
         """``GET`` a URL and stream a 2xx body to the file ``target`` instead of into memory.
 
@@ -512,12 +525,14 @@ class Gateway:
 
         Every attempt starts the file afresh, a redirect's body is never written, and on any error the partial file
         is removed before the error goes on. A non-error answer that is not 2xx (a ``304``) leaves no file.
+        ``signing`` as for :meth:`get`.
         """
         if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
             raise ValueError("max_bytes must be a positive integer")
         try:
             return await self._send(
-                "GET", url, headers=headers, retry=retry, within=within, sink=_Sink(Path(target), max_bytes)
+                "GET", url, headers=headers, retry=retry, within=within, sink=_Sink(Path(target), max_bytes),
+                signing=signing,
             )
         except BaseException:
             Path(target).unlink(missing_ok=True)
@@ -549,6 +564,7 @@ class Gateway:
         robots: bool = True,
         robots_redirects: bool = False,
         sink: _Sink | _Head | None = None,
+        signing: S3Signing | None = None,
     ) -> GatewayResponse:
         target = self._assemble(url, params)
         redirects = 0
@@ -579,10 +595,11 @@ class Gateway:
                 slot = self._slots.aslot(checked.host, checked.address)
             cap = self._policy.connections_for(checked.host)
             asked = self._clock()
+            sign = self._signing_for(checked, signing) if redirects == 0 else None
             async with slot, self._place(checked.host, cap), self._place(group.key if group else None, cap):
                 response = await self._attempt(
                     method, checked, headers=headers, content=content, retry=retry, redirects=redirects, sink=sink,
-                    group=group, waited=self._clock() - asked,
+                    group=group, waited=self._clock() - asked, signing=sign,
                 )
             if response.status_code == MISDIRECTED_STATUS and not misdirected:
                 # Our connection, not the host: once more on a fresh one (module doc).
@@ -590,6 +607,13 @@ class Gateway:
                 await self._fresh_pool(checked.host)
                 continue
             if response.status_code not in REDIRECT_STATUS:
+                if response.status_code >= 400 and (signing is not None or checked.host in self._policy.key_hosts):
+                    # Nothing of what a source answers to a key goes into an error (M5-46 plan §3.2, G6).
+                    raise UpstreamError(
+                        response.status_code,
+                        code=_s3_code(response.content),
+                        retry_after=response.headers.get("retry-after"),
+                    )
                 if response.status_code >= 400:
                     raise UpstreamError(
                         response.status_code,
@@ -611,6 +635,13 @@ class Gateway:
                 # (found reviewing M1-06). 307 and 308 keep method and body, so they
                 # are followed as before.
                 raise UpstreamError(response.status_code, "redirect would drop the request body")
+
+    def _signing_for(self, checked: CheckedUrl, signing: S3Signing | None) -> S3Signing | None:
+        """``signing`` if this hop may carry it (M5-46 plan §3.2), else ``None``: the host's line in ``key_hosts`` names
+        its provider, and the URL has no query (no presigned way, no listing). The caller learns nothing either way."""
+        if signing is None or self._policy.key_hosts.get(checked.host) != signing.provider:
+            return None
+        return None if httpx.URL(checked.url).query else signing
 
     def _check(self, method: str | None, url: str, policy: Policy, redirects: int) -> CheckedUrl:
         """:func:`check_url` with this gateway's resolver; a name that does not resolve gets its log line (M6-30 V1):
@@ -930,6 +961,7 @@ class Gateway:
         sink: _Sink | _Head | None = None,
         group: _Group | None = None,
         waited: float = 0.0,
+        signing: S3Signing | None = None,
     ) -> GatewayResponse:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
@@ -946,19 +978,21 @@ class Gateway:
             started = time.monotonic()
             last = attempt == MAX_ATTEMPTS
             try:
-                response = await self._once(method, checked, headers=headers, content=content, sink=sink)
+                response = await self._once(
+                    method, checked, headers=headers, content=content, sink=sink, signing=signing
+                )
             except SourcesStopped:
                 # Ended by the stop while its body was read: no failure of the host or address, no retry.
                 self._log(
                     method, checked, started, attempt, redirects, error="stopped", wait=wait, group=group,
-                    first=first,
+                    first=first, signed=signing is not None,
                 )
                 raise
             except httpx.TimeoutException as exc:
                 kind = _failure_kind(exc)
                 self._log(
                     method, checked, started, attempt, redirects, error=kind, wait=wait, group=group,
-                    first=first,
+                    first=first, signed=signing is not None,
                 )
                 await self._report(checked.host, group, failed=True, address_failed=True)
                 rests = await self._failed(checked, kind)
@@ -968,7 +1002,7 @@ class Gateway:
                 kind = _failure_kind(exc)
                 self._log(
                     method, checked, started, attempt, redirects, error=kind, wait=wait, group=group,
-                    first=first,
+                    first=first, signed=signing is not None,
                 )
                 await self._report(checked.host, group, failed=True, address_failed=None if kind == "tls" else True)
                 rests = await self._failed(checked, kind)
@@ -977,7 +1011,7 @@ class Gateway:
             else:
                 self._log(
                     method, checked, started, attempt, redirects, response=response, wait=wait, group=group,
-                    first=first,
+                    first=first, signed=signing is not None,
                 )
                 await self._report(
                     checked.host,
@@ -1025,18 +1059,29 @@ class Gateway:
         headers: Mapping[str, str] | None,
         content: bytes | None,
         sink: _Sink | _Head | None = None,
+        signing: S3Signing | None = None,
     ) -> GatewayResponse:
         # A caller does not get to set Host: it decides which certificate the
         # connection is checked against, and that is the gateway's call. Nor the
         # User-Agent: one value per instance, on every request (adr/0025 F9).
+        # Nor a signature: only this hop's own, made here (M5-46 plan §3.2).
         given = {
-            name: value for name, value in (headers or {}).items() if name.lower() not in {"host", "user-agent"}
+            name: value
+            for name, value in (headers or {}).items()
+            if name.lower() not in {"host", "user-agent", *SIGNED_HEADER_NAMES}
         }
+        url = httpx.URL(checked.url).copy_with(host=checked.address)
+        if signing is not None:
+            # Signed per attempt, for the host checked and its path as it goes on the wire: encoded once, never
+            # normalized (S3). The clock of each attempt, so a retry carries a fresh date.
+            path, signed = signing.headers(method, checked.host, url.path)
+            url = url.copy_with(raw_path=path.encode("ascii"))
+            given.update(signed)
         read_timeout = self._policy.read_timeout_for(checked.host)
         client = self._client_for(checked.host)
         request = client.build_request(
             method,
-            httpx.URL(checked.url).copy_with(host=checked.address),
+            url,
             content=content,
             headers={**given, "Host": checked.host, "User-Agent": self._policy.user_agent},
             extensions={"sni_hostname": checked.host},
@@ -1138,6 +1183,7 @@ class Gateway:
         wait: float = 0.0,
         group: _Group | None = None,
         first: bool = False,
+        signed: bool = False,
     ) -> None:
         """One line per attempt. Never the query string — the AOI lives there — but an HMAC of it under the key of the
         day (M6-16 E2, L4 = 1); the path likewise unless the policy logs paths (harvest only). Pseudonymous, not
@@ -1155,6 +1201,7 @@ class Gateway:
             wait=wait,
             group=group,
             first=first,
+            signed=signed,
         )
 
     def _line(
@@ -1171,6 +1218,7 @@ class Gateway:
         wait: float = 0.0,
         group: _Group | None = None,
         first: bool = False,
+        signed: bool = False,
     ) -> None:
         url = httpx.URL(target)
         LOGGER.info(
@@ -1192,5 +1240,13 @@ class Gateway:
                 "gateway_address_hosts": group.hosts if group else None,
                 # The run's first attempt at a new address of a guarded host (M6-30 V5); absent otherwise.
                 "gateway_first": True if first else None,
+                # Whether the attempt carried a user's key (M5-46 plan §3.2); never which key.
+                "gateway_signed": signed,
             },
         )
+
+
+def _s3_code(content: bytes) -> str | None:
+    """The ``<Code>`` of an S3 error answer, read from its first bytes, or ``None``; nothing else of the answer."""
+    found = _S3_CODE.search(content[:_CODE_BYTES])
+    return found.group(1).decode("ascii") if found else None
