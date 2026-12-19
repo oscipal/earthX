@@ -19,12 +19,13 @@ def _down(conn: psycopg.Connection, name: str) -> None:
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
+    _down(conn, "059_user_keys.sql")
     _down(conn, "056_account_terms.sql")
     _down(conn, "051_identity.sql")
     assert conn.execute("SELECT to_regnamespace('identity')").fetchone() == (None,)
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '051'").fetchone() is None
     assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'earthx_identity'").fetchone() == (False,)
-    assert apply_migrations(conn) == ("051", "056")
+    assert apply_migrations(conn) == ("051", "056", "059")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 
@@ -40,13 +41,14 @@ def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) 
     conn.execute("UPDATE identity.account SET terms_version = '2027-01', terms_accepted_at = now()")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "059_user_keys.sql")
     _down(conn, "056_account_terms.sql")
     assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
     assert conn.execute("SELECT count(*) FROM identity.account").fetchone() == (1,)
     with pytest.raises(psycopg.errors.CheckViolation):
         with conn.transaction():
             conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
-    assert apply_migrations(conn) == ("056",)
+    assert apply_migrations(conn) == ("056", "059")
     assert conn.execute("SELECT terms_version, terms_accepted_at FROM identity.account").fetchone() == (None, None)
 
 
@@ -141,4 +143,88 @@ def test_no_column_holds_an_email_a_name_or_an_address() -> None:
     sql = (MIGRATIONS_DIR / "051_identity.sql").read_text(encoding="utf-8").lower()
     body = sql.split("create schema", 1)[1]
     for word in ("email ", "email text", "name text", "ip ", "inet"):
+        assert word not in body, word
+
+
+# --- The users' keys (migration 059; M5-45 plan §2.1) -----------------------------------------------------------------
+
+_KEY = (
+    "INSERT INTO identity.user_key (account_id, provider, kind, sealed, nonce, salt, key_version, status)"
+    " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'example', 's3', decode(repeat('ab', 40), 'hex'),"
+    " decode(repeat('00', 12), 'hex'), decode(repeat('00', 32), 'hex'), 1, 'unchecked')"
+)
+
+
+def test_the_keys_go_back_and_forth(conn: psycopg.Connection) -> None:
+    """The way back drops the keys, the counted inputs and the audit rows of keys; the rest stays."""
+    conn.execute(_ACCOUNT)
+    conn.execute(_KEY)
+    conn.execute("INSERT INTO identity.key_attempt (account_id) VALUES ('AAAAAAAAAAAAAAAAAAAAAA')")
+    conn.execute(
+        "INSERT INTO identity.audit (account_id, event, provider) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'key_stored',"
+        " 'example')"
+    )
+    conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "059_user_keys.sql")
+    assert conn.execute("SELECT to_regclass('identity.user_key'), to_regclass('identity.key_attempt')").fetchone() == (
+        None, None
+    )
+    assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
+    assert apply_migrations(conn) == ("059",)
+    conn.execute(_KEY)
+    conn.execute("SET ROLE earthx_identity")
+    assert conn.execute("SELECT count(*) FROM identity.user_key").fetchone() == (1,)
+    conn.execute("DELETE FROM identity.user_key")
+
+
+def test_a_key_goes_with_its_account(conn: psycopg.Connection) -> None:
+    conn.execute(_ACCOUNT)
+    conn.execute(_KEY)
+    conn.execute("INSERT INTO identity.key_attempt (account_id) VALUES ('AAAAAAAAAAAAAAAAAAAAAA')")
+    conn.execute("DELETE FROM identity.account")
+    assert conn.execute("SELECT (SELECT count(*) FROM identity.user_key), (SELECT count(*) FROM identity.key_attempt)"
+                        ).fetchone() == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "provider = 'Example'",
+        "kind = 'clms'",
+        "sealed = decode('00', 'hex')",
+        "sealed = decode(repeat('ab', 2065), 'hex')",
+        "nonce = decode('00', 'hex')",
+        "salt = decode('00', 'hex')",
+        "key_version = 0",
+        "status = 'none'",
+        "status = 'valid'",
+        "checked_at = now()",
+        "provider = 'other', account_id = 'BBBBBBBBBBBBBBBBBBBBBB'",
+    ],
+)
+def test_a_key_row_refuses_what_it_must_not_hold(conn: psycopg.Connection, change: str) -> None:
+    conn.execute(_ACCOUNT)
+    conn.execute(_KEY)
+    with pytest.raises((psycopg.errors.CheckViolation, psycopg.errors.ForeignKeyViolation)):
+        conn.execute(f"UPDATE identity.user_key SET {change}")
+
+
+@pytest.mark.parametrize(
+    ("event", "provider"),
+    [("key_stored", None), ("key_removed", None), ("key_rejected", None), ("login", "example"),
+     ("key_stored", "Not-A-Provider")],
+)
+def test_the_audit_names_a_provider_exactly_for_the_events_of_keys(conn: psycopg.Connection, event, provider) -> None:
+    conn.execute(_ACCOUNT)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "INSERT INTO identity.audit (account_id, event, provider) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', %s, %s)",
+            (event, provider),
+        )
+
+
+def test_no_column_of_the_keys_holds_an_address_a_browser_or_an_area() -> None:
+    sql = (MIGRATIONS_DIR / "059_user_keys.sql").read_text(encoding="utf-8").lower()
+    body = sql.split("create table", 1)[1]
+    for word in ("ip ", "inet", "agent", "aoi", "geometry", "email", "hash"):
         assert word not in body, word

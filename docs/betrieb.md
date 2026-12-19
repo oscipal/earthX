@@ -495,6 +495,7 @@ Grundlage: `adr/0042` §6.3 (F8 = 1); Plan `docs/plans/m6/m6-06-secrets.md` (Bef
 | S26 | Schlüssel der Application `earthx-wal` bei Scaleway (eigene Application, verschieden von S6 und von allen Schlüsseln bei Hetzner); leer erlaubt, solange `EARTHX_WAL_ARCHIVE` nicht `on` ist | WAL-Archiv und Sicherungen in `repo2`; darf nur `ListBucket`, `ListBucketVersions`, `GetObject`, `GetObjectVersion`, `PutObject`, `DeleteObject` (§10.6) | `wal/s3_access_key`, `wal/s3_secret_key` | `postgres` (Einstieg `deploy/pgbackrest/start.sh`, schreibt sie in ein tmpfs für pgBackRest) | M6-23 |
 | S27 | Passphrase von `repo2`: eine Zeile, 64+ Zeichen `A-Za-z0-9+/=` (`openssl rand -base64 48`); leer erlaubt wie S26 | pgBackRest verschlüsselt `repo2` mit AES-256 beim Server; ohne sie ist `repo2` nicht lesbar | `wal/cipher_pass` | `postgres` | M6-23 |
 | S28 | Herzschlag der Sicherung mit WAL: eine URL, leer = aus | M6-09 alarmiert, wenn er über 26 h ausbleibt (Periode 1 Tag, Gnade 2 h) | `monitoring/wal_heartbeat_url` | `earthx-wal` | M6-23 |
+| S29 | Instanzschlüssel der Keys der Nutzer: ein bis drei Zeilen `<fassung> <64 Zeichen 0-9a-f>`, die höchste Fassung verschlüsselt; leer = Keys aus (`/keys` antwortet `404`) | mit dem Gerätecookie des Browsers Schlüssel der hinterlegten Keys (AES-256-GCM, `adr/0034` §5.2, `adr/0043` I6 = 1); nie in der Datenbank | `identity/user_keys` | `api` (`EARTHX_USER_KEYS_FILE`) | M5-45 |
 **Hingenommen und vorgemerkt (K3 = 1):** Wer den Server übernimmt, kann mit der age-Identität auch alte Sicherungen entschlüsseln. Das ist hingenommen, weil er die laufende Datenbank ohnehin hat. Neu bewerten mit Teil 2 (Konten, Keys). **Nachtrag M6-23 (W4 = 1):** Für S27 gilt dasselbe; `archive-push` verschlüsselt laufend, die Passphrase muss also auf dem Server liegen. Object Lock schützt `repo2` vor dem Löschen, nicht vor dem Lesen.
 
 **Nicht auf dem Server:**
@@ -586,6 +587,22 @@ for f in identity/smtp_password; do [ -e "$f" ] || : > "$f"; done
 
 Erwartet: `ok` für `identity/db_password: form`, `identity/pgpass: agrees …`, `empty, off` für S21, S22, S25 und `settings: EARTHX_ACCESS locked`; keine Zeile `FAIL`. Den Schlüssel von S25 später wie S2 über die verdeckte Eingabe nach `identity/smtp_password`, dazu `EARTHX_IDENTITY_SMTP_USER` in `compose.env`.
 
+**S29 Keys der Nutzer** (M5-45, `docs/plans/m5/m5-45-keys-am-konto.md` §3; vor dem ersten Deploy mit M5-45 leer anlegen, sonst bricht `check-secrets.sh` ab). Leer heißt „Keys aus“; der Wert kommt mit `docs/go-live.md` P8.16:
+
+```bash
+[ -e identity/user_keys ] || install -m 0600 /dev/null identity/user_keys
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep user_keys
+```
+
+Erwartet: `ok    identity/user_keys: empty, off`. Einschalten (der Wert erscheint nicht auf dem Bildschirm):
+
+```bash
+umask 077 && printf '1 %s\n' "$(openssl rand -hex 32)" > identity/user_keys
+/srv/earthx/betrieb/deploy/check-secrets.sh | grep user_keys
+```
+
+Erwartet: `ok    identity/user_keys: 1 version(s)`; danach Notfallpaket (§9.4). **Ohne diese Datei sind alle hinterlegten Keys unbrauchbar** (§9.5).
+
 **Danach:** Notfallpaket (§9.4).
 
 ### 9.3 Rotation
@@ -614,6 +631,7 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 | S20 | neuen Schlüssel beim Versanddienst, Datei über die verdeckte Eingabe (§9.2) schreiben, in der Admin-Konsole (Tunnel, §4.2) *Realm settings → Email → Test connection*; danach den alten Schlüssel beim Dienst löschen | keiner |
 | S21, S22 | in der Admin-Konsole (Tunnel, §4.2) Client `earthx-api` bzw. `earthx-admin-api` → *Credentials → Regenerate*; Wert über die verdeckte Eingabe (§9.2) in die Datei; `check-secrets.sh`; `dc up -d --force-recreate api` | zwischen *Regenerate* und dem Neustart scheitern neue Anmeldungen (S21) bzw. Löschen, Konto-Seite und Aufräumrunde (S22, die Runde holt nach); bestehende Sitzungen laufen weiter |
 | S24 | `openssl rand -hex 32 > identity/db_password`, pgpass neu wie §9.2; `check-secrets.sh`; als `earthx` den Schritt `identity-db` von Hand: `dc exec -T postgres bash -s < /srv/earthx/betrieb/deploy/identity/db.sh`; dann `dc up -d --force-recreate api` | Konten rund 1 min; die übrige Plattform läuft weiter |
+| S29 | neue Fassung **anhängen**, die Nummer höher als jede frühere (`n=2`, …): `umask 077 && printf '%d %s\n' "$n" "$(openssl rand -hex 32)" >> identity/user_keys`; `check-secrets.sh` (`2 version(s)`), `dc up -d --force-recreate api`, Notfallpaket. Ab dann verschlüsselt die neue Fassung; ein Key der alten wird beim nächsten Lesen mit Cookie neu verschlüsselt. **Nach 30 Tagen** die alte Zeile entfernen (`sed -i '/^<alt> /d' identity/user_keys`), `check-secrets.sh`, `dc up -d --force-recreate api`; Keys, die bis dahin nicht gelesen wurden, löscht die nächste Runde (Zähler `keys_retired` im Log). Höchstens drei Zeilen | keiner; Nutzer mit einem Key, der 30 Tage nicht gelesen wurde, geben ihn neu ein |
 | S25 | neuen Schlüssel für den Zugang von `identity` beim Versanddienst, Datei über die verdeckte Eingabe schreiben, `dc up -d --force-recreate api`; danach den alten Schlüssel beim Dienst löschen | keiner (eine Mail in der Lücke holt die nächste Runde nach) |
 | S10 | neues Paar wie §10 Schritt 15, neue Zeile in `authorized_keys` dazu, Secret `DEPLOY_SSH_KEY` ersetzen, mit §10 Schritt 18 prüfen, alte Zeile entfernen, lokale Kopie löschen | keiner |
 | S11 | neuer Schlüssel in der Console, Passwortmanager, alten löschen | keiner |
@@ -623,7 +641,7 @@ dc() { docker compose --project-directory /srv/earthx/betrieb -f /srv/earthx/bet
 
 ### 9.4 Notfallpaket
 
-**Inhalt:** das ganze Verzeichnis `/etc/earthx/secrets` (Secrets und `compose.env`; ab M6-08 mit der age-Identität, nach einer Rotation von S7 auch mit der alten, solange Sicherungen damit leben; ab M6-23 mit S26 und S27, Paket 6: ohne S27 ist `repo2` nicht lesbar). Daneben, unverschlüsselt, ein Manifest: Dateinamen und Datum der letzten Änderung, keine Werte. **Nicht hinein:** Passphrase (S15), Wiederherstellungscodes (S14), Deploy-Schlüssel (S10, wird neu erzeugt), Admin-Schlüssel (S12). Wie wiederhergestellt wird, steht in §6.
+**Inhalt:** das ganze Verzeichnis `/etc/earthx/secrets` (Secrets und `compose.env`; ab M6-08 mit der age-Identität, nach einer Rotation von S7 auch mit der alten, solange Sicherungen damit leben; ab M6-23 mit S26 und S27, Paket 6: ohne S27 ist `repo2` nicht lesbar; ab M5-45 mit S29, Paket 7: ohne S29 sind die hinterlegten Keys unbrauchbar). Daneben, unverschlüsselt, ein Manifest: Dateinamen und Datum der letzten Änderung, keine Werte. **Nicht hinein:** Passphrase (S15), Wiederherstellungscodes (S14), Deploy-Schlüssel (S10, wird neu erzeugt), Admin-Schlüssel (S12). Wie wiederhergestellt wird, steht in §6.
 
 **Erstellen** (als Admin auf dem Server; `age -p` fragt die Passphrase zweimal verdeckt ab, nie leer lassen, sonst erzeugt age selbst eine):
 
@@ -678,6 +696,7 @@ Hat `earthx` auf dem neuen Server eine andere UID, meldet das Skript den Besitze
 | S11 | neuer Schlüssel in der Console | Bucket ganz offen; sofort drehen |
 | S12 | §8, Konsole (§7.1) | §8 sofort |
 | S13, S14 | Wiederherstellung beim Anbieter mit den Codes bzw. dem Ablauf des Anbieters | Passwort und 2FA sofort neu, Codes neu |
+| S29 | **alle hinterlegten Keys sind unbrauchbar**; die Nutzer geben sie neu ein. Neue Datei mit einer Fassung höher als jede frühere (§9.2, Nummer statt `1`), `dc up -d --force-recreate api`; die Runde löscht die alten Zeilen (`keys_retired`) | allein nutzlos: Entschlüsseln braucht zusätzlich das Gerätecookie des Browsers und die Zeile aus der Datenbank. Trotzdem sofort: neue Fassung anhängen **und** die alte Zeile entfernen (§9.3 ohne die 30 Tage); alle Keys sind dann weg, die Nutzer geben sie neu ein |
 | S15 | Paket mit der alten Passphrase ist unbrauchbar: sofort neues Paket mit neuer Passphrase (der Server hat die Werte) | neues Paket mit neuer Passphrase, alte Kopien ersetzen |
 
 ## 10. Go-Live: Secrets und Einstellungen (für M6-13)

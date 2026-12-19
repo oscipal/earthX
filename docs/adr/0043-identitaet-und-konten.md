@@ -641,6 +641,17 @@ Gebaut in M6-17b PR 1 (Plan `docs/plans/m6/m6-17b-konten-backend.md`, Antworten 
 - **Listen (A14 = 1):** `EARTHX_ACCOUNTS` und `EARTHX_OPERATORS` nennen die `sub` von Keycloak.
 - **Fangwerte:** Tests der App mit Fangwerten für Sitzung, Konto, `sub` und E-Mail; die Logs von Keycloak prüft eine Probe auf Ottos Rechner (A11, Plan §5.1).
 
+## 13c. Nachtrag M5-45 PR 1 (19.12.2026)
+
+Gebaut in M5-45 PR 1 (Plan `docs/plans/m5/m5-45-keys-am-konto.md`, Antworten Ottos F1–F8 = 1 vom 19.12.2026). Präzisierungen zu §7.2 (V1), I6 und I7:
+
+- **Ablage:** `identity.user_key`, eine Zeile je Konto und Anbieter (Eigentümer als Fremdschlüssel, I7 = 1), die Felder des Keys als ein Chiffrat (AES-256-GCM); kein Key, kein Hash eines Keys, keine IP, kein User-Agent, keine AOI.
+- **Bindung V1:** Der Datenschlüssel entsteht mit HKDF-SHA256 aus dem Instanzschlüssel und dem Schlüsselteil des Gerätecookies `__Host-earthx-keys`, gebunden an Konto, Anbieter, Art und Fassung. Ein zweiter Browser desselben Kontos sieht den Status, kann den Key aber nicht nutzen; eine Eingabe dort ersetzt ihn (F1 = 1). Abmelden lässt Zeile und Cookie (F2 = 1); „Delete account“ löscht beide.
+- **Instanzschlüssel (I6 = 1):** S29 `identity/user_keys` mit nummerierten Fassungen; leer = Keys aus, `api` startet. Rotation ohne Stapellauf: ein Key der alten Fassung wird beim nächsten Lesen neu verschlüsselt, nach 30 Tagen fällt die alte Zeile (`docs/betrieb.md` §9.3).
+- **Audit:** `key_stored`, `key_removed`, `key_rejected` mit der Spalte `provider`; `key_rejected` schreibt erst die Prüfung aus M5-46.
+- **Grenzen:** 5 Eingaben je Konto und Stunde, 60 über alle Konten in `api`; je IP am Proxy mit M6-12 Teil B, spätestens vor Stufe 3 (`docs/go-live.md` P9.10a).
+- **CSP:** nichts Neues; erzwungen seit M6-18 PR 2 und M6-34 (§13a).
+
 ## 14. Quellen
 
 **Im Repo (P, 03.12.2026):** wie unter „Grundlage“.

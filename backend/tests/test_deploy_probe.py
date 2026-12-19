@@ -550,3 +550,34 @@ def test_the_root_goes_into_and_out_of_the_store_of_the_user_only() -> None:
     assert sorted(stores) == [("'-user'", "-addstore"), ("'-user'", "-delstore")]
     assert "LocalMachine" not in CODE
     assert "$RootSubject = 'CN=EarthX stack probe root*'" in CODE
+
+
+KEYS = yaml.safe_load((PROBE / "compose.keys.yaml").read_text(encoding="utf-8"))
+
+
+def test_the_overlay_keys_changes_only_the_first_step_and_the_environment_of_api() -> None:
+    assert set(KEYS) == {"services"}
+    assert set(KEYS["services"]) == {"secrets-init", "api"}
+    assert KEYS["services"]["api"] == {"environment": {"EARTHX_USER_KEYS_FILE": "/run/pgpass/user_keys"}}
+    assert set(KEYS["services"]["secrets-init"]) == {"entrypoint"}
+    assert "${" not in (PROBE / "compose.keys.yaml").read_text(encoding="utf-8")
+    # The volume the key lands in is the one api already mounts read-only.
+    assert "pgpass:/run/pgpass:ro" in SERVICES["api"]["volumes"]
+
+
+def test_the_overlay_keys_keeps_the_pass_files_and_adds_a_key_api_reads(tmp_path: Path) -> None:
+    shell, flag, command = KEYS["services"]["secrets-init"]["entrypoint"]
+    assert (shell, flag) == ("sh", "-c")
+    assert command.startswith(" ".join(SERVICES["secrets-init"]["entrypoint"]) + " && ")
+    inside, out = tmp_path / "in", tmp_path / "out"
+    inside.mkdir()
+    out.mkdir()
+    for name in ("pgpass", "identity_pgpass"):
+        (inside / name).write_text("postgres:5432:earthx:earthx:x\n", encoding="utf-8")
+    local = command.replace("/in/", f"{inside}/").replace("/out/", f"{out}/").replace("python ", f"{sys.executable} ")
+    subprocess.run(["sh", "-c", local], check=True, timeout=30)
+    for name in ("pgpass", "identity_pgpass", "user_keys"):
+        assert (out / name).stat().st_mode & 0o777 == 0o600, name
+    environ = _api_environ(tmp_path) | {"EARTHX_USER_KEYS_FILE": str(out / "user_keys")}
+    keys = identity_config(environ).user_keys
+    assert keys is not None and keys.current == 1 and set(keys.keys) == {1}

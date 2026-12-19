@@ -354,6 +354,9 @@ services:
       EARTHX_CONTACT: ${EARTHX_CONTACT:?the mail address for operators of the sources (M6-11)}
       EARTHX_IDENTITY_SMTP_USER: ${EARTHX_IDENTITY_SMTP_USER:-}
       EARTHX_IDENTITY_SMTP_PASSWORD_FILE: /run/secrets/identity/smtp_password
+      # M5-45 (docs/plans/m5/m5-45-keys-am-konto.md §3): the instance key of the users' keys (S29); empty, keys are off
+      # and every route under /keys a 404.
+      EARTHX_USER_KEYS_FILE: /run/secrets/identity/user_keys
     # The key files of M6-06 at the paths docker-compose.yml names in S3_*_KEY_FILE.
     volumes: !reset []
     secrets:
@@ -375,6 +378,9 @@ services:
         target: /run/secrets/identity/pgpass
       - source: identity-smtp-password
         target: /run/secrets/identity/smtp_password
+      # M5-45: the instance key of the users' keys (S29), only in api until M5-47 and M5-48 read keys elsewhere.
+      - source: identity-user-keys
+        target: /run/secrets/identity/user_keys
     # M6-17b: `auth` carries the calls of identity to the internal address of Keycloak (I14); no way out there.
     networks:
       default: {}
@@ -661,6 +667,9 @@ secrets:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/pgpass
   identity-smtp-password:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/smtp_password
+  # M5-45 (S29): lines `<version> <64 of 0-9a-f>`, the highest seals; empty: the users' keys are off.
+  identity-user-keys:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/user_keys
   # M6-23 (S26, S27): the key of the application earthx-wal and the passphrase of repo2 (empty: archive off).
   wal-s3-access-key:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/wal/s3_access_key

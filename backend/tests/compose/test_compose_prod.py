@@ -810,6 +810,8 @@ IDENTITY_SECRETS = {
     "auth-service-secret": "/run/secrets/identity/service_secret",
     "identity-pgpass": "/run/secrets/identity/pgpass",
     "identity-smtp-password": "/run/secrets/identity/smtp_password",
+    # M5-45: the instance key of the users' keys (S29), only in api.
+    "identity-user-keys": "/run/secrets/identity/user_keys",
 }
 
 
@@ -826,6 +828,7 @@ def test_api_gets_the_secrets_of_identity_as_files_where_its_settings_point() ->
     assert env["EARTHX_IDP_SERVICE_SECRET_FILE"] == IDENTITY_SECRETS["auth-service-secret"]
     assert env["EARTHX_IDENTITY_PGPASSFILE"] == IDENTITY_SECRETS["identity-pgpass"]
     assert env["EARTHX_IDENTITY_SMTP_PASSWORD_FILE"] == IDENTITY_SECRETS["identity-smtp-password"]
+    assert env["EARTHX_USER_KEYS_FILE"] == IDENTITY_SECRETS["identity-user-keys"]
     for source in [*IDENTITY_SECRETS, "identity-db-password"]:
         assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/(auth|identity)/[a-z_]+", PROD_FILE["secrets"][source]["file"])
 

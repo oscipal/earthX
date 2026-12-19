@@ -34,6 +34,7 @@ from earthx.identity.sessions import (
     clear_cookie,
     set_cookie,
 )
+from earthx.identity.user_keys import KEYS_COOKIE
 from earthx.jobs import limits, owners
 
 # Fixed texts of the error page, chosen by the reason of :class:`LoginRefused`; nothing of the request is shown.
@@ -154,8 +155,11 @@ async def logout(request: Request) -> Response:
 @router.get("")
 async def account(request: Request) -> Response:
     session = await _session(request)
-    document = await _account_or_401(_accounts(request).profile, session)
+    accounts = _accounts(request)
+    document = await _account_or_401(accounts.profile, session)
     document["usage"] = await _jobs_part(request, lambda conn: _usage(conn, session))
+    # Whether keys can be stored here at all (M5-45, the instance key S29); the frontend locks the form otherwise.
+    document["keys"] = accounts.user_keys is not None
     return JSONResponse(document)
 
 
@@ -180,6 +184,8 @@ async def delete_account(request: Request) -> Response:
     await accounts.delete(session)
     response = Response(status_code=204)
     response.headers.append("Set-Cookie", clear_cookie(SESSION_COOKIE))
+    # The device cookie of the keys goes with the account (adr/0043 §7.3); its keys went in step 1.
+    response.headers.append("Set-Cookie", clear_cookie(KEYS_COOKIE))
     return response
 
 

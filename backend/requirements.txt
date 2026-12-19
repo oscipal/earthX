@@ -82,3 +82,6 @@ tokenizers>=0.20
 # signature with `jwt.decode` and a fixed list of algorithms, against the keys of the realm that `identity.idp_client`
 # reads. `PyJWKClient` is never used, because it fetches on its own. `[crypto]` brings `cryptography` for RSA.
 PyJWT[crypto]>=2.10
+# The users' keys at their account (M5-45, docs/plans/m5/m5-45-keys-am-konto.md §2.3): `identity.user_keys` seals them
+# with AES-256-GCM under a key from HKDF-SHA256, both from this library and nothing of its own.
+cryptography>=44
