@@ -16,7 +16,8 @@ A source with ``series_prefix`` (the BEV, QS-5): Otto's check of 19.12.2026 show
 code of its own, the DOI of one tile, model and date (``https://doi.org/…``), so the rule above gave one find per entry.
 There only the entries whose title starts with the prefix ("Serie …") become finds, one per title without its dates
 (one per model), the dates its states; every other entry is :class:`Skipped`, neither a find nor invalid (F24). The DOI
-of the newest entry of a series is its ``doi`` and its link "Source" (F23); a tile is never the link.
+of the newest entry of a series is its ``doi`` and its link "Source" (F23); a tile is never the link. Its title drops
+the word "Stichtag" its date left at the end (F25).
 """
 
 from __future__ import annotations
@@ -64,6 +65,8 @@ _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
 _DATES = re.compile(r"\b(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?)\b")
 _DAY = re.compile(r"\b(?:(?P<d>\d{1,2})\.(?P<m>\d{1,2})\.(?P<y>\d{4})|(?P<iso>\d{4}-\d{2}-\d{2}))\b")
 _HTML = re.compile(r"<[^>]{0,500}>")
+#: The word "Stichtag" that its date left alone at the end of a series title, with what stands before it (QS-5, F25).
+_BARE_DAY_WORD = re.compile(r"[\s\-,;:.]*\bStichtag[\s\-,;:.]*$", re.IGNORECASE)
 _DOI_URL = re.compile(r"https://doi\.org/(10\.[0-9]{4,9}/[A-Za-z0-9._;()/:-]{1,200})")
 #: Why an entry of a series source is no find (QS-5, F24).
 NOT_SERIES = "not_series"
@@ -249,11 +252,12 @@ def _html(link: Mapping[str, Any]) -> bool:
     return str(link.get("type") or "").split(";")[0].strip().lower() == "text/html"
 
 
-def _title(document: Mapping[str, Any], newest: Mapping[str, Any]) -> str | None:
+def _title(document: Mapping[str, Any], newest: Mapping[str, Any], *, series: bool = False) -> str | None:
     """The title the entries share without their dates; where they differ (tiles, models), the feed's title: the
-    service that delivers this one dataset."""
+    service that delivers this one dataset. A series also loses the word "Stichtag" its date left at the end."""
     if document.get("titles_total") == 1:
-        return text_of(title_without_dates(str(newest.get("title") or "")))
+        shared = title_without_dates(str(newest.get("title") or ""))
+        return text_of(_BARE_DAY_WORD.sub("", shared) if series else shared)
     return text_of(title_without_dates(str(document.get("feed_title") or ""))) or text_of(
         title_without_dates(str(newest.get("title") or ""))
     )
@@ -271,7 +275,7 @@ def extract_dataset(
     if series and document.get("series") is not True:
         # A raw answer kept before the source became a series source: one tile, never a find of it.
         raise Invalid("shape")
-    title = _title(document, newest)
+    title = _title(document, newest, series=series)
     if title is None:
         raise Invalid("no_title")
     code = newest.get("code") if isinstance(newest.get("code"), str) and _CODE.fullmatch(newest["code"]) else None

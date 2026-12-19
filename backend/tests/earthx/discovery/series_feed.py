@@ -48,7 +48,8 @@ def entry(
     """One entry as the BEV writes it; ``code`` replaces the DOI (an empty text drops the element)."""
     key = entry_uuid(title)
     code = f"https://doi.org/{doi_name(title)}" if code is None else code
-    day, month, year = title.rsplit(" ", 1)[1].split(".")
+    last = title.rsplit(" ", 1)[1]
+    day, month, year = last.split(".") if "." in last else last.split("-")[::-1]
     identifier = (
         f"<inspire_dls:spatial_dataset_identifier_code>{code}</inspire_dls:spatial_dataset_identifier_code>"
         if code

@@ -61,9 +61,10 @@ class TestSeries:
             (e := extract_dataset(key, document, SERIES)).title: e
             for key, document in _finds(await _pages(SERIES, feed())).items()
         }
-        assert sorted(found) == ["Serie ALS DSM Höhenraster 1m Stichtag", "Serie ALS DTM Höhenraster 1m Stichtag"]
+        # F25: the word "Stichtag" its date left at the end is gone.
+        assert sorted(found) == ["Serie ALS DSM Höhenraster 1m", "Serie ALS DTM Höhenraster 1m"]
         for model in MODELS:
-            one = found[f"Serie ALS {model} Höhenraster 1m Stichtag"]
+            one = found[f"Serie ALS {model} Höhenraster 1m"]
             newest = doi_name(series_title(model, DAYS[-1]))
             assert one.doi == newest and (one.source_url, one.source_rank) == (f"https://doi.org/{newest}", 2)
             assert one.landing_url == one.source_url and one.link_candidates[0] == (
@@ -149,6 +150,34 @@ class TestSeries:
     async def test_a_title_that_only_looks_like_a_series_is_skipped(self, title: str) -> None:
         pages = await _pages(SERIES, feed(entry(title)))
         assert pages == [(None, Skipped(NOT_SERIES))]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("titles", "expected"),
+        [
+            (("Serie ALS DTM Höhenraster 1m Stichtag {day}",), "Serie ALS DTM Höhenraster 1m"),
+            (("Serie ALS DTM Höhenraster 1m, Stichtag: {day}",), "Serie ALS DTM Höhenraster 1m"),
+            (("Serie ALS DTM Höhenraster 1m - stichtag {day}",), "Serie ALS DTM Höhenraster 1m"),
+            (("Serie ALS DTM Höhenraster 1m; Stichtag {iso}",), "Serie ALS DTM Höhenraster 1m"),
+            # Only a bare word at the end goes: a "Stichtag" inside the title or in another word stays.
+            (("Serie Stichtag DTM {day}",), "Serie Stichtag DTM"),
+            (("Serie ALS DTM Stichtagsmodell {day}",), "Serie ALS DTM Stichtagsmodell"),
+            (("Serie ALS DTM {day}",), "Serie ALS DTM"),
+        ],
+    )
+    async def test_a_series_title_drops_the_word_its_date_left_at_the_end(
+        self, titles: tuple[str, ...], expected: str
+    ) -> None:
+        body = feed(*(entry(t.format(day=day, iso="-".join(day.split(".")[::-1]))) for t in titles for day in DAYS))
+        ((key, document),) = _finds(await _pages(SERIES, body)).items()
+        assert extract_dataset(key, document, SERIES).title == expected
+
+    @pytest.mark.anyio
+    async def test_without_the_setting_the_title_keeps_its_last_word(self) -> None:
+        # F25 holds for series sources only: another ATOM source keeps "Stichtag" (catalogue page by a plain code).
+        body = feed(*(entry(series_title("DTM", day), code="dtm-series") for day in DAYS))
+        ((key, document),) = _finds(await _pages(PLAIN, body)).items()
+        assert extract_dataset(key, document, PLAIN).title == "Serie ALS DTM Höhenraster 1m Stichtag"
 
     @pytest.mark.anyio
     async def test_a_feed_without_any_series_gives_no_find(self) -> None:
