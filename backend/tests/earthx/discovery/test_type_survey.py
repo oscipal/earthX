@@ -56,6 +56,7 @@ def test_a_wfs_without_filter_capabilities_offers_no_filter_and_wfs_11_and_oapif
     plain = _offer(WFS_20)
     assert (plain.filter_equal, plain.resource_id, plain.datasets) == (False, False, ())
     assert [t.title for t in _offer(WFS_11).types] == ["Wanderwege"]
+    assert _offer(XPLAN.replace(b'version="2.0.0"', b'version="2.0 secret"', 1)).version == "other"
     oapif = _offer(OAPIF, "oapif")
     assert [t.name for t in oapif.types] == ["seen"] and oapif.filter_equal is None
 
@@ -110,6 +111,14 @@ def test_the_first_rule_with_one_type_is_named_and_an_id_in_one_metadata_link_wi
     found = survey.match_entry(Entry("y", identifier=PLAN_ID.upper()), offer)
     assert (found["uuid"], found["entry_title"], found["first_one"]) == ("one", "one", "uuid")
     assert survey.match_entry(Entry("z"), offer)["first_one"] == "none"
+
+
+def test_an_entry_is_in_the_datasets_of_a_service_only_by_its_own_id() -> None:
+    service = Service("a.example.org", "wfs", "https://a.example.org/wfs", [
+        Entry("x", identifier="https://registry.example.org/id/00000000-0000-4000-8000-0000000a2401"), Entry("y")])
+    assert survey.describe(service, _offer())["entries_in_datasets"] == 1
+    odd = Offer("2.0.0", (TypeInfo("a:x"),), datasets=("--",))
+    assert survey.describe(service, odd)["entries_in_datasets"] == 0
 
 
 @pytest.mark.parametrize(("title", "kind"), [

@@ -145,7 +145,9 @@ def _read_wfs(body: bytes) -> Offer | str:
     equal = bool(operators & {"PropertyIsEqualTo", "EqualTo"}) or any(
         _bool(conformance.get(name)) for name in ("ImplementsMinStandardFilter", "ImplementsStandardFilter"))
     by_id = _bool(conformance.get("ImplementsResourceId")) or _kid(found, "Id_Capabilities") is not None
-    return Offer((root.get("version") or "").strip()[:8], tuple(types), namespaces, datasets, equal, by_id)
+    version = (root.get("version") or "").strip()
+    return Offer(version if re.fullmatch(r"[0-9.]{1,8}", version) else "other", tuple(types), namespaces, datasets,
+                 equal, by_id)
 
 
 def _read_oapif(body: bytes) -> Offer | str:
@@ -257,7 +259,7 @@ def describe(service: Service, offer: Offer | str) -> dict[str, Any]:
         return {**row, "code": offer}
     metadata = {link for item in offer.types for link in item.metadata}
     matches = [match_entry(entry, offer) for entry in service.entries]
-    ids = _uuids(offer.datasets) | {_loose(code) for code in offer.datasets}
+    ids = (_uuids(offer.datasets) | {_loose(code) for code in offer.datasets}) - {""}
     listed = sum(bool(ids & (_uuids((entry.identifier, *entry.links)) | {_loose(entry.identifier)})) for entry in
                  service.entries)
     return {
