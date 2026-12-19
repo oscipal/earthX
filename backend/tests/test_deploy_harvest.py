@@ -774,15 +774,17 @@ def test_the_heartbeat_starts_and_ends_with_the_run(run: Run) -> None:
     assert [line.split("\t")[0] for line in run.heartbeats()] == ["harvest start", "harvest ok"]
 
 
-@pytest.mark.parametrize("code,word", [(1, "gescheitert"), (75, "pausiert")])
+@pytest.mark.parametrize("code,word", [(1, "gescheitert"), (75, "pausiert"), (77, "ruht")])
 def test_a_failed_or_paused_source_does_not_stop_the_run(run: Run, code: int, word: str) -> None:
     result = run(fail={"harvest src-b": {"code": code, "say": "error: host refused"}})
     assert result.returncode == 0, result.stdout
     assert "src-b" in result.stdout and word in result.stdout
     reports = [c["args"][0] for c in run.calls() if c.get("service") == "harvest-report" and "--classify" not in c["args"]]
-    assert reports == (["src-a"] if code == 1 else ["src-a", "src-b"])
+    # A resting host (77, QS-4) is a pause like 75, but its source gets no report in this run: no stack, no entry changes.
+    assert reports == (["src-a", "src-b"] if code == 75 else ["src-a"])
     folder = run.run_dirs()[0]
     assert (folder / ("quellen-fehler.txt" if code == 1 else "quellen-pause.txt")).read_text().startswith("src-b")
+    assert (folder / "quellen-fehler.txt").exists() == (code == 1)
 
 
 @pytest.mark.parametrize("step,file", [
