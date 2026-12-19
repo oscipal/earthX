@@ -50,6 +50,10 @@ PATH_RULES: tuple[tuple[str, str], ...] = (
     (r"(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}", "${1}{listedID}${2}/{z}/{x}/{y}"),
     (r"(/listed/)/*[^/]+(/style)", "${1}{listedID}${2}"),
     (r"(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}", "${1}{listedID}${2}/{z}/{x}/{y}.mvt"),
+    # A14b: the tile and TileJSON of a listed entry's raster file, in the tiler. A tile first; the second rule takes
+    # what is left (the TileJSON) and passes over a path the first already replaced.
+    (r"(/rasters/)/*[^/]+/[0-9]+(?:/[^/]*){0,2}", "${1}{listedID}/{z}/{x}/{y}.png"),
+    (r"(/rasters/)/*[^/{][^/]*", "${1}{listedID}"),
     # A21a: the tile of a boundary set; set and stand are no identifier, column and row are a place.
     (r"(/boundaries/+[^/]+/+[^/]+)(?:/[^/]*){0,3}", "${1}/{z}/{x}/{y}.mvt"),
     # M4-19e, UI-01e, M4-08b F6: a permalink, a bundle and a job are each the way to an order or a result (rights,
