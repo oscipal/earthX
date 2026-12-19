@@ -47,12 +47,12 @@ Belegstufen wie in `adr/0039`: **M** in dieser Sitzung gemessen (nur Tests mit e
 **Ablauf [P]:**
 
 - Der Schritt gibt der Probe die Ressource, die die Warteschlange gewählt hat: das erste erkannte Element aus
-  `earthx:distributions` (`display_queue.py` `_decide`, `display_run.py:437`
-  `probe(candidate.resource, …)`).
+  `earthx:distributions`, das ihre Filter übersteht (`https`, ohne Nutzer, Passwort oder Schlüssel, Host nicht in
+  `blocked.yaml`; `display_queue.py` `_decide`), an `display_run.py:437` `probe(candidate.resource, …)`.
 - Ein solches Element hat nur `href`, `format`, `media_type` und `title` (`report.py:219`). Bei CKAN-Quellen ist
   `title` der Name der Ressource (`ckan.py:369`, `name` oder `title` der Ressource), nicht der Titel des Datensatzes.
 - `probe_vector_service` liest daraus `title` (`display_probe.py:350`). `read_wfs` bzw. `read_oapif` rufen
-  `_chosen(names, wanted, title)` (`feature_capabilities.py:156`).
+  `_chosen(names, wanted, title)` (definiert in `feature_capabilities.py:156`, gerufen in `:238` und `:357`).
 - Die Kennung des Datensatzes (DCAT `identifier`) steht nur in der Zwischenform des Funds
   (`earthx_record_state.extracted`, `ckan.py` `_identifier`), nicht in `content` des Eintrags. Die Probe sieht sie nicht.
 
@@ -118,7 +118,9 @@ Typ (`FeatureService.pages`).
     `vector`), veröffentlicht. Das sind alle aus den letzten Läufen, nicht nur aus dem vom 19.12.: Eine Notiz bleibt
     stehen, bis `retry_days` um ist.
   - Dazu je Eintrag die Kennung (`identifier`) und die Landing Page aus `earthx_record_state.extracted`.
-  - Die Ressource ist die erste `https`-Ressource, die das Profil `vector-service` erkennt, wie in der Warteschlange.
+  - Die Ressource ist die erste, die das Profil `vector-service` erkennt und die die Warteschlange nehmen könnte: auf
+    dem Host der Prüfung (`earthx_display_check.host`), `https`, ohne Nutzer, Passwort oder Schlüssel in der Adresse
+    (`_open`, Abbruchregel 2), Host nicht in `blocked.yaml` (Stand des Images, also des Branches).
   - Einträge werden je **Dienst** gruppiert. Dienst heißt: gleiche Adresse der Capabilities, d. h. die Adresse ohne
     die Parameter einer Anfrage und ohne `TYPENAME(S)` (`wfs_capabilities_url`), bzw. die Liste der Collections.
 - **Höchstens ein Dienst je Host:** der mit den meisten solchen Einträgen. Die Hosts kommen nach Zahl der Einträge,
@@ -135,7 +137,9 @@ Typ (`FeatureService.pages`).
   - Nach `--max-minutes` (15) fragt er nichts mehr; der Rest heißt `not_asked`.
   - Die Pfade stehen nicht im Log (`log_paths=False`), wie im Probelauf.
 - **Keine Schreibvorgänge:** weder Postgres noch Objektspeicher; die Adressen bleiben im Prozess.
-- **Kosten:** höchstens 40 Anfragen plus je Host einmal `robots.txt`. Das ist weniger als ein Probelauf `a4b-seiten`.
+- **Kosten:** je Dienst eine Anfrage, also bis zu 40, plus je Host einmal `robots.txt`. Wie in der Probe des Schritts
+  wiederholt `gateway` einen `5xx` und folgt bis zu 3 Weiterleitungen; die Zahl ist daher keine harte Obergrenze, bleibt
+  aber unter einem Probelauf `a4b-seiten`.
 
 ### 3.2 Was er zählt (je Dienst, ohne Adresse, Typname, Titel, Schlagwort, Kennung)
 
@@ -145,14 +149,14 @@ Typ (`FeatureService.pages`).
 | `entries_ambiguous`, `entries_on_service` | Einträge mit `type_ambiguous` an diesem Dienst; alle veröffentlichten Einträge mit diesem Dienst |
 | `code` | `ok` oder warum nicht: `capabilities_http`, `capabilities_invalid`, `type_missing`, `robots`, `gateway`, `host_resting`, `address_busy`, `not_asked`, … |
 | `types`, `size` | Zahl der Typen; `types_le_10`/`_le_50`/`_gt_50` wie die Notiz |
-| `pattern` | `xplan` (mindestens die Hälfte der Typen heißt `BP_`, `FP_`, `SO_`, `RP_`, `LP_` oder liegt in einem XPlan-Namensraum), `inspire` (mindestens die Hälfte in einem Anwendungsschema unter `inspire.ec.europa.eu/schemas/`), `one_namespace` (alle Typen unter einem Präfix, etwa ein Typ je Ebene eines Portals), sonst `mixed` |
+| `pattern` | `xplan` (mindestens die Hälfte der Typen heißt `BP_`, `FP_`, `SO_`, `RP_`, `LP_` oder liegt in einem XPlan-Namensraum), `inspire` (mindestens die Hälfte in einem Anwendungsschema unter `inspire.ec.europa.eu/schemas/`), `no_prefix` (kein Typ mit Präfix; jeder OAPIF), `one_namespace` (alle Typen unter einem Präfix; bei MapServer `ms:` und einem GeoServer-Workspace der Normalfall, sagt allein nichts über „ein Typ je Ebene eines Portals“), sonst `mixed` |
 | `xplan_types`, `xplan_plans` | Typen nach XPlan; davon Plan-Klassen (`…_Plan`) |
-| `inspire_types`, `inspire_themes` | Typen in INSPIRE-Schemata; die Kürzel der Themen (`cp`, `au`, …) |
+| `inspire_types`, `inspire_themes` | Typen in INSPIRE-Schemata (Namensraum beginnt mit `http(s)://inspire.ec.europa.eu/schemas/`); die Kürzel der Themen aus einer festen Liste (`cp`, `au`, …), alles andere als `other`, nie ein fremder Text |
 | `prefixes` | Zahl der Präfixe |
 | `types_with_title`, `_keywords`, `_metadata` | Typen mit Titel, Schlagworten, `MetadataURL` |
 | `metadata_links` | verschiedene Metadaten-Links über alle Typen: `0`, `1` (der ganze Dienst ist ein Datensatz), `many` |
 | `datasets`, `entries_in_datasets` | Kennungen in INSPIRE `SpatialDataSetIdentifier`; Einträge, deren Kennung dort steht |
-| `filter_equal`, `resource_id` | Filter auf eine Eigenschaft (`PropertyIsEqualTo`, `ImplementsMinStandardFilter`/`StandardFilter`) bzw. nach Kennung (`ImplementsResourceId`, `Id_Capabilities`); `null` bei OAPIF (die Collections sagen es nicht) |
+| `filter_equal`, `resource_id` | Filter auf eine Eigenschaft (`PropertyIsEqualTo`, `ImplementsMinStandardFilter`/`StandardFilter`) bzw. nach Kennung (`ImplementsResourceId`, `Id_Capabilities`); `null` bei OAPIF (die Collections sagen es nicht; in den Summen `filter_unknown`) |
 | `resource_title` | je Eintrag der Titel der Ressource: `none`, `generic` (nur Wörter des Zugangs wie „WFS“, „Download-Dienst“), `specific` |
 | `rules` | je Regel (§3.3) die Einträge mit `one`, `many` oder `none` passenden Typen |
 | `first_one` | je Eintrag die erste Regel in der Reihenfolge von §3.3, die genau einen Typ trifft, sonst `none` |
@@ -173,8 +177,8 @@ würde.
 |---|---|
 | `uuid` | eine UUID aus Kennung, Quellseite oder Landing Page des Eintrags steht in `MetadataURL`, Name, Titel oder Schlagwort des Typs (mit oder ohne Bindestriche) |
 | `identifier` | die Kennung (nur Buchstaben und Ziffern, mindestens 8) steht in `MetadataURL`, Name oder Titel |
-| `entry_title` | Titel des Eintrags gleich Titel oder lokalem Namen (`_key` wie heute) |
 | `resource_title` | **die Regel von heute:** Titel der Ressource gleich Titel oder lokalem Namen |
+| `entry_title` | Titel des Eintrags gleich Titel oder lokalem Namen (`_key` wie heute) |
 | `keyword` | ein Schlagwort des Eintrags gleich Titel oder lokalem Namen |
 | `title_part` | Titel des Eintrags enthält Titel oder Namen des Typs oder umgekehrt (nur Buchstaben und Ziffern, mindestens 5) |
 
@@ -218,7 +222,8 @@ Get-Content (Join-Path $out 'dauer.txt')
   gesamt und je Quelle.
 - **Vermutung, die der Lauf bestätigt oder widerlegt:**
   - Bei den kleinen Brandenburger Diensten ist `pattern` `xplan`, mit Filter, und viele Einträge teilen einen Dienst.
-  - Bei Hamburg und Schleswig-Holstein ist es `one_namespace` mit vielen Typen.
+  - Bei Hamburg und Schleswig-Holstein sind es viele Typen unter einem Präfix (`one_namespace`) und ein Dienst für
+    viele Einträge.
   - `resource_title` ist fast nur `generic` oder `none`.
 - **Dauer:** wenige Minuten, höchstens 15 plus Bau des Images.
 - Bitte `typen.txt` und `typen.json` anhängen.
@@ -313,6 +318,8 @@ Leer bis zum Lauf `a24-typen`.
     `MetadataURL` nicht vorkommen sollte.
 - **`resource_title` `generic`** hängt an einer festen Wortliste (`_GENERIC` in `type_survey.py`). Ein Titel mit
   Ortsnamen zählt als `specific`, auch wenn er keinen Typ meint.
+- **Capabilities in UTF-16:** Die Namensräume liest der Block aus den Bytes; in UTF-16 findet er keine, ein
+  INSPIRE-Dienst zählt dann nicht als `inspire`. Ist ein Präfix mehrfach gebunden, gilt die letzte Bindung.
 - **Notizen, die noch stehen:** Einträge, deren Notiz älter ist und die der nächste Lauf neu probt, zählen mit. Die
   Zahl ist eine Momentaufnahme der Datenbank.
 
@@ -322,10 +329,17 @@ Leer bis zum Lauf `a24-typen`.
   - Lesen der Capabilities (WFS 2.0 mit XPlan-Typen, `MetadataURL`, INSPIRE-Kennung und Filtern; WFS 2.0 ohne Filter;
     WFS 1.1; OAPIF);
   - Fehlerfälle: HTML, kein XML, Entität, keine Typen, Collections ohne Features, kaputtes JSON;
-  - Muster und jede Regel; Auswahl je Host; Teilen eines Dienstes;
+  - Muster und jede Regel, fremder INSPIRE-artiger Namensraum, OAPIF mit mehreren Collections; Auswahl je Host wie
+    die Warteschlange (Schlüssel in der Adresse, `blocked.yaml`, Host der Prüfung); Teilen eines Dienstes;
+  - eine Antwort, an der das Lesen scheitert, wird `survey_error` und beendet den Lauf nicht;
+  - ein ganzer Lauf von `main` mit erfundenen Zeilen: Ausgabe und JSON ohne Adresse, Typname, Titel, Kennung;
   - je Dienst genau eine Anfrage über `gateway`, `robots.txt`, `503`, zu groß, Budget der Zeit;
   - keine Adresse, kein Typname, kein Titel, keine Kennung in der Ausgabe;
-  - Exit-Code 3 ohne Datenbank, ohne Adresse in der Meldung.
-- **[M] SQL gegen das echte Postgres der Sitzung:** `tests/integration/test_type_survey_rows.py`.
+  - Exit-Code 3 ohne Datenbank, ohne Adresse in der Meldung; Exit-Code 1 bei ungültigem User-Agent vor jeder
+    Verbindung.
+- **[M] SQL gegen das echte Postgres der Sitzung:** `tests/integration/test_type_survey_rows.py`, auch dass Einträge
+  außer `published` und Prüfungen einer anderen Art nicht zählen.
+- **Review:** Subagent `reviewer` (Opus); Befunde zu Ressourcenwahl, fremdem Text in `inspire_themes`, `one_namespace`,
+  Fehlerpfad, Reihenfolge der Regeln und Lücken der Tests sind eingearbeitet.
 - **Nicht geprüft:** der Block unter PowerShell 5.1 (gibt es in der Sitzung nicht; die Vorprüfung deckt
   `test_local_check_script.py` ab) und jede echte Antwort eines Dienstes (`adr/0002`).
