@@ -201,6 +201,13 @@ Nach P5, vor M6-17b live (`EARTHX_ACCESS=accounts`). Bis dahin läuft Keycloak h
 | P8.14 | **Notfallpaket 5** (mit S21, S22, S24, S25), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
 | P8.15 | **Firewall von M6-17b PR 2:** nach dem Release `sudo deploy/setup.sh` erneut (setzt `docker-user.sh` mit der Kette `EARTHX-SMTP`); dann die Prüfung „Port 587 der übrigen Container“ | SSH-Admin | `EARTHX-SMTP` mit denselben Adressen wie `EARTHX-AUTH`, keine Zeile `earthx-smtp-blocked` | `setup.sh` erneut (idempotent) | 10 min | `docs/betrieb.md` §4.2 |
 
+**Nachtrag 19.12.2026 (M5-45, Plan `docs/plans/m5/m5-45-keys-am-konto.md` §3):** Keys der Nutzer am Konto. S29 legt `docs/betrieb.md` §9.2 schon vor dem ersten Deploy mit M5-45 leer an (sonst bricht `check-secrets.sh` ab); bis P8.16 bleiben die Keys aus und `/keys` antwortet `404`. Einen Anbieter gibt es erst mit M5-47; bis dahin ist die Liste der Keys leer.
+
+| # | Schritt | Wo | Erwartet | Rückweg | Dauer | Quelle |
+|---|---|---|---|---|---|---|
+| P8.16 | **Keys einschalten:** nach P8.13, S29 mit einer Fassung wie in §9.2 („Einschalten“); `check-secrets.sh`; Release | Secrets-Shell, Deploy | `ok identity/user_keys: 1 version(s)`; angemeldet im Browser `GET /account` mit `"keys": true`, `GET /keys` `200` mit `{"keys": []}`; abgemeldet `GET /keys` `401` | Datei leeren (`: > identity/user_keys`), Release; hinterlegte Keys bleiben unbrauchbar liegen, bis die Runde sie nach 30 Tagen löscht | 10 min | `docs/betrieb.md` §9.2; Plan M5-45 §3.3 |
+| P8.17 | **Notfallpaket 7** (mit S29), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
+
 ### P9 — Vor Stufe 3: WAL-Archiv (M6-23)
 
 Nach P8 und nach M6-23 PR 2, vor `EARTHX_SIGNUP=open` (`adr/0043` §7.5, I11). P9.10a gehört nicht zum WAL-Archiv; es steht hier, weil es ebenso vor Stufe 3 erledigt sein muss (Plan M5-45 §9a). Befehle und Dateien: `docs/betrieb.md` §10.6, Betrieb
