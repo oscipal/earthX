@@ -1223,7 +1223,7 @@ Lauf, keine Statistik.
 - Der Takt je Adresse begrenzt die Plätze (2 je Host ohne Zeile in `hosts.yaml`, Hosts auf einer Adresse teilen sie);
   zwischen zwei Anfragen liegt kein Abstand. Die Ladezeit der Ansicht folgt damit grob „Anfragen ÷ Plätze × Antwortzeit
   der Quelle“: bei 100 ms je Anfrage 1,7 s mit einem Platz, 1,3 s mit 2, 0,9 s mit 6; bei 300 ms 3,7–4,0 s, 2,6–3,2 s
-  und 1,9–2,2 s. Mit 2 Plätzen dauert eine kalte Ansicht also etwa 1,4-mal so lange wie ohne Grenze. Danach kommen die
+  und 1,9–2,2 s. Mit 2 Plätzen dauert eine kalte Ansicht also etwa 1,4-mal so lange wie mit 6. Danach kommen die
   Kacheln aus dem Cache.
 - Eine Datei mit kleinen Blöcken oder ohne Übersichten braucht mehr. A14a lässt ohne interne Übersichten keinen
   direkten Weg zu. Wie viele Anfragen echte Quellen brauchen, misst der Prüfblock unten.
