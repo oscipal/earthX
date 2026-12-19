@@ -33,3 +33,17 @@ RUN version="$(sed -n "s/^default_version = '\(.*\)'$/\1/p" \
          "/usr/share/postgresql/$PG_MAJOR/extension/vector.control")" \
     && echo "pgvector $version" \
     && dpkg --compare-versions "$version" ge 0.8.4
+
+# pgBackRest for the WAL archive and the backups of the server (M6-23, docs/plans/m6/m6-23-sicherung-wal.md §2, §3),
+# from the PostgreSQL repository (PGDG) the base image lists; Debian trixie has 2.55.1 only. 2.59.3 is the floor:
+# before it, an encrypted repository could get a weak subkey for good ("Weak Encryption Subkeys and Salts",
+# 04.10.2026). PGDG keeps only its newest version, so the build takes that one and prints it; the version that runs on
+# the server is fixed by the image's digest (EARTHX_IMAGE_POSTGRES, M6-07). The directories belong to postgres, which
+# runs archive-push and the backups; deploy/pgbackrest/start.sh sets them again on the volumes of the server.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pgbackrest ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && version="$(pgbackrest version | sed -n 's/^pgBackRest //p')" \
+    && echo "pgbackrest $version" \
+    && dpkg --compare-versions "$version" ge 2.59.3 \
+    && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/spool/pgbackrest /var/log/pgbackrest

@@ -348,10 +348,10 @@ def test_the_key_files_lie_outside_the_checkout() -> None:
     secrets = PROD_FILE["secrets"]
     keys = {f"{own}-{part}" for own in S3_SERVICES.values() for part in ("access-key", "secret-key")}
     assert set(secrets) == keys | {"proxy-basic-auth", "postgres-password", "pgpass", "geocode-cache-key", *AUTH_SECRETS,
-                            *IDENTITY_SECRETS, "identity-db-password"}
+                            *IDENTITY_SECRETS, "identity-db-password", *WAL_SECRETS}
     for name, entry in secrets.items():
         assert set(entry) == {"file"}, f"{name}: only a file, never an inline value"
-        assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z_]+", entry["file"]), name
+        assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/[a-z0-9-]+/[a-z0-9_]+", entry["file"]), name
 
 
 def test_it_names_no_value_of_a_secret() -> None:
@@ -365,7 +365,8 @@ def test_it_names_no_value_of_a_secret() -> None:
 # the settings of the accounts (M6-17b §3.5), whose defaults are the state before them: `locked`, no lists, no mail; and
 # the run of the harvest (M6-30 §2.9), which only harvest-cycle.sh sets: without it, a step's run is its process; and
 # the version of the terms of use (M6-18 §2.7), empty until M6-12 part B brings their text; and the crawler tokens
-# fetched under before (M6-32), empty until the first switch on the server.
+# fetched under before (M6-32), empty until the first switch on the server; and the WAL archive (M6-23, W10 = 1), off
+# until the go-live, with its bucket and region needed only when on.
 DEFAULTED = {
     "EARTHX_RELEASE_COMMIT:-dev",
     "EARTHX_ACCESS:-locked",
@@ -378,6 +379,9 @@ DEFAULTED = {
     "EARTHX_IDENTITY_SMTP_USER:-",
     "EARTHX_HARVEST_RUN:-",
     "EARTHX_CRAWLER_AGENT_FORMER:-",
+    "EARTHX_WAL_ARCHIVE:-off",
+    "EARTHX_WAL_BUCKET:-",
+    "EARTHX_BACKUP_REGION:-",
 }
 
 
@@ -648,9 +652,10 @@ def test_a_mode_outside_the_bridges_is_caught(mode: str) -> None:
     assert _bypasses_the_egress_block(mode)
 
 
-# The one bridge with a name of its own: Keycloak's way out, which deploy/firewall/docker-user.sh lets out only to the
-# SMTP relay (M6-17a, KLAERUNGEN B8 I13). It starts with `br-`, so the general rules for `br-+` hold for it too.
-NAMED_BRIDGES = {"auth-out": "br-earthx-kc"}
+# The bridges with a name of their own: Keycloak's way out, which deploy/firewall/docker-user.sh lets out only to the
+# SMTP relay (M6-17a, KLAERUNGEN B8 I13), and the way out of postgres, only to the S3 endpoint of the backup (M6-23,
+# I16). They start with `br-`, so the general rules for `br-+` hold for them too.
+NAMED_BRIDGES = {"auth-out": "br-earthx-kc", "backup-out": "br-earthx-bk"}
 
 
 def _named_bridges(networks: dict[str, Any]) -> dict[str, str]:
@@ -676,6 +681,7 @@ def test_every_network_is_a_plain_bridge() -> None:
 def test_the_firewall_knows_the_named_bridge() -> None:
     script = (REPO / "deploy" / "firewall" / "docker-user.sh").read_text(encoding="utf-8")
     assert f"AUTH_BRIDGE={NAMED_BRIDGES['auth-out']}\n" in script
+    assert f"BACKUP_BRIDGE={NAMED_BRIDGES['backup-out']}\n" in script
 
 
 @pytest.mark.parametrize("bridge", ["earthx-kc", "br-other"])
@@ -782,8 +788,9 @@ def test_keycloak_reaches_postgres_and_the_proxy_without_a_way_out_and_leaves_al
     assert _services_on("auth-out") == {"auth"}
     assert set(AUTH["networks"]) == {"auth", "auth-out"}
     assert "network_mode" not in AUTH
-    # Postgres keeps the default network, where api, tiler, the worker and the harvest reach it.
-    assert set(PROD["postgres"]["networks"]) == {"default", "auth"}
+    # Postgres keeps the default network, where api, tiler, the worker and the harvest reach it; its way out is
+    # backup-out alone (M6-23, below).
+    assert set(PROD["postgres"]["networks"]) == {"default", "auth", "backup-out"}
 
 
 def test_the_probe_runs_the_same_keycloak() -> None:
@@ -886,3 +893,80 @@ def test_the_ipv6_check_sees_a_new_ipv6_network() -> None:
     assert _ipv6({"enable_ipv6": True})
     assert _ipv6({"ipam": {"config": [{"subnet": "fd00:1::/64"}]}})
     assert not _ipv6({"ipam": {"config": [{"subnet": "172.30.0.0/16"}]}}) and not _ipv6(None)
+
+
+# --- the WAL archive (M6-23, docs/plans/m6/m6-23-sicherung-wal.md §3, §4.5; KLAERUNGEN B8 I16) ---------------------
+
+POSTGRES = PROD["postgres"]
+WAL_SECRETS = {
+    "wal-s3-access-key": "/run/secrets/wal/s3_access_key",
+    "wal-s3-secret-key": "/run/secrets/wal/s3_secret_key",
+    "wal-cipher-pass": "/run/secrets/wal/cipher_pass",
+}
+WAL_START = REPO / "deploy" / "pgbackrest" / "start.sh"
+
+
+def _gateways(service_networks: dict[str, Any]) -> set[str]:
+    """The networks Docker takes the default route from: those with the highest gw_priority (Docker 28)."""
+    priorities = {name: (entry or {}).get("gw_priority", 0) for name, entry in service_networks.items()}
+    top = max(priorities.values())
+    return {name for name, priority in priorities.items() if priority == top}
+
+
+def test_backup_out_is_the_only_way_out_of_postgres() -> None:
+    """Auflage b) of Otto (18.12.2026): `default` gave postgres a way out before; now the default route goes over
+    backup-out, whose bridge the firewall lets out only to the S3 endpoint of the backup."""
+    networks = POSTGRES["networks"]
+    assert _gateways(networks) == {"backup-out"}
+    assert [name for name, entry in networks.items() if "gw_priority" in (entry or {})] == ["backup-out"]
+    assert networks["backup-out"]["gw_priority"] > 0
+    assert _services_on("backup-out") == {"postgres"}
+    backup_out = PROD_FILE["networks"]["backup-out"]
+    assert set(backup_out) == {"driver_opts"}, "a plain bridge, not internal, no IPv6"
+    assert not _ipv6(backup_out)
+    assert PROD_FILE["networks"]["auth"] == {"internal": True}
+
+
+@pytest.mark.parametrize("networks", [
+    {"default": {}, "auth": {}, "backup-out": {}},
+    {"default": {"gw_priority": 1}, "auth": {}, "backup-out": {"gw_priority": 1}},
+    {"default": {"gw_priority": 2}, "auth": {}, "backup-out": {"gw_priority": 1}},
+])
+def test_a_postgres_with_another_default_route_is_caught(networks: dict[str, Any]) -> None:
+    assert _gateways(networks) != {"backup-out"}
+
+
+def test_postgres_starts_through_the_start_script_and_archives_after_the_switch() -> None:
+    assert POSTGRES["entrypoint"] == ["bash", "/earthx/pgbackrest-start.sh"]
+    assert POSTGRES["init"] is True, "an orphan of archive-async must not be reaped by the postmaster"
+    volumes = _plain(POSTGRES["volumes"])
+    assert "./deploy/pgbackrest/start.sh:/earthx/pgbackrest-start.sh:ro" in volumes
+    assert "./deploy/pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro" in volumes
+    assert {"pgbackrest-repo:/var/lib/pgbackrest", "pgbackrest-spool:/var/spool/pgbackrest"} <= set(volumes)
+    assert {"pgbackrest-repo", "pgbackrest-spool"} <= set(PROD_FILE["volumes"])
+    assert POSTGRES["tmpfs"] == ["/etc/pgbackrest/conf.d:mode=0700"]
+    settings = _postgres_settings()
+    assert settings["archive_mode"] == "${EARTHX_WAL_ARCHIVE:-off}"
+    assert settings["archive_command"] == "pgbackrest --stanza=earthx archive-push %p"
+    assert settings["archive_timeout"] == "60"
+    assert settings["wal_compression"] == "zstd"
+    env = _environment("postgres")
+    assert env["EARTHX_WAL_ARCHIVE"] == "${EARTHX_WAL_ARCHIVE:-off}"
+    assert {"EARTHX_WAL_BUCKET", "EARTHX_BACKUP_REGION"} <= set(env)
+    start = WAL_START.read_text(encoding="utf-8")
+    assert 'exec "$ENTRYPOINT" "$@"' in start
+    assert "ENTRYPOINT=${EARTHX_WAL_ENTRYPOINT:-docker-entrypoint.sh}" in start
+
+
+def test_only_postgres_reads_the_keys_of_the_wal_archive_as_files() -> None:
+    targets = _secret_targets("postgres")
+    assert {source: targets[source] for source in WAL_SECRETS} == WAL_SECRETS
+    for source in WAL_SECRETS:
+        assert _holders(source) == {"postgres"}, source
+        assert re.fullmatch(r"\$\{EARTHX_SECRETS_DIR:\?[^}]+\}/wal/[a-z0-9_]+", PROD_FILE["secrets"][source]["file"])
+    start = WAL_START.read_text(encoding="utf-8")
+    assert "SECRETS=${EARTHX_WAL_SECRETS:-/run/secrets/wal}" in start
+    assert 'local path=$SECRETS/$1' in start
+    for target in WAL_SECRETS.values():
+        assert f"$(secret {target.rsplit('/', 1)[1]} " in start
+    assert not [name for name in _environment("postgres") if name.startswith("EARTHX_WAL") and SECRET_NAME.search(name)]

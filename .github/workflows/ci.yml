@@ -410,7 +410,8 @@ jobs:
           for file in postgres/password postgres/pgpass s3-api/access_key s3-api/secret_key s3-tiler/access_key \
             s3-tiler/secret_key s3-jobs/access_key s3-jobs/secret_key proxy/basic_auth geocode/cache_key \
             auth/db_password auth/admin_password auth-vault/earthx_smtp__password \
-            auth/client_secret auth/service_secret identity/db_password identity/pgpass identity/smtp_password; do
+            auth/client_secret auth/service_secret identity/db_password identity/pgpass identity/smtp_password \
+            wal/s3_access_key wal/s3_secret_key wal/cipher_pass; do
             mkdir -p "$secrets_dir/$(dirname "$file")"
             echo ci-placeholder > "$secrets_dir/$file"
           done

@@ -1,0 +1,24 @@
+# Nightly backups of the database with pgBackRest into repo1 (disk) and repo2 (Scaleway), with the WAL archive between
+# them (M6-23, docs/plans/m6/m6-23-sicherung-wal.md §5.1). Started by earthx-wal.timer; installed by deploy/setup.sh.
+# Runs as earthx, which owns the secrets and is in the group docker; pgBackRest itself runs in the postgres container.
+# With EARTHX_WAL_ARCHIVE off it ends at once with "nothing to do".
+[Unit]
+Description=EarthX backups of the database with pgBackRest
+Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=earthx
+Group=earthx
+UMask=0077
+ExecStart=/usr/local/sbin/earthx-wal backup
+SyslogIdentifier=earthx-wal
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=6h
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full

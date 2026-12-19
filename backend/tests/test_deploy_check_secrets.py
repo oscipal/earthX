@@ -162,6 +162,9 @@ def box(tmp_path: Path) -> Secrets:
     box.write("identity/db_password", identity_password)
     box.write("identity/pgpass", f"postgres:5432:earthx:earthx_identity:{identity_password}")
     box.write("identity/smtp_password", "")
+    # M6-23: the WAL archive is off until the go-live, its files empty.
+    for rel in ("wal/s3_access_key", "wal/s3_secret_key", "wal/cipher_pass", "monitoring/wal_heartbeat_url"):
+        box.write(rel, "")
     box.settings = {
         "POSTGRES_USER": "earthx",
         "POSTGRES_DB": "earthx",
@@ -392,6 +395,7 @@ def test_identity_starts_locked_with_its_role_and_without_mail(box: Secrets) -> 
 
 def test_accounts_pass_with_the_client_secrets_and_lists_of_subjects(box: Secrets) -> None:
     _clients(box)
+    _wal(box)
     box.settings.update(EARTHX_ACCESS="accounts", EARTHX_ACCOUNTS=f"{_uuid('a')},{_uuid('b')}",
                         EARTHX_OPERATORS=_uuid("a"), EARTHX_SIGNUP="open", EARTHX_TERMS_VERSION="2027-01")
     box.write_settings()
@@ -401,6 +405,93 @@ def test_accounts_pass_with_the_client_secrets_and_lists_of_subjects(box: Secret
     for line in ("settings: EARTHX_ACCESS accounts", "settings: EARTHX_ACCOUNTS form", "settings: EARTHX_OPERATORS form",
                  "settings: EARTHX_SIGNUP open", "settings: EARTHX_TERMS_VERSION form"):
         assert f"ok    {line}" in lines
+
+
+# --- the WAL archive (M6-23, S26-S28, W10 = 1) -------------------------------------------------------------------
+
+WAL_FILES = ("wal/s3_access_key", "wal/s3_secret_key", "wal/cipher_pass")
+WAL_PASS = string.ascii_letters + string.digits + "+/"
+
+
+def _wal(box: Secrets) -> None:
+    box.write("wal/s3_access_key", "SCW" + _value("wal/s3_access_key", HEX.upper(), 17))
+    box.write("wal/s3_secret_key", _uuid("wal/s3_secret_key"))
+    box.write("wal/cipher_pass", _value("wal/cipher_pass", WAL_PASS, 64))
+    box.settings.update(EARTHX_WAL_ARCHIVE="on", EARTHX_WAL_BUCKET="wal-of-the-test")
+    box.write_settings()
+
+
+def test_the_wal_archive_is_off_with_empty_files_and_on_with_its_key_passphrase_and_bucket(box: Secrets) -> None:
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    lines = result.stdout.splitlines()
+    assert "ok    settings: EARTHX_WAL_ARCHIVE off" in lines
+    for rel in (*WAL_FILES, "monitoring/wal_heartbeat_url"):
+        assert f"ok    {rel}: empty, off" in lines
+    _wal(box)
+    host = _value("monitoring/wal/host", HEX, 8)
+    box.write("monitoring/wal_heartbeat_url", f"https://hc{host}.invalid/p/{_uuid('monitoring/wal')}")
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    lines = result.stdout.splitlines()
+    for line in ("settings: EARTHX_WAL_ARCHIVE on", "wal/s3_access_key: form", "wal/s3_secret_key: form",
+                 "wal/cipher_pass: form", "monitoring/wal_heartbeat_url: form"):
+        assert f"ok    {line}" in lines
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"wal/cipher_pass": ""}, "settings: EARTHX_WAL_ARCHIVE=on needs wal/cipher_pass"),
+    ({"wal/s3_access_key": ""}, "settings: EARTHX_WAL_ARCHIVE=on needs wal/s3_access_key"),
+    ({"wal/cipher_pass": "short+pass/" * 3}, "wal/cipher_pass: want at least 64 of A-Z a-z 0-9 + / = (openssl rand -base64 48)"),
+    ({"wal/cipher_pass": _value("pass/space", WAL_PASS, 40) + " " + _value("pass/2", WAL_PASS, 40)},
+     "wal/cipher_pass: want at least 64 of A-Z a-z 0-9 + / = (openssl rand -base64 48)"),
+    ({"wal/s3_secret_key": "a;b" * 8}, "wal/s3_secret_key: want at least 16 characters of A-Z a-z 0-9 + / = . _ -"),
+    ({"EARTHX_WAL_BUCKET": ""}, "settings: EARTHX_WAL_ARCHIVE=on needs EARTHX_WAL_BUCKET, a bucket name (3-63 of a-z 0-9 . -)"),
+    ({"EARTHX_WAL_BUCKET": "Wal_Bucket"}, "settings: EARTHX_WAL_ARCHIVE=on needs EARTHX_WAL_BUCKET, a bucket name (3-63 of a-z 0-9 . -)"),
+    ({"EARTHX_WAL_BUCKET": "backup-of-the-test"},
+     "settings: EARTHX_WAL_BUCKET is the bucket of the dump or of the platform; the archive has its own (W3 = 1)"),
+    ({"EARTHX_WAL_BUCKET": "bucket-of-the-test"},
+     "settings: EARTHX_WAL_BUCKET is the bucket of the dump or of the platform; the archive has its own (W3 = 1)"),
+    ({"EARTHX_WAL_ARCHIVE": "yes"}, "settings: EARTHX_WAL_ARCHIVE: want on or off"),
+], ids=["no-passphrase", "no-key", "short-passphrase", "space", "bad-key", "no-bucket", "bad-bucket", "dump-bucket",
+        "platform-bucket", "other-switch"])
+def test_the_wal_archive_on_fails_without_a_valid_key_passphrase_or_bucket(
+    box: Secrets, change: dict[str, str], message: str
+) -> None:
+    _wal(box)
+    for name, value in change.items():
+        if "/" in name:
+            box.write(name, value)
+        else:
+            box.settings[name] = value
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 1
+    assert message in _fails(result), result.stdout
+
+
+@pytest.mark.parametrize("other", ["backup/s3_access_key", "s3-api/access_key", "s3-jobs/access_key"])
+def test_the_wal_archive_has_its_own_key(box: Secrets, other: str) -> None:
+    _wal(box)
+    box.write(other, box.values["wal/s3_access_key"])
+    result = box.run()
+    assert result.returncode == 1
+    assert f"wal/s3_access_key equals {other}; the WAL archive has its own key (application earthx-wal)" in _fails(result)
+
+
+def test_signup_opens_only_with_the_wal_archive(box: Secrets) -> None:
+    box.settings["EARTHX_SIGNUP"] = "open"
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 1
+    assert _fails(result) == ["settings: EARTHX_SIGNUP=open needs EARTHX_WAL_ARCHIVE=on (adr/0043 §5.2, I11)"]
+    box.settings["EARTHX_WAL_ARCHIVE"] = "off"
+    box.write_settings()
+    assert _fails(box.run()) == ["settings: EARTHX_SIGNUP=open needs EARTHX_WAL_ARCHIVE=on (adr/0043 §5.2, I11)"]
+    _wal(box)
+    result = box.run()
+    assert result.returncode == 0, result.stdout
+    assert "ok    settings: EARTHX_SIGNUP open" in result.stdout.splitlines()
 
 
 def test_identity_mails_with_an_account_of_its_own_at_the_relay(box: Secrets) -> None:
@@ -952,7 +1043,8 @@ def test_the_files_of_the_host_are_the_ones_the_backup_reads_and_none_compose_mo
     host = _script_array("HOST_FILES")
     assert not set(host) & set(_script_array("SECRET_FILES"))
     backup = (REPO / "deploy" / "backup" / "earthx-backup.sh").read_text(encoding="utf-8")
-    read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup))
+    wal = (REPO / "deploy" / "backup" / "earthx-wal.sh").read_text(encoding="utf-8")
+    read = set(re.findall(r"\b((?:backup|monitoring)/[a-z0-9_]+)\b", backup + wal))
     # The rest are the files of the watcher, the harvest heartbeat and Beszel (M6-09), checked against them below,
     # and the key of the harvest run's App (M6-10).
     assert read == set(host) - MONITORING_FILES - {"github-app/private_key.pem"}

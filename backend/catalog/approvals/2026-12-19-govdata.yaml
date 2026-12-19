@@ -9,8 +9,8 @@ batch_id: 48
 fingerprint: ef8a70a6f3e721ef51ca4efab37e8291a3845f64b07d5b504e09aa7421e07ab5
 created_on: 2026-12-19
 entries: 6692
-decision: pending
-decided_on: null
+decision: approved
+decided_on: 2026-12-19
 excluded_rules: []
 revoked_on: null
 sample:
@@ -19,7 +19,7 @@ sample:
   title: Schiffsliegeplätze
   source_url: https://www.opendata-hro.de/dataset/93b41a30-833b-4f65-aecd-89f02ddaea4e
   license_rule: govdata/Hanse- und Universitätsstadt Rostock/cc0-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: robots
@@ -28,7 +28,7 @@ sample:
   title: Winterdienst Auto
   source_url: https://mobilithek.info//offers/-1610048488755486185
   license_rule: govdata/Digitale Mobilität/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -37,7 +37,7 @@ sample:
   title: A57 AS Dormagen FR Nord - TLS-Daten LVE/SVE
   source_url: https://mobilithek.info//offers/607892385222778880
   license_rule: govdata/GETRASOL - Ingenieurbüro für das Verkehrswesen/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -46,7 +46,7 @@ sample:
   title: Kindertageseinrichtungen
   source_url: https://opendataportal-kreis-borken.hub.arcgis.com/maps/kreis-borken::kindertageseinrichtungen
   license_rule: govdata/Kreis Borken/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: host_resting
@@ -55,7 +55,7 @@ sample:
   title: PKW im Fährverkehr im Kieler Hafen
   source_url: https://www.kiel.de/opendata/index.php?id=de-sh-kiel_transport_verkehr_faehrverkehr_pkw_hafen
   license_rule: govdata/Landeshauptstadt Kiel/dl-de-zero-2.0
-  ok: null
+  ok: false
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -64,7 +64,7 @@ sample:
   title: Grenzübergänge Kraftfahrzeuge Deutschland und Schweiz
   source_url: https://mobilithek.info//offers/-3280065282794063438
   license_rule: govdata/Offene Daten Konstanz/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -73,7 +73,7 @@ sample:
   title: DELFI-Realtime SIRI ET  Baden-Württemberg
   source_url: https://mobilithek.info//offers/832218391386144768
   license_rule: govdata/DELFI e.V./cc-by-sa
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -82,7 +82,7 @@ sample:
   title: RadNETZ Baden-Württemberg
   source_url: https://mobilithek.info//offers/-1088858870830378263
   license_rule: govdata/Verkehrsministerium Baden-Württemberg/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -91,7 +91,7 @@ sample:
   title: Seeunfalluntersuchungsberichte 2022
   source_url: https://mobilithek.info//offers/573200130583179264
   license_rule: govdata/Bundesstelle für Seeunfalluntersuchung (BSU)/dl-de-zero-2.0
-  ok: null
+  ok: false
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -101,7 +101,7 @@ sample:
     (Stadt Münster)
   source_url: https://mobilithek.info//offers/709099969463603200
   license_rule: govdata/Technische Universität Dresden/pddl-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -110,7 +110,7 @@ sample:
   title: Euro Rastpark Guxhagen
   source_url: https://mobilithek.info//offers/735815336885907456
   license_rule: govdata/Euro Rastpark GmbH & Co. KG/odbl-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -120,7 +120,7 @@ sample:
     in Hamburg
   source_url: https://mobilithek.info//offers/1008710810989387776
   license_rule: govdata/RWTH Aachen University/cc-by
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -129,7 +129,7 @@ sample:
   title: Straßennetz Bietigheim-Bissingen
   source_url: https://mobilithek.info//offers/640494837281042432
   license_rule: govdata/FixMyCity GmbH/odbl-1.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -138,7 +138,7 @@ sample:
   title: Belegung von LKW Stellplätzen auf BAB-Rastanlagen in Schleswig-Holstein (dynamisch)
   source_url: https://mobilithek.info//offers/748151821307891712
   license_rule: govdata/Landesbetrieb Straßenbau und Verkehr Schleswig-Holstein (LBV.SH)/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -147,7 +147,7 @@ sample:
   title: VRN Steige
   source_url: https://mobilithek.info//offers/1016784187943542784
   license_rule: govdata/Verkehrsverbund Rhein-Neckar GmbH/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -156,7 +156,7 @@ sample:
   title: Bebauungsplan Billwerder 31 Hamburg
   source_url: https://www.govdata.de/suche/daten/bebauungsplan-billwerder-31-hamburg
   license_rule: govdata/Landesbetrieb Geoinformation und Vermessung (LGV) Hamburg/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -167,7 +167,7 @@ sample:
   title: Ozon St. Peter-Ording 1-Stunden Mittelwert 2026
   source_url: https://www.govdata.de/suche/daten/ozon-st-peter-ording-1-stunden-mittelwert-2026
   license_rule: govdata/Landesamt für Umwelt/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -178,7 +178,7 @@ sample:
   title: hvv Fahrplandaten (GTFS) Mai 2025 bis Dezember 2025
   source_url: https://mobilithek.info//offers/-6255482835236597624
   license_rule: govdata/Hamburger Verkehrsverbund GmbH/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: unchecked
     reason: no_safe_check
@@ -187,7 +187,7 @@ sample:
   title: Polychlorbiphenyl Nr. 28 im trockenen Sediment 2015
   source_url: https://www.govdata.de/suche/daten/polychlorbiphenyl-nr-28-im-trockenen-sediment-201510964
   license_rule: govdata/Bundesamt für Seeschifffahrt und Hydrographie (BSH)/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -198,7 +198,7 @@ sample:
   title: Baustufenplan Tonndorf-Jenfeld Hamburg
   source_url: https://www.govdata.de/suche/daten/baustufenplan-tonndorf-jenfeld-hamburg
   license_rule: govdata/Landesbetrieb Geoinformation und Vermessung (LGV) Hamburg/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -209,7 +209,7 @@ sample:
   title: B-Plan 418 (1), Westlich Kapellenstrasse (Stadt Langenhagen)
   source_url: https://www.govdata.de/suche/daten/b-plan-418-1-westlich-kapellenstrasse-stadt-langenhagen
   license_rule: govdata/Stadt Langenhagen/cc-by-4.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -221,7 +221,7 @@ sample:
     in XPlanGML (Umring)
   source_url: https://www.govdata.de/suche/daten/bebauungsplan-501-hollanderei-an-der-droth-2-anderung-stadt-pattensen-in-xplangml-umring
   license_rule: govdata/Stadt Pattensen/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -232,7 +232,7 @@ sample:
   title: Grundwasserstand Messstelle 6376 Jasdorf F2 - ST07
   source_url: https://www.govdata.de/suche/daten/grundwasserstand-messstelle-6376-jasdorf-f2-st07
   license_rule: govdata/Landesamt für Umwelt/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -243,7 +243,7 @@ sample:
   title: Gelände Mehlhop-Lange (Ursprungsplan)
   source_url: https://www.govdata.de/suche/daten/gelande-mehlhop-lange-ursprungsplan
   license_rule: govdata/Samtgemeinde Bruchhausen-Vilsen/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -254,7 +254,7 @@ sample:
   title: Bebauungsplan 156 Hornfeld (1. Änderung) (Stadt Pattensen) in XPlanGML (Umring)
   source_url: https://www.govdata.de/suche/daten/bebauungsplan-156-hornfeld-1-anderung-stadt-pattensen-in-xplangml-umring
   license_rule: govdata/Stadt Pattensen/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -265,7 +265,7 @@ sample:
   title: Radwandern - Baumkreisroute - Moers
   source_url: https://www.govdata.de/suche/daten/radwandern-baumkreisroute-moers
   license_rule: govdata/Stadt Moers/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -276,7 +276,7 @@ sample:
   title: Teilbebauungsplan TB 158 Hamburg
   source_url: https://www.govdata.de/suche/daten/teilbebauungsplan-tb-158-hamburg
   license_rule: govdata/Landesbetrieb Geoinformation und Vermessung (LGV) Hamburg/dl-de-by-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -287,7 +287,7 @@ sample:
   title: BPlan 011 - Jeddeloh II (1. Änderung)
   source_url: https://www.govdata.de/suche/daten/bplan-011-jeddeloh-ii-1-anderungecfc3
   license_rule: govdata/Gemeinde Edewecht/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -298,7 +298,7 @@ sample:
   title: Über der Junkernscheune (Groß Lessen) (Ursprungsplan)
   source_url: https://www.govdata.de/suche/daten/uber-der-junkernscheune-gross-lessen-ursprungsplan717de
   license_rule: govdata/Stadt Sulingen/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok
@@ -309,7 +309,7 @@ sample:
   title: Geodatensatz Flächennutzungplan Brake (Zusammenzeichnung)
   source_url: https://www.govdata.de/suche/daten/geodatensatz-flachennutzungplan-brake-zusammenzeichnung
   license_rule: govdata/Stadt Brake/dl-de-zero-2.0
-  ok: null
+  ok: true
   check:
     outcome: passed
     reason: ok

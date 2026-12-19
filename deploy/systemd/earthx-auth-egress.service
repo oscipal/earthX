@@ -1,8 +1,9 @@
 # The relay's allows for Keycloak (M6-17a; deploy/firewall/docker-user.sh --relay; docs/betrieb.md §4.2): resolves
-# EARTHX_SMTP_HOST again and brings EARTHX-AUTH to its addresses. Started by earthx-auth-egress.timer; installed by
-# deploy/setup.sh. By hand after a change of the relay: sudo systemctl start earthx-auth-egress.service
+# EARTHX_SMTP_HOST again and brings EARTHX-AUTH and EARTHX-SMTP to its addresses; since M6-23 also the S3 endpoint of
+# the WAL archive and EARTHX-BACKUP (docs/betrieb.md §17). Started by earthx-auth-egress.timer; installed by
+# deploy/setup.sh. By hand after a change of the relay or of EARTHX_WAL_ARCHIVE: sudo systemctl start earthx-auth-egress.service
 [Unit]
-Description=EarthX allows of the SMTP relay for Keycloak
+Description=EarthX allows of the SMTP relay and of the backup endpoint
 Documentation=file:///srv/earthx/betrieb/docs/betrieb.md
 After=earthx-docker-user.service
 Requisite=earthx-docker-user.service
