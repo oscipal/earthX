@@ -448,7 +448,8 @@ jetzt „seit dem Ziel-Zeitpunkt“ statt „seit dem Zeitpunkt des Satzes“.
 - **Platte bei Ausfall des Ziels:** Solange Scaleway fehlt, bleibt jede WAL-Datei in `pg_wal` (§2.1). `archive-push-queue-max=32GB`
   (W11): Darüber meldet pgBackRest Postgres die Dateien als archiviert, **verwirft sie** und schreibt eine Warnung; die Kette in
   dem Ziel ist dann unterbrochen, bis zur nächsten Vollsicherung [P\*, `reference.xml`]. „Better to lose the backup than have
-  PostgreSQL go down“ [P\*]. Ob `repo1` dabei lückenlos bleibt (dort kam jede Datei an), prüft der `local-check` [A]. Bei 0,3–5 GB
+  PostgreSQL go down“ [P\*]. **`repo1` bleibt dabei nicht lückenlos** (Annahme [A] widerlegt, §17.3 [M]): Die verworfenen Dateien
+  fehlen zum Teil auch dort. Nach einem Ausfall darum eine Vollsicherung in **beide** Ziele (`docs/betrieb.md` §17.2). Bei 0,3–5 GB
   WAL je Tag reichen 32 GB für eine bis mehrere Wochen; der Alarm kommt nach 15 min.
 - **Platte allgemein:** `repo1`, Spool und `pg_wal` liegen auf dem Root-Dateisystem; der Wächter meldet dort ab 80 % oder unter
   40 GiB frei (P6 = 1). Der Restore-Test prüft vorher freien Platz für eine Kopie (Größe × 1,5 + 2 GB wie M6-08 §4c).
@@ -884,3 +885,306 @@ wie auf `main` (die CI hat eine ältere Fassung ohne diese Regel).
   nichts an `CLAUDE.md`. Umgesetzt.
 - **Wackler** `test_deploy_backup.py::test_the_dump_uses_the_snapshot_of_the_count`: im PR-Text als Beobachtung vermerkt; wird er in
   der CI rot, sichert Otto das Log vor einem neuen Lauf.
+
+## 17. Bau PR 2 (19.12.2026)
+
+Branch `claude/wal-restore-17976361557242`, gestapelt auf PR 1 (#582); nach dessen Merge zeigt der PR auf `main`.
+
+### 17.1 Was gebaut ist
+
+- **`earthx-wal restore-test`** (§7.1): Marken in `earthx_pitr`, Wiederherstellung aus `repo2` bis T in einen Wegwerf-Container
+  (Image und pgBackRest-Einstellungen des laufenden `postgres`, Netz `backup-out`, `--init`, 8 GB, 4 Threads, kein TCP), Prüfung
+  Marke A ja / B nein, `pg_amcheck`, Prüfsummen, Zeilen von Plattform und `keycloak`, `verify --repo=1`, Bestand und Alter je
+  Ziel (Warnung über 35 Tage in `repo2`), Unterschlüssel. RPO aus `pg_stat_archiver`, RTO vom Start der Kopie bis zum Ende ihrer
+  Wiederherstellung. Geteilte Sperre; die Kopie wird immer entfernt.
+- **`earthx-backup restore-test`** ruft den Teil nach dem Dump auf; scheitert er, kein Herzschlag S17 (§7.1: einer für beides).
+  Bei `EARTHX_WAL_ARCHIVE=off` meldet `earthx-wal` „nothing to do“ mit Exit 0, der Dump-Teil allein zählt.
+- **`earthx-wal restore [--time <UTC>]`** (§7.2): exklusive Sperre, verweigert bei laufendem Container des Projekts; ein
+  `docker compose run --rm --no-deps -T postgres` mit Einstellungen und `current.env` des Releases. Darin verweigert ein kleines
+  Skript ein nicht leeres `PGDATA` (Exit 3, nichts geändert), sonst `pgbackrest restore`; danach `up -d postgres` von Hand.
+- **`earthx-wal restore-db keycloak --time <UTC>`** (§7.3): Wegwerf-Container mit `--db-include=keycloak`, `auth` anhalten,
+  `DROP DATABASE … WITH (FORCE)`, `pg_dump -Fc` aus der Kopie in `pg-steps.sh restore`, `deploy/auth/db.sh`, Zeilen gleich, `auth`
+  starten; jeder Fehler danach lässt `auth` angehalten. Zuletzt die Zahl der Konten in `identity` ohne Benutzer in `keycloak`.
+- **`probe-bucket.sh --wal`** (§10.6 Schritt 5): dazu die Regel für abgebrochene Uploads, ein Upload in Teilen, DELETE ohne Version
+  setzt eine Löschmarke (aktuell weg, Version lesbar), Liste der Versionen; DELETE einer Version weiter verweigert.
+- **Lokale Prüfung:** `deploy/pgbackrest/compose.check.yaml` (Projekt `earthx-wal-check`, `pgsty/silo` per Digest, TLS mit
+  Wegwerf-Zertifikat, beide Netze `internal`, keine Ports), `check.sh` (Schritte), `check-policy.json` (die sechs Aktionen aus §4.2);
+  Blöcke §17.4.
+- **Doku:** `docs/betrieb.md` §6 (5a/5b), §10.6 Schritte 5 und 12, §12.3 (Schritte 8, 9, Meldungen), §12.4 (5a, `restore-db`),
+  §17.2 (Ausfall: Vollsicherung in beide); `docs/go-live.md` P9.3, P9.10.
+
+### 17.2 Abweichungen vom Plan
+
+- **Kopie ohne die `COPY_OPTIONS` von `pg-steps.sh`:** Sie setzen `wal_level=minimal`; damit verweigert Postgres das Abspielen
+  („recovery aborted because of insufficient parameter settings“) [M]. Die Kopie startet nur mit `listen_addresses=''` und
+  `archive_mode=off`.
+- **`restore` ohne `--repo`:** pgBackRest nimmt die neueste passende Sicherung aus `repo1`, sonst `repo2`; nach Totalverlust warnt es
+  zu `repo1` (`FileMissingError`) und nimmt `repo2` [M]. Der Restore-Test nimmt fest `--repo=2` (Nachweis des Ziels außer Haus).
+- **`restore-db` liest aus `repo1`**, das Volume nur lesend in der Kopie; fehlt dort die passende Sicherung, nimmt pgBackRest `repo2`.
+- **Die Kopie bekommt die `PGBACKREST_`-Variablen** des laufenden `postgres` (in der Produktion keine; die lokale Prüfung setzt
+  Endpunkt und Port von Silo so).
+- **Nicht gebaut:** Phasen des RTO (Download, Abspielen) und Abstand Marke A zum letzten Commit (§7.1 Schritte 5, 7); das Journal
+  nennt das RTO gesamt. Der Image-Test von PR 1 bleibt ohne `--db-include` und ohne falsche Passphrase; beides deckt die lokale
+  Prüfung bzw. die Sitzung [M].
+- **`earthx_pitr`** hat die Spalten `id uuid` (Vorgabe `gen_random_uuid()`) und `at timestamptz`; die lokale Prüfung nimmt eine
+  eigene Datenbank `earthx_check`, damit sich beide nicht stören.
+
+### 17.3 Befunde in der Sitzung [M]
+
+Gegen das Projekt `earthx-wal-check` mit einem in der Sitzung gebauten Image (pgBackRest 2.60.1, PGDG aus der Sitzung nicht
+erreichbar) und Silo:
+
+| Lauf | Ergebnis |
+|---|---|
+| `earthx-wal restore-test` | ok; RTO **5 s für 397 MB**; Marke A ja, B nein; `amcheck` ok; Prüfsummen an; `verify repo1` ok; Unterschlüssel ok |
+| `earthx-wal restore-db keycloak --time` | ok; eine Zeile nach T war weg, 200 022 Zeilen gleich, `db.sh` lief |
+| Totalverlust (Volumes `postgres-data`, `repo1`, Spool entfernt), `restore` | aus `repo2`, Warnung zu `repo1`; nach `up -d postgres` Recovery in 1 s beendet, letzte Zeile da, Zeitlinie 2, Prüfsummen an; `stanza-create` und `check` ok |
+| `restore` mit Daten / falschem Datum / laufendem Container | Exit 3 / 2 / verweigert, nichts geändert |
+| Blöcke `start` … `ausfall` (in Bash nachgestellt) | Stanza 2 s; Voll in beide; PITR aus `repo2` 2 s, aus `repo1` 3 s; `keycloak` allein 200 000 Zeilen gleich |
+| `groesse` (alle 30 s eine Zeile, `archive_timeout=60`) | 11 WAL-Dateien in 600 s, **205 KB je Datei** nach zstd |
+| `ausfall` (Warteschlange 64 MiB) | 40 WAL-Dateien verworfen; danach `check` und `verify` beider Ziele ok, aber **Lücken: `repo1` 16, `repo2` 40 Dateien**; Vollsicherungen; `expire` 3 → 1 Voll; Angriff: Löschmarken ja, Löschen einer Version verweigert; Restore mit `--repo-target-time` ok, 2 000 000 Zeilen |
+
+- **`repo1` bekommt beim Verwerfen auch Lücken.** Von 40 verworfenen Dateien fehlten 16 auch im lokalen Ziel, obwohl es
+  erreichbar war; vermutlich gilt die Warteschlange für den asynchronen Upload als Ganzes, nicht je Ziel [A]. §8 und `docs/betrieb.md` §17.2 sind angepasst: nach einem Ausfall eine Vollsicherung in beide Ziele.
+- **`verify` findet keine Lücken im WAL**, nur beschädigte Dateien. `check.sh gaps` zählt fehlende Segmente je Zeitlinie über
+  `repo-ls`; auf dem Server zeigt die Warnung `dropped WAL file` im Journal von `postgres` den Fall.
+- **WAL in Ruhe:** 205 KB je erzwungenem Wechsel; bei einer Schreibung je Minute rund 0,3 GB je Tag, die Untergrenze aus §5.3.
+- **Die 60 s aus PR 1** sind mit `init: true` weg: Stanza und `check` in 2 s.
+- Der Bucket-Name erscheint in Zeilen von pgBackRest im Log der Kopie; `earthx-wal` gibt davon nur `FATAL`/`PANIC` weiter, gekürzt.
+
+### 17.4 Lokale Prüfung von PR 2
+
+Fünf Blöcke, in dieser Reihenfolge: `m6-23-wal-start`, `m6-23-wal-pitr`, `m6-23-wal-groesse`, `m6-23-wal-ausfall`, `m6-23-wal-ende`.
+Sie laufen im Wegwerf-Projekt `earthx-wal-check` aus `deploy/pgbackrest/compose.check.yaml`: `postgres` mit dem Image des Branches,
+`start.sh` und `pgbackrest.conf` des Branches, Archiv an; `s3` ist `pgsty/silo` per Digest (P1) als `repo2`, mit Versionen und
+Object Lock COMPLIANCE (1 Tag), über TLS mit eigenem Zertifikat. **Keine veröffentlichten Ports**, beide Netze `internal`, eigene
+Volumes; Ottos Stack und seine Datenbank bleiben unberührt. Compose läuft nur über `$dc` mit festem Projektnamen (Ausnahme W13 = 1,
+nur für dieses Projekt). Die Schritte stehen in `deploy/pgbackrest/check.sh`, der Block ruft sie auf und zeigt die Zeilen. Der Block
+`ausfall` setzt im Bucket Löschmarken mit dem Schlüssel von `earthx-wal` („Angriff“); danach ist `repo2` des Projekts nur noch über
+`--repo-target-time` lesbar, darum kommt er zuletzt vor `ende`. `earthx-wal` selbst (läuft auf dem Server unter Linux) prüft die
+Sitzung gegen dasselbe Projekt (§17.3).
+
+Aufrufe, nacheinander:
+
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-start`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-pitr`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-groesse`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-ausfall`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-ende`
+
+<!-- local-check:m6-23-wal-start -->
+```powershell
+# M6-23 PR 2, Teil 1 von 5 (Plan 17.4): baut das Postgres-Image des Branches, startet das Wegwerf-Projekt earthx-wal-check,
+# legt den Bucket mit Object Lock und den Nutzer earthx-wal an, Stanza, Daten, Vollsicherung in repo1 und repo2.
+# AUSNAHME von kein up (W13 = 1, nur dieses Projekt): eigener Projektname, keine veroeffentlichten Ports, interne Netze,
+# eigene Volumes. Ottos Stack bleibt unberuehrt. Compose laeuft ueber $dc mit festem Projektnamen.
+# Die Dateien kommen nach $out\wal-check, damit das Projekt nach dem Rueckweg des Skripts weiterlaeuft; die Secrets dort
+# sind Wegwerfwerte. Am Ende entfernt Teil 5 (m6-23-wal-ende) alles mit down -v.
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Show { $script:Lines | Where-Object { $_ -match '^(bucket|stanza|checksums|data|backup|subkeys)' } | ForEach-Object { Write-Host $_ } }
+
+foreach ($kind in @(@('ps', '-aq'), @('volume', 'ls', '-q'), @('network', 'ls', '-q'))) {
+    Run (@('docker') + $kind + @('--filter', 'label=com.docker.compose.project=earthx-wal-check'))
+    if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
+    if (@($script:Lines | Where-Object { $_ }).Count) { throw "Vom Projekt earthx-wal-check ist noch etwas da ($($kind[0])); erst Teil 5 (m6-23-wal-ende)." }
+}
+
+$check = Join-Path $out 'wal-check'
+$secrets = Join-Path $check 'check-secrets'
+New-Item -ItemType Directory -Force -Path $secrets | Out-Null
+foreach ($name in @('compose.check.yaml', 'check.sh', 'check-policy.json', 'start.sh', 'pgbackrest.conf')) {
+    Copy-Item -Path (Join-Path 'deploy\pgbackrest' $name) -Destination $check
+}
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$noBom = New-Object System.Text.UTF8Encoding $false
+function Put([string]$Name, [string]$Value) { [System.IO.File]::WriteAllText((Join-Path $secrets $Name), $Value, $noBom) }
+function Bytes([int]$N) { $b = New-Object byte[] $N; $rng.GetBytes($b); $b }
+function Hex([int]$N) { -join (Bytes $N | ForEach-Object { $_.ToString('x2') }) }
+Put 's3_root_user' (Hex 12)
+Put 's3_root_password' (Hex 24)
+Put 's3_access_key' (Hex 12)
+Put 's3_secret_key' (Hex 24)
+Put 'auth_db_password' (Hex 32)
+Put 'cipher_pass' ([Convert]::ToBase64String((Bytes 48)))
+
+Write-Host 'build: Image des Branches mit pgBackRest'
+$t = Get-Date
+Run @('docker', 'build', '-t', 'earthx-wal-check/postgres:pr2', '.\compose\postgres')
+if ($script:Code -ne 0) { throw "build mit Exit $($script:Code); Einzelheiten in docker.txt" }
+Write-Host ('build: ok, {0:N0} s' -f ((Get-Date) - $t).TotalSeconds)
+
+$dc = @('compose', '-p', 'earthx-wal-check', '-f', (Join-Path $check 'compose.check.yaml'))
+$t = Get-Date
+Run (@('docker') + $dc + @('up', '-d', '--wait', '--wait-timeout', '300', 'postgres'))
+if ($script:Code -ne 0) { throw 'Das Projekt wurde nicht gesund (docker.txt); danach Teil 5.' }
+Write-Host ('up: ok, {0:N0} s' -f ((Get-Date) - $t).TotalSeconds)
+Run (@('docker') + $dc + @('logs', '--no-color', 'postgres'))
+if (@($script:Lines | Where-Object { $_ -match 'postgres start: WAL archive on, repo1 and repo2' }).Count) { Write-Host 'start: WAL archive on, repo1 and repo2' } else { throw 'start.sh hat repo2 nicht geschrieben (docker.txt).' }
+Run (@('docker') + $dc + @('exec', '-T', 's3', 'bash', '/earthx/check.sh', 'bucket'))
+Show
+if ($script:Code -ne 0) { throw 'Bucket ist gescheitert (docker.txt); danach Teil 5.' }
+Run (@('docker') + $dc + @('exec', '-T', '-u', 'postgres', 'postgres', 'bash', '/earthx/check.sh', 'start'))
+Show
+if ($script:Code -ne 0) { throw 'start ist gescheitert (docker.txt); danach Teil 5.' }
+Write-Host 'teil 1: ok; weiter mit m6-23-wal-pitr'
+```
+<!-- /local-check -->
+
+Erwartet: `build: ok`, `up: ok`, `start: WAL archive on, repo1 and repo2`, `bucket: versioning Enabled`, `bucket: lock COMPLIANCE 1DAYS`,
+`bucket: user earthx-wal with six rights`, `stanza: ok` in wenigen Sekunden, `checksums on, archive on, compression zstd`,
+`data: … MB`, `backup full repo1: ok`, `backup full repo2: ok`, `subkeys repo2: 2 of 2`, `teil 1: ok`.
+
+<!-- local-check:m6-23-wal-pitr -->
+```powershell
+# M6-23 PR 2, Teil 2 von 5 (Plan 17.4): Marken A und B um einen Zielzeitpunkt; der Cluster auf den Zeitpunkt aus repo2 und
+# aus repo1, dann nur keycloak (--db-include), gedumpt und neben dem Original eingespielt und gezaehlt.
+# Nur im Wegwerf-Projekt earthx-wal-check aus Teil 1 (W13 = 1), keine Ports; Ottos Stack bleibt unberuehrt.
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'm6-23-wal-pitr$', 'm6-23-wal-start')
+$file = Join-Path $start 'wal-check\compose.check.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-23-wal-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-wal-check', '-f', $file)
+Write-Host 'pitr: repo2, repo1, dann keycloak allein'
+Run (@('docker') + $dc + @('exec', '-T', '-u', 'postgres', 'postgres', 'bash', '/earthx/check.sh', 'pitr'))
+$script:Lines | Where-Object { $_ -match '^(markers|pitr|keycloak)' } | ForEach-Object { Write-Host $_ }
+if ($script:Code -ne 0) { throw "pitr mit Exit $($script:Code) (docker.txt)" }
+Write-Host 'teil 2: ok; weiter mit m6-23-wal-groesse'
+```
+<!-- /local-check -->
+
+Erwartet: `markers: A, target, B; archived`; je für `repo2` und `repo1`: `pitr repoN: … s, recovery f, markers A`,
+`checksums on`, `amcheck ok`; `keycloak alone: … s, dumped and restored, 200000 rows equal`; `teil 2: ok`.
+
+<!-- local-check:m6-23-wal-groesse -->
+```powershell
+# M6-23 PR 2, Teil 3 von 5 (Plan 17.4): 10 Minuten lang alle 30 s eine kleine Schreibung, archive_timeout=60; Groesse jeder
+# archivierten WAL-Datei nach zstd (Messwert fuer Plan 5.3). Nur im Wegwerf-Projekt earthx-wal-check (W13 = 1).
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'm6-23-wal-groesse$', 'm6-23-wal-start')
+$file = Join-Path $start 'wal-check\compose.check.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-23-wal-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-wal-check', '-f', $file)
+Write-Host 'size: 10 Minuten'
+Run (@('docker') + $dc + @('exec', '-T', '-u', 'postgres', 'postgres', 'bash', '/earthx/check.sh', 'size', '600'))
+$script:Lines | Where-Object { $_ -match '^size' } | ForEach-Object { Write-Host $_ }
+if ($script:Code -ne 0) { throw "size mit Exit $($script:Code) (docker.txt)" }
+Write-Host 'teil 3: ok; weiter mit m6-23-wal-ausfall'
+```
+<!-- /local-check -->
+
+Erwartet: `size: n WAL files in 600 s, … MB, … KB each (compressed)` mit n um 10; `teil 3: ok`. Die KB je Datei gehen in §5.3.
+
+<!-- local-check:m6-23-wal-ausfall -->
+```powershell
+# M6-23 PR 2, Teil 4 von 5 (Plan 17.4): repo2 faellt aus. Postgres neu mit kleiner Warteschlange (64 MiB), s3 gestoppt, Last;
+# die Abfragen des Waechters; pgBackRest verwirft ueber der Grenze; s3 wieder an, Aufholen, Luecken je Ziel, Vollsicherungen;
+# expire unter Object Lock (nur Loeschmarken); Angriff mit dem Schluessel von earthx-wal (Loeschmarken, Version geschuetzt);
+# Restore aus repo2 mit --repo-target-time vor dem Angriff. Nur im Wegwerf-Projekt earthx-wal-check (W13 = 1).
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+function Show { $script:Lines | Where-Object { $_ -match '^(status|catchup|verify|gaps|backup|expire|versions|attack|restore)' } | ForEach-Object { Write-Host $_ } }
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'm6-23-wal-ausfall$', 'm6-23-wal-start')
+$file = Join-Path $start 'wal-check\compose.check.yaml'
+if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-23-wal-start) gefunden.' }
+$dc = @('compose', '-p', 'earthx-wal-check', '-f', $file)
+$pg = @('docker') + $dc + @('exec', '-T', '-u', 'postgres', 'postgres', 'bash', '/earthx/check.sh')
+$s3 = @('docker') + $dc + @('exec', '-T', 's3', 'bash', '/earthx/check.sh')
+
+$env:EARTHX_WAL_CHECK_QUEUE_MAX = '64MiB'
+Run (@('docker') + $dc + @('up', '-d', '--wait', '--wait-timeout', '300', 'postgres'))
+Remove-Item Env:EARTHX_WAL_CHECK_QUEUE_MAX
+if ($script:Code -ne 0) { throw 'postgres mit kleiner Warteschlange wurde nicht gesund (docker.txt)' }
+Run (@('docker') + $dc + @('stop', 's3'))
+if ($script:Code -ne 0) { throw 's3 hielt nicht an (docker.txt)' }
+Write-Host 'ausfall: s3 gestoppt, 90 s Last'
+Run ($pg + @('load', '90'))
+Show
+Run (@('docker') + $dc + @('logs', '--no-color', 'postgres'))
+Write-Host ('drop: {0} WAL-Dateien verworfen' -f @($script:Lines | Where-Object { $_ -match 'dropped WAL file' }).Count)
+Run (@('docker') + $dc + @('start', 's3'))
+if ($script:Code -ne 0) { throw 's3 startete nicht (docker.txt)' }
+Run ($pg + @('catchup'))
+Show
+if ($script:Code -ne 0) { throw "catchup mit Exit $($script:Code) (docker.txt)" }
+Run ($pg + @('expire'))
+Show
+Run ($s3 + @('versions'))
+Show
+Run ($pg + @('now'))
+$before = @($script:Lines | Where-Object { $_ -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\+00$' })[0]
+if (-not $before) { throw 'Keine Zeit aus dem Container (docker.txt)' }
+Start-Sleep -Seconds 2
+Run ($s3 + @('attack'))
+Show
+Run ($s3 + @('versions'))
+Show
+Run ($pg + @('rtt', $before))
+Show
+if ($script:Code -ne 0) { throw "rtt mit Exit $($script:Code) (docker.txt)" }
+Write-Host 'teil 4: ok; weiter mit m6-23-wal-ende'
+```
+<!-- /local-check -->
+
+Erwartet: `status: oldest .ready … s, pg_wal … MB, failed …` mit wachsendem `failed`; `drop: n WAL-Dateien verworfen` mit n > 0;
+`catchup: check ok`; `verify repo1: ok`, `verify repo2: ok`; `gaps repo1: …`, `gaps repo2: …` (Lücken nach dem Verwerfen, in der
+Sitzung in beiden, §17.3); `backup full repo1: ok`, `backup full repo2: ok`; `expire repo2: 3 full backups before, 1 after`;
+`versions: … object versions, … delete markers`; `attack: delete without a version by earthx-wal: every backup file has a delete
+marker`, `attack: delete of a version by earthx-wal refused`; danach mehr Löschmarken, gleich viele Versionen;
+`restore with repo-target-time: … s, recovery f, 2000000 rows`; `teil 4: ok`.
+
+<!-- local-check:m6-23-wal-ende -->
+```powershell
+# M6-23 PR 2, Teil 5 von 5 (Plan 17.4): entfernt das Wegwerf-Projekt earthx-wal-check mit down -v und das Image des Branches.
+# AUSNAHME von kein down (W13 = 1, nur dieses Projekt). Ottos Stack bleibt unberuehrt; das Image pgsty/silo bleibt.
+function Run([string[]]$Cmd) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $script:Lines = @(& $Cmd[0] $Cmd[1..($Cmd.Count - 1)] 2>&1 | ForEach-Object { "$_" })
+    $script:Code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
+}
+$start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'm6-23-wal-ende$', 'm6-23-wal-start')
+$file = Join-Path $start 'wal-check\compose.check.yaml'
+# Ohne die Dateien von Teil 1 kennt Compose das Projekt nur am Namen; down geht auch so.
+if (Test-Path -LiteralPath $file) { $dc = @('compose', '-p', 'earthx-wal-check', '-f', $file) } else { $dc = @('compose', '-p', 'earthx-wal-check') }
+Write-Host 'ende: entferne das Projekt earthx-wal-check'
+Run (@('docker') + $dc + @('down', '-v', '--remove-orphans'))
+if ($script:Code -ne 0) { throw "down mit Exit $($script:Code) (docker.txt)" }
+foreach ($kind in @(@('ps', '-aq'), @('volume', 'ls', '-q'), @('network', 'ls', '-q'))) {
+    Run (@('docker') + $kind + @('--filter', 'label=com.docker.compose.project=earthx-wal-check'))
+    if (@($script:Lines | Where-Object { $_ }).Count) { throw "Vom Projekt ist noch etwas da ($($kind[0]))." }
+}
+Run @('docker', 'image', 'rm', 'earthx-wal-check/postgres:pr2')
+Write-Host 'ende: kein Container, kein Volume, kein Netz des Projekts; Image entfernt'
+```
+<!-- /local-check -->
+
+Erwartet: `ende: …`. Zurück an die Sitzung: das Fenster oder `lauf.txt` der fünf Läufe (keine Werte).
