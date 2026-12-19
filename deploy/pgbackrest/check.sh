@@ -118,20 +118,26 @@ start() {
 }
 
 # copy NAME PORT RESTORE-OPTIONS...: the cluster restored into /tmp/NAME and started without TCP on PORT; waits for
-# the end of the recovery; prints the seconds.
+# the end of the recovery; prints the seconds in all and of both phases. A start and recovery over 10 s also prints
+# the lines of the copy's log that show where the time went, as `slow NAME: …` on stderr.
 copy() {
-  local name=$1 port=$2 t
+  local name=$1 port=$2 t r
   shift 2
   rm -rf -- "/tmp/$name"
   t=$(date +%s)
   pgbr --pg1-path="/tmp/$name" --archive-mode=off "$@" restore >/dev/null
+  r=$(date +%s)
   pg_ctl -D "/tmp/$name" -l "/tmp/$name.log" -W start \
     -o "-c port=$port -c listen_addresses='' -k /tmp -c archive_mode=off" >/dev/null
   for _ in $(seq 1 300); do
     [ "$(psql -X -A -t -h /tmp -p "$port" -d postgres -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ] && break
     sleep 1
   done
-  since "$t"
+  if [ "$(since "$r")" -gt 10 ]; then
+    grep -E 'WARN|ERROR|FATAL|completed successfully \([0-9]{4,}ms\)|recovery|redo (starts|done)|ready to accept' \
+      "/tmp/$name.log" | tail -n 10 | cut -c1-180 | sed "s/^/slow $name: /" >&2
+  fi
+  echo "$(since "$t") s (restore $((r - t)) s, start and recovery $(since "$r") s)"
 }
 cq() { psql -X -A -t -q -h /tmp -p "$1" -d "$2" -c "$3"; }
 drop_copy() { pg_ctl -D "/tmp/$1" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "/tmp/$1" "/tmp/$1.log"; }
@@ -150,7 +156,7 @@ pitr() {
     port=$((5500 + repo))
     s=$(copy "pitr$repo" "$port" --repo="$repo" --type=time "--target=$target" --target-action=promote)
     answer=$(cq "$port" earthx_check "SELECT string_agg(id, ',' ORDER BY id) FROM marker")
-    echo "pitr repo$repo: $s s, recovery $(cq "$port" postgres 'SELECT pg_is_in_recovery()'), markers $answer"
+    echo "pitr repo$repo: $s, recovery $(cq "$port" postgres 'SELECT pg_is_in_recovery()'), markers $answer"
     echo "pitr repo$repo: checksums $(cq "$port" postgres 'SHOW data_checksums')"
     if pg_amcheck -h /tmp -p "$port" --all --install-missing --heapallindexed >/dev/null 2>&1; then
       echo "pitr repo$repo: amcheck ok"
@@ -163,7 +169,7 @@ pitr() {
   pg_dump -Fc -h /tmp -p 5503 -d keycloak | pg_restore --no-owner -d keycloak_back
   answer=$(q 'SELECT sum(abalance)::text || count(*) FROM pgbench_accounts' keycloak)
   if [ "$answer" = "$(q 'SELECT sum(abalance)::text || count(*) FROM pgbench_accounts' keycloak_back)" ]; then
-    echo "keycloak alone: $s s, dumped and restored, $(q 'SELECT count(*) FROM pgbench_accounts' keycloak_back) rows equal"
+    echo "keycloak alone: $s, dumped and restored, $(q 'SELECT count(*) FROM pgbench_accounts' keycloak_back) rows equal"
   else echo 'keycloak alone: FAILED, the rows differ'; fi
   q 'DROP DATABASE keycloak_back' postgres
   drop_copy dbinc
@@ -227,7 +233,7 @@ expire() {
 rtt() {
   local s
   s=$(copy rtt 5504 --repo=2 "--repo-target-time=$1" --type=immediate --target-action=promote)
-  echo "restore with repo-target-time: $s s, recovery $(cq 5504 postgres 'SELECT pg_is_in_recovery()'), $(cq 5504 earthx 'SELECT count(*) FROM pgbench_accounts') rows"
+  echo "restore with repo-target-time: $s, recovery $(cq 5504 postgres 'SELECT pg_is_in_recovery()'), $(cq 5504 earthx 'SELECT count(*) FROM pgbench_accounts') rows"
   drop_copy rtt
 }
 
