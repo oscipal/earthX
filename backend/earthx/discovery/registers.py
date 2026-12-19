@@ -33,14 +33,17 @@ import psycopg
 
 from earthx.catalog.datasets import registry
 from earthx.catalog.entry_files import EntryFileError, dump_yaml, read_yaml
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_intervals
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, read_sources
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
 from earthx.gateway import (
+    AddressBusy,
     Gateway,
     GatewayError,
+    GuardClosed,
     HostResting,
+    NetResting,
     Policy,
     ResponseTooLarge,
     RobotsDisallowed,
@@ -72,7 +75,6 @@ RECHECK_DAYS = 30
 MAX_ROOT_BYTES = 1024 * 1024
 #: Catalogues asked at once; each host keeps its own spacing.
 PARALLEL = 8
-_DEFAULT_INTERVAL_S = 1.0
 DECISIONS = frozenset({"pending", "accepted", "rejected"})
 _MAX_CLASSES = 200
 _CLASS = re.compile(r"https?://[A-Za-z0-9.-]+/[A-Za-z0-9._~:/#-]{1,250}")
@@ -187,16 +189,17 @@ def check_root(body: object, kind: str) -> RootCheck:
 
 
 def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Policy:
-    """Exactly the hosts of the catalogues due; those of ``hosts.yaml`` with their limits, the others one connection
-    and 1 s apart; ``robots.txt`` obeyed without an exception; a ``429`` is not tried again (the next run comes)."""
+    """Exactly the hosts of the catalogues due; those of ``hosts.yaml`` with their limits at the spacing of the harvest
+    (at least 1 s, QS-4 F21), the others one connection and 1 s apart; ``robots.txt`` obeyed without an exception; a ``429`` is not tried again (the next run comes)."""
     known = {host: hosts[host] for host in hosts_due if host in hosts}
     return Policy(
         allowed_hosts=hosts_due,
         max_connections_per_host=1,
         host_connections={host: limit.connections for host, limit in known.items()},
-        host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
+        host_intervals=harvest_intervals(known),
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
-        min_interval_s=_DEFAULT_INTERVAL_S,
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
+        group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,
         obey_robots=True,
@@ -204,12 +207,20 @@ def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Po
         max_response_bytes=MAX_ROOT_BYTES,
         read_timeout_s=20.0,
         retry_rate_limited=False,
+        kind="register",
     )
 
 
-async def _read_root(gateway: Gateway, url: str, kind: str) -> RootCheck:
+async def _read_root(gateway: Gateway, url: str, kind: str) -> RootCheck | None:
+    """The check of one root; ``None`` where the address of its host had no turn for it in this run (QS-4)."""
     try:
         response = await gateway.get(url, headers={"accept": "application/json"})
+    except (GuardClosed, NetResting):
+        # M6-30: the guard of the run and a resting network book ``resting``, as decided there.
+        return RootCheck("resting")
+    except AddressBusy:
+        # The turn of the address is the next run's, not the next check's: the root keeps its check and stays due.
+        return None
     except RobotsDisallowed:
         return RootCheck("robots")
     except UpstreamError as error:
@@ -238,19 +249,20 @@ OpenGateway = Callable[[Policy], AbstractAsyncContextManager[Gateway]]
 async def probe_roots(
     catalogues: Mapping[str, tuple[str, str]], hosts: Mapping[str, HostLimit], open_gateway: OpenGateway
 ) -> dict[str, RootCheck]:
-    """The root of every catalogue of ``catalogues`` (key → url, kind), all under one policy."""
+    """The root of every catalogue of ``catalogues`` (key → url, kind), all under one policy; a root whose address had no
+    turn in this run is left out, its file keeps the check it had."""
     if not catalogues:
         return {}
     policy = root_policy(frozenset(host_of(url) for url, _ in catalogues.values()), hosts)
     gate = asyncio.Semaphore(PARALLEL)
     async with open_gateway(policy) as gateway:
 
-        async def one(key: str, url: str, kind: str) -> tuple[str, RootCheck]:
+        async def one(key: str, url: str, kind: str) -> tuple[str, RootCheck | None]:
             async with gate:
                 return key, await _read_root(gateway, url, kind)
 
         done = await asyncio.gather(*(one(key, url, kind) for key, (url, kind) in catalogues.items()))
-    return dict(done)
+    return {key: check for key, check in done if check is not None}
 
 
 def _day(value: object) -> date | None:
@@ -397,6 +409,8 @@ async def run_registers(
         run.due += len(keys)
         checks = await probe_roots({k: (found[k]["url"], found[k]["kind"]) for k in keys}, hosts, open_gateway)
         run.results.update(check.result for check in checks.values())
+        if busy := len(keys) - len(checks):
+            run.results["address_busy"] += busy
         folder.mkdir(parents=True, exist_ok=True)
         for key in sorted(set(found) | (gone & set(existing))):
             document = candidate_document(

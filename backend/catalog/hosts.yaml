@@ -27,6 +27,8 @@ hosts:
     connections: 6
     # provisional, request to the provider open (M6-26 F9, Otto, 17.12.2026): the provider's number replaces it.
     interval_s: 0.25
+    # every way of the harvest (QS-4 F21 = 3, Otto, 19.12.2026): 20 requests a minute, api.geo.admin.ch's fair use.
+    harvest_interval_s: 3.0
     reason: FSDI, fair use; swisstopo may throttle excessive use (adr/0023 §3.1, M5-08 plan §4.2); 0.25 s as adr/0032 F4
   data.bev.gv.at:
     connections: 6

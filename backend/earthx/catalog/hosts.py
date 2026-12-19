@@ -23,18 +23,25 @@ from earthx.gateway.policy import MAX_CONNECTIONS_PER_HOST, MAX_INTERVAL_S, MAX_
 
 __all__ = [
     "BLOCK_REASONS",
+    "HARVEST_MIN_INTERVAL_S",
     "HOSTS_FILE",
     "BlockedHost",
     "HostLimit",
     "HostLimits",
     "address_separate_of",
+    "harvest_interval",
+    "harvest_intervals",
     "load_address_separate",
     "load_blocked",
     "load_host_limits",
 ]
 
 HOSTS_FILE = "hosts.yaml"
-_FIELDS = {"connections", "interval_s", "timeout_s", "reason", "credential"}
+_FIELDS = {"connections", "interval_s", "harvest_interval_s", "timeout_s", "reason", "credential"}
+#: The least time between two requests to one host on every way of the harvest, whatever ``interval_s`` says (QS-4
+#: F21 = 3, Otto 19.12.2026): the lines are made for the jobs of the worker and the tiles, the harvest asks at most one a
+#: second. A line may ask more of the harvest with ``harvest_interval_s``, never less.
+HARVEST_MIN_INTERVAL_S = 1.0
 _KEYS = {"hosts", "address_separate", "blocked"}
 #: Why a host is blocked (M6-31 §2.2): a code, never free text, a name or the wording of a request; the repository is
 #: public. The targets of an abuse report never come here (M6-29 F10); the network block on the server takes them.
@@ -66,6 +73,10 @@ class HostLimit:
     #: The provider of ``providers.yaml`` whose user keys may go to this host (adr/0034 §8.2), ``None`` for a host no
     #: key goes to.
     credential: str | None = None
+    #: The least time between two requests of the harvest to the host, where it is more than
+    #: :data:`HARVEST_MIN_INTERVAL_S` (QS-4 F21: 3 s for a host whose operator names 20 a minute as fair use); ``None``
+    #: for the floor. The jobs of the worker and the tiles keep ``interval_s``.
+    harvest_interval_s: float | None = None
 
 
 class HostLimits(Mapping[str, HostLimit]):
@@ -94,6 +105,20 @@ def address_separate_of(hosts: Mapping[str, HostLimit]) -> frozenset[str]:
     with the source one by one: S3 buckets, STAC APIs, CKAN catalogues) and those ``hosts.yaml`` names in
     ``address_separate``, with their subdomains (Takt je Adresse §3.3). A plain mapping has no list of its own."""
     return frozenset(hosts) | getattr(hosts, "address_separate", frozenset())
+
+
+def harvest_interval(limit: HostLimit | None) -> float:
+    """The spacing of the harvest for a host with ``limit`` (``None``: a host without a line): the line's
+    ``interval_s`` or ``harvest_interval_s``, whichever is longer, and never less than :data:`HARVEST_MIN_INTERVAL_S`."""
+    if limit is None:
+        return HARVEST_MIN_INTERVAL_S
+    return max(HARVEST_MIN_INTERVAL_S, limit.interval_s or 0.0, limit.harvest_interval_s or 0.0)
+
+
+def harvest_intervals(limits: Mapping[str, HostLimit]) -> dict[str, float]:
+    """:func:`harvest_interval` of every host of ``limits``, for ``Policy.host_intervals`` on a way of the harvest; a
+    host without a line takes the policy's ``min_interval_s``, which such a way sets to the same floor."""
+    return {host: harvest_interval(limit) for host, limit in limits.items()}
 
 
 def _read(path: Path) -> dict[str, object]:
@@ -191,7 +216,8 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
         raise EntryFileError(f"{where}: write the host as {spelled}")
     if not isinstance(value, dict) or not {"connections", "reason"} <= set(value) <= _FIELDS:
         raise EntryFileError(
-            f"{where}: needs connections and reason, may have interval_s, timeout_s and credential, nothing else"
+            f"{where}: needs connections and reason, may have interval_s, harvest_interval_s, timeout_s and credential,"
+            " nothing else"
         )
     connections, interval, reason = value["connections"], value.get("interval_s"), value["reason"]
     if (
@@ -207,6 +233,17 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
         or not 0 <= interval <= MAX_INTERVAL_S
     ):
         raise EntryFileError(f"{where}: interval_s is a number of seconds from 0 to {MAX_INTERVAL_S:g}")
+    harvest = value.get("harvest_interval_s")
+    if harvest is not None and (
+        isinstance(harvest, bool)
+        or not isinstance(harvest, (int, float))
+        or math.isnan(harvest)
+        or not HARVEST_MIN_INTERVAL_S < harvest <= MAX_INTERVAL_S
+    ):
+        raise EntryFileError(
+            f"{where}: harvest_interval_s is a number of seconds above {HARVEST_MIN_INTERVAL_S:g} (the floor of every"
+            f" harvest) up to {MAX_INTERVAL_S:g}"
+        )
     if not isinstance(reason, str) or not reason.strip():
         raise EntryFileError(f"{where}: reason is text")
     timeout = value.get("timeout_s")
@@ -223,6 +260,7 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
         reason,
         None if timeout is None else float(timeout),
         _credential(where, value.get("credential")),
+        None if harvest is None else float(harvest),
     )
 
 

@@ -25,6 +25,7 @@ import httpx
 import pytest
 import yaml
 
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, harvest_interval
 from earthx.catalog.registry import AdapterKind, DataFormat, DatasetConfig
 from earthx.discovery import health as HEALTH
 from earthx.discovery import meteoswiss_grid
@@ -220,11 +221,14 @@ async def test_every_entry_of_the_registry_passes_with_three_requests() -> None:
     assert all(request.headers["host"] in HEALTH.policy_for(REGISTRY).allowed_hosts for request in log)
 
 
-async def test_the_gateway_keeps_the_spacing_of_hosts_yaml() -> None:
-    """Courtesy as on the platform (plan §3.3): the hosts with a rule in hosts.yaml keep it in the smoke."""
+async def test_the_gateway_keeps_the_spacing_of_the_harvest() -> None:
+    """Courtesy as on the platform (plan §3.3): the smoke uses the health check's policy, a way of the harvest, so every
+    host keeps the spacing of the harvest (QS-4 F21 = 3): at least 1 s, 3 s for the FSDI, not the worker's 0.25 s."""
     policy = HEALTH.policy_for(REGISTRY)
-    assert policy.interval_for("data.geo.admin.ch") == REGISTRY.host_limits["data.geo.admin.ch"].interval_s > 0
-    assert policy.interval_for("data.bev.gv.at") == REGISTRY.host_limits["data.bev.gv.at"].interval_s > 0
+    limits = REGISTRY.host_limits
+    assert policy.interval_for("data.geo.admin.ch") == harvest_interval(limits["data.geo.admin.ch"]) == 3.0
+    assert policy.interval_for("data.bev.gv.at") == harvest_interval(limits["data.bev.gv.at"]) == HARVEST_MIN_INTERVAL_S
+    assert all(policy.interval_for(host) >= HARVEST_MIN_INTERVAL_S for host in policy.allowed_hosts)
     assert policy.allowed_hosts == {host for config in REGISTRY for host in HEALTH._hosts(config)}
 
 

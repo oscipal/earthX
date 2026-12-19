@@ -96,7 +96,7 @@ from earthx.catalog.display_profiles import DisplayProfile, read_display_profile
 from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, extent_mismatch
 from earthx.catalog.entry_files import EntryFileError
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_intervals
 from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
@@ -247,21 +247,18 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
 
 
 def display_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], *, probe: bool, max_bytes: int) -> Policy:
-    """Exactly ``allowed``; tiles two connections per host, probes one; every step 1 s apart (Takt je Adresse F13 = 1, a
-    host without a line in ``hosts.yaml`` keeps that spacing for its address too); a line of ``hosts.yaml`` overrides,
-    and a line without ``interval_s`` leaves the check of the tiles unspaced as before; ``robots.txt`` obeyed; a ``429``
-    not tried again (the next run comes)."""
+    """Exactly ``allowed``; tiles two connections per host, probes one; every step at least 1 s apart, also on a host with a
+    line in ``hosts.yaml`` (QS-4 F21: the spacing of the harvest, :func:`~earthx.catalog.hosts.harvest_interval`; a host
+    without a line keeps it for its address too, Takt je Adresse F13 = 1); ``robots.txt`` obeyed; a ``429`` not tried
+    again (the next run comes)."""
     known = {host: hosts[host] for host in allowed if host in hosts}
-    intervals = {host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None}
-    if not probe:
-        intervals |= {host: 0.0 for host, limit in known.items() if limit.interval_s is None}
     return Policy(
         allowed_hosts=allowed,
         max_connections_per_host=1 if probe else 2,
         host_connections={host: limit.connections for host, limit in known.items()},
-        host_intervals=intervals,
+        host_intervals=harvest_intervals(known),
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
-        min_interval_s=1.0,
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,
@@ -270,6 +267,7 @@ def display_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], *, p
         max_response_bytes=max_bytes,
         read_timeout_s=20.0,
         retry_rate_limited=False,
+        kind="display",
     )
 
 
@@ -716,7 +714,7 @@ def run_display(
             _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
                           max_per_profile, plans)
             return run
-        intervals = {host: limit.interval_s for host, limit in hosts.items() if limit.interval_s is not None}
+        intervals = harvest_intervals(hosts)
         # A robots.txt that refused us is read again, and nothing else asked of its host while it is the same (F17).
         remembered = robots_memory(conn)
         now_read = asyncio.run(_read_robots(remembered, open_gateway, hosts))

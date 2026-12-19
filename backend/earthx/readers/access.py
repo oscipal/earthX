@@ -126,7 +126,9 @@ def read_access_for(hrefs: Iterable[str]) -> ReadAccess:
     valid host; the text names the reason, never the address.
     """
     return ReadAccess(
-        policy=Policy(allowed_hosts=hosts_for(hrefs)),
+        # Ungrouped: a job reads the hosts of full entries, each with a line of its own that keeps its own turn (Takt je
+        # Adresse §3.3); the turns of a job are its supervisor's, in Postgres (M6-26).
+        policy=Policy(allowed_hosts=hosts_for(hrefs), kind="read"),
         gdal_options=process_gdal_options(),
         resolve=CachingResolver(resolve=resolve_host),
     )
