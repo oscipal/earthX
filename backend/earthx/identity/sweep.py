@@ -14,7 +14,6 @@ from earthx.identity import store
 from earthx.identity.accounts import Accounts
 from earthx.identity.admin import User
 from earthx.identity.idp_client import IdpError
-from earthx.identity.keys import TERM as KEY_TERM
 from earthx.identity.mailer import MailError
 
 LOGGER = logging.getLogger("earthx.identity.sweep")
@@ -114,12 +113,16 @@ async def logins(accounts: Accounts) -> Counter[str]:
 
 
 async def keys(accounts: Accounts) -> Counter[str]:
-    """Keys unused for 30 days or past their day, keys of a version the instance key no longer has, and the counted
-    inputs older than an hour (M5-45 plan §2.5, §3.2): every round, numbers only in the log."""
-    instance = accounts.config.user_keys
-    versions = None if instance is None else sorted(instance.keys)
+    """Keys of an older version of the instance key sealed again under the current one, then keys past their day, keys
+    of a version the file no longer has, and the counted inputs older than an hour (M5-45 plan §2.5, §3.2): every
+    round, numbers only in the log."""
+    counts: Counter[str] = Counter()
+    versions = None
+    if accounts.user_keys is not None:
+        counts.update(await accounts.user_keys.reseal())
+        versions = sorted(accounts.user_keys.instance.keys)
     async with accounts.pool.connection() as conn:
-        counts = Counter(await store.expire_keys(conn, unused_days=KEY_TERM.days, versions=versions))
+        counts.update(await store.expire_keys(conn, versions=versions))
     if +counts:
         LOGGER.info("expired keys", extra={"counts": dict(sorted((+counts).items()))})
     return +counts

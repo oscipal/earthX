@@ -34,7 +34,6 @@ from earthx.identity.sessions import (
     clear_cookie,
     set_cookie,
 )
-from earthx.identity.user_keys import KEYS_COOKIE
 from earthx.jobs import limits, owners
 
 # Fixed texts of the error page, chosen by the reason of :class:`LoginRefused`; nothing of the request is shown.
@@ -184,8 +183,6 @@ async def delete_account(request: Request) -> Response:
     await accounts.delete(session)
     response = Response(status_code=204)
     response.headers.append("Set-Cookie", clear_cookie(SESSION_COOKIE))
-    # The device cookie of the keys goes with the account (adr/0043 §7.3); its keys went in step 1.
-    response.headers.append("Set-Cookie", clear_cookie(KEYS_COOKIE))
     return response
 
 
