@@ -87,6 +87,8 @@ class TestGeosphereAndAtom:
         assert geosphere.host == "dataset.api.hub.geosphere.at"
         assert atom.protocol is SourceProtocol.INSPIRE_ATOM and atom.filter.publisher == "BEV"
         assert atom.filter.service_feed.startswith(atom.endpoint + "/") and atom.host == "data.bev.gv.at"
+        # Only the series of the BEV become finds, its tiles are skipped (QS-5, F24).
+        assert atom.filter.series_prefix == "Serie"
 
     @pytest.mark.parametrize(
         ("filter_text", "message"),
@@ -130,8 +132,43 @@ class TestGeosphereAndAtom:
         text = self._text(
             "inspire-atom", "https://f.example.org/atom", "filter:\n  service_feed: https://f.example.org/atom/s"
         )
-        with pytest.raises(EntryFileError, match="has service_feed and publisher"):
+        with pytest.raises(EntryFileError, match="has service_feed, publisher and series_prefix"):
             read_source(_write(tmp_path, text, "example-new.yaml"))
+
+    @staticmethod
+    def _atom(tmp_path: Path, line: str) -> Path:
+        text = TestGeosphereAndAtom._text(
+            "inspire-atom",
+            "https://f.example.org/atom",
+            "filter:\n  service_feed: https://f.example.org/atom/s\n  publisher: Office" + line,
+        )
+        return _write(tmp_path, text, "example-new.yaml")
+
+    @pytest.mark.parametrize(
+        ("line", "prefix"),
+        [
+            ("", None),
+            ("\n  series_prefix: null", None),
+            ("\n  series_prefix: Serie", "Serie"),
+            ("\n  series_prefix: Série-2", "Série-2"),
+        ],
+    )
+    def test_the_series_prefix_of_an_atom_source(self, tmp_path: Path, line: str, prefix: str | None) -> None:
+        assert read_source(self._atom(tmp_path, line)).filter.series_prefix == prefix
+
+    @pytest.mark.parametrize(
+        ("line", "message"),
+        [
+            *(
+                (f"\n  series_prefix: {value}", "series_prefix is null or a word")
+                for value in ("'Serie '", "' Serie'", "'^Serie.*'", "''", "7", "[Serie]", "a" * 51)
+            ),
+            ("\n  series: Serie", "has service_feed, publisher and series_prefix"),
+        ],
+    )
+    def test_a_wrong_series_prefix(self, tmp_path: Path, line: str, message: str) -> None:
+        with pytest.raises(EntryFileError, match=message):
+            read_source(self._atom(tmp_path, line))
 
     def test_the_link_check_asks_an_api_only_of_stac_and_ckan(self, tmp_path: Path) -> None:
         text = self._text(

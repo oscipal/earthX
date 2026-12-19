@@ -824,3 +824,633 @@ PowerShell lief in der Sitzung nicht. Ich habe die Behandlung von 77 Zeile für 
 **Bash, geprüft:**
 - `"${resting[@]}"` mit leerem Array unter `set -u` ist ab Bash 4.4 erlaubt. Ein Ubuntu-Release der letzten Jahre bringt Bash 5 mit; die Version auf dem Server habe ich nicht geprüft.
 - `printf '%s\n'` ohne Argumente gibt eine leere Zeile aus, die `grep -qxF -- "$source"` nicht trifft.
+
+## 25. QS-5: bev-atom liefert keinen gültigen Fund (19.12.2026, Stufe B)
+
+Auftrag QS-5 von Otto (Text, ohne eigene Plan-Datei), Draft-PR [#590](https://github.com/oscipal/earthX/pull/590). Teil 1: Ursache aus dem Code und Prüfblock `bev-atom-roh` (25.1–25.7).
+Teil 2 nach Ottos Ausgabe und Antworten: Fix und Prüfblock `bev-atom-nach` (25.8–25.12).
+
+### 25.1 Befund (Ottos Prüflauf `bev-atom-stand`, #588, 19.12.2026)
+
+- Läufe 29.11. bis 17.12.: je 1 Anfrage, 672 Funde (29.11. neu, danach unverändert), ungültig 672, `gone` 0. Lauf vom
+  18.12.: `interrupted`/`host_resting` (seit #588 Exit-Code 77, Pause).
+- `earthx_record_state`: alle 672 `invalid` mit `no_link`, Schlüsselform „kennung-uri“ (`c-…`), eine
+  `extractor_version`, zuletzt geändert am 06.12.
+- Keine Einträge, keine Stapel, keine Zustandswechsel seit dem 01.12.
+
+### 25.2 Warum ein Fund `no_link` wird (aus dem Code)
+
+`discovery/atom.py`:
+
+1. `feed_pages` liest den Dienst-Feed mit einer Anfrage. `_entry` macht aus jedem `atom:entry` eine flache Form: Titel,
+   Zusammenfassung, `updated`, `rights`, Kennung (`inspire_dls:spatial_dataset_identifier_code`), Namensraum, Box aus
+   `georss:polygon` und die Links mit `rel`, `type` und `href`. `id`, `author` und `category` des Eintrags fallen weg.
+2. `group_entries` fasst Einträge mit derselben Kennung zu einem Fund zusammen (`_group_key`). Eine Kennung, die `_CODE`
+   nicht erfüllt (erlaubt sind nur Buchstaben, Ziffern und `._:-`, also keine URI mit `/`), wird zu `c-` und einem
+   Hash. Steht dieselbe Kennung in mehreren Namensräumen, hängt ein Hash des Namensraums an. `summarize` speichert je
+   Fund den neuesten Eintrag ganz und von den anderen nur Titel, Stichtage, Boxen und Rechte. Das ist die Rohantwort in
+   `earthx_raw_record`, nicht das XML.
+3. `extract_dataset` braucht für einen gültigen Fund einen Link „Source“, also eine Seite für Menschen. Kandidaten sind:
+   - Rang 2 (Datensatzseite): ein Link des neuesten Eintrags mit `rel` `describedby` oder `alternate` **und**
+     `type` `text/html`;
+   - Rang 3 (Katalogseite): `catalog_page` aus `bev-atom.yaml` mit `{id}` = Kennung, aber nur, wenn die Kennung
+     `_CODE` erfüllt.
+   Gibt es keinen davon, wirft der Extraktor `Invalid("no_link")`.
+4. Einen Daten-Link sucht der Extraktor nicht. Links ohne `text/html` mit `rel` `alternate` (Dataset-Feeds) werden
+   `distributions` mit Format `ATOM`, sie machen einen Fund aber nicht gültig.
+
+Was der Extraktor für bev-atom als Link erwartet: einen HTML-Link im Eintrag oder eine Kennung als einfaches Token für
+`https://data.bev.gv.at/geonetwork/srv/api/records/{id}`. Ein Schlüssel `c-…` heißt nach Punkt 2: Die Kennung ist keine
+solche, also gibt es keine Katalogseite. Alle 672 Funde sind `no_link`, also trägt auch kein neuester Eintrag einen
+Link mit `text/html`.
+
+### 25.3 Was die Dokumente über den Feed sagen, und ein Widerspruch
+
+- **M5-09 §2.4 und §2.5** (Ottos Messläufe vom 16.11.2026, Adapter `adapters/bev_atom.py`):
+  - Jeder Eintrag hat `link` `alternate` (Dataset-Feed) und `describedby` (Metadaten).
+  - Der Dataset-Feed hat genau einen Eintrag mit genau einem Link `image/tiff`, also die Datei.
+  - Die Kennung ist der DOI der Kachel (`https://doi.org/10.48677/<uuid>`), alle 660, ohne Namensraum. M5-09 F6: „Jede
+    Kachel hat einen eigenen DOI, die Serie keinen.“
+- **M5-21 §8** (Ottos Mitschnitt vom 28.11.2026): Die Links sind `alternate` (`application/atom+xml`) und `describedby`
+  (`application/xml`). Dort steht aber auch: „ein einziger Bezeichner für alle 672“, also ein Fund für den ganzen
+  Dienst. Auf diesem Satz beruht die Erledigung von F7 und das Einschalten (F8), ebenso der Kopf von `bev-atom.yaml`.
+- **Die Datenbank** zeigt 672 Funde. Nach `_group_key` gibt das 672 verschiedene Paare aus Kennung und Namensraum. Das
+  passt zu M5-09 (eine Kennung je Eintrag), nicht zu M5-21 §8. Ungeprüft. Der Block zeigt es mit
+  `eintraege_je_fund` und `kennungen_verschieden`.
+
+### 25.4 Hypothesen
+
+- **H1 (QS-4, F22): Die Kennung ist eine URI.** Gestützt durch den Code (25.2) und durch M5-09 (DOI mit `/`). Damit gibt
+  es keine Katalogseite. Die Links sind nach M5-21 §8 kein `text/html`, also gibt es auch keine Datensatzseite. Das
+  erklärt alle 672 `no_link`. Der Block bestätigt es oder verwirft es.
+- **H2 (Planungs-Chat): zwei Feed-Ebenen, der Daten-Link steht erst im Dataset-Feed.** Die Struktur ist belegt (M5-09
+  §2.4). Als Ursache verworfen:
+  - Der Extraktor sucht keinen Daten-Link (25.2 Punkt 4).
+  - Der Dataset-Feed trägt nur die Datei (`image/tiff`), keine Seite für Menschen. Ein Fund wäre auch mit der zweiten
+    Ebene `no_link`.
+  - Die zweite Ebene hieße 672 Folge-Anfragen je Lauf; die Quelle hat ein Budget von 5.
+
+  Die Folge-Anfragen gibt es also nicht.
+- **H3 (neu): Granularität.** Ist jeder Fund ein Eintrag (Kachel × Modell × Stichtag), wird auch ein behobener Link
+  672 fast gleiche gelistete Einträge ergeben. M5-21 F7 = 1 sagt für diesen Fall: „bleibt `bev-atom` aus, bis eine
+  Regel für Reihen da ist“. Der Link allein ist deshalb nicht der Fix. Siehe F24.
+
+### 25.5 Prüfblock `bev-atom-roh`
+
+Liest nur die lokale Datenbank, ruft keine Quelle ab. Der Block gibt ein Python-Skript über die Standardeingabe an
+`python -` im Dienst `harvest` (`docker compose --profile harvest run --rm --no-deps -T`, wie `a14-bestand`). Das
+Skript nutzt nur die Standardbibliothek und `psycopg`, liest über die Umgebungsvariablen `PG*` des Dienstes mit
+`read_only` und entpackt `earthx_raw_record.raw_gzip` aller Funde von bev-atom.
+
+Gespeichert ist die Zusammenfassung aus `summarize` (25.2 Punkt 2), nicht das XML. Deshalb zeigt der Block statt
+„Elementen und Attributen“ die Pfade der gespeicherten Form mit Typ und Anzahl. Was `_entry` verwirft (`id`, `author`,
+`category`, Link-Attribute außer `rel`, `type` und `href`), steht nicht in der Datenbank. Braucht der Fix das XML selbst,
+fragt 25.7 nach einem Mitschnitt.
+
+Ausgaben, alle ohne Titel, Texte und vollständige Adressen:
+
+| Datei | Inhalt |
+|---|---|
+| `ueberblick.csv` | Funde nach Zustand und Grund; Einträge, Titel ohne Datum und Stichtage je Fund; Titelform des neuesten Eintrags (`kachel`, `serie`, `andere`, nach den Mustern aus `adapters/bev_atom.py`); Kennung vorhanden, passt zu `_CODE`, Zahl verschiedener Kennungen und Namensräume |
+| `felder.csv` | jeder Pfad der gespeicherten Form mit Typ und Anzahl (Listen als `[]`) |
+| `links.csv` | je Link des neuesten Eintrags: `rel`, `type`, Schema, Host, Pfadform, Anzahl |
+| `kennungen.csv` | Form von Kennung und Namensraum: Schema, Host, Pfadform, passt zu `_CODE`, Anzahl |
+| `bezug.csv` | je `rel` und `type`: ob die UUID der Kennung im Link wiederkehrt (`gleich`, `verschieden`, `keine uuid`) |
+| `baum.txt` | Baum von zwei Beispielen (eine Kachel und eine Serie, sonst die ersten zwei): Pfad, Typ, Länge; Adressen nur als Form; `rel` und `type` mit Wert |
+
+Pfadform: Eine UUID wird `{uuid}`, jede Ziffer `#`. Von der Query bleiben nur die Namen der Parameter. Eine Kennung, die
+keine Adresse ist, zeigt nur ihre Form (Buchstabenfolgen `a`, Ziffern `#`).
+
+Erwartung, wenn M5-09 stimmt:
+- `eintraege_je_fund` 1 bei 672 Funden, `kennungen_verschieden` 672, `namensraum_vorhanden` nein.
+- `kennungen.csv`: `code;https;doi.org;/##.#####/{uuid};nein;672`.
+- `links.csv`: `alternate`/`application/atom+xml` und `describedby`/`application/xml`, kein `text/html`.
+- `titelform_neuester`: `kachel` 660, `serie` 12.
+
+Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 590 -Name bev-atom-roh
+```
+
+<!-- local-check:bev-atom-roh -->
+```powershell
+$ErrorActionPreference = 'Stop'
+$py = @'
+import gzip
+import json
+import re
+import sys
+from collections import Counter
+
+# The form a code must have for the catalogue page (backend/earthx/discovery/atom.py, _CODE).
+CODE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,199}')
+UUID = re.compile(r'[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}')
+URL = re.compile(r'^(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<host>[^/?#]*)(?P<path>[^?#]*)(?:\?(?P<query>[^#]*))?')
+DAY = ' H\u00f6henraster 1m Stichtag [0-9]{2}[.][0-9]{2}[.][0-9]{4}$'
+TILE = re.compile('^ALS (DTM|DSM) CRS3035RES50000mN[0-9]{7}E[0-9]{7}' + DAY)
+SERIES = re.compile('^Serie ALS (DTM|DSM)' + DAY)
+
+
+def path_form(text):
+    return re.sub(r'[0-9]', '#', UUID.sub('{uuid}', text))
+
+
+def form(value):
+    """(scheme, host, path form) of an address; of anything else its shape: letters a, digits #, the rest kept."""
+    if not isinstance(value, str):
+        return ('-', '-', type(value).__name__)
+    match = URL.match(value.strip())
+    if match is None:
+        return ('-', '-', re.sub(r'a+', 'a', re.sub(r'[A-Za-z]', 'a', path_form(value)))[:80])
+    query = match['query']
+    keys = '' if query is None else '?' + '&'.join(sorted({part.split('=', 1)[0] for part in query.split('&')}))
+    return (match['scheme'].lower(), match['host'].lower(), (path_form(match['path']) + keys)[:200])
+
+
+def title_class(title):
+    if not isinstance(title, str):
+        return 'ohne'
+    if TILE.match(title):
+        return 'kachel'
+    if SERIES.match(title):
+        return 'serie'
+    return 'andere'
+
+
+def walk(value, path, out):
+    """Every path of the document with the type of its value; lists as []."""
+    out[(path, type(value).__name__)] += 1
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            walk(inner, f'{path}.{key}' if path else str(key), out)
+    elif isinstance(value, list):
+        for inner in value:
+            walk(inner, path + '[]', out)
+
+
+def tree(value, path, lines):
+    """The tree of one document without values: types, lengths, and of an address only its form."""
+    if isinstance(value, dict):
+        lines.append(f'{path or "(wurzel)"}: dict, {len(value)} Schluessel')
+        for key, inner in value.items():
+            tree(inner, f'{path}.{key}' if path else str(key), lines)
+    elif isinstance(value, list):
+        lines.append(f'{path}: list, {len(value)} Elemente')
+        for index, inner in enumerate(value[:5]):
+            tree(inner, f'{path}[{index}]', lines)
+    elif isinstance(value, str):
+        scheme, host, shape = form(value)
+        if scheme != '-':
+            lines.append(f'{path}: str, Adresse {scheme}://{host}{shape}')
+        elif path.endswith(('.rel', '.type')):
+            lines.append(f'{path}: str, Wert {value[:60]}')
+        else:
+            lines.append(f'{path}: str, {len(value)} Zeichen')
+    else:
+        lines.append(f'{path}: {type(value).__name__}')
+
+
+def uuids(text):
+    return {u.lower() for u in UUID.findall(text)} if isinstance(text, str) else set()
+
+
+def csv(header, rows):
+    print(';'.join(header))
+    for row in sorted(rows, key=lambda row: tuple(str(cell) for cell in row)):
+        print(';'.join(str(cell).replace(';', ',') for cell in row))
+
+
+def report(what, finds):
+    """finds: (state, reason, document or None) of every find of the source."""
+    docs = [(s, r, d) for s, r, d in finds if isinstance(d, dict)]
+    newest = [d.get('newest') if isinstance(d.get('newest'), dict) else {} for _, _, d in docs]
+    if what == 'ueberblick':
+        rows = [('funde', '', len(finds)), ('rohantwort_lesbar', '', len(docs)),
+                ('rohantwort_fehlt', '', len(finds) - len(docs))]
+        rows += [('zustand', f'{s}/{r}', n) for (s, r), n in Counter((s, r) for s, r, _ in finds).items()]
+        rows += [('eintraege_je_fund', k, n) for k, n in Counter(d.get('count') for _, _, d in docs).items()]
+        rows += [('titel_ohne_datum_je_fund', k, n)
+                 for k, n in Counter(d.get('titles_total') for _, _, d in docs).items()]
+        rows += [('stichtage_je_fund', k, n)
+                 for k, n in Counter(len(d.get('states') or ()) for _, _, d in docs).items()]
+        rows += [('titelform_neuester', k, n) for k, n in Counter(title_class(e.get('title')) for e in newest).items()]
+        codes = [e.get('code') for e in newest]
+        rows += [('kennung_vorhanden', 'ja' if c else 'nein', n) for c, n in Counter(bool(c) for c in codes).items()]
+        rows += [('kennung_passt_CODE', 'ja' if ok else 'nein', n)
+                 for ok, n in Counter(bool(isinstance(c, str) and CODE.fullmatch(c)) for c in codes if c).items()]
+        rows.append(('kennungen_verschieden', '', len({c for c in codes if c})))
+        spaces = [e.get('namespace') for e in newest]
+        rows += [('namensraum_vorhanden', 'ja' if s else 'nein', n)
+                 for s, n in Counter(bool(s) for s in spaces).items()]
+        rows.append(('namensraeume_verschieden', '', len({s for s in spaces if s})))
+        rows.append(('feedtitel_verschieden', '', len({d.get('feed_title') for _, _, d in docs})))
+        csv(('was', 'auspraegung', 'funde'), rows)
+    elif what == 'felder':
+        out = Counter()
+        for _, _, d in docs:
+            walk(d, '', out)
+        csv(('pfad', 'typ', 'anzahl'), [(p, t, n) for (p, t), n in out.items()])
+    elif what == 'links':
+        out = Counter()
+        for e in newest:
+            for link in e.get('links') or ():
+                if isinstance(link, dict):
+                    out[(link.get('rel'), link.get('type'), *form(link.get('href')))] += 1
+        csv(('rel', 'type', 'schema', 'host', 'pfad', 'anzahl'), [(*k, n) for k, n in out.items()])
+    elif what == 'kennungen':
+        out = Counter()
+        for e in newest:
+            for field in ('code', 'namespace'):
+                value = e.get(field)
+                fits = 'ja' if isinstance(value, str) and CODE.fullmatch(value) else 'nein'
+                out[(field, *form(value), fits)] += 1
+        csv(('feld', 'schema', 'host', 'pfad', 'passt_CODE', 'anzahl'), [(*k, n) for k, n in out.items()])
+    elif what == 'bezug':
+        # Whether the uuid of the code reappears in a link of the same entry, per rel and type.
+        out = Counter()
+        for e in newest:
+            mine = uuids(e.get('code'))
+            for link in e.get('links') or ():
+                if not isinstance(link, dict):
+                    continue
+                theirs = uuids(link.get('href'))
+                same = 'keine uuid' if not mine or not theirs else ('gleich' if mine & theirs else 'verschieden')
+                out[(link.get('rel'), link.get('type'), same)] += 1
+        csv(('rel', 'type', 'uuid_der_kennung_im_link', 'anzahl'), [(*k, n) for k, n in out.items()])
+    elif what == 'baum':
+        picked = {}
+        for d, e in zip((d for _, _, d in docs), newest):
+            picked.setdefault(title_class(e.get('title')), d)
+        examples = [picked[k] for k in ('kachel', 'serie') if k in picked] or [d for _, _, d in docs]
+        for index, d in enumerate(examples[:2], start=1):
+            print(f'== Beispiel {index}')
+            lines = []
+            tree(d, '', lines)
+            print('\n'.join(lines))
+    else:
+        raise SystemExit(f'unbekannt: {what}')
+
+
+def main(what):
+    import psycopg
+    with psycopg.connect() as conn:
+        conn.read_only = True
+        rows = conn.execute(
+            'SELECT s.state, coalesce(s.reason, %s), r.raw_gzip FROM public.earthx_record_state s'
+            ' LEFT JOIN public.earthx_raw_record r USING (source_id, source_key)'
+            ' WHERE s.source_id = %s ORDER BY s.source_key', ('', 'bev-atom')).fetchall()
+    finds = []
+    for state, reason, packed in rows:
+        try:
+            document = None if packed is None else json.loads(gzip.decompress(packed))
+        except (OSError, ValueError):
+            document = None
+        finds.append((state, reason, document))
+    report(what, finds)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])
+'@
+$files = [ordered]@{
+    'ueberblick' = 'ueberblick.csv'
+    'felder'     = 'felder.csv'
+    'links'      = 'links.csv'
+    'kennungen'  = 'kennungen.csv'
+    'bezug'      = 'bezug.csv'
+    'baum'       = 'baum.txt'
+}
+foreach ($what in $files.Keys) {
+    Write-Host "Lese $what ..."
+    $lines = $py | docker compose --profile harvest run --rm --no-deps -T --entrypoint python harvest - $what
+    if ($LASTEXITCODE -ne 0) { throw "python endete mit Exit-Code $LASTEXITCODE bei $what" }
+    $lines | Set-Content -Encoding UTF8 (Join-Path $out $files[$what])
+    Write-Host ('{0,-11} {1} Zeilen' -f $what, @($lines).Count)
+    $lines | ForEach-Object { Write-Host "  $_" }
+}
+Write-Host "Fertig: $out"
+```
+<!-- /local-check -->
+
+### 25.6 Was beim nächsten Lauf mit den 672 Funden passiert
+
+- **Ohne Fix:** nichts. Hash und `extractor_version` sind gleich, jeder Fund zählt als unverändert.
+- **Mit Fix:** Jede Änderung an `atom.py`, `extract.py` oder `links.py` (oder an `catalog_page`) ändert die
+  `extractor_version` (`_code_fingerprint`). Dann:
+  - `_settle` leitet die 672 am Ende **jedes** Laufs aus ihren gespeicherten Rohantworten neu ab, ohne Anfrage. Das gilt
+    auch für einen Lauf, den `host_resting` vor dem Feed stoppt (`run_harvest` ruft `_settle` außer bei
+    `lease_expired` immer auf).
+  - Ein voller Lauf liest den Feed. Funde mit gleichem Schlüssel werden neu bewertet. Funde, deren Schlüssel der
+    vollständig gelesene Feed nicht mehr nennt, werden `gone` (`mark_gone`).
+- **Folge je Weg** (F23, F24):
+  - **Nur der Link** (F23 ohne F24): Die Schlüssel bleiben. Bis zu 672 Funde werden `extracted` und kämen als gelistete
+    Einträge in den Bericht. Deshalb nicht ohne F24.
+  - **Neue Gruppierung** (F24 = 1 oder 2): Es entstehen neue Schlüssel. Die alten 672 werden im ersten vollständigen
+    Lauf `gone` (Übergang `invalid` → `gone`). Einträge gibt es keine, also wird nichts verborgen. **Bedingung für
+    den Fix:** `_settle` darf die alten Einzel-Rohantworten mit dem neuen Extraktor nicht gültig machen, sonst wären
+    sie bis zum nächsten vollständigen Lauf gültige Kacheln. Ein Test deckt das ab.
+  - **Abschalten** (F24 = 3): Es gibt keinen Lauf. Die 672 bleiben `invalid`, sichtbar wird nichts.
+
+### 25.7 Fragen an Otto (beantwortet in 25.9)
+
+**F23 — Link „Source“ der BEV-Funde**
+1. Der DOI der Kennung wird Link (Datensatzseite über `doi.org`, die Linkprüfung entscheidet) und `doi` des Fundes.
+   Gilt, wenn `kennungen.csv` die Form `doi.org/##.#####/{uuid}` zeigt **(Empfehlung)**.
+2. Katalogseite aus der UUID des `describedby`-Links. Gilt, wenn `bezug.csv` `gleich` zeigt.
+3. Am Link ändert sich nichts, nur F24.
+
+**F24 — Ein Fund je Eintrag (Kachel × Modell × Stichtag)?** Gilt, wenn `eintraege_je_fund` 1 zeigt.
+1. Reihen bilden: Die Einträge eines Modells werden ein Fund, also 2 Funde (DTM, DSM). Kennung und Link kommen vom
+   neuesten Eintrag der Reihe **(Empfehlung)**.
+2. Ein Fund für den ganzen Dienst, wie in M5-21 §8 gedacht.
+3. bev-atom abschalten (`enabled: false`), wie M5-21 F7 = 1 für Kacheln mit eigener Kennung vorsah. `bev-als-dgm` führt
+   DTM schon voll, DSM bliebe ungelistet.
+
+Reicht die Ausgabe für den Fix nicht, weil der Fix Teile des XML braucht, die `_entry` verwirft: Dann schlage ich einen
+zweiten Block vor. Er liest nur die Datei von Ottos Mitschnitt vom 28.11. und ruft keine Quelle ab. Nach Bestätigung
+berichtige ich den Kopf von `bev-atom.yaml` und den Satz „ein einziger Bezeichner“ in M5-21 §8.
+
+### 25.8 Ausgabe von `bev-atom-roh` (Otto, 19.12.2026, Stand `35e0f801`)
+
+- 672 Funde, alle Rohantworten lesbar, je Fund 1 Eintrag, 1 Stichtag, 1 Titel ohne Datum; alle `invalid`/`no_link`.
+- Titelform des neuesten Eintrags: 660 `kachel`, 12 `serie`.
+- Kennung: 672 vorhanden, alle verschieden, Form `https://doi.org/##.#####/{uuid}`, passt nicht zu `_CODE`; Namensraum
+  immer leer.
+- Links je Fund genau zwei:
+  - `describedby` `application/xml`: eine CSW-Anfrage mit `id`;
+  - `alternate` `application/atom+xml`: der Dataset-Feed mit `spatial_dataset_identifier_code`.
+
+  In beiden steht die UUID der Kennung (`gleich` 672 von 672). Keinen Link mit `text/html`.
+- Felder wie in 25.2 beschrieben, ein Feed-Titel.
+
+Damit ist H1 bestätigt, und M5-21 §8 („ein einziger Bezeichner für alle 672“) ist widerlegt. Die Erwartung aus 25.5 traf
+in allen Punkten zu.
+
+### 25.9 Antworten Otto (19.12.2026)
+
+- **F24 (neu gefasst):** Nur die Einträge mit Titelform „serie“ werden Funde, gruppiert je Modell (DTM, DSM) über den
+  Titel ohne Stichtag. Die Stichtage sind die Stände des Fundes (`states`). Das ergibt 2 Funde. Einträge mit Titelform
+  „kachel“ werden keine Funde und zählen nicht als ungültig. Sie gelten als übersprungen, mit eigenem Grund und ihrer
+  Zahl im Bericht des Laufs. Die Regel gilt nur für bev-atom; keine andere Quelle ändert sich (Test).
+- **F23 = 1:** `doi` und Link „Source“ des Fundes sind der DOI des neuesten Serien-Eintrags des Modells. Es gibt keinen
+  Link auf eine einzelne Kachel.
+- **Zusätzlich:**
+  - Ein Test zeigt: Die alten 672 Einzel-Rohantworten werden nach dem Fix nicht gültig, und sie enden im ersten
+    vollständigen Lauf als `gone`. Verborgen wird nichts, denn es gibt keine Einträge.
+  - Die Lizenzangabe (`rights`, 75 Zeichen) wird nicht umgedeutet. Greift keine Regel, wartet der Fund auf Otto
+    (`needs_rule`).
+  - Ein Prüfblock für den Lauf danach.
+
+### 25.10 Umsetzung
+
+- **Quellen-Einstellung** `filter.series_prefix` einer `inspire-atom`-Quelle (`catalog/sources.py`): `null` oder ein
+  Wort aus Buchstaben, Ziffern und `-`, höchstens 50 Zeichen. `bev-atom.yaml` setzt `series_prefix: Serie`. Ohne die
+  Einstellung bleibt alles wie bisher.
+- **`discovery/atom.py`:**
+  - `feed_pages` nimmt bei gesetztem Präfix nur Einträge, deren Titel das Präfix ist oder mit Präfix und Leerzeichen
+    beginnt („Serienmodell …“ zählt nicht).
+  - `group_series` gruppiert sie über den Titel ohne Datum, unabhängig von der Kennung. Der Schlüssel hat die bekannte
+    Form `t-…`.
+  - Jeder andere Eintrag wird `(None, Skipped("not_series"))`.
+  - `summarize` setzt bei einer Serien-Quelle `series: true` in die Rohantwort.
+- **`extract_dataset` bei einer Serien-Quelle:**
+  - Eine Rohantwort ohne `series: true` ist `Invalid("shape")`. Das sind die alten Einzel-Rohantworten: Kein Lauf macht
+    sie gültig, auch nicht `_settle` in einem Lauf, der vor dem Feed stoppt. „shape“ ist einer der vier Gründe, die
+    Migration 024 erlaubt, also braucht es keine Migration.
+  - Ist die Kennung des neuesten Eintrags ein DOI unter `https://doi.org/`, wird sein Name `doi`. Die Adresse
+    `https://doi.org/<name>` wird der erste Kandidat für den Link „Source“ (Rang 2, Datensatzseite).
+  - Eine Kennung in anderer Form (`http`, `dx.doi.org`, mit Query, kein `10.`) gibt keinen DOI. Dann gelten die
+    bisherigen Kandidaten.
+  - Rechte, Titel, Stände, Box und Distributionen werden wie bisher gebildet. Die Rechte stehen wörtlich in
+    `licence_statements`; eingestuft wird im Bericht nach Ottos Regeln.
+- **`discovery/harvest.py`:** `Skipped` zählt je Grund in `HarvestResult.skipped`. Die Zeile des Laufs nennt
+  „übersprungen (keine Serie) <n>“. Ohne Kennung Übersprungenes zählt wie bisher getrennt (`without_key`).
+- **Andere Quellen:** Die `extractor_version` der anderen Protokolle liest weder `atom.py` noch `sources.py` oder
+  `harvest.py`; der Test liest die Dateien mit. `extract.py`, `links.py`, `stac.py` und `ckan.py` sind unverändert.
+  Damit wird kein Fund einer anderen Quelle neu bewertet.
+- **Tests:**
+  - `tests/earthx/discovery/series_feed.py`: synthetischer Feed im Aufbau aus 25.8. Je Eintrag ein eigener DOI, kein
+    Namensraum, `describedby` als CSW-Anfrage, `alternate` als Dataset-Feed, beide mit der UUID der Kennung. Dazu
+    Kachel- und Serientitel, Rechte mit 75 Zeichen; Hosts, DOI-Präfix und UUIDs erfunden.
+  - `test_atom_series.py`:
+    - 2 Funde, Kacheln übersprungen;
+    - DOI des neuesten Serien-Eintrags als `doi` und Link, auch bei umgekehrter Reihenfolge im Feed;
+    - keine UUID einer Kachel im Fund;
+    - Rechte wörtlich;
+    - alte Einzel-Rohantworten `no_link` ohne Regel, `shape` mit Regel;
+    - eine ATOM-Quelle ohne Einstellung wie bisher;
+    - Kennungen, die kein DOI sind;
+    - Titel, die nur ähnlich aussehen;
+    - ein Feed ohne Serie;
+    - Fingerabdruck der anderen Protokolle.
+  - `test_sources.py`: Werte von `series_prefix`, gültige und ungültige.
+  - `integration/test_harvest_feeds.py`, der Weg gegen Postgres:
+    1. alter Lauf mit 18 Einzel-Funden `no_link`;
+    2. neue Version und ruhender Host: 0 Anfragen, 18 neu abgeleitet, alle `invalid`/`shape`, keine Einträge;
+    3. vollständiger Lauf: 2 neu, 18 `gone`, 12 übersprungen, keine Einträge, Zeile ohne Adresse;
+    4. Bericht mit leeren Regeln: 2 Einträge `needs_rule`;
+    5. nächster Lauf: 2 unverändert.
+
+### 25.11 Was beim nächsten Lauf mit den 672 Funden passiert
+
+`atom.py` ist geändert, also ändert sich die `extractor_version` von bev-atom (nur von bev-atom, 25.10).
+
+- **Der Lauf liest den Feed** (bev-atom läuft jedes Mal voll, `full_every_days: 1`, 1 Anfrage):
+  - 2 neue Funde `t-…`, je mit den Ständen der Serie (nach M5-09 sechs: 2019, 2021–2025).
+  - Link `https://doi.org/…` des neuesten Serien-Eintrags; `doi` gesetzt.
+  - Die 660 Kacheln werden übersprungen: „übersprungen (keine Serie) 660“.
+  - Die 672 alten Schlüssel `c-…` nennt der vollständig gelesene Feed nicht mehr. `mark_gone` setzt sie auf `gone`
+    (Übergang `invalid` → `gone`, 672). Neu bewertet werden sie davor nicht, weil `_settle` nach `mark_gone` läuft und
+    `gone` auslässt.
+  - Einträge gibt es keine, also wird nichts verborgen.
+- **Der Lauf stoppt vor dem Feed** (ruhender Host, Fehler, robots): `_settle` leitet die 672 aus ihren Rohantworten neu
+  ab. Sie werden `invalid`/`shape` (672 Übergänge `no_link` → `shape`), nicht gültig. Der nächste vollständige Lauf
+  setzt sie auf `gone`.
+- **Danach:**
+  - Der Bericht bildet 2 Einträge.
+  - Die Rechte („Der öffentliche Zugang …“, 75 Zeichen) stehen wörtlich darin. Weder `terms.yaml` noch
+    `not_a_licence.yaml` nennt diesen Text. Ohne Regel ist das `needs_rule` und wartet auf Otto.
+  - Ob der DOI-Link besteht, entscheidet die Linkprüfung (25.14). Ohne Bestehen wird nichts sichtbar.
+- **Risiko:** M5-09 F6 nennt für die Serie keinen DOI. Der Feed trägt aber auch für die 12 Serien-Einträge eine Kennung
+  in DOI-Form (25.8). Löst sie nicht auf, besteht der Link die Prüfung nicht, und die Funde bleiben unsichtbar. Dann
+  braucht es eine neue Frage an Otto.
+
+### 25.12 Prüfblock `bev-atom-nach`
+
+Für den ersten Lauf von bev-atom nach dem Merge. Liest nur die lokale Datenbank, ruft keine Quelle ab, wie
+`bev-atom-roh` (Dienst `harvest`, `run --rm --no-deps`, `read_only`). Die Zahl der übersprungenen Kacheln steht nur in
+der Zeile des Laufs („übersprungen (keine Serie) 660“), nicht in der Datenbank.
+
+| Datei | Inhalt |
+|---|---|
+| `zustand.csv` | Funde nach Schlüsselform (`alt-kennung` = `c-…`, `serie` = `t-…`), Zustand, Grund |
+| `funde.csv` | je Fund außer `gone`: Schlüsselform, Zustand, Grund, Titel ohne Stichtag, Zahl der Stände, Host des Links, `doi` ja/nein |
+| `laeufe.csv` | die letzten 5 Läufe von bev-atom (ohne Nummern) |
+| `eintraege.csv` | Einträge der Quelle nach Zustand, Urteil und Wartegrund |
+
+Erwartung nach einem vollständigen Lauf:
+- `zustand.csv`: `alt-kennung;gone;;672` und `serie;extracted;;2`.
+- `funde.csv`: zwei Zeilen „Serie ALS DTM Höhenraster 1m“ und „Serie ALS DSM Höhenraster 1m“ (F25), je 6 Stände, Host
+  `doi.org`, `doi` ja.
+- `laeufe.csv`: oben ein Lauf `full`/`done` mit 1 Anfrage, neu 2, weg 672.
+- `eintraege.csv`: leer vor dem Bericht. Nach dem Bericht 2 mit `needs_rule`, bis Otto die Rechte einstuft.
+
+Aufruf (nach dem Harvest-Lauf):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 590 -Name bev-atom-nach
+```
+
+<!-- local-check:bev-atom-nach -->
+```powershell
+$ErrorActionPreference = 'Stop'
+$py = @'
+import gzip
+import json
+import re
+import sys
+from urllib.parse import urlsplit
+
+DATES = re.compile(r'\b(?:[0-9]{1,2}[.][0-9]{1,2}[.][0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})\b')
+FORM = ("CASE WHEN s.source_key LIKE 'c-%%' THEN 'alt-kennung' WHEN s.source_key LIKE 't-%%' THEN 'serie'"
+        " ELSE 'andere' END")
+
+
+def csv(header, rows):
+    print(';'.join(header))
+    for row in rows:
+        print(';'.join(str(cell).replace(';', ',') for cell in row))
+
+
+def raw_of(packed):
+    try:
+        return json.loads(gzip.decompress(packed)) if packed is not None else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def main(what):
+    import psycopg
+    with psycopg.connect() as conn:
+        conn.read_only = True
+        if what == 'zustand':
+            rows = conn.execute(
+                f'SELECT {FORM}, s.state, coalesce(s.reason, %s), count(*) FROM public.earthx_record_state s'
+                ' WHERE s.source_id = %s GROUP BY 1, 2, 3 ORDER BY 1, 2, 3', ('', 'bev-atom')).fetchall()
+            csv(('schluessel', 'zustand', 'grund', 'funde'), rows)
+        elif what == 'funde':
+            rows = conn.execute(
+                f'SELECT {FORM}, s.state, coalesce(s.reason, %s), s.extracted, r.raw_gzip'
+                ' FROM public.earthx_record_state s LEFT JOIN public.earthx_raw_record r USING (source_id, source_key)'
+                " WHERE s.source_id = %s AND s.state <> 'gone' ORDER BY 1, 2", ('', 'bev-atom')).fetchall()
+            out = []
+            for form, state, reason, extracted, packed in rows:
+                raw = raw_of(packed)
+                newest = raw.get('newest') if isinstance(raw.get('newest'), dict) else {}
+                extracted = extracted if isinstance(extracted, dict) else {}
+                title = extracted.get('title') or DATES.sub(' ', str(newest.get('title') or ''))
+                title = re.sub(r'\s+', ' ', title).strip()
+                link = extracted.get('source_url')
+                host = (urlsplit(link).hostname or '-') if isinstance(link, str) else '-'
+                states = len(raw.get('states') or ())
+                out.append((form, state, reason, title[:120], states, host, 'ja' if extracted.get('doi') else 'nein'))
+            csv(('schluessel', 'zustand', 'grund', 'titel_ohne_stichtag', 'staende', 'link_host', 'doi'), out)
+        elif what == 'laeufe':
+            rows = conn.execute(
+                "SELECT to_char(started_at, 'YYYY-MM-DD HH24:MI'), kind, status, coalesce(stop_reason, %s), requests,"
+                ' found_new, found_changed, found_unchanged, invalid, gone FROM public.earthx_harvest_run'
+                ' WHERE source_id = %s ORDER BY started_at DESC LIMIT 5', ('', 'bev-atom')).fetchall()
+            csv(('start', 'art', 'status', 'stop_reason', 'anfragen', 'neu', 'geaendert', 'unveraendert', 'ungueltig',
+                 'weg'), rows)
+        elif what == 'eintraege':
+            rows = conn.execute(
+                'SELECT state, verdict, coalesce(waiting_reason, %s), count(*) FROM public.earthx_listed_entry'
+                ' WHERE source_id = %s GROUP BY 1, 2, 3 ORDER BY 1, 2, 3', ('', 'bev-atom')).fetchall()
+            csv(('zustand', 'urteil', 'wartet_auf', 'eintraege'), rows)
+        else:
+            raise SystemExit(f'unbekannt: {what}')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])
+'@
+$files = [ordered]@{
+    'zustand'   = 'zustand.csv'
+    'funde'     = 'funde.csv'
+    'laeufe'    = 'laeufe.csv'
+    'eintraege' = 'eintraege.csv'
+}
+foreach ($what in $files.Keys) {
+    Write-Host "Lese $what ..."
+    $lines = $py | docker compose --profile harvest run --rm --no-deps -T --entrypoint python harvest - $what
+    if ($LASTEXITCODE -ne 0) { throw "python endete mit Exit-Code $LASTEXITCODE bei $what" }
+    $lines | Set-Content -Encoding UTF8 (Join-Path $out $files[$what])
+    Write-Host ('{0,-10} {1} Zeilen' -f $what, @($lines).Count)
+    $lines | ForEach-Object { Write-Host "  $_" }
+}
+Write-Host "Fertig: $out"
+```
+<!-- /local-check -->
+
+### 25.13 F25 (beantwortet)
+
+**F25 — Titel der Serien-Funde.** `title_without_dates` nimmt nur das Datum weg. Der Titel heißt deshalb „Serie ALS DTM
+Höhenraster 1m Stichtag“, mit „Stichtag“ ohne Datum.
+1. Bleibt so **(Empfehlung: keine Titelregel für eine einzelne Quelle)**
+2. Bei Serien-Quellen wird ein „Stichtag“ ohne Datum am Ende des Titels entfernt
+
+**F25 = 2 (Otto, 19.12.2026):** Bei Quellen mit `series_prefix` wird ein „Stichtag“ ohne Datum am Ende des gruppierten
+Titels entfernt, auch mit Leerzeichen oder Satzzeichen davor. Das ergibt „Serie ALS DTM Höhenraster 1m“ bzw. „Serie ALS
+DSM Höhenraster 1m“. Andere Quellen bleiben unverändert.
+
+Umsetzung: `_title` in `atom.py` nimmt bei einer Serien-Quelle `_BARE_DAY_WORD` vom Ende des Titels ohne Datum: das Wort
+„Stichtag“ (Groß- und Kleinschreibung gleich) mit Leerzeichen und `-,;:.` davor und danach. Ein „Stichtag“ mitten im
+Titel oder als Teil eines Wortes („Stichtagsmodell“) bleibt. Der Schlüssel des Fundes ändert sich nicht, er kommt aus
+dem Titel ohne Datum. Tests in `test_atom_series.py`:
+- die Formen „… 1m Stichtag 15.09.2025“, „… 1m, Stichtag: …“, „… 1m - stichtag …“ und „… 1m; Stichtag 2025-09-15“;
+- „Stichtag“ mitten im Titel und in einem Wort;
+- eine ATOM-Quelle ohne Einstellung behält „… 1m Stichtag“.
+
+### 25.14 Linkprüfung des DOI-Links (aus dem Code)
+
+Frage von Otto: Lässt die Linkprüfung den Weg `doi.org` → `data.bev.gv.at` zu, einen Host-Wechsel durch Weiterleitung?
+
+**Ja, in zwei Runden** (`discovery/linkcheck.py`, `check_links`, innere Funktion `pages`; Modulkopf: „A redirect to
+another host is allowed (`doi.org` → the provider)“):
+1. **Runde 1:** Die Erlaubnisliste des Gateways sind genau die Hosts der fälligen Links, hier `doi.org`.
+   - `gateway` folgt Weiterleitungen selbst (`max_redirects=5`) und prüft jeden Schritt mit `inspect_url` gegen die
+     Erlaubnisliste.
+   - Die Weiterleitung nach `data.bev.gv.at` wird abgelehnt (`UrlRejected` „host is not on the allowlist“). Die
+     Prüfung wertet das als `unchecked`/`redirect_host` und merkt sich den Ziel-Host.
+2. **Runde 2:** Die gelernten Hosts kommen dazu (höchstens `max_redirect_hosts`, in `linkcheck.yaml` 200). Die Links
+   werden noch einmal geprüft, jetzt bis zur Seite beim Anbieter.
+
+Für `data.bev.gv.at` gelten dabei die Zeile in `hosts.yaml` (`interval_s` 0,5, für den Harvest aber mindestens 1 s,
+Timeout 30 s) und `robots.txt`. `doi.org` hat keine Zeile, also gilt die Vorgabe: eine Verbindung und 1 s Abstand.
+Den Weg deckt schon ein Test ab: `test_a_run_checks_each_link_through_the_gateway_and_learns_where_a_redirect_leads`
+in `test_linkcheck.py` (DOI-Host → Anbieter, zweite Runde mit dem gelernten Host). In der zweiten Runde verlangt die
+Seite beim Anbieter Folgendes:
+- `200` nach den Weiterleitungen und eine Textseite (HTML, XML, JSON oder Text);
+- keine Startseite des Hosts, keine Login- und keine Fehlerseite;
+- auf der Seite steht der Titel des Eintrags (nach F25 „Serie ALS DTM Höhenraster 1m“, mit dem Anteil
+  `title_word_share`) oder eine Kennung des Fundes. Kennungen sind der Schlüssel `t-…` (steht nie auf der Seite) und
+  `doi:<name>` aus `dedupe.py`, also der DOI-Name, ab `min_identifier_chars` Zeichen.
+
+**Wenn es nicht besteht**, wird der Eintrag nicht sichtbar. Ein neuer Eintrag bleibt in Prüfung, ein veröffentlichter
+wird `link_hidden`. Am Fund, am Stapel und an anderen Quellen ändert sich nichts; das Ergebnis steht als Code in
+`earthx_link_check`. Je nach Grund:
+
+| Fall | Ergebnis | Was danach geschieht |
+|---|---|---|
+| Die Weiterleitung führt über einen dritten Host weiter | `unchecked`/`redirect_host` | Es gibt keine dritte Runde. Die Prüfung lernt den Host im nächsten Lauf neu; ein unveränderter Weg mit drei Hosts bleibt dauerhaft ungeprüft. |
+| `robots.txt` von `doi.org` oder `data.bev.gv.at` sperrt den Pfad | `unchecked`/`robots` | Der Link ist bei jedem Lauf wieder fällig und bleibt unsichtbar. Eine Ausnahme kann nur Otto beschließen. |
+| Mehr als 5 Weiterleitungen | `failed`/`too_many_redirects` | Ein Eintrag in Prüfung ist bei jedem Lauf wieder fällig. |
+| Der DOI ist nicht registriert (`404`) | `failed`/`http_404` | Wie oben. Das ist der Fall aus dem Risiko in 25.11: Es braucht eine neue Frage an Otto. |
+| `429`, `5xx`, keine Antwort, ruhender Host | `unchecked` | Wieder fällig im nächsten Lauf. |
+| Die Seite lädt Titel und DOI erst per Skript (z. B. eine GeoNetwork-Oberfläche) | `failed`/`no_title` | Bleibt unsichtbar. Abhilfe wäre eine Linkform in `link_forms` mit Prüfung über eine API (§23.2); dafür braucht es eine Frage an Otto mit belegter Form der Seite. |
+| Die Weiterleitung endet auf der Startseite des Hosts | `failed`/`start_page` | Bleibt unsichtbar. |
+
+Wohin der DOI auflöst und ob Titel oder DOI auf der Zielseite stehen, ist aus der Sitzung nicht prüfbar (`adr/0002`).
+Das zeigt erst Ottos Lauf. `bev-atom-nach` liest die Linkprüfung nicht. Das Ergebnis steht in der Ausgabe von
+`harvest-linkcheck` (Codes je Host und Grund).
