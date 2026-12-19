@@ -6,7 +6,9 @@
 #   title                 the provider's name in the form and the tooltip of the lock
 #   credential            the kind of key; only s3 for now (adr/0034 F4)
 #   fields                the fields of the form for that kind (s3: access_key_id, secret_access_key, optional expires_on)
-#   check                 the way a key is checked (s3: s3_head), built in M5-46
+#   check                 the way a key is checked (s3: s3_range, one signed byte of check_object; M5-46)
+#   s3_region             the region an S3 key is signed for (s3)
+#   check_object          <bucket>/<key> of the object the check reads, on the first key host, path style
 #   key_hosts             the hosts the key may go to; each has a line with `credential: <provider>` in hosts.yaml
 #   connections_per_key   requests at once per key, the provider's quota per account (adr/0034 §7.3)
 #   create_key_url        https page where a user creates a key

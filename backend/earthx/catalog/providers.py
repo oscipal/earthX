@@ -30,6 +30,8 @@ _FIELDS = {
     "credential",
     "fields",
     "check",
+    "s3_region",
+    "check_object",
     "key_hosts",
     "connections_per_key",
     "create_key_url",
@@ -38,6 +40,11 @@ _FIELDS = {
     "path_checked_at",
 }
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+# The object the check reads one byte of (M5-46 G3): ``<bucket>/<key>`` in path style, a bucket name as S3 allows it and a
+# key of printable characters without query, fragment, space or backslash.
+_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+_OBJECT_KEY = re.compile(r"[!-~]{1,512}")
+_REGION = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*")
 
 
@@ -59,7 +66,7 @@ _KINDS = {
     CredentialKind.S3: _Kind(
         required=frozenset({"access_key_id", "secret_access_key"}),
         optional=frozenset({"expires_on"}),
-        checks=frozenset({"s3_head"}),
+        checks=frozenset({"s3_range"}),
     ),
 }
 
@@ -68,8 +75,9 @@ _KINDS = {
 class KeyProvider:
     """One provider of ``providers.yaml``.
 
-    ``fields`` are the names of the form's fields in the file's order; ``check`` names the way a key is checked
-    (built in M5-46). ``results_shareable``: a shared result link works without a key (adr/0034 F6), set by Otto per
+    ``fields`` are the names of the form's fields in the file's order; ``check`` names the way a key is checked:
+    ``s3_range`` reads one byte of ``check_object`` (``<bucket>/<key>``) at ``check_host``, the first of the key hosts
+    as the file lists them, signed for ``s3_region`` (M5-46 plan §4, G3). ``results_shareable``: a shared result link works without a key (adr/0034 F6), set by Otto per
     provider like a licence tier. ``path_checked_at``: the day the way with the key last passed against the fixture
     server (adr/0034 §8.1), ``None`` until then.
     """
@@ -79,12 +87,20 @@ class KeyProvider:
     credential: CredentialKind
     fields: tuple[str, ...]
     check: str
+    s3_region: str
+    check_object: str
+    check_host: str
     key_hosts: frozenset[str]
     connections_per_key: int
     create_key_url: str
     terms_url: str
     results_shareable: bool
     path_checked_at: date | None
+
+    @property
+    def check_url(self) -> str:
+        """The address of the object the check reads: path style, no query."""
+        return f"https://{self.check_host}/{self.check_object}"
 
 
 def load_providers(path: Path) -> Mapping[str, KeyProvider]:
@@ -131,6 +147,8 @@ def _provider(name: str, provider_id: object, value: object) -> KeyProvider:
     check = value["check"]
     if check not in kind.checks:
         raise EntryFileError(f"{where}: check of a {credential.value} key is one of {sorted(kind.checks)}")
+    hosts = value["key_hosts"]
+    key_hosts = _key_hosts(where, hosts)
     connections = value["connections_per_key"]
     if (
         isinstance(connections, bool)
@@ -147,7 +165,10 @@ def _provider(name: str, provider_id: object, value: object) -> KeyProvider:
         credential=credential,
         fields=tuple(fields),
         check=check,
-        key_hosts=_key_hosts(where, value["key_hosts"]),
+        s3_region=_region(where, value["s3_region"]),
+        check_object=_check_object(where, value["check_object"]),
+        check_host=hosts[0],
+        key_hosts=key_hosts,
         connections_per_key=connections,
         create_key_url=_page(where, "create_key_url", value["create_key_url"]),
         terms_url=_page(where, "terms_url", value["terms_url"]),
@@ -169,6 +190,27 @@ def _key_hosts(where: str, hosts: object) -> frozenset[str]:
         if spelled != host:
             raise EntryFileError(f"{where}: write the key host as {spelled}")
     return frozenset(hosts)
+
+
+def _region(where: str, region: object) -> str:
+    if not isinstance(region, str) or not _REGION.fullmatch(region):
+        raise EntryFileError(f"{where}: s3_region is a region code of lower-case letters, digits and -")
+    return region
+
+
+def _check_object(where: str, value: object) -> str:
+    bucket, _, key = value.partition("/") if isinstance(value, str) else ("", "", "")
+    fit = (
+        _BUCKET.fullmatch(bucket) is not None
+        and _OBJECT_KEY.fullmatch(key) is not None
+        and not any(character in key for character in "?#\\%")
+        and not any(segment in {"", ".", ".."} for segment in key.split("/"))
+    )
+    if not fit:
+        raise EntryFileError(
+            f"{where}: check_object is <bucket>/<key> in path style, without query, fragment, %, empty, . or .. parts"
+        )
+    return value
 
 
 def _page(where: str, field: str, url: object) -> str:
