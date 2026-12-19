@@ -888,7 +888,8 @@ wie auf `main` (die CI hat eine ältere Fassung ohne diese Regel).
 
 ## 17. Bau PR 2 (19.12.2026)
 
-Branch `claude/wal-restore-17976361557242`, gestapelt auf PR 1 (#582); nach dessen Merge zeigt der PR auf `main`.
+Draft-PR [#584](https://github.com/oscipal/earthX/pull/584), Branch `claude/wal-restore-17976361557242`, gestapelt auf PR 1 (#582);
+nach dessen Merge zeigt der PR auf `main`.
 
 ### 17.1 Was gebaut ist
 
@@ -966,11 +967,11 @@ Sitzung gegen dasselbe Projekt (§17.3).
 
 Aufrufe, nacheinander:
 
-- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-start`
-- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-pitr`
-- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-groesse`
-- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-ausfall`
-- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr2> -Name m6-23-wal-ende`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 584 -Name m6-23-wal-start`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 584 -Name m6-23-wal-pitr`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 584 -Name m6-23-wal-groesse`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 584 -Name m6-23-wal-ausfall`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 584 -Name m6-23-wal-ende`
 
 <!-- local-check:m6-23-wal-start -->
 ```powershell
@@ -1188,3 +1189,13 @@ Write-Host 'ende: kein Container, kein Volume, kein Netz des Projekts; Image ent
 <!-- /local-check -->
 
 Erwartet: `ende: …`. Zurück an die Sitzung: das Fenster oder `lauf.txt` der fünf Läufe (keine Werte).
+
+### 17.5 Was lief
+
+- Ein Lauf, Pfade sortiert: `backend/tests/compose/`, `test_decision_log_format.py`, `test_deploy_backup.py`,
+  `test_deploy_check_secrets.py`, `test_deploy_setup.py`, `test_deploy_wal.py`, `test_deploy_watch.py`, `test_local_check_script.py`,
+  `test_plans_layout.py`, `test_release_workflow.py`: 1420 bestanden, 5 übersprungen (shellcheck nicht im PATH, Image
+  `earthx-postgres:ci`, sshd, root).
+- `ruff check backend` ohne Befund; `lint-imports` 19 Verträge eingehalten; `shellcheck` auf den geänderten Skripten ohne neuen
+  Befund (SC2337 in `earthx-backup.sh` gab es vorher).
+- Die Läufe aus §17.3 in der Sitzung; das Projekt `earthx-wal-check` und die Images der Sitzung sind danach entfernt.
