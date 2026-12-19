@@ -38,7 +38,7 @@ from earthx.catalog.display_checks import servable_sql
 from earthx.catalog.display_store import RASTER_READY
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.catalog.listed_raster import RasterLook
-from earthx.gateway import CachingResolver, host_of, source_instances_from_env
+from earthx.gateway import CachingResolver, host_of
 from earthx.gateway.gdal import counting_gdal_lines
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
@@ -197,8 +197,8 @@ def _store() -> Store | None:
 async def run(per_way: int) -> list[str]:
     registry = dataset_registry()
     async with cache_pool() as pool:
-        service = open_listed_rasters(pool, _store(), registry.host_limits, instances=source_instances_from_env(),
-                                      resolve=CachingResolver())
+        # The whole cap of a host: the check reads one tile at a time, so it never holds more than one place of it.
+        service = open_listed_rasters(pool, _store(), registry.host_limits, resolve=CachingResolver())
         lines = await _counts(service)
         if service.store is None:
             lines.append("Kopien: dieser Prozess hat keinen Schlüssel für den Objektspeicher (503)")
