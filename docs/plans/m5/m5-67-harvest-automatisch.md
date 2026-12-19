@@ -1275,7 +1275,7 @@ in allen Punkten zu.
   - Ob der DOI-Link besteht, entscheidet die Linkprüfung. Ohne Bestehen wird nichts sichtbar.
 - **Risiko:** M5-09 F6 nennt für die Serie keinen DOI. Der Feed trägt aber auch für die 12 Serien-Einträge eine Kennung
   in DOI-Form (25.8). Löst sie nicht auf, besteht der Link die Prüfung nicht, und die Funde bleiben unsichtbar. Dann
-  frage ich neu.
+  braucht es eine neue Frage an Otto.
 
 ### 25.12 Prüfblock `bev-atom-nach`
 
