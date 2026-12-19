@@ -1,6 +1,6 @@
 # M6-35 — Lokale Gesamtprobe über HTTPS (Oberfläche, `api`, Keycloak)
 
-**Stand:** 18.12.2026, **Fassung 2: PR 1 gebaut** (Grundgerüst, §11), Antworten Ottos F1–F11 = 1 mit den Auflagen a–c
+**Stand:** 19.12.2026, **Fassung 2: PR 1 gebaut, Probe grün in Lauf 4** (Grundgerüst, §11), Antworten Ottos F1–F11 = 1 mit den Auflagen a–c
 (§8a). Fassung 1 war der Plan mit den Fragen (§8). Draft-PR [#581](https://github.com/oscipal/earthX/pull/581); PR 2
 (Jobs und Übergabe) folgt auf einem zweiten `claude/`-Branch (Auflage c).
 **Aufgabe:** M6-35, vorgemerkt in `docs/plans/m6/m6-18-login-frontend.md` §8c (F9, Option 2) und §9. Auftrag Otto
@@ -246,10 +246,11 @@ und seine Vorprüfung, `.github/`. Die alte Probe `earthx-auth-probe` bleibt fü
 - **PR 1 — Grundgerüst** (in #581 wie M6-34 in #573): `deploy/probe/compose.yaml`, `deploy/probe/probe.Caddyfile`,
   `deploy/probe/tls.py`, `scripts/stack-probe.ps1` (`ca`, `ca-remove`, `start`, `end`), `deploy/auth/probe/clients.sh`,
   `PROBE_ORIGIN` in `setup.sh`, Regel in `docs/lokale-pruefung.md`, Blöcke und Browser-Schritte in §10, Tests. Danach
-  läuft D1–D10 ohne Job-Stand-ins.
+  läuft D1–D10 ohne Job-Stand-ins. Dazu, nach den Läufen bei Otto: Healthcheck von Postgres über TCP, Zugang des
+  Dienstkontos zur Admin-API (Realm-Datei, P8.11a), Prüfkonto im Startblock, Labels als JSON im Endblock (§11), und
+  P8.13a in `docs/go-live.md` auf die Spalte „am Server“ aus §2.7 gekürzt (Otto, 19.12.2026, nach Lauf 4).
 - **PR 2 — Jobs und Übergabe** auf einem zweiten `claude/`-Branch dieser Sitzung (Auflage c): `stack-probe.ps1 jobs`
-  und Block `m6-35-jobs`, Zählung der Jobs im Endblock, P8.13a in `docs/go-live.md` auf die Spalte „am Server“ aus §2.7
-  kürzen, Hinweis in M6-18 §6 und §9.
+  und Block `m6-35-jobs`, Zählung der Jobs im Endblock, Hinweis in M6-18 §6 und §9.
 
 ## 4. Dateien
 
@@ -263,7 +264,10 @@ und seine Vorprüfung, `.github/`. Die alte Probe `earthx-auth-probe` bleibt fü
 | `backend/tests/test_deploy_setup.py` | 1 | Name der Probe, Platzhalter von Caddy |
 | `docs/lokale-pruefung.md` | 1 | Abschnitt „Gesamtprobe“ |
 | `docs/plans/m6/m6-35-lokale-gesamtprobe.md`, `docs/ENTSCHEIDUNGSLOG.md` | 1, 2 | Antworten, Blöcke, Ergebnisse |
-| `docs/go-live.md`, `docs/plans/m6/m6-18-login-frontend.md` | 2 | P8.13a, Verweise |
+| `docs/go-live.md` | 1 | P8.11a, P8.13a gekürzt |
+| `docs/betrieb.md` | 1 | §4.3 Zugang des Dienstkontos zur Admin-API |
+| `deploy/auth/realm/earthx-realm.json`, `docker-compose.yml`, `deploy/auth/compose.probe.yaml`, `deploy/auth/probe/check-account.sh` | 1 | Befunde der Läufe (§11) |
+| `docs/plans/m6/m6-18-login-frontend.md` | 2 | Verweise |
 
 ## 5. Tests
 
@@ -585,5 +589,11 @@ Jobs am Konto (drei Stand-ins, „Usage“ mit Minuten) folgen mit PR 2 (§3).
   dann `m6-35-probe-end` **noch einmal**. Erwartet beim ersten Ende: `mails:` mindestens 2 (D2, D6), `konten in
   identity: 0`, jede Suche in den Logs `0 Treffer`, `down -v`, „nichts uebrig“, kein `FEHLER`. Beim zweiten Ende nur
   „Kein Container des Projekts; es wird nur aufgeraeumt.“ und „nichts uebrig“, ohne `FEHLER`.
-- **Nicht in der Sitzung geprüft** (kein Docker, kein Windows): Schannel mit der Wurzel, Dialog von `certutil`,
-  `Get-NetTCPConnection`, Bau und Start der Images. Das prüft der erste Lauf von `m6-35-ca` und `m6-35-probe-start`.
+- **Vierter Lauf (19.12.2026 17:00, Stand `9ecb4851`): grün** [M, Otto]. Start ok; D2, D6, D9 ok. Erstes Ende:
+  `mails` 2, `konten in identity` 0, in den Logs von `api`, `auth`, `proxy` und in `access.log` je 0 Treffer für
+  Mail-Adresse, `code=`, `session_state`, Cookie von Keycloak, Wert der Basic Auth und Query im Pfad; `down -v` ok,
+  nichts übrig (Container, Volumes, Netze, Images 0/0/0/0), Kopie mit Wegwerf-Secrets gelöscht. Zweites Ende: „Kein
+  Container des Projekts; es wird nur aufgeraeumt.“, nichts übrig, kein `FEHLER`. Mit Lauf 3 (D1–D10, CSP 0) ist
+  D1–D10 lokal geprüft; P8.13a ist auf den Teil am Server gekürzt (F8 = 1).
+- **In der Sitzung nicht prüfbar** (kein Docker, kein Windows): Schannel mit der Wurzel, Dialog von `certutil`,
+  `Get-NetTCPConnection`, Bau und Start der Images; geprüft durch Ottos Läufe 1–4 (oben).
