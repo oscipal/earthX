@@ -60,6 +60,7 @@ from earthx.api.federating_client import ESTIMATED_FROM, FederatingCoreCrudClien
 from earthx.api.geocode_route import router as geocode_router
 from earthx.api.item_source import build_item_source, check_item_holdings
 from earthx.api.job_events import JobEvents
+from earthx.api.keys_route import router as keys_router
 from earthx.api.map_image_route import open_map_images
 from earthx.api.map_image_route import router as map_image_router
 from earthx.api.processing_route import JobApi
@@ -326,6 +327,8 @@ def build_app(
     app.include_router(processing_router)
     # M6-17b: sign-in and account under `/account` (adr/0043 §7.1); every route a 404 while accounts are off.
     app.include_router(account_router)
+    # M5-45: the users' keys under `/keys`; a 404 while accounts or the instance key (S29) are off.
+    app.include_router(keys_router)
     # A3: the tiles and legend of a listed entry's map image, outside `/stac` (adr/0039 §4.2).
     app.include_router(map_image_router)
     # A4: the vector tiles and the style of a listed entry's vector block, outside `/stac` as well.

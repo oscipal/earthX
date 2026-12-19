@@ -5,18 +5,24 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import httpx
 from fastapi import FastAPI
 from psycopg_pool import AsyncConnectionPool
 
 from earthx.api.account_route import router
+from earthx.api.keys_route import router as keys_router
+from earthx.catalog.providers import CredentialKind, KeyProvider
 from earthx.identity.accounts import Accounts
 from earthx.identity.idp_client import IdpClient
 from earthx.identity.mailer import Mailer
 from tests.earthx.identity.oidc_idp import INTERNAL_URL, PUBLIC_URL, SUBJECT, FixtureIdp, config
 
-TABLES = "identity.session, identity.login, identity.audit, identity.deletion, identity.notice, identity.account"
+TABLES = (
+    "identity.session, identity.login, identity.audit, identity.deletion, identity.notice, identity.user_key,"
+    " identity.key_attempt, identity.account"
+)
 
 
 @asynccontextmanager
@@ -35,10 +41,28 @@ async def open_accounts(idp: FixtureIdp, mailer: Mailer | None = None, **changes
         await pool.close()
 
 
-def app_with(accounts: Accounts | None) -> FastAPI:
+#: A provider of ``providers.yaml`` as M5-44 reads it, for the routes under `/keys` (M5-45).
+EXAMPLE = KeyProvider(
+    provider_id="example",
+    title="Example Space Agency",
+    credential=CredentialKind.S3,
+    fields=("access_key_id", "secret_access_key", "expires_on"),
+    check="s3_head",
+    key_hosts=frozenset({"data.example.invalid"}),
+    connections_per_key=2,
+    create_key_url="https://example.invalid/keys",
+    terms_url="https://example.invalid/terms",
+    results_shareable=False,
+    path_checked_at=None,
+)
+
+
+def app_with(accounts: Accounts | None, providers: tuple[KeyProvider, ...] = (EXAMPLE,)) -> FastAPI:
     app = FastAPI()
     app.include_router(router)
+    app.include_router(keys_router)
     app.state.earthx_accounts = accounts
+    app.state.earthx_registry = SimpleNamespace(providers={provider.provider_id: provider for provider in providers})
     return app
 
 
