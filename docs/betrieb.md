@@ -388,11 +388,13 @@ Totalverlust heißt: Server weg oder Daten auf beiden Platten verloren. Was nich
 2. **Einrichten** nach §2 und Plan §5 (Prüfungen).
 3. **Adressen:** Hat sich die IP geändert: DNS `A`/`AAAA`, Reverse-DNS in Robot (M6-11), `~\.ssh\config` bei Otto, alter Fingerabdruck aus `known_hosts`.
 4. **Secrets** aus dem Notfallpaket nach `/etc/earthx/secrets` (§9.4, Wiederherstellen), dann `check-secrets.sh` (§9.2). Den Deploy-Schlüssel neu anlegen (§9.5).
-5. **Postgres zurück** aus der letzten Sicherung (§12.4). Der Ziel-Cluster entsteht leer mit Prüfsummen (`POSTGRES_INITDB_ARGS` in `compose.prod.yaml`); danach `SHOW data_checksums` = `on` (`adr/0042` §5.2).
+5. **Postgres zurück** (§12.4), ab dem Go-Live des WAL-Archivs (§10.6) auf zwei Wegen:
+   - **5a pgBackRest (Regel):** `earthx-wal restore` aus dem Archiv, bis zum Ende oder zu einem Zeitpunkt; Verlust wenige Minuten. Die Prüfsummen kommen mit dem Cluster; danach `SHOW data_checksums` = `on`.
+   - **5b Dump (Rückfall, wie vor M6-23):** `earthx-backup restore` aus dem Satz der Nacht. Der Ziel-Cluster entsteht leer mit Prüfsummen (`POSTGRES_INITDB_ARGS` in `compose.prod.yaml`); danach `SHOW data_checksums` = `on` (`adr/0042` §5.2).
 6. **Plattform** mit dem letzten Digest aus `main` (M6-07), Prüfungen des Deploys.
 7. **Harvest** läuft mit dem nächsten Takt weiter (M6-10); was seit der Sicherung geerntet wurde, holt er nach.
 
-Ohne Sicherung: Erstbefüllung durch neues Ernten (`adr/0042` §8.3, F14); dauert Tage. Wie lange die Wiederherstellung dauert (RTO) und welcher Stand verloren geht (RPO), misst der monatliche Restore-Test (M6-08).
+Ohne Sicherung: Erstbefüllung durch neues Ernten (`adr/0042` §8.3, F14); dauert Tage. Wie lange die Wiederherstellung dauert (RTO) und welcher Stand verloren geht (RPO), misst der monatliche Restore-Test (M6-08, mit WAL M6-23).
 
 ## 7. Notfall
 
@@ -1186,14 +1188,14 @@ Passwortmanager und in `compose.env`. Bis Schritt 9 bleibt `EARTHX_WAL_ARCHIVE` 
 | 2 | eigener API-Schlüssel für die Einrichtung, **Ablauf nach einem Tag** | Console | 3 min |
 | 3 | **Application** `earthx-wal` ohne Policy, ein API-Schlüssel ohne Ablauf (S26); Application-ID in den Passwortmanager | Console | 5 min |
 | 4 | Standard-Aufbewahrung, Lebenszyklus, Bucket Policy mit dem Schlüssel aus 2 (unten), wie §10.3 Schritt 5 | Ottos Rechner | 20 min |
-| 5 | **Proben** des Buckets mit `deploy/backup/probe-bucket.sh` in der Fassung von M6-23 PR 2 | Ottos Rechner | 10 min |
+| 5 | **Proben** des Buckets: `bash /b/probe-bucket.sh --wal` wie §10.3 Schritt 9, mit dem Schlüssel von `earthx-wal` (unten) | Ottos Rechner | 10 min |
 | 6 | S26, S27, S28 und `EARTHX_WAL_BUCKET` auf dem Server (unten); `check-secrets.sh`: `settings: EARTHX_WAL_ARCHIVE off`, kein `FAIL` | Server | 10 min |
 | 7 | **Notfallpaket 6** (mit S26, S27), prüfen (§9.4) | Server, PC | 30 min |
 | 8 | `sudo /srv/earthx/betrieb/deploy/setup.sh` erneut: Kette `EARTHX-BACKUP`, `earthx-wal` und Timer | SSH-Admin | 10 min |
 | 9 | **Einschalten** (unten): `EARTHX_WAL_ARCHIVE=on`, `check-secrets.sh`, Freigabe der Firewall, Release (Postgres startet neu), gleich danach `earthx-wal stanza-create` | Server, Deploy | 20 min |
 | 10 | **erste Sicherung von Hand** (§17.2): beide Ziele voll | SSH-Admin | 30 min |
 | 11 | S28 bei healthchecks.io (Periode 1 Tag, Gnade 2 h, wie S16), URL in die Datei; Wächter `--dry-run`: `ok wal: archived` | healthchecks.io, Server | 10 min |
-| 12 | **erster Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung (M6-23 PR 2, §12.3) | SSH-Admin | 30 min |
+| 12 | **erster Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung: `sudo systemctl start earthx-restore-test` (§12.3), `markers: A yes, B no` | SSH-Admin | 30 min |
 | 13 | erst danach Stufe 3 (`EARTHX_SIGNUP=open`); `check-secrets.sh` lehnt `open` ohne `EARTHX_WAL_ARCHIVE=on` ab | Server | — |
 
 **Schritt 4.** `lock.json` wie in §10.3. Dazu im Ordner `scaleway`:
@@ -1319,13 +1321,22 @@ Erwartet im Journal: `backup <zeitpunkt>: done in … s`. Die Zeilen nennen Grö
 4. Rollen und Datenbank einspielen, entschlüsselt nur im Datenstrom; ab M6-17a auch die Datenbank `keycloak` (Zeile `data keycloak: … s`).
 5. Zeilen jeder Tabelle gegen das Manifest (gleich), `pg_amcheck` (Heap und B-Tree), `SHOW data_checksums` = `on`; für `keycloak` dasselbe, die Zeilen beginnen mit `keycloak:`. Ein Satz von vor M6-17a meldet `keycloak: not in this set (before M6-17a)`.
 6. `catalog-load` mit dem Image des laufenden `api` gegen die Kopie; **RTO** endet. Es ist die Zeit der Datenbank; Server, `setup.sh`, Secrets und Deploy kommen beim Totalverlust dazu (§6).
-7. Container, Volume und Netz entfernen (auch nach einem Fehler; ein Rest eines abgebrochenen Laufs wird beim nächsten entfernt), Herzschlag S17.
+7. Container, Volume und Netz entfernen (auch nach einem Fehler; ein Rest eines abgebrochenen Laufs wird beim nächsten entfernt).
+8. **Mit WAL-Archiv** (M6-23, §17; aus: Zeile `WAL archive off … nothing to do`): `earthx-wal restore-test`, Plan M6-23 §7.1.
+   Zwei Marken in der Datenbank `earthx_pitr` mit dem Zeitpunkt T dazwischen; Wiederherstellung aus `repo2` bis T in einen
+   Wegwerf-Container (Image des laufenden `postgres`, 8 GB, 4 Threads, Netz `backup-out`, Label `earthx.restore-test=wal`);
+   **RPO** = Alter der neuesten archivierten WAL-Datei, **RTO** = Start der Kopie bis Ende ihrer Wiederherstellung. Geprüft:
+   Marke A da, B nicht; `pg_amcheck`; Prüfsummen; Zeilen der Plattform und von `keycloak`; danach `verify` von `repo1`, Bestand und
+   Alter je Ziel, Teilschlüssel von `repo2`.
+9. Herzschlag S17, erst wenn beide Teile ok sind.
 
 ```bash
-sudo systemctl start earthx-restore-test && journalctl -u earthx-restore-test -n 25 --no-pager
+sudo systemctl start earthx-restore-test && journalctl -u earthx-restore-test -n 45 --no-pager
 ```
 
-Erwartet zuletzt: `restore-test <zeitpunkt>: ok; the throwaway container and its network are removed`. Die Zeilen nennen Zahlen (Tabellen, Zeilen, Abweichungen, Sekunden), nie einen Wert, eine Tabelle oder den Bucket.
+Erwartet: `restore-test <zeitpunkt>: ok; the throwaway container and its network are removed`, mit WAL-Archiv danach
+`markers: A yes, B no`, `restore-test: ok; the throwaway container is removed` und zuletzt `heartbeat: sent`. Die Zeilen nennen
+Zahlen (Tabellen, Zeilen, Abweichungen, Sekunden, MB), nie einen Wert, eine Tabelle oder den Bucket.
 
 | Meldung | Bedeutung, was tun |
 |---|---|
@@ -1338,10 +1349,40 @@ Erwartet zuletzt: `restore-test <zeitpunkt>: ok; the throwaway container and its
 | `shm: an index build needs about … MB in /dev/shm` (nur `restore`) | `shm_size` von `postgres` in `compose.prod.yaml` kleiner als `maintenance_work_mem` + 64 MB; nichts geändert. Beide Werte angleichen, dann erneut |
 | `the api container does not run` | Plattform läuft nicht; erst Deploy (M6-07) |
 | `busy` (Exit 4) | ein Deploy oder Neustart hielt die Sperre; von Hand später |
+| `restore-test with pgBackRest: FAILED; no heartbeat` | der Dump ist ok, der Teil mit WAL nicht; die Zeilen davor nennen den Grund (unten) |
+| `markers: FAILED (x y)` | die Kopie endet nicht bei T: `1 1` = WAL über T hinaus genommen, `0 0` = T nicht erreicht. Rückmeldung mit `earthx-wal info` |
+| `restore-test: FAILED (amcheck …)`, `checksums off` | wie oben für den Dump, aber in der Kopie aus dem Archiv |
+| `verify repo1: FAILED` | eine Datei in `repo1` ist beschädigt; `sudo -u earthx earthx-wal backup` mit `EARTHX_WAL_WEEKDAY=7` (§17.2), Rückmeldung |
+| `the throwaway postgres did not end its recovery` (davor `copy: server: …`) | WAL fehlt in `repo2` (Lücke nach Ausfall, §17.2) oder ist nicht lesbar (Schlüssel, `wal/cipher_pass`); Vollsicherung in beide, dann erneut |
+| `the restore in the throwaway container failed` | `repo2` nicht erreichbar oder Schlüssel falsch; `earthx-wal check` |
+| `WARNING: a backup in repo2 is older than 35 days; expire does not run` | §17.2; die Frist der Datenschutzerklärung wird überschritten |
+| `the network backup-out of project earthx is missing` | Plattform nicht mit `compose.prod.yaml` gestartet; Deploy |
 
 ### 12.4 Wiederherstellen nach Totalverlust
 
-Schritt 5 aus §6, nach `setup.sh`, Secrets aus dem Notfallpaket und `check-secrets.sh`. Weg und Prüfung sind dieselben wie im Restore-Test. Als Admin, der Dienstbenutzer startet Compose (§0):
+Schritt 5 aus §6, nach `setup.sh`, Secrets aus dem Notfallpaket und `check-secrets.sh`.
+
+**5a Aus dem WAL-Archiv** (Regel, sobald §10.6 durch ist; Plan M6-23 §7.2). `repo1` ist mit dem Server weg, also kommt alles aus
+`repo2`. Kein Container des Projekts darf laufen, das Volume von `postgres` muss leer sein (sonst Exit 3, nichts geändert):
+
+```bash
+sudo -u earthx earthx-wal restore                               # bis zum Ende des Archivs
+sudo -u earthx earthx-wal restore --time 2026-12-18T09:30:00Z   # oder bis zu einem Zeitpunkt (UTC)
+cd /srv/earthx/betrieb && sudo -u earthx docker compose -f docker-compose.yml -f compose.prod.yaml up -d postgres
+```
+
+- `restore` startet `postgres` einmal über `docker compose run`; die Images kommen aus `current.env` des Releases. Auf einem neuen
+  Server fehlt sie (§0): dann die fünf Digests der letzten Fassung aus dem Release-Workflow (M6-07) vorne mitgeben,
+  `sudo -u earthx env EARTHX_IMAGE_POSTGRES=… EARTHX_IMAGE_APP=… EARTHX_IMAGE_WORKER=… EARTHX_IMAGE_SEARCH=… EARTHX_IMAGE_FRONTEND=… earthx-wal restore`,
+  ebenso beim `up -d postgres`. Nicht zuerst deployen: Der Deploy legt einen leeren Cluster an, und `restore` verweigert dann.
+- Eine Warnung zu `repo1` (`FileMissingError`, leeres Ziel) ist erwartet, danach nimmt pgBackRest `repo2`.
+- `up -d postgres` holt die WAL-Dateien aus `repo2` und beendet die Wiederherstellung (eine neue Zeitlinie beginnt). Danach
+  `SHOW data_checksums` = `on`, Deploy der letzten Fassung (M6-07), dann `sudo -u earthx earthx-wal stanza-create` und eine
+  Vollsicherung in beide Ziele: `sudo -u earthx env EARTHX_WAL_WEEKDAY=7 earthx-wal backup`.
+- Exit 1 mit `may hold a part`: Volume von `postgres` entfernen, dann erneut.
+- Löschanfragen seit dem Zeitpunkt: wie unten.
+
+**5b Aus dem Dump** (Rückfall; bis zum Go-Live von §10.6 der einzige Weg). Weg und Prüfung sind dieselben wie im Restore-Test. Als Admin, der Dienstbenutzer startet Compose (§0):
 
 ```bash
 cd /srv/earthx/betrieb && sudo -u earthx docker compose -f docker-compose.yml -f compose.prod.yaml up -d postgres
@@ -1353,7 +1394,18 @@ sudo -u earthx env STATE_DIRECTORY=/var/lib/earthx/sicherung /usr/local/sbin/ear
 - Enthält der Satz die Datenbank `keycloak` (M6-17a), spielt es sie mit ein und vergleicht ihre Zeilen; die Rolle `keycloak` kommt aus `globals.sql` ohne Passwort.
 - Danach `SHOW data_checksums` = `on` (`adr/0042` §5.2) und der Deploy der letzten Fassung (M6-07): `auth-db` setzt das Passwort der Rolle `keycloak` aus S18, `pgstac-migrate` und `catalog-load` bringen das Schema auf den Stand des Releases.
 - **Löschanfragen seit der Sicherung** (M6-17b, A12): Die Löschliste `identity.deletion` liegt in derselben Datenbank und kommt im Stand der Sicherung zurück. Nach jeder Wiederherstellung, sobald `api` läuft: die Löschanfragen seit dem Zeitpunkt des Satzes prüfen (Mails an die Kontaktadresse, Audit von Keycloak, Notizen) und jedes betroffene Konto erneut löschen, in der Admin-Konsole von Keycloak (Tunnel, §4.2); dann die Runde von Hand, die jeden Eintrag der Liste in `api` und im IdP erneut löscht und offene Löschungen nachholt: `dc exec -T api python -m earthx.api.account_sweep` (Ausgabe: Zählerstände als JSON, keine Kennungen). Ohne `EARTHX_ACCESS=accounts` gibt es nichts zu tun (Exit 1, „accounts are off“).
-- **Nur die Datenbank `keycloak` zurück** (z. B. nach einem Update von Keycloak): nicht mit `restore`, das die ganze Plattform verlangt, sondern aus dem lokalen Dump vor dem Wechsel des Images (§4.2). Nur aus einem Satz der Sicherung ist dafür kein Weg gebaut; Rückmeldung.
+- **Nur die Datenbank `keycloak` zurück** (z. B. nach einem Update von Keycloak oder einem Fehler in der Admin-Konsole): mit
+  WAL-Archiv auf einen Zeitpunkt, während die Plattform läuft (Plan M6-23 §7.3):
+
+  ```bash
+  sudo -u earthx earthx-wal restore-db keycloak --time 2026-12-18T09:30:00Z
+  ```
+
+  Es holt in einem Wegwerf-Container nur `keycloak` aus `repo1` (Teil-Wiederherstellung), hält `auth` an, ersetzt die Datenbank
+  über `pg_dump`/`pg_restore`, setzt die Rolle (`deploy/auth/db.sh`), vergleicht die Zeilen und startet `auth`. Bei einem Fehler
+  bleibt `auth` angehalten (`auth stays stopped`); dann erneut oder Dump aus §4.2. Zuletzt nennt es `accounts: n in identity without
+  a user in keycloak`: Konten, die nach dem Zeitpunkt angelegt wurden. Danach die Löschanfragen seit dem Zeitpunkt (oben) und
+  `account_sweep`. Ohne WAL-Archiv: aus dem lokalen Dump vor dem Wechsel des Images (§4.2).
 - Gemessene Dauer: RTO des letzten Restore-Tests (Journal).
 
 **Einen lokalen Dump vor einer Migration (M6-07, unverschlüsselt) einspielen:** §4.1, Rückweg Stufe 3, über dieselbe Stufe `pg-steps.sh restore`.
@@ -1601,11 +1653,14 @@ Erwartet: `backup repo1: done`, `backup repo2: done`, `backup: done in both repo
 
 **Ziel fällt aus** (Scaleway nicht erreichbar): `archive-push` meldet Postgres die Dateien erst als archiviert, wenn sie in beiden
 Zielen sind; bis dahin bleiben sie in `pg_wal`, der Wächter meldet nach 15 min. Über 32 GiB in der Warteschlange
-(`archive-push-queue-max`) verwirft pgBackRest WAL für das ausgefallene Ziel, damit die Platte nicht vollläuft; `repo2` hat dann eine
-Lücke bis zur nächsten Vollsicherung. Nach der Störung darum eine Vollsicherung in `repo2`:
+(`archive-push-queue-max`) verwirft pgBackRest die WAL-Dateien, damit die Platte nicht vollläuft, und schreibt
+`WARN: dropped WAL file '…' because archive queue exceeded …` ins Journal von `postgres`. Die Lücke liegt dann in `repo2` **und zum
+Teil auch in `repo1`** (gemessen in zwei Läufen: von 40 verworfenen Dateien fehlten 12–16 auch in `repo1`, Plan §17.3): Bis zur nächsten Vollsicherung geht keine Zeitpunkt-Wiederherstellung über sie hinweg.
+Nach der Störung darum eine Vollsicherung in beide Ziele (`EARTHX_WAL_WEEKDAY=7` macht aus dem Lauf den des Sonntags):
 
 ```bash
-dc exec -u postgres postgres pgbackrest --stanza=earthx --repo=2 --type=full backup
+sudo -u earthx env EARTHX_WAL_WEEKDAY=7 earthx-wal backup
 ```
 
-**Wiederherstellen** mit Zeitpunkt, nach Totalverlust und nur der Datenbank `keycloak`: mit M6-23 PR 2 (§6, §12.3, §12.4).
+**Wiederherstellen:** monatlich geprüft im Restore-Test (§12.3); nach Totalverlust `earthx-wal restore`, nur die Datenbank
+`keycloak` mit `earthx-wal restore-db` (§12.4).

@@ -210,14 +210,14 @@ Nach P8 und nach M6-23 PR 2, vor `EARTHX_SIGNUP=open` (`adr/0043` §7.5, I11). B
 |---|---|---|---|---|---|---|
 | P9.1 | Zweiter Bucket mit Versionierung und Object Lock, kurzlebiger eigener Schlüssel, Application `earthx-wal` mit Schlüssel ohne Ablauf | Scaleway | Bucket, Application-ID im Passwortmanager | Bucket leer löschen, Application löschen | 15 min | §10.6 Schritte 1–3 |
 | P9.2 | Sperre, Lebenszyklus, Policy (`lifecycle-wal.json`, `policy-wal.json`) | Ottos Rechner | drei Befehle ohne Ausgabe, `COMPLIANCE` und `30` | wie §10.3 Schritt 5 | 20 min | §10.6 Schritt 4 |
-| P9.3 | Proben mit `probe-bucket.sh` (M6-23 PR 2) | Ottos Rechner | `probe: all as wanted` | kein Go-Live des Archivs, Rückmeldung | 10 min | §10.6 Schritt 5 |
+| P9.3 | Proben mit `probe-bucket.sh --wal` | Ottos Rechner | `probe: all as wanted` | kein Go-Live des Archivs, Rückmeldung | 10 min | §10.6 Schritt 5 |
 | P9.4 | S26, S27, S28 (leer), `EARTHX_WAL_BUCKET`; `check-secrets.sh` | Secrets-Shell | `settings: EARTHX_WAL_ARCHIVE off`, kein `FAIL` | Dateien leeren | 10 min | §10.6 Schritt 6 |
 | P9.5 | **Notfallpaket 6** (mit S26, S27), prüfen | SSH-Admin, PC | wie P3.11 | — | 30 min | §9.4 |
 | P9.6 | `setup.sh` erneut | SSH-Admin | Kette `EARTHX-BACKUP`, `earthx-wal.timer` aktiv | `setup.sh` erneut (idempotent) | 10 min | §10.6 Schritt 8 |
 | P9.7 | **Einschalten:** `EARTHX_WAL_ARCHIVE=on`, `check-secrets.sh`, `earthx-auth-egress.service`, Release, sofort `earthx-wal stanza-create` | Secrets-Shell, Deploy, SSH-Admin | `settings: EARTHX_WAL_ARCHIVE on`; Zahl ≥ 1 der Regeln für Port 443; `subkeys repo2: ok`, `stanza-create: done` | `EARTHX_WAL_ARCHIVE=off`, Release | 20 min | §10.6 Schritt 9 |
 | P9.8 | erste Sicherung von Hand | SSH-Admin | `backup: done in both repositories` (beide voll) | §17.2 | 30 min | §17.2 |
 | P9.9 | S28 bei healthchecks.io (1 Tag, Gnade 2 h); `earthx-watch --dry-run` | healthchecks.io, SSH-Admin | `heartbeat: sent` beim nächsten Lauf; `ok wal: archived` | Datei leeren | 10 min | §10.6 Schritt 11 |
-| P9.10 | **Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung (M6-23 PR 2) | SSH-Admin | `ok`, Marke vor dem Zeitpunkt ja, danach nein | Tabelle in §12.3 | 30 min | §12.3 |
+| P9.10 | **Restore-Test von Hand** mit Zeitpunkt-Wiederherstellung (`earthx-restore-test`) | SSH-Admin | `markers: A yes, B no`, `restore-test: ok`, `heartbeat: sent` | Tabelle in §12.3 | 30 min | §12.3 |
 | P9.11 | erst danach Stufe 3 (`EARTHX_SIGNUP=open`) | Secrets-Shell | `check-secrets.sh` ohne `FAIL` | `EARTHX_SIGNUP` zurück | — | `adr/0043` §5.2 |
 
 ## 3. Offene Prüfpunkte am Server
