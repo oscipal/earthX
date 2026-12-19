@@ -61,6 +61,7 @@ FAKES = {
           "exec "*)
             case "$*" in
               *earthx_schedule_run*) [ -e "$FAKE/schedule_age" ] || exit 1; echo 1; cat "$FAKE/schedule_age" ;;
+              *pg_ls_archive_statusdir*) [ -e "$FAKE/wal_answer" ] || exit 1; echo 1; cat "$FAKE/wal_answer" ;;
               *) cat "$FAKE/postgres_answer" ;;
             esac ;;
           *) exit 1 ;;
@@ -210,6 +211,7 @@ def server(tmp_path: Path) -> Iterator[Server]:
     srv.put("pg_running", "")
     srv.put("postgres_answer", "0\non\n")
     srv.put("schedule_age", str(3 * 3600))
+    srv.put("wal_answer", "off|-1|0\n")
     srv.put("health_code", "200")
     srv.put("cert_end", _in_days(40))
     srv.put("df", DF_OK)
@@ -529,6 +531,82 @@ def test_no_schedule_row_is_fine_before_the_first_deploy_is_a_day_old(server: Se
     assert server.run().returncode == 0
     server.history("2026-11-20T10:00:00Z deploy aaaa ok x")
     assert server.run().returncode == 3
+
+
+# --- the WAL archive (M6-23 §8, W11 = 1) -----------------------------------------------------------------------------
+
+GIB = 1024**3
+
+
+def _wal_on(server: Server) -> None:
+    with (server.secrets / "compose.env").open("a", encoding="utf-8") as env:
+        env.write("EARTHX_WAL_ARCHIVE=on\n")
+
+
+@pytest.mark.parametrize(("minutes", "code", "line"), [(16, 1, "wal: not archived for 16 min"), (14, 0, "wal: archived")])
+def test_wal_not_archived_for_15_minutes_is_critical(server: Server, minutes: int, code: int, line: str) -> None:
+    _wal_on(server)
+    server.put("wal_answer", f"on|{minutes * 60 + 5}|{GIB}\n")
+    result = server.run()
+    assert result.returncode == code, result.stdout
+    assert line in result.stdout
+    if code:
+        assert server.pings() == [CRITICAL_URL + "/fail", WARNING_URL]
+        assert line in server.bodies()[0]
+
+
+def test_nothing_waiting_is_fine(server: Server) -> None:
+    _wal_on(server)
+    server.put("wal_answer", f"on|-1|{GIB}\n")
+    result = server.run()
+    assert result.returncode == 0, result.stdout
+    assert "wal: archived" in result.stdout
+
+
+def test_a_pg_wal_of_8_gib_warns_and_is_not_critical(server: Server) -> None:
+    _wal_on(server)
+    server.put("wal_answer", f"on|30|{9 * GIB}\n")
+    result = server.run()
+    assert result.returncode == 3, result.stdout
+    assert server.pings() == [CRITICAL_URL, WARNING_URL + "/fail"]
+    assert "wal: pg_wal holds 9 GiB" in server.bodies()[0]
+    server.put("wal_answer", f"on|30|{8 * GIB - 1}\n")
+    assert server.run().returncode == 0
+
+
+def test_with_the_archive_off_nothing_is_checked(server: Server) -> None:
+    server.put("wal_answer", f"off|{3600 * 24}|{20 * GIB}\n")
+    result = server.run()
+    assert result.returncode == 0, result.stdout
+    assert "wal:" not in result.stdout
+
+
+def test_the_switch_on_and_archive_mode_off_is_critical(server: Server) -> None:
+    _wal_on(server)
+    result = server.run()
+    assert result.returncode == 1, result.stdout
+    assert "wal: EARTHX_WAL_ARCHIVE=on, but archive_mode is off" in server.bodies()[0]
+
+
+@pytest.mark.parametrize("answer", ["", "on|x|1\n", "on|5\n", "on|5|-1\n"])
+def test_a_wal_query_that_fails_or_answers_garbage_is_critical(server: Server, answer: str) -> None:
+    if answer:
+        server.put("wal_answer", answer)
+    else:
+        server.drop("wal_answer")
+    result = server.run()
+    assert result.returncode == 1, result.stdout
+    assert "wal: the archive query failed" in server.bodies()[0]
+
+
+def test_the_wal_query_only_reads(server: Server) -> None:
+    server.run()
+    calls = (server.fake / "docker.calls").read_text()
+    call = calls[calls.index("current_setting('archive_mode')"):]
+    call = call[: call.index("pg_ls_waldir") + len("pg_ls_waldir")]
+    assert "pg_ls_archive_statusdir" in call
+    for word in ("pg_switch_wal", "pgbackrest", "INSERT", "UPDATE", "DELETE"):
+        assert word not in call
 
 
 def test_inodes_from_80_percent_warn(server: Server) -> None:

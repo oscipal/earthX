@@ -115,6 +115,8 @@
 - **`release.sh`:** Schritt `auth-db` nach dem Start von Postgres und vor `pgstac-migrate` (`dc exec -T postgres bash -s < deploy/auth/db.sh`); `auth` in `LONG_RUNNING`; beides nur, wenn der Checkout `auth` kennt.
 - **Sicherung:** `earthx-backup.sh` schreibt neben `db.dump.age.*` einen zweiten Satz `keycloak.dump.age.*`, wenn die Datenbank existiert (`pg-steps.sh exists`); Manifest mit Zeilenzahlen je Datenbank (Präfix `keycloak:`); Restore-Test und `restore` spielen beide ein, zählen und prüfen beide (`pg_amcheck`). Sets ohne zweiten Dump (vor M6-17a) bleiben lesbar.
 - **Später (`adr/0043` §7.5):** Mit pgBackRest und WAL vor Stufe 3 sichert der Cluster beide Datenbanken; der zweite Dump bleibt bis dahin.
+  **Nachtrag M6-23 (18.12.2026, W6 = 1):** Der zweite Dump bleibt **dauerhaft**, auch mit pgBackRest: Der nächtliche Dump ist der
+  zweite Weg neben dem WAL-Archiv, mit eigenem Werkzeug, eigenem Schlüssel und eigenem Bucket (`docs/plans/m6/m6-23-sicherung-wal.md` §6).
 
 ### 3.3 Proxy
 
