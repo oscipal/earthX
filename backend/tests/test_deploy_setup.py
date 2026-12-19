@@ -112,6 +112,11 @@ PUBLIC_HOSTS = {
     # In the comment of Keycloak's inline script for Firefox (keycloak.v2 template.ftl, Keycloak 26.8.3), a workaround
     # for a bug of Firefox; the copy keeps the script byte for byte, its hash H3 stands in the CSP of /auth/ (M6-34).
     "bugzilla.mozilla.org",
+    # The stack probe on Otto's computer (M6-35): its name under .localhost (RFC 6761, never resolved outside the
+    # computer), the service name of Keycloak in its own network and the object store it names without one.
+    "earthx.localhost",
+    "auth",
+    "objectstore.probe.invalid",
 }
 # Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
 NOT_OURS = {DEPLOY / "auth" / "blacklist" / name for name in ("10k-most-common.txt", "xato-net-1000000-min12.txt")}
@@ -137,10 +142,13 @@ def test_digits_that_are_no_address_are_skipped_and_an_address_is_kept(literal: 
 @pytest.mark.parametrize("path", sorted(set(DEPLOY.rglob("*.*")) - NOT_OURS), ids=lambda p: p.name)
 def test_no_address_host_name_or_secret_of_ours(path: Path) -> None:
     body = text(path)
-    # A shell variable (`https://$domain/health` in release.sh, M6-07) or a value of a template (`{{ $domain | html }}`
-    # on the page of M6-11) names no host in the file; a port is no part of the host (Beszel's hub, M6-09).
+    # A shell variable (`https://$domain/health` in release.sh, M6-07), a value of a template (`{{ $domain | html }}`
+    # on the page of M6-11) or a placeholder of Caddy (`{$EARTHX_DOMAIN}`, the probe of M6-35) names no host in the file;
+    # a port is no part of the host (Beszel's hub, M6-09).
     hosts = {
-        host.split(":")[0] for host in re.findall(r"https?://([^/\s\"']+)", body) if not host.startswith(("$", "{{"))
+        host.split(":")[0]
+        for host in re.findall(r"https?://([^/\s\"']+)", body)
+        if not host.startswith(("$", "{{", "{$"))
     }
     assert hosts <= PUBLIC_HOSTS, hosts
     for literal in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", body):
