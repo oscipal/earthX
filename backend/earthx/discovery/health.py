@@ -33,6 +33,7 @@ from earthx.adapters import UnsupportedSource, UpstreamShapeError, bev_atom, cop
 from earthx.adapters.federated_search import SearchParams
 from earthx.catalog.datasets import registry
 from earthx.catalog.health_checks import HealthResult, record_results
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, address_separate_of, harvest_intervals
 from earthx.catalog.registry import AdapterKind, DataFormat, DatasetConfig
 from earthx.discovery import meteoswiss_grid
 from earthx.discovery.source_gateway import open_source_gateway
@@ -305,15 +306,21 @@ async def check_entries(
 
 
 def policy_for(entries: Iterable[DatasetConfig]) -> Policy:
-    """Exactly the hosts of the full entries, each with its limits of ``hosts.yaml`` (M5-36), as ``materialize`` sets them."""
+    """Exactly the hosts of the full entries, each with its limits of ``hosts.yaml`` (M5-36) at the spacing of the harvest
+    (at least 1 s, QS-4 F21), as ``materialize`` sets them."""
     entries = list(entries)
     allowed = frozenset(host for config in entries for host in _hosts(config))
-    limits = {host: limit for host, limit in registry().host_limits.items() if host in allowed}
+    every = registry().host_limits
+    limits = {host: limit for host, limit in every.items() if host in allowed}
     return Policy(
         allowed_hosts=allowed,
         host_connections={host: limit.connections for host, limit in limits.items()},
-        host_intervals={host: limit.interval_s for host, limit in limits.items() if limit.interval_s is not None},
+        host_intervals=harvest_intervals(limits),
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         host_read_timeouts={host: limit.timeout_s for host, limit in limits.items() if limit.timeout_s is not None},
+        group_by_address=True,
+        address_separate=address_separate_of(every),
+        kind="health",
     )
 
 

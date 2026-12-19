@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from earthx.catalog.hosts import HostLimit
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit
 from earthx.discovery import display_run, harvest, linkcheck, propose, registers
 from earthx.gateway import client
 from earthx.gateway.policy import DEFAULT_USER_AGENT, Policy, product_token
@@ -114,7 +114,7 @@ def test_the_page_reads_one_file_the_proxy_mounts() -> None:
 def test_the_table_shows_limits_only_never_the_reason() -> None:
     """A reason in hosts.yaml names plans, decisions and people; the page shows the numbers."""
     shown = set(re.findall(r"\$limit\.(\w+)", PAGE))
-    assert shown == {"connections", "interval_s", "timeout_s"}
+    assert shown == {"connections", "interval_s", "harvest_interval_s", "timeout_s"}
     assert shown <= {field.name for field in dataclasses.fields(HostLimit)} - {"reason"}
     assert "reason" not in PAGE
 
@@ -191,9 +191,8 @@ def _expected_numbers() -> dict[str, str]:
     tiles = [check_of_tiles, mapimage.map_image_policy(none)]
     # F13 (Takt je Adresse): our own check of the tiles keeps the spacing of every step, a visitor's tiles keep none.
     assert mapimage.map_image_policy(none).min_interval_s == 0
-    # The steps that read listed hosts group them by address; the register of catalogues reads hosts with a line only.
-    assert all(policy.group_by_address for policy in [*one_by_one[1:], *tiles])
-    assert not one_by_one[0].group_by_address
+    # Every step groups hosts without a line by address (QS-4), the register of catalogues too.
+    assert all(policy.group_by_address for policy in [*one_by_one, *tiles])
     assert Policy(allowed_hosts=none).retry_rate_limited, "a visitor's reads try a 429 again"
     return {
         "unlisted.connections": _same([policy.max_connections_per_host for policy in one_by_one]),
@@ -201,6 +200,7 @@ def _expected_numbers() -> dict[str, str]:
         "unlisted.tile_connections": _same([policy.max_connections_per_host for policy in tiles]),
         "robots.max_crawl_delay_s": _number(client.MAX_CRAWL_DELAY_S),
         "robots.cache_hours": _number(client.ROBOTS_MAX_AGE_S / 3600),
+        "harvest.min_interval_s": _number(HARVEST_MIN_INTERVAL_S),
         "harvest.backoff_first_min": _number(harvest.BACKOFF_FIRST_S / 60),
         "harvest.backoff_max_min": _number(harvest.BACKOFF_MAX_S / 60),
         "harvest.backoff_budget_min": _number(harvest.BACKOFF_BUDGET_S / 60),

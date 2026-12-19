@@ -102,6 +102,7 @@ def map_image_policy(
         read_timeout_s=read_timeout_s,
         retry_rate_limited=False,
         log_paths=False,
+        kind="map_image",
     )
 
 

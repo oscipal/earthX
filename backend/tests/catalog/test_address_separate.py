@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import ast
 import shutil
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
@@ -27,7 +26,6 @@ from earthx.readers import mapimage
 
 BUCKET = "copernicus-dem-30m.s3.amazonaws.com"
 LINE = f"hosts:\n  {BUCKET}:\n    connections: 1\n    reason: x\n"
-BACKEND = Path(__file__).resolve().parents[2]
 
 
 def _hosts(tmp_path: Path, extra: str = "") -> Path:
@@ -156,13 +154,14 @@ def test_a_listed_host_is_grouped_and_a_host_with_a_line_or_in_the_list_is_not(n
         True, False, False, False, False, False]
 
 
-def test_the_check_of_the_tiles_keeps_one_second_for_a_host_without_a_line_and_its_line_otherwise() -> None:
-    """F13 = 1: 1 s in every step of the run for a host without a line; the user's tiles keep none."""
+def test_every_step_of_the_run_keeps_one_second_and_a_longer_line() -> None:
+    """F13 = 1: 1 s in every step of the run for a host without a line; QS-4 F21: also for a line without an interval
+    or a shorter one; the user's tiles keep none."""
     policies = _policies()
     for name in ("display probe", "display tiles", "links", "files"):
         assert policies[name].interval_for(LISTED) == 1.0, name
     assert policies["display tiles"].interval_for(LINED) == 2.0, "a line with an interval overrides it"
-    assert policies["display tiles"].interval_for("bare.example.org") == 0.0, "a line without one leaves the tiles as before"
+    assert policies["display tiles"].interval_for("bare.example.org") == 1.0, "a line without one keeps the floor"
     assert policies["display probe"].interval_for("bare.example.org") == 1.0
     assert policies["display tiles"].max_connections_per_host == 2 and policies["display probe"].max_connections_per_host == 1
     assert policies["map images"].interval_for(LISTED) == 0.0, "the tile route of a user stays without spacing"
@@ -176,43 +175,6 @@ def test_a_policy_built_without_the_list_still_groups_every_host_without_a_line(
     assert mapimage.map_image_policy(frozenset({LISTED})).groups_by_address(LISTED)
 
 
-def _policy_builders() -> dict[str, bool]:
-    """``module:function`` of every function in backend/earthx that builds a Policy, and whether it names
-    ``group_by_address=True``."""
-    found: dict[str, bool] = {}
-    for path in sorted((BACKEND / "earthx").rglob("*.py")):
-        module = ".".join(path.relative_to(BACKEND).with_suffix("").parts)
-        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for call in ast.walk(function):
-                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "Policy"):
-                    continue
-                grouped = any(
-                    keyword.arg == "group_by_address" and isinstance(keyword.value, ast.Constant)
-                    and keyword.value.value is True
-                    for keyword in call.keywords
-                )
-                found[f"{module}:{function.name}"] = found.get(f"{module}:{function.name}", False) or grouped
-    return found
-
-
-def test_exactly_the_policies_of_the_steps_with_listed_hosts_group() -> None:
-    """A function that builds a Policy and groups is one of these five; the catalogues never do (§3.3 rule 1, M6-11
-    §3.1: found in the code, not listed by hand). ``policy_from_registry`` groups since M6-26 F6 = 1 (Otto,
-    17.12.2026), with ``address_separate`` from hosts.yaml, so that every host of a full entry stays apart
-    (:func:`test_the_tile_route_groups_and_keeps_every_host_of_a_full_entry_apart`)."""
-    grouping = {name for name, grouped in _policy_builders().items() if grouped}
-    assert grouping == {
-        "earthx.api.dependencies:policy_from_registry",
-        "earthx.discovery.display_run:display_policy",
-        "earthx.discovery.linkcheck:link_policy",
-        "earthx.discovery.propose:file_policy",
-        "earthx.readers.mapimage:map_image_policy",
-    }
-    assert {"earthx.discovery.harvest:source_policy", "earthx.discovery.registers:root_policy"} <= set(_policy_builders())
-
-
 def test_the_tile_route_groups_and_keeps_every_host_of_a_full_entry_apart() -> None:
     """M6-26 F6: the route groups, and today groups none, as every host a full entry reads has a line (§1.2)."""
     registry = read_registry()
@@ -223,6 +185,9 @@ def test_the_tile_route_groups_and_keeps_every_host_of_a_full_entry_apart() -> N
     assert policy.interval_for("data.geo.admin.ch") == 0.0, "no spacing for tiles (G3)"
 
 
-def test_the_register_and_the_catalogues_read_hosts_with_a_line_and_do_not_group() -> None:
-    assert registers.root_policy(frozenset({LINED}), LIMITS).group_by_address is False
+def test_the_register_groups_and_keeps_a_host_with_a_line_apart() -> None:
+    """QS-4: every way groups (``tests/earthx/test_every_way_paced.py``); a host with a line keeps its own turn."""
+    policy = registers.root_policy(frozenset({LINED, LISTED}), LIMITS)
+    assert policy.group_by_address is True
+    assert [policy.groups_by_address(h) for h in (LISTED, LINED)] == [True, False]
     assert Policy(allowed_hosts=frozenset({LISTED})).group_by_address is False

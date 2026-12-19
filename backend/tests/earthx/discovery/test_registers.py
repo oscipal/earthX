@@ -30,7 +30,7 @@ from earthx.discovery.registers import (
     root_policy,
     summary_text,
 )
-from earthx.gateway import Gateway, Policy
+from earthx.gateway import AddressBusy, Gateway, Policy
 
 DAY = date(2026, 11, 28)
 V1 = "https://api.stacspec.org/v1.0.0"
@@ -310,13 +310,17 @@ def _public(host: str, port: int) -> tuple[str, ...]:
 
 
 def _opener(handler: Callable[[httpx.Request], httpx.Response], policies: list[Policy]):  # type: ignore[no-untyped-def]
-    async def nosleep(_: float) -> None:
-        return None
+    now = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        # Time passes only while the gateway waits: the roots on one address take their turns one by one (QS-4).
+        now[0] += seconds
 
     @asynccontextmanager
     async def open_gateway(policy: Policy) -> AsyncIterator[Gateway]:
         policies.append(policy)
-        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=_public, sleep=nosleep) as gateway:
+        async with Gateway(policy, transport=httpx.MockTransport(handler), resolve=_public, clock=lambda: now[0],
+                           sleep=sleep) as gateway:
             yield gateway
 
     return open_gateway
@@ -394,6 +398,31 @@ class TestProbe:
         )
         checks = await probe_roots({"a": ("https://a.example.org/v1", "api")}, {}, _opener(handler, []))
         assert checks["a"].result == "refused" and asked == ["https://a.example.org/v1"]
+
+    @pytest.mark.anyio
+    async def test_a_root_whose_address_has_no_turn_keeps_its_check_and_stays_due(self) -> None:
+        """``AddressBusy`` of the turn is the next run's, not a check: no ``resting`` that holds the root for 30 days
+        (QS-4); the guard and a resting network still book ``resting`` (M6-30, ``test_guard_closed.py``)."""
+
+        class Busy:
+            async def get(self, url: str, **_: object) -> httpx.Response:
+                if "b.example.org" in url:
+                    raise AddressBusy(host="b.example.org")
+                return httpx.Response(200, json=API_ROOT, request=httpx.Request("GET", url))
+
+        @asynccontextmanager
+        async def open_gateway(policy: Policy) -> AsyncIterator[Busy]:
+            yield Busy()
+
+        checks = await probe_roots(
+            {"a": ("https://a.example.org/v1", "api"), "b": ("https://b.example.org/v1", "api")}, {}, open_gateway
+        )
+        assert set(checks) == {"a"} and checks["a"].result == "passed"
+        before = {"check": {"result": "passed", "checked_on": date(2026, 10, 1)}, "decision": "pending"}
+        catalogue = {"url": "https://b.example.org/v1", "title": "B", "kind": "api", "access": "public"}
+        document = candidate_document("reg", "b", catalogue, before, checks.get("b"), date(2026, 12, 19), {})
+        assert document["check"] == before["check"]
+        assert due_keys({"b": catalogue}, {"b": document}, date(2026, 12, 19), 5) == ["b"]
 
     @pytest.mark.anyio
     async def test_nothing_due_asks_nothing(self) -> None:
