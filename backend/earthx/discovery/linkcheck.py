@@ -39,7 +39,13 @@ import psycopg
 from earthx.catalog.datasets import CATALOG_DIR, registry
 from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.catalog.glossary import normalize
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import (
+    HARVEST_MIN_INTERVAL_S,
+    HostLimit,
+    address_separate_of,
+    harvest_interval,
+    harvest_intervals,
+)
 from earthx.catalog.link_checks import (
     Applied,
     DueLink,
@@ -102,8 +108,6 @@ _STAC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}")
 #: The reason a gateway gives when a redirect leads to a host outside the allowlist (``policy.inspect_url``).
 _NOT_ALLOWED = "host is not on the allowlist"
 _TEXT_TYPES = ("html", "xml", "json", "text/plain")
-#: Without a rule for its host, a host is asked with one connection and this spacing (M5-20 A6).
-_DEFAULT_INTERVAL_S = 1.0
 _KEYS = frozenset(
     {
         "budget_minutes",
@@ -479,17 +483,17 @@ def link_pattern(url: str, identifiers: Sequence[str] = ()) -> str:
 
 
 def link_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit], rules: LinkRules) -> Policy:
-    """Exactly the hosts in ``allowed``; those of ``hosts.yaml`` with their limits, the others one connection and 1 s
-    apart, and hosts without a line share the turn and the places of their address (Takt je Adresse); ``robots.txt``
+    """Exactly the hosts in ``allowed``; those of ``hosts.yaml`` with their limits at the spacing of the harvest (at least
+    1 s, QS-4 F21), the others one connection and 1 s apart, and hosts without a line share the turn and the places of their address (Takt je Adresse); ``robots.txt``
     obeyed, no exception; a ``429`` not tried again here (the next run comes)."""
     known = {host: hosts[host] for host in allowed if host in hosts}
     return Policy(
         allowed_hosts=allowed,
         max_connections_per_host=1,
         host_connections={host: limit.connections for host, limit in known.items()},
-        host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
+        host_intervals=harvest_intervals(known),
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
-        min_interval_s=_DEFAULT_INTERVAL_S,
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,
@@ -933,8 +937,7 @@ def summary_text(run: LinkRun, hosts: Mapping[str, HostLimit], *, top: int = 20)
         f" Anfrage je {API_BATCH}):",
     ]
     for host, count in run.due_by_host.most_common(top):
-        limit = hosts.get(host)
-        interval = limit.interval_s if limit is not None and limit.interval_s is not None else _DEFAULT_INTERVAL_S
+        interval = harvest_interval(hosts.get(host))
         lines.append(f"    {host}: {count} Links, rund {count * interval / 3600:.1f} h")
     guarded = [g for g in run.groups if g.guarded]
     lines.append("  Geschützt (nichts verborgen, nichts freigegeben): " + ("keine" if not guarded else ""))
@@ -963,8 +966,7 @@ def run_numbers(run: LinkRun, hosts: Mapping[str, HostLimit], *, top: int = 30) 
             examples[result.pattern].append({"dataset_id": result.dataset_id, "url": result.url, "reason": result.reason})
     due = []
     for host, count in run.due_by_host.most_common(top):
-        limit = hosts.get(host)
-        interval = limit.interval_s if limit is not None and limit.interval_s is not None else _DEFAULT_INTERVAL_S
+        interval = harvest_interval(hosts.get(host))
         due.append([host, count, round(count * interval / 3600, 1)])
     return {
         "dry_run": run.dry_run,

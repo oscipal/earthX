@@ -52,7 +52,7 @@ import yaml
 
 from earthx.catalog.datasets import CATALOG_DIR, registry
 from earthx.catalog.entry_files import EntryFileError, dump_yaml
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_intervals
 from earthx.catalog.licences import LicenceCatalogue, load_licences
 from earthx.catalog.registry import MAX_LISTING_IDENTIFIER_CHARS, ConfigError, LicenseInfo, LicenseTier
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
@@ -349,7 +349,8 @@ async def _check_file(gateway: Gateway, href: str) -> FileCheck:
 
 
 def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Policy:
-    """Exactly the hosts of the files; ``hosts.yaml`` limits where it has them, else one connection and 1 s apart, and
+    """Exactly the hosts of the files; ``hosts.yaml`` limits where it has them, at the spacing of the harvest (at least
+    1 s, QS-4 F21), else one connection and 1 s apart, and
     the same turn for the hosts of one address (Takt je Adresse). No ``robots.txt`` for a ``HEAD`` and a ``Range`` of a
     file (A6); room for 16 KB and a host that sends a little more."""
     known = {host: hosts[host] for host in allowed if host in hosts}
@@ -357,9 +358,9 @@ def file_policy(allowed: frozenset[str], hosts: Mapping[str, HostLimit]) -> Poli
         allowed_hosts=allowed,
         max_connections_per_host=1,
         host_connections={host: limit.connections for host, limit in known.items()},
-        host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
+        host_intervals=harvest_intervals(known),
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
-        min_interval_s=1.0,
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,

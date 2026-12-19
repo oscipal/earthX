@@ -68,7 +68,7 @@ from earthx.catalog.harvest_store import (
     stored_links,
     write_find,
 )
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_interval
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, SourceProtocol, read_sources
 from earthx.discovery.atom import extract_dataset, feed_pages
@@ -744,7 +744,8 @@ async def run_harvest(
 
 
 def source_policy(source: SourceConfig, hosts: Mapping[str, HostLimit]) -> Policy:
-    """The source's host alone, with its limits from hosts.yaml (M5-36), and robots.txt obeyed (adr/0025 §6.2) but for
+    """The source's host alone, with its limits from hosts.yaml (M5-36) at the spacing of the harvest (at least 1 s, QS-4
+    F21), and robots.txt obeyed (adr/0025 §6.2) but for
     the path of the source's robots exception, if its file names one (Otto, 18.11.2026). It groups by address like every
     way (QS-4); the source's host has a line and keeps its own turn (Takt je Adresse §3.3)."""
     limit = hosts[source.host]
@@ -752,7 +753,8 @@ def source_policy(source: SourceConfig, hosts: Mapping[str, HostLimit]) -> Polic
     return Policy(
         allowed_hosts=frozenset({source.host}),
         host_connections={source.host: limit.connections},
-        host_intervals={} if limit.interval_s is None else {source.host: limit.interval_s},
+        host_intervals={source.host: harvest_interval(limit)},
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         host_read_timeouts={} if limit.timeout_s is None else {source.host: limit.timeout_s},
         obey_robots=True,
         robots_exceptions={} if exception is None else {source.host: (exception.path,)},

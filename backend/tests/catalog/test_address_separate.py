@@ -154,13 +154,14 @@ def test_a_listed_host_is_grouped_and_a_host_with_a_line_or_in_the_list_is_not(n
         True, False, False, False, False, False]
 
 
-def test_the_check_of_the_tiles_keeps_one_second_for_a_host_without_a_line_and_its_line_otherwise() -> None:
-    """F13 = 1: 1 s in every step of the run for a host without a line; the user's tiles keep none."""
+def test_every_step_of_the_run_keeps_one_second_and_a_longer_line() -> None:
+    """F13 = 1: 1 s in every step of the run for a host without a line; QS-4 F21: also for a line without an interval
+    or a shorter one; the user's tiles keep none."""
     policies = _policies()
     for name in ("display probe", "display tiles", "links", "files"):
         assert policies[name].interval_for(LISTED) == 1.0, name
     assert policies["display tiles"].interval_for(LINED) == 2.0, "a line with an interval overrides it"
-    assert policies["display tiles"].interval_for("bare.example.org") == 0.0, "a line without one leaves the tiles as before"
+    assert policies["display tiles"].interval_for("bare.example.org") == 1.0, "a line without one keeps the floor"
     assert policies["display probe"].interval_for("bare.example.org") == 1.0
     assert policies["display tiles"].max_connections_per_host == 2 and policies["display probe"].max_connections_per_host == 1
     assert policies["map images"].interval_for(LISTED) == 0.0, "the tile route of a user stays without spacing"

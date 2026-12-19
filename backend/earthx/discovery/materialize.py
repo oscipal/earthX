@@ -61,7 +61,7 @@ from earthx.adapters import (
 )
 from earthx.adapters.spec import UnitsMaterializer, spec_table
 from earthx.catalog.datasets import registry
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_intervals
 from earthx.catalog.pgstac import (
     MaterializeRunRecord,
     PgstacError,
@@ -271,8 +271,9 @@ def _policy_for(config: DatasetConfig, hosts: Mapping[str, HostLimit]) -> Policy
     the same allowlist shape :func:`earthx.api.dependencies.policy_from_registry`
     builds for a whole registry, narrowed here to the one dataset this run touches.
 
-    Caps and spacing per host come from the registry's hosts.yaml (M5-36): the FSDI pages about a thousand searches
-    for swissALTI3D one second apart, about 17 minutes a run (M5-08 plan §4.2); the buckets keep no spacing. All runs
+    Caps per host come from the registry's hosts.yaml (M5-36), the spacing is the harvest's (at least 1 s, QS-4 F21:
+    :func:`~earthx.catalog.hosts.harvest_interval`): the FSDI pages about a thousand searches for swissALTI3D 3 s apart,
+    about 50 minutes a run (M5-08 plan §4.2, about 17 minutes at 1 s); a bucket's listing pages 1 s apart. All runs
     of all instances share them through Postgres (M5-37, :mod:`earthx.discovery.source_gateway`).
     """
     allowed = frozenset({host_of(config.source.endpoint), *config.source.asset_hosts})
@@ -280,7 +281,8 @@ def _policy_for(config: DatasetConfig, hosts: Mapping[str, HostLimit]) -> Policy
     return Policy(
         allowed_hosts=allowed,
         host_connections={host: limit.connections for host, limit in limits.items()},
-        host_intervals={host: limit.interval_s for host, limit in limits.items() if limit.interval_s is not None},
+        host_intervals=harvest_intervals(limits),
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         host_read_timeouts={host: limit.timeout_s for host, limit in limits.items() if limit.timeout_s is not None},
         group_by_address=True,
         address_separate=address_separate_of(hosts),

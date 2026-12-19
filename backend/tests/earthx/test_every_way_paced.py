@@ -22,8 +22,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from earthx.catalog.hosts import HostLimit, HostLimits
-from earthx.discovery import display_run, harvest, linkcheck, propose, registers
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, HostLimits
+from earthx.discovery import display_run, harvest, health, linkcheck, materialize, propose, registers
 from earthx.gateway import Policy, client
 from earthx.gateway.client import Gateway
 from earthx.gateway.policy import KIND_CODE
@@ -244,13 +244,89 @@ async def test_two_hosts_on_one_address_take_one_turn_in_every_step(step: str, c
     assert set(_kinds(caplog)) - {"robots"} == {kind}
 
 
-async def test_the_catalogue_keeps_the_turn_of_its_line_and_names_itself(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(("limit", "spacing"), [(HostLimit(6, 0.25, "x"), 1.0),
+                                               (HostLimit(6, 0.25, "x", harvest_interval_s=3.0), 3.0)])
+async def test_the_catalogue_keeps_the_turn_of_its_line_at_the_spacing_of_the_harvest_and_names_itself(
+    caplog: pytest.LogCaptureFixture, limit: HostLimit, spacing: float
+) -> None:
+    """The source's host keeps its own turn (§3.3 rule 2), at least 1 s and its ``harvest_interval_s`` (QS-4 F21 = 3);
+    a line of 0.25 s is the worker's."""
     caplog.set_level(logging.INFO, logger="earthx.gateway")
-    policy = harvest.source_policy(SOURCE, LIMITS)  # type: ignore[arg-type]
+    policy = harvest.source_policy(SOURCE, HostLimits({LINED: limit}))  # type: ignore[arg-type]
     assert policy.group_by_address is True and not policy.groups_by_address(LINED)
     starts = _pages(await _send(policy, [f"https://{LINED}/a", f"https://{LINED}/b", f"https://{LINED}/c"]))
-    assert [round(b - a, 2) for (_, a), (_, b) in zip(starts, starts[1:], strict=False)] == [0.25, 0.25]
+    assert [round(b - a, 2) for (_, a), (_, b) in zip(starts, starts[1:], strict=False)] == [spacing, spacing]
     assert _kinds(caplog) == ["robots", "catalog", "catalog", "catalog"]
+
+
+# --- no way of the harvest below a second ------------------------------------------------------------------------------
+
+#: Hosts with every kind of line, and one without (QS-4 F21 = 3).
+FAIR = "fair.example.org"
+FLOOR = HostLimits({
+    FAIR: HostLimit(6, 0.25, "fair use", harvest_interval_s=3.0),
+    "fast.example.org": HostLimit(6, 0.25, "the worker's"),
+    "zero.example.org": HostLimit(6, 0.0, "none"),
+    "bare.example.org": HostLimit(32, None, "a bucket"),
+})
+EVERY = frozenset({*FLOOR, "free.example.org"})
+#: The ways that serve no run of the harvest: the user's place search, the jobs of the worker and the tiles keep their
+#: lines (F21: 0.25 s for the jobs, M6-26 F9).
+NOT_HARVEST = {"api.dependencies:build_geocoder", "api.dependencies:policy_from_registry", "readers.mapimage:map_image_policy"}
+
+
+def _health(monkeypatch: pytest.MonkeyPatch) -> list[Policy]:
+    monkeypatch.setattr(health, "registry", lambda: SimpleNamespace(host_limits=FLOOR))
+    monkeypatch.setattr(health, "_hosts", lambda config: set(EVERY))
+    return [health.policy_for([SimpleNamespace()])]  # type: ignore[list-item]
+
+
+#: Every way of the harvest and the policies it builds for the hosts of :data:`FLOOR`.
+HARVEST_WAYS: dict[str, Callable[[pytest.MonkeyPatch], list[Policy]]] = {
+    "discovery.harvest:source_policy": lambda _: [
+        harvest.source_policy(SimpleNamespace(host=host, robots_exception=None), FLOOR)  # type: ignore[arg-type]
+        for host in FLOOR
+    ],
+    "discovery.linkcheck:link_policy": lambda _: [
+        linkcheck.link_policy(EVERY, FLOOR, SimpleNamespace(max_page_bytes=1024))  # type: ignore[arg-type]
+    ],
+    "discovery.registers:root_policy": lambda _: [registers.root_policy(EVERY, FLOOR)],
+    "discovery.propose:file_policy": lambda _: [propose.file_policy(EVERY, FLOOR)],
+    "discovery.display_run:display_policy": lambda _: [
+        display_run.display_policy(EVERY, FLOOR, probe=probe, max_bytes=1024) for probe in (True, False)
+    ],
+    "discovery.health:policy_for": _health,
+    "discovery.materialize:_policy_for": lambda _: [
+        materialize._policy_for(  # type: ignore[arg-type]
+            SimpleNamespace(source=SimpleNamespace(endpoint=f"https://{FAIR}/stac", asset_hosts=tuple(EVERY))), FLOOR
+        )
+    ],
+}
+
+
+def test_every_way_is_a_way_of_the_harvest_or_named_as_none() -> None:
+    """A new way says here whether it serves the harvest and so keeps its floor."""
+    assert set(HARVEST_WAYS) == set(WAYS) - NOT_HARVEST
+
+
+@pytest.mark.parametrize("name", sorted(HARVEST_WAYS))
+def test_no_way_of_the_harvest_asks_a_host_more_often_than_once_a_second(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QS-4 F21 = 3: at least 1 s to every host, also one with a shorter line; 3 s where the line asks for it."""
+    for policy in HARVEST_WAYS[name](monkeypatch):
+        for host in policy.allowed_hosts:
+            assert policy.interval_for(host) >= HARVEST_MIN_INTERVAL_S, (name, host)
+        if FAIR in policy.allowed_hosts:
+            assert policy.interval_for(FAIR) == 3.0, name
+
+
+def test_the_jobs_and_the_tiles_keep_the_line() -> None:
+    """F21: the worker and the tiles of the user keep ``interval_s`` (0.25 s, M6-26 F9); only the harvest has a floor."""
+    from earthx.readers import mapimage
+
+    policy = mapimage.map_image_policy(frozenset({FAIR}), intervals={FAIR: FLOOR[FAIR].interval_s})  # type: ignore[dict-item]
+    assert policy.interval_for(FAIR) == 0.25
 
 
 async def test_a_request_that_names_its_kind_keeps_it(caplog: pytest.LogCaptureFixture) -> None:

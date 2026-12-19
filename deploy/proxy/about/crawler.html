@@ -69,13 +69,15 @@ geocoding service.</li>
 checks, map images, the building of overview images and the data files read for a visitor's cut-out, computation or
 copy share it through one counter in our database; the map server and the search service split it between them, each
 with at least one connection. <em>Spacing</em> is the least time between the starts of two requests, in seconds; it
-holds for all of the above but tiles and search for the map. <em>Timeout</em> is how long we wait for an answer, in
-seconds.</p>
+holds for all of the above but tiles and search for the map. Every step of our harvest (catalogues, links, registers,
+data files, map services, daily checks) keeps at least <span data-from="harvest.min_interval_s">1</span> second, also
+where the spacing is shorter, and the <em>harvest spacing</em> where the table names one. <em>Timeout</em> is how long we
+wait for an answer, in seconds.</p>
 <table>
-<thead><tr><th>Host</th><th>Connections</th><th>Spacing</th><th>Timeout</th></tr></thead>
+<thead><tr><th>Host</th><th>Connections</th><th>Spacing</th><th>Harvest spacing</th><th>Timeout</th></tr></thead>
 <tbody>
 {{- range $host, $limit := $hosts }}
-<tr><td>{{ $host | html }}</td><td>{{ $limit.connections | html }}</td><td>{{ if $limit.interval_s }}{{ $limit.interval_s | html }}{{ else }}none{{ end }}</td><td>{{ if $limit.timeout_s }}{{ $limit.timeout_s | html }}{{ else }}default{{ end }}</td></tr>
+<tr><td>{{ $host | html }}</td><td>{{ $limit.connections | html }}</td><td>{{ if $limit.interval_s }}{{ $limit.interval_s | html }}{{ else }}none{{ end }}</td><td>{{ if $limit.harvest_interval_s }}{{ $limit.harvest_interval_s | html }}{{ else }}-{{ end }}</td><td>{{ if $limit.timeout_s }}{{ $limit.timeout_s | html }}{{ else }}default{{ end }}</td></tr>
 {{- end }}
 </tbody>
 </table>

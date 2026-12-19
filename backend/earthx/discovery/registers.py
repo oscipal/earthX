@@ -33,7 +33,7 @@ import psycopg
 
 from earthx.catalog.datasets import registry
 from earthx.catalog.entry_files import EntryFileError, dump_yaml, read_yaml
-from earthx.catalog.hosts import HostLimit, address_separate_of
+from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, HostLimit, address_separate_of, harvest_intervals
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import SourceConfig, read_sources
 from earthx.discovery.source_gateway import open_source_gateway, stoppable
@@ -75,7 +75,6 @@ RECHECK_DAYS = 30
 MAX_ROOT_BYTES = 1024 * 1024
 #: Catalogues asked at once; each host keeps its own spacing.
 PARALLEL = 8
-_DEFAULT_INTERVAL_S = 1.0
 DECISIONS = frozenset({"pending", "accepted", "rejected"})
 _MAX_CLASSES = 200
 _CLASS = re.compile(r"https?://[A-Za-z0-9.-]+/[A-Za-z0-9._~:/#-]{1,250}")
@@ -190,16 +189,16 @@ def check_root(body: object, kind: str) -> RootCheck:
 
 
 def root_policy(hosts_due: frozenset[str], hosts: Mapping[str, HostLimit]) -> Policy:
-    """Exactly the hosts of the catalogues due; those of ``hosts.yaml`` with their limits, the others one connection
-    and 1 s apart; ``robots.txt`` obeyed without an exception; a ``429`` is not tried again (the next run comes)."""
+    """Exactly the hosts of the catalogues due; those of ``hosts.yaml`` with their limits at the spacing of the harvest
+    (at least 1 s, QS-4 F21), the others one connection and 1 s apart; ``robots.txt`` obeyed without an exception; a ``429`` is not tried again (the next run comes)."""
     known = {host: hosts[host] for host in hosts_due if host in hosts}
     return Policy(
         allowed_hosts=hosts_due,
         max_connections_per_host=1,
         host_connections={host: limit.connections for host, limit in known.items()},
-        host_intervals={host: limit.interval_s for host, limit in known.items() if limit.interval_s is not None},
+        host_intervals=harvest_intervals(known),
         host_read_timeouts={host: limit.timeout_s for host, limit in known.items() if limit.timeout_s is not None},
-        min_interval_s=_DEFAULT_INTERVAL_S,
+        min_interval_s=HARVEST_MIN_INTERVAL_S,
         group_by_address=True,
         address_separate=address_separate_of(hosts),
         guard=True,
