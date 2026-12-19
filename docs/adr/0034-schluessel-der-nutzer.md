@@ -60,6 +60,8 @@ Belegstufen wie in `adr/0027` und `adr/0032`:
 7. **Bedrohungen (§9):** Vor M6 nötig sind Verschlüsselung mit geteiltem Schlüssel, `HttpOnly`-Cookie, Key-Hosts nur aus der Registry, Prüforakel gedrosselt, kein Nachweis in Logs, Fehlern, URLs, Hashes, Rezepten oder Provenienz (mit Testschlüssel als Fangwert), CSP. M6 bringt Login, Quotas je Nutzer, Egress-Proxy, Audit und Datenschutz-Folgenabschätzung.
 8. **Schnitt (§10):** fünf Aufgaben (M5-44 bis M5-48), je höchstens zwei PRs; Jobs mit Key (M5-48) sind die Voraussetzung für die Radar-Kette auf CDSE-Daten aus M5-31.
 
+*Nachtrag Otto (19.12.2026, Review M5-45 PR 2; `adr/0043` §13d):* Punkte 1 und 2 gelten ohne Gerätehälfte. Der Key hängt am Konto, kein Cookie `__Host-earthx-keys`, keine Frist von 30 Tagen ohne Nutzung, keine Freigabe je Lauf; Datenbank plus Instanzschlüssel öffnen alle Keys (T13). Einzelheiten in §5.2 und §5.4.
+
 ---
 
 ## 1. Kontext und Frage
@@ -209,6 +211,8 @@ Gelesen über einen Hilfsagenten (Quellen §15). Die Doku von CDSE lag als Quell
 - **Instanzschlüssel:** aus der Konfiguration wie die Schlüssel des Objektspeichers (`docker-compose.yml` erzeugt sie lokal in eigenen Volumes). Nie in der Datenbank, nie im Repo, nie mit Vorgabewert: ohne ihn startet `api` nicht mit Key-Routen. Eine Fassungsnummer erlaubt Rotation. In der Cloud später aus einem KMS (M6). **Ein Secret im Betrieb ist „nie ohne Otto“** (Projektplan 1.1): F2. *Nachtrag M6-17a (05.12.2026), `adr/0043` §7.2, I6 = 1, I7 = 1:* Instanzschlüssel als Datei unter den Secrets des Servers (kein KMS); jede Zeile bekommt den Eigentümer, entschlüsselt wird nur mit Sitzung des Eigentümers **und** Gerätecookie (Bindung V1); keine anonymen Zeilen.
 - **Frist:** 30 Tage ohne Nutzung, höchstens bis `expires_at`; danach löscht die Aufräumrunde (`jobs/cleanup.py`-Muster, unter Advisory Lock wie M5-35 B2). „Remove key“ löscht sofort.
 
+*Nachtrag Otto (19.12.2026, Review M5-45 PR 2; `adr/0043` §13d):* **A3 ohne Gerätehälfte.** Kein Cookie `__Host-earthx-keys`, kein Schlüsselteil im Browser. Datenschlüssel = HKDF-SHA256(Instanzschlüssel; Salz je Versiegelung; Bindung an Konto, Anbieter, Art und Fassung), dieselbe Bindung als zusätzliche Daten in GCM. Der Key hängt am Konto: Jeder Browser des Kontos sieht und nutzt ihn. **Frist:** Die 30 Tage ohne Nutzung entfallen; ein Key bleibt, bis `expires_at` überschritten ist, bis der Nutzer ihn entfernt („Remove key“) oder bis das Konto gelöscht wird, ohne Ablaufdatum unbegrenzt. Meldet die Prüfung ab M5-46 einen Key als ungültig, wird er gelöscht (§6.3). **Rotation:** Die Aufräumrunde verschlüsselt alle Zeilen älterer Fassungen in Stapeln neu; danach darf die alte Fassung aus der Datei. Die Routen bleiben, `PUT` setzt kein Cookie mehr, `GET /keys` öffnet keinen Key.
+
 **Routen** (in `api`, Präfix z. B. `/keys`):
 
 - `PUT /keys/{provider}`: Key annehmen (Body JSON, nie Query), sofort prüfen (§6.3), bei Erfolg speichern und Cookie setzen. Antwort nur der Status.
@@ -218,7 +222,7 @@ Gelesen über einen Hilfsagenten (Quellen §15). Die Doku von CDSE lag als Quell
 
 ### 5.3 Mehrere Instanzen (M5-35)
 
-- `api` und `tiler` sind weiter ohne Zustand: Jede Instanz liest die Zeile aus Postgres und entschlüsselt mit Cookie und Instanzschlüssel.
+- `api` und `tiler` sind weiter ohne Zustand: Jede Instanz liest die Zeile aus Postgres und entschlüsselt mit Cookie und Instanzschlüssel. *(Nachtrag 19.12.2026: nur mit dem Instanzschlüssel, für das Konto der Sitzung.)*
 - Ein Cache entschlüsselter Keys im Prozess ist zulässig, aber höchstens 60 s und nur im Speicher; sonst kostet jede Kachel eine Datenbankabfrage (Messung in M5-47).
 - Der Instanzschlüssel ist für alle Instanzen derselbe; Rotation über die Fassungsnummer.
 - Die Frist und die Prüfung halten ihren Zustand in Postgres, nicht im Prozess.
@@ -244,6 +248,9 @@ Browser ── Cookie ──▶ api / tiler ──▶ identity: Zeile lesen, ent
   4. Am Ende des Laufs (jeder Ausgang) löscht die Hülle die Freigabe; die Aufräumrunde löscht abgelaufene.
   - **Warum das R-Z einhält** [A]: Die Freigabe liegt nicht in der Auftragskopie (Tabelle der Queue, `recipe.json`), sondern getrennt, verschlüsselt und kürzer befristet als der Auftrag. Ob Otto das so auslegt, ist F3.
   - **Was es kostet:** `jobs` muss `identity` importieren (nur das Lesen und Löschen der Freigabe). Das ist eine Lockerung der Importregeln (F3). Alternative ohne Lockerung: ein eigenes kleines Modul `keystore` mit eigener Zeile in 3.1, das `api`, `tiler` und `jobs` importieren dürfen; dasselbe Problem unter anderem Namen.
+- *Nachtrag Otto (19.12.2026, Review M5-45 PR 2):* **Die Freigabe je Lauf ist nicht mehr nötig.** Sie gab es nur, weil das Gerätecookie im Worker fehlt; ohne Gerätehälfte öffnet der Instanzschlüssel die Zeile des Kontos selbst. Folgen:
+  - **M5-47 (Kacheln):** `api`/`tiler` öffnen die Zeile des Kontos der Sitzung nur mit dem Instanzschlüssel; S29 braucht jeder Dienst, der Kacheln mit Key ausliefert (bisher nur `api`). Ob `tiler` S29 bekommt oder die Kachel mit Key über `api` läuft, entscheidet M5-47.
+  - **M5-48 (Jobs):** Die Hülle `jobs` liest beim Start des Kinds den Key des Eigentümers des Laufs aus `identity.user_key`, öffnet ihn mit S29 und gibt die Werte über die Pipe ans Kind (Schritte 2 bis 4 oben bleiben; Schritt 1 entfällt, ebenso die Tabelle der Freigaben und ihr Aufräumen). Damit braucht die Hülle S29, und ein Key, den der Nutzer während des Laufs entfernt, fehlt dem nächsten Start; R-Z bleibt erfüllt, weil der Key nicht in der Auftragskopie liegt. Die Importkante `jobs → identity` (F3) bleibt nötig; dazu die Frage, ob der Worker-Container S29 halten darf (T2).
 - **Lokaler Runner (W4):** unverändert nach `adr/0027` F4: Der Nutzer gibt dem Container seinen Nachweis selbst (Datei, Umgebungsvariable); die Plattform liefert nichts aus. Der Runner bekommt keinen Zugang zur Ablage. Für S3 heißt das: Datei mit `AWS_*`-Werten, gelesen von `gateway` des Runners mit denselben Regeln (Key-Hosts aus der Registry des Images, F4).
 - **Vorschau und Kachel desselben Operators** (`architekturplan.md` 7.3: T1 und T2 mit derselben Implementierung) brauchen denselben Nachweis; das ist durch den Weg oben gegeben.
 
@@ -310,6 +317,7 @@ Jeder weitere Anbieter kommt mit eigener kleiner Vorlage (Art, Prüfweg, Bedingu
 | **vor dem Job** | Prüfung, dazu `expires_at` gegen geschätzte Laufzeit | sonst `409` mit Text, kein Auftrag |
 | **periodisch ohne Nutzer** | **keine** | Die Plattform fragt nie im Namen eines Nutzers, der nicht da ist (Datenschutz, Kontingent) |
 
+- *Nachtrag Otto (19.12.2026, für M5-46):* Meldet die Prüfung einen gespeicherten Key als ungültig (bei Gebrauch, beim Öffnen der Seite oder vor dem Job), wird seine Zeile **gelöscht**, nicht auf `invalid` gesetzt; das Audit schreibt `key_rejected` mit dem Anbieter. Das Schloss zeigt danach „Needs a key from <provider>“. Gebaut wird das mit M5-46, nicht in M5-45.
 - Höchstens eine Prüfung je Key und 10 min; höchstens 5 Eingaben je Sitzung und Stunde und je IP und Stunde (Prüforakel, §9 T6).
 - Auslegung von „laufend“: bei jedem Gebrauch und spätestens alle 6 h, solange die Seite offen ist. Ein täglicher Lauf über alle Keys ist F5 Option 2.
 
@@ -442,8 +450,9 @@ Das Repo ist öffentlich: Jeder kennt Code, Tabellen, Cookie-Name und Prüfwege.
 | T10 | **Sperre durch den Anbieter** (viele Konten von einer IP, Kontingent) | Plattform-IP | Grenze je Key (`connections_per_key`) und je Host (`hosts.yaml`), `User-Agent` der Instanz | Egress-Proxy mit Grenzen je Ziel |
 | T11 | **Missbrauch als Proxy** (eigener Key, große Mengen über die Plattform) | Kacheln, Zuschnitt, Jobs | bestehende Grenzen (Budget je Kachel, Größendeckel, Job-Grenzen); Kontingent trägt der Nutzer selbst | Processing Units, Quotas |
 | T12 | **Secret der Instanz im Repo** | Vorgabewert, Fixture, Compose | kein Vorgabewert; Start ohne Schlüssel scheitert; lokal erzeugt wie Objektspeicher-Schlüssel; Secret-Scan der CI deckt die Datei mit ab | KMS |
+| T13 | **Datenbank plus Instanzschlüssel oder ein übernommener Server** (*Nachtrag Otto 19.12.2026, Review M5-45 PR 2*) | Dump oder Backup zusammen mit S29; Root auf dem Server | ohne Gerätehälfte öffnen Datenbank und S29 alle Keys. S29 nie in der Datenbank, nie im Backup der Datenbank, nur im Notfallpaket; Rotation jährlich; nur begrenzte, widerrufbare Keys mit Ablauf (T9). T1 bleibt: die Datenbank allein ist nutzlos | KMS (`adr/0043` §7.2: auf dem Server ohne Gewinn) |
 
-**Datenschutz [A]:** Fremde Zugangsdaten bei der Plattform sind ein eigenes Schutzgut (`adr/0027` §6.3). Vor M6 ohne Login ist die Sitzung kein Konto, aber der Key ist ein personenbezogenes Datum des Nutzers bei der Quelle. Nötig vor dem ersten öffentlichen Betrieb: Abschnitt in der Datenschutzerklärung, Löschfrist (30 Tage, §5.2), Löschen auf Knopfdruck. Otto hat zu `adr/0027` F7 festgelegt: Rechtsrat und Datenschutz-Folgenabschätzung **vor W3**. Dieses ADR schlägt vor, das auf „vor dem öffentlichen Betrieb“ zu verschieben, weil die lokale Umsetzung bei Otto nur seinen eigenen Key berührt. Das ändert eine Antwort Ottos (§12, F9).
+**Datenschutz [A]:** Fremde Zugangsdaten bei der Plattform sind ein eigenes Schutzgut (`adr/0027` §6.3). Vor M6 ohne Login ist die Sitzung kein Konto, aber der Key ist ein personenbezogenes Datum des Nutzers bei der Quelle. Nötig vor dem ersten öffentlichen Betrieb: Abschnitt in der Datenschutzerklärung, Löschfrist (30 Tage, §5.2; *Nachtrag 19.12.2026:* bis Ablauf, Entfernen oder Löschen des Kontos), Löschen auf Knopfdruck. Otto hat zu `adr/0027` F7 festgelegt: Rechtsrat und Datenschutz-Folgenabschätzung **vor W3**. Dieses ADR schlägt vor, das auf „vor dem öffentlichen Betrieb“ zu verschieben, weil die lokale Umsetzung bei Otto nur seinen eigenen Key berührt. Das ändert eine Antwort Ottos (§12, F9).
 
 **Rechtsfrage (`adr/0027` F7):** Ob die Plattform „im Namen“ des Nutzers bei CDSE lesen darf, ist nach den gelesenen Bedingungen nicht geregelt (`adr/0027` §3.1). Für die lokale Umsetzung bei Otto ist das unkritisch; vor dem öffentlichen Betrieb Rechtsrat (F9).
 
