@@ -1169,6 +1169,24 @@ entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
 - Proxy und Entwicklungsserver geben `/rasters` an den `tiler` (Caddyfile, `vite.config.ts`), die Logs ersetzen die
   Kennung durch `{listedID}` (`PATH_RULES`, Caddyfile, `log-paths.txt`).
 
+**Umgesetzt in PR 2** ([#594](https://github.com/oscipal/earthX/pull/594), gestapelt auf PR 1):
+
+- Ebene „Raster“ (`frontend/src/listedRaster.ts`): Kacheln der Route mit Ausdehnung und Stufen des Blocks, darüber
+  zeichnet die Karte die letzte Stufe größer (F6); Zuordnung des Blocks und Name der Ebene aus dem Titel. Die Zeile im
+  Layer-Manager trägt die Marke des Formats, hat kein Processing, „Zoom to layer“ und „Download at the provider“ (Link
+  von „Source“). Die Legende kommt einmal aus der TileJSON: Klassen mit ihrer Farbe (nur der Wert, die Datei nennt
+  keinen Namen) oder der graue Balken mit den Enden der Streckung; ein Farbbild hat keine. Ein zweites „Show on map“
+  zeigt die Ebene wieder, ohne die TileJSON neu zu lesen.
+- Data catalogue: ein gelisteter Eintrag mit Raster-Block zeigt „Show on map“ neben „Source“ und als einziger
+  gelisteter Eintrag eine Marke, das Format nach F9 („GeoTIFF“ für COG und GeoTIFF, „JPEG2000“, „ASCII Grid“,
+  „ERDAS IMG“, „NetCDF“, „HDF5“, sonst „Raster“). Die Suche über die AOI ist der vorhandene Filter „Filter by search
+  panel“ mit `search_extent` der API.
+- Leitfaden §2 (Begriff „Raster (Marke)“, „Download at the provider“, `Badge`) und Stand.
+- Browser-Check `frontend/e2e/raster-layer.cjs` mit nachgestellter Route und TileJSON (hell, dunkel; 1280×800,
+  1280×360, 360×740).
+- **Nicht in A14b:** „Apply“ für den Look (die Route nimmt ihn an, die Oberfläche bietet ihn noch nicht an; die Zeile
+  A14b oben nannte ihn), „Add“ und Gruppe „Raster“ (A14d, F-A14b-2), ein Klick auf ein Pixel.
+
 **Auslegungen (bitte bestätigen oder ändern):**
 
 - **A1 Pfad:** `/rasters/…` statt `/listed/{id}/raster/…` aus §7.3: Proxy und Entwicklungsserver geben `/listed` als
@@ -1193,8 +1211,9 @@ entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
 für gelistete Einträge kennt nur der WMS (A12e: Kachel und Abschnitt in „Search and area“). Ein „Add“ für Raster ist
 nach §8 und §10 die Kachel „Raster“ in „Search and area“ mit Grenze 1.000 (A14d). Das verallgemeinert die WMS-Maschine
 je Art (A12c §7) und passt nicht mehr in zwei PRs.
-1. PR 2 baut Data catalogue (Gruppe „Raster“, Filter über das Suchpanel), „Show on map“, „Source“, Download zur
-   Seite des Anbieters, Ebene mit Legende; „Add“ in „Search and area“ bleibt A14d **(Empfehlung)**
+1. PR 2 baut Data catalogue (Einträge in der Gruppe ihres Themas, Filter über AOI und Zeitraum des Suchpanels),
+   „Show on map“, „Source“, Download zur Seite des Anbieters, Ebene mit Legende; „Add“ in „Search and area“ und die
+   eigene Gruppe „Raster“ bleiben A14d **(Empfehlung, so gebaut)**
 2. PR 2 baut zusätzlich „Add“ in „Search and area“; PR 2 wird deutlich größer als 400 Zeilen
 3. Ein dritter PR in A14b nur für „Add“
 
@@ -1202,6 +1221,13 @@ je Art (A12c §7) und passt nicht mehr in zwei PRs.
 1. Der direkte Block wird auch dann verborgen; der Auftrag merkt sich die neue Fassung ohne neuen Lauf des Kerns
    **(Empfehlung)**: eigene kleine Aufgabe nach A14b
 2. Bleibt so: höchstens 7 Tage lang liest GDAL eine Fassung, die noch nicht geprüft ist
+
+**F-A14b-4 — „Apply“ für die Raster-Ebene?** Die Zeile A14b in §10 nennt „Apply“ (Band, Streckung, Farbskala); der
+Auftrag vom 19.12. nennt es nicht, und eine gelistete Ebene hat bisher nichts einzustellen außer der Deckkraft. Die Route
+nimmt die Parameter schon an.
+1. Später, als eigener kleiner PR nach A14d, mit Leitfaden §7 zuerst **(Empfehlung)**
+2. Als Nachtrag in PR 2 von A14b (rund 250 Zeilen mehr)
+3. Gar nicht: der Standard-Look bleibt, die Parameter der Route fallen weg
 
 **Prüflauf bei Otto** nach dem Merge oder nach dem nächsten Harvest. Der Block liest nur: Er zählt die Raster-Blöcke je
 Zustand und Weg, die Einträge, die für A22 zählen, und zeichnet für eine Stichprobe von höchstens 2 Einträgen je Weg die
