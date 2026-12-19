@@ -1,6 +1,6 @@
 # M5-46 — gateway mit Nachweis des Nutzers, Prüfweg und Prüfung der Keys: Plan
 
-**Stand:** 19.12.2026, **Fassung 1: Plan mit Fragen G1–G11 (§9)**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
+**Stand:** 19.12.2026, **Fassung 2: Antworten Ottos (§9a), PR 1 im Bau**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
 **Aufgabe:** M5-46 aus `adr/0034` §10 (Zeile M5-46) mit den Nachträgen Ottos vom 19.12.2026 (Keys am Konto ohne
 Gerätecookie; „ungültig heißt löschen“); Auftrag Otto 19.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der zweite auf
 einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht.
@@ -452,3 +452,23 @@ Zertifikat)?
 1. Die Antwort meldet den Anbieter einmal als `none` mit `"rejected": true`; das Formular zeigt dann „Key rejected by
    <provider>. Enter a new one.“, das Schloss danach „Needs a key from <provider>“ (`adr/0034` §6.3) **(Empfehlung)**
 2. Nur `none`, ohne Hinweis
+
+---
+
+## 9a. Antworten (Otto, 19.12.2026)
+
+**G1–G11 = 1** (Empfehlung), mit diesen Ergänzungen:
+
+- **G1:** PR 1 prüft, ob der Opener über `rasterio.abc.MultiByteRangeResourceContainer` mehrere Bereiche in einer
+  Anfrage holen kann (rasterio 1.5.2). Die Messung Opener gegen `/vsicurl/` (Anfragen, Bytes und Zeit je Kachel am
+  Fixture-Server) steht im Bericht. Liegt der Opener um mehr als das Doppelte darüber, meldet PR 1 das vor dem Merge,
+  mit G1 Option 2 als Ausweg. **Kein gemeinsamer Bereichscache für Key-Daten in M5-46.**
+- **G2:** Der eigene Signierer wird zusätzlich gegen die offiziellen Testvektoren von AWS SigV4 geprüft, soweit sie ohne
+  Netz verfügbar sind (etwa aus botocore), nicht nur gegen botocore als Orakel.
+- **G4:** Den Code eines abgelaufenen CDSE-Keys misst Otto selbst vor M5-47. Bis dahin gilt die Tabelle aus §4.2.
+- **G7:** Otto erweitert die Ausnahme F7 (`docs/lokale-pruefung.md`, „Gesamtprobe“): Laden und Entfernen genau des
+  Silo-Images per Digest wie im WAL-Test, nur im Projekt `earthx-stack-probe` (eingetragen mit „Otto 19.12.2026“).
+- **G8:** Zusätzlich bricht `deploy/check-secrets.sh` mit `FAIL` ab, wenn `EARTHX_GATEWAY_PROBE_HOSTS` oder
+  `EARTHX_GATEWAY_PROBE_CA_FILE` in `compose.env` oder in der Umgebung am Server gesetzt sind. `gateway` schreibt beim
+  Start eine Warnzeile, wenn einer der Schalter aktiv ist (nur der Name des Schalters, kein Wert). Gebaut mit PR 2, weil
+  die Schalter nur der Probe dienen.

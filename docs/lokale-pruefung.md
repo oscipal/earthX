@@ -84,6 +84,10 @@ Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie g
 - **Nur** das Compose-Projekt `earthx-stack-probe`, seine Images `earthx-stack-probe-*` und der Ordner
   `..\earthx-ausgaben\probe-ca\` (Zertifikat und Wurzel der Probe). Bau, Start, `exec`, Schreiben in die Datenbank des
   Projekts, `down -v` und Entfernen der Images sind dort erlaubt; nirgends sonst.
+- **Erweiterung (Otto 19.12.2026, M5-46 G7):** Zusätzlich Laden und Entfernen genau des Images
+  `pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f` (per Digest wie im WAL-Test,
+  `deploy/pgbackrest/compose.check.yaml`), nur als Dienst im Projekt `earthx-stack-probe`
+  (`docs/plans/m5/m5-46-gateway-nachweis.md` §7).
 - Alles läuft über `scripts/stack-probe.ps1` (`-Action ca`, `start`, `end`, `ca-remove`, optional `-Overlay <name>`).
   Der Block ruft nur das Skript auf; Compose-Befehle stehen nicht im Block, darum greift die Vorprüfung nicht.
 - **Kopf jedes Blocks:** Er nennt die Ausnahme mit F7, Datum und diesem Abschnitt, das Projekt, die Images und den
