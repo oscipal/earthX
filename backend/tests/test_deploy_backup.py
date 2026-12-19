@@ -599,6 +599,27 @@ def test_a_restore_test_measures_restores_counts_checks_loads_and_removes_the_co
     assert f"restored into earthx-restore-{newest}" in backed_up.log
 
 
+def test_the_restore_test_runs_the_part_with_pgbackrest_before_the_one_heartbeat(backed_up: Server) -> None:
+    """M6-23 plan §7.1: earthx-wal restore-test after the dump's part; with the archive off it says so and passes."""
+    result = backed_up.run("restore-test")
+    assert result.returncode == 0, result.stderr
+    assert "WAL archive off (EARTHX_WAL_ARCHIVE in compose.env); nothing to do" in result.stdout
+    assert result.stdout.index("WAL archive off") > result.stdout.index("the throwaway container and its network")
+
+
+@pytest.mark.parametrize(("code", "beats"), [(0, 1), (1, 0), (4, 0)])
+def test_a_failed_part_with_pgbackrest_sends_no_heartbeat(backed_up: Server, tmp_path: Path, code: int, beats: int) -> None:
+    wal = tmp_path / "earthx-wal"
+    wal.write_text(f"echo \"earthx-wal $*\"\nexit {code}\n", encoding="utf-8")
+    result = backed_up.run("restore-test", EARTHX_BACKUP_WAL=str(wal))
+    assert "earthx-wal restore-test" in result.stdout
+    assert result.returncode == (0 if code == 0 else 1)
+    assert backed_up.heartbeats.count("url = ") == beats
+    if code:
+        assert "restore-test with pgBackRest: FAILED; no heartbeat" in result.stderr
+    assert _state(backed_up) == {"containers": [], "networks": []}
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
@@ -1239,7 +1260,10 @@ if op == "get-bucket-versioning":
 elif op == "get-object-lock-configuration":
     print("COMPLIANCE\t30" if "Mode" in (opt("--query") or "") else json.dumps({"ObjectLockEnabled": "Enabled"}))
 elif op == "get-bucket-lifecycle-configuration":
-    print(json.dumps({"Rules": [{"NoncurrentVersionExpiration": {}}, {"Expiration": {"ExpiredObjectDeleteMarker": True}}]}))
+    rules = [{"NoncurrentVersionExpiration": {}}, {"Expiration": {"ExpiredObjectDeleteMarker": True}}]
+    if os.environ.get("FAKE_ABORT_RULE"):
+        rules.append({"AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}})
+    print(json.dumps({"Rules": rules}))
 elif op == "get-bucket-policy":
     print(json.dumps({"Version": "2023-04-17"}))
 elif op == "put-object":
@@ -1253,7 +1277,24 @@ elif op == "put-object":
     print("v-" + key.replace("/", "_"))
 elif op == "get-object":
     key = opt("--key")
+    if opt("--version-id") is None and os.path.exists(os.path.join(store, key.replace("/", "_") + ".marker")):
+        sys.stderr.write("An error occurred (NoSuchKey) when calling the GetObject operation\n")
+        sys.exit(254)
     open(args[-1], "wb").write(open(os.path.join(store, key.replace("/", "_")), "rb").read())
+elif who == "app" and op == "delete-object" and opt("--version-id") is not None:
+    if not os.environ.get("FAKE_VERSION_DELETE"):
+        denied()
+elif who == "app" and op == "delete-object" and "delete-object" in may:
+    if not os.environ.get("FAKE_DELETE_REMOVES"):
+        open(os.path.join(store, opt("--key").replace("/", "_") + ".marker"), "w").write("")
+elif who == "app" and op == "create-multipart-upload" and op in may:
+    print("upload-1")
+elif who == "app" and op == "upload-part" and op in may:
+    if opt("--content-md5") is None:
+        denied()
+    print(json.dumps('"etag-1"'))
+elif who == "app" and op == "complete-multipart-upload" and op in may:
+    assert '"PartNumber": 1' in open(opt("--multipart-upload")[len("file://"):]).read()
 elif op == "list-objects-v2":
     pass
 elif op == "get-object-retention":
@@ -1270,7 +1311,7 @@ else:
 '''
 
 
-def _probe(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+def _probe(tmp_path: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "abin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "aws").write_text(f"#!{sys.executable}\n" + AWS, encoding="utf-8")
@@ -1281,7 +1322,7 @@ def _probe(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
     keys = [app_id, secrets.token_hex(16), owner_id, secrets.token_hex(16)]
     bucket = "backup-" + secrets.token_hex(4)
     result = subprocess.run(
-        ["bash", str(PROBE)],
+        ["bash", str(PROBE), *args],
         input="\n".join(["fr-par", bucket, *keys]) + "\n",
         capture_output=True,
         text=True,
@@ -1326,3 +1367,47 @@ def test_a_probe_that_goes_through_fails(tmp_path: Path, env: dict[str, str], fa
 def test_a_refused_short_lock_is_fine_too(tmp_path: Path) -> None:
     result = _probe(tmp_path, FAKE_SHORT="refused")
     assert result.returncode == 0 and "ok    a shorter lock in the header is refused" in result.stdout
+
+
+WAL_MAY = "delete-object,create-multipart-upload,upload-part,complete-multipart-upload,list-object-versions"
+
+
+def test_the_wal_probes_pass_when_the_key_also_deletes_without_a_version(tmp_path: Path) -> None:
+    """M6-23 §4.2: expire deletes without a version, which under the lock only sets a delete marker."""
+    result = _probe(tmp_path, "--wal", FAKE_APP_MAY=WAL_MAY, FAKE_ABORT_RULE="1")
+    assert result.returncode == 0, result.stdout
+    lines = result.stdout.splitlines()
+    assert not [line for line in lines if line.startswith("FAIL")]
+    for want in ("ok    lifecycle: old versions, orphaned delete markers, incomplete uploads",
+                 "ok    upload in parts with Content-MD5 by earthx-wal",
+                 "ok    DELETE without a version by earthx-wal sets a delete marker; the old version is readable",
+                 "ok    LIST of versions by earthx-wal", "ok    DELETE of the version: refused for earthx-wal",
+                 "ok    O-S1: no bypass in COMPLIANCE"):
+        assert want in lines, want
+    assert not [line for line in lines if "DELETE (delete marker)" in line]
+
+
+@pytest.mark.parametrize(
+    ("env", "failure"),
+    [
+        ({"FAKE_ABORT_RULE": ""}, "FAIL  lifecycle: old versions, orphaned delete markers, incomplete uploads"),
+        ({"FAKE_APP_MAY": WAL_MAY.replace("delete-object,", "")}, "FAIL  DELETE without a version by earthx-wal"),
+        ({"FAKE_DELETE_REMOVES": "1"}, "FAIL  DELETE without a version: the object is still current"),
+        ({"FAKE_APP_MAY": WAL_MAY.replace(",upload-part", "")}, "FAIL  upload in parts with Content-MD5 by earthx-wal"),
+        ({"FAKE_APP_MAY": WAL_MAY.replace(",list-object-versions", "")}, "FAIL  LIST of versions by earthx-wal"),
+        ({"FAKE_VERSION_DELETE": "1"}, "FAIL  DELETE of the version: allowed for earthx-wal"),
+    ],
+    ids=["no-abort-rule", "no-delete", "delete-removes", "no-parts", "no-versions", "version-delete"],
+)
+def test_a_wal_probe_that_does_not_hold_fails(tmp_path: Path, env: dict[str, str], failure: str) -> None:
+    env = {"FAKE_APP_MAY": WAL_MAY, "FAKE_ABORT_RULE": "1", **env}
+    if not env["FAKE_ABORT_RULE"]:
+        del env["FAKE_ABORT_RULE"]
+    result = _probe(tmp_path, "--wal", **env)
+    assert result.returncode == 1
+    assert failure in result.stdout.splitlines()
+
+
+def test_the_probe_refuses_another_argument(tmp_path: Path) -> None:
+    result = _probe(tmp_path, "--wall")
+    assert result.returncode == 2 and "usage: bash probe-bucket.sh [--wal]" in result.stderr
