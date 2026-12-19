@@ -357,6 +357,21 @@ def test_the_admin_client_is_a_service_account_that_manages_users_only() -> None
     assert [c["clientId"] for c in REALM["clients"]] == ["earthx-api", "earthx-admin-api"]
 
 
+def test_the_token_of_the_service_account_reaches_the_admin_api_with_its_three_roles_only() -> None:
+    # Keycloak 26.8 checks audience and scope of every call to the Admin API: without the client scope kc-admin-api
+    # the token lacks both and every call is 401 (M6-35, first login in the stack probe; measured with 26.8.3).
+    client = _client("earthx-admin-api")
+    assert client["defaultClientScopes"] == ["basic", "service_account", "kc-admin-api"]
+    assert client["optionalClientScopes"] == []
+    # Without the deprecated full scope the token carries only the roles mapped here, and these are the account's own.
+    assert client["fullScopeAllowed"] is False
+    (user,) = REALM["users"]
+    assert REALM["clientScopeMappings"] == {
+        "realm-management": [{"client": "earthx-admin-api", "roles": user["clientRoles"]["realm-management"]}],
+    }
+    assert _client("earthx-api")["fullScopeAllowed"] is False
+
+
 def _flow(alias: str) -> list[tuple[str, str]]:
     (flow,) = [f for f in REALM["authenticationFlows"] if f["alias"] == alias]
     return [(e.get("flowAlias") or e["authenticator"], e["requirement"]) for e in flow["authenticationExecutions"]]

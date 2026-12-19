@@ -1,0 +1,12 @@
+# The proxy of the stack probe (M6-35; docs/plans/m6/m6-35-lokale-gesamtprobe.md §2.1): the real Caddyfile unchanged,
+# plus the certificate of the probe. A certificate loaded with `tls` in any site is in Caddy's cache for every site, and
+# Caddy manages no name it already holds a certificate for ("skipping automatic certificate management because one or
+# more matching certificates are already loaded", measured with Caddy 2.11.9): so the site {$EARTHX_DOMAIN} of the
+# Caddyfile serves this certificate, and Caddy neither asks an ACME CA nor makes a CA of its own. The second site is on
+# a port the probe does not publish, with the same name, so no other name needs a certificate.
+import /etc/caddy/Caddyfile
+
+https://{$EARTHX_DOMAIN}:9443 {
+	tls /run/probe-tls/{$EARTHX_DOMAIN}.crt /run/probe-tls/{$EARTHX_DOMAIN}.key
+	respond 404
+}

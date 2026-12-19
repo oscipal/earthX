@@ -25,7 +25,9 @@ services:
         target: /run/secrets/auth-db-password
     networks: [probe]
     healthcheck:
-      test: ["CMD", "pg_isready", "-q", "-U", "earthx", "-d", "earthx"]
+    # Over TCP: on the first start the entrypoint of the image runs a temporary server on the socket only, which
+    # pg_isready without -h already calls ready; it then shuts down for the real one (M6-35, first run).
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "earthx", "-d", "earthx"]
       interval: 5s
       timeout: 5s
       retries: 20
