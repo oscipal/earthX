@@ -1,10 +1,16 @@
-# Overlay `keys` of the stack probe (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §12; docs/lokale-pruefung.md,
-# "Gesamtprobe", "Erweitern"): `scripts/stack-probe.ps1 -Action start -Overlay keys` switches the user keys on in api.
+# Overlay `keys` of the stack probe (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §8, §12, §13; docs/lokale-pruefung.md,
+# "Gesamtprobe", "Erweitern"): `scripts/stack-probe.ps1 -Action start -Overlay keys` switches the user keys on in api and
+# brings the synthetic provider `probe` with the dataset `probe-keyed`.
 #
-# Only a throwaway instance key S29 with one version, drawn inside the step `secrets-init` (no network, before api) into
-# the volume `pgpass` that api already mounts read-only; never in $out, never shown. The step keeps its own command of
-# compose.yaml and adds the key after it. No provider, no source, no new port, volume or network: the synthetic
-# provider and the form follow with PR 2 (plan §10, F7).
+# - A throwaway instance key S29 with one version, drawn inside the step `secrets-init` (no network, before api) into the
+#   volume `pgpass` that api already mounts read-only; never in $out, never shown. The step keeps its own command of
+#   compose.yaml and adds the key after it.
+# - `prepare-keys` (no network) copies the catalogue of the image to $out\probe\catalog-keys and adds the provider, its
+#   key host and the dataset (keys/prepare.py); `catalog-load` and api read that copy instead of their own.
+# - `check-keys` runs at the end, before `down -v`: it searches the logs and the database of the probe for the canaries
+#   of the browser steps (keys/check.py) and prints counts only.
+# Both steps carry the profile `setup`, so `up` never starts them; the script runs them by name. Every host of the
+# provider ends in .invalid: no service reaches a source, and no key is ever checked (M5-46 brings the check).
 services:
   secrets-init:
     entrypoint:
@@ -15,6 +21,36 @@ services:
         && umask 077
         && python -c 'import secrets; print(1, secrets.token_hex(32))' > /out/user_keys
 
+  prepare-keys:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "/probe/keys/prepare.py", "/app/catalog", "/out"]
+    volumes:
+      - ./keys:/probe/keys:ro
+      - ../../catalog-keys:/out
+    network_mode: none
+
+  catalog-load:
+    volumes:
+      - ../../catalog-keys:/app/catalog:ro
+
   api:
     environment:
       EARTHX_USER_KEYS_FILE: /run/pgpass/user_keys
+    volumes:
+      - ../../catalog-keys:/app/catalog:ro
+
+  check-keys:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "/probe/keys/check.py", "/probe-logs/logs.txt"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: earthx
+      PGDATABASE: earthx
+      PGPASSFILE: /run/pgpass/pgpass
+    volumes:
+      - pgpass:/run/pgpass:ro
+      - ./keys:/probe/keys:ro
+    networks: [probe]

@@ -117,6 +117,10 @@ PUBLIC_HOSTS = {
     "earthx.localhost",
     "auth",
     "objectstore.probe.invalid",
+    # The synthetic provider of the probe with the overlay keys (M5-45 plan §13): under .invalid, never resolved.
+    "www.probe.invalid",
+    "catalogue.probe.invalid",
+    "data.probe.invalid",
 }
 # Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
 NOT_OURS = {DEPLOY / "auth" / "blacklist" / name for name in ("10k-most-common.txt", "xato-net-1000000-min12.txt")}

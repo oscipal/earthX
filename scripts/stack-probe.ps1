@@ -27,6 +27,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Out,
     # A task's addition to the base, deploy/probe/compose.<name>.yaml (plan 2.8); the end finds them by the project.
+    # With deploy/probe/<name>/prepare.py the start runs the step prepare-<name> before catalog-load, with
+    # deploy/probe/<name>/check.py the end runs check-<name> with the logs before down -v (M5-45 plan 13.1).
     [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
     [string[]]$Overlay = @()
 )
@@ -287,7 +289,12 @@ function Start-Probe {
     Must ($dc + @('exec', '-T', 'postgres', 'bash', '/earthx/auth-db.sh')) 'deploy/auth/db.sh'
     Must ($dc + @('exec', '-T', 'postgres', 'bash', '/earthx/identity-db.sh')) 'deploy/identity/db.sh'
     # The migrations of pgstac and our own, only in the database of this project (F5 = 1).
-    foreach ($step in @('secrets-init', 'pgstac-migrate', 'catalog-load')) {
+    $steps = @('secrets-init', 'pgstac-migrate')
+    foreach ($name in $Overlay) {
+        if (Test-Path -LiteralPath (Join-Path $deploy "probe\$name\prepare.py")) { $steps += "prepare-$name" }
+    }
+    $steps += 'catalog-load'
+    foreach ($step in $steps) {
         Must ($dc + @('run', '--rm', '--no-deps', $step)) "Schritt $step (danach der Block end)"
     }
     Line $true "Datenbank der Probe bereit: $([int]((Get-Date) - $started).TotalSeconds) s"
@@ -398,6 +405,16 @@ function End-Probe {
                 $hits = @($source.Lines | Where-Object { $_ -match $patterns[$key] }).Count
                 Line ($hits -eq 0) "$($source.Name): $key $hits Treffer"
             }
+        }
+        $logFile = Join-Path $OutFull 'logs.txt'
+        foreach ($extra in $files) {
+            $overlay = [regex]::Match((Split-Path -Leaf $extra), '^compose\.([a-z0-9][a-z0-9-]*)\.yaml$')
+            if (-not $overlay.Success) { continue }
+            $name = $overlay.Groups[1].Value
+            if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $extra) "$name\check.py"))) { continue }
+            Run ($dc + @('run', '--rm', '--no-deps', '-v', "${logFile}:/probe-logs/logs.txt:ro", "check-$name"))
+            $script:Lines | Where-Object { $_ -match '^(ok|FEHLER)' } | ForEach-Object { Write-Host $_ }
+            if ($script:Code -ne 0) { $script:Fails++ }
         }
     } catch {
         if ($found.Containers -eq 0) { Write-Host $_.Exception.Message } else { Line $false $_.Exception.Message }
