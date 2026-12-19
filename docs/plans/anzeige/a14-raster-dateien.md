@@ -1182,33 +1182,61 @@ entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
 - **A4 robots.txt:** Die Policy hat `obey_robots`, GDAL fragt robots.txt aber nicht je Kachel; die Prüfung des Blocks
   hat sie gelesen, der Schritt liest sie bei jeder Nachprüfung.
 
-**Fragen an Otto:**
+**Fragen an Otto** (beantwortet von Otto, 19.12.2026: alle mit 1):
 
 **F-A14b-1 — Pfad der Route?**
 1. `/rasters/{id}/…` im `tiler`, wie gebaut **(Empfehlung)**: ein Präfix mehr in Proxy und Entwicklungsserver
 2. `/listed/{id}/raster/…` wie §7.3: Ausnahme im Proxy vor `@api`, Schlüssel als Muster in `vite.config.ts` und
    Erweiterung von `test_proxy.py`
 
+→ **Antwort: 1.** Die Route bleibt unter `/rasters/…`.
+
 **F-A14b-2 — „Add“ für Raster?** Bei Vektoren gibt es im Data catalogue „Show on map“ und „Source“, kein „Add“; „Add“
 für gelistete Einträge kennt nur der WMS (A12e: Kachel und Abschnitt in „Search and area“). Ein „Add“ für Raster ist
 nach §8 und §10 die Kachel „Raster“ in „Search and area“ mit Grenze 1.000 (A14d). Das verallgemeinert die WMS-Maschine
 je Art (A12c §7) und passt nicht mehr in zwei PRs.
-1. PR 2 baut Data catalogue (Gruppe „Raster“, Filter über das Suchpanel), „Show on map“, „Source“, Download zur
-   Seite des Anbieters, Ebene mit Legende; „Add“ in „Search and area“ bleibt A14d **(Empfehlung)**
+1. PR 2 baut Data catalogue (Einträge in der Gruppe ihres Themas, Filter über AOI und Zeitraum des Suchpanels),
+   „Show on map“, „Source“, Download zur Seite des Anbieters, Ebene mit Legende; „Add“ in „Search and area“ und die
+   eigene Gruppe „Raster“ bleiben A14d **(Empfehlung, so gebaut)**
 2. PR 2 baut zusätzlich „Add“ in „Search and area“; PR 2 wird deutlich größer als 400 Zeilen
 3. Ein dritter PR in A14b nur für „Add“
+
+→ **Antwort: 1.** „Add“ und die Gruppe „Raster“ gehören zu A14d.
 
 **F-A14b-3 — F8 bei einer neuen Fassung innerhalb von 7 Tagen?**
 1. Der direkte Block wird auch dann verborgen; der Auftrag merkt sich die neue Fassung ohne neuen Lauf des Kerns
    **(Empfehlung)**: eigene kleine Aufgabe nach A14b
 2. Bleibt so: höchstens 7 Tage lang liest GDAL eine Fassung, die noch nicht geprüft ist
 
+→ **Antwort: 1**, als eigene kleine Aufgabe nach A14b. **Offen, noch nicht gebaut:** Bis dahin gilt die Lücke A3.
+
+**Anfragen je Kachel einer Datei an der Quelle (Schätzung, 19.12.2026).** Gemessen lokal, nicht an echten Daten: eine
+synthetische COG (8192 × 8192 `uint16`, Blöcke 512, DEFLATE, Übersichten, 109 MB) auf einem Range-Server über die
+Loopback-Adresse mit fester Verzögerung je Anfrage, gelesen wie im `tiler` (`tile_gdal_options`, `render_tile`). Ein
+Lauf, keine Statistik.
+
+- Erste Kachel einer Datei im Prozess: **3–4 Anfragen** (Größe, Kopf der Datei, ein bis zwei Bereiche der Blöcke),
+  0,3–1,3 MB. Die Nachbarkachel derselben Datei: 0 Anfragen, solange ihre Blöcke im Cache von GDAL liegen (16 MB je
+  Prozess, `TILER_CURL_CACHE_BYTES`).
+- Ansicht mit 12 Kacheln (4 × 3) auf einer Stufe: **10–12 Anfragen** mit 1–2 Plätzen, 16–19 mit 6, weil parallele Leser
+  dieselben Blöcke doppelt holen.
+- Der Takt je Adresse begrenzt die Plätze (2 je Host ohne Zeile in `hosts.yaml`, Hosts auf einer Adresse teilen sie);
+  zwischen zwei Anfragen liegt kein Abstand. Die Ladezeit der Ansicht folgt damit grob „Anfragen ÷ Plätze × Antwortzeit
+  der Quelle“: bei 100 ms je Anfrage 1,7 s mit einem Platz, 1,3 s mit 2, 0,9 s mit 6; bei 300 ms 3,7–4,0 s, 2,6–3,2 s
+  und 1,9–2,2 s. Mit 2 Plätzen dauert eine kalte Ansicht also etwa 1,4-mal so lange wie ohne Grenze. Danach kommen die
+  Kacheln aus dem Cache.
+- Eine Datei mit kleinen Blöcken oder ohne Übersichten braucht mehr. A14a lässt ohne interne Übersichten keinen
+  direkten Weg zu. Wie viele Anfragen echte Quellen brauchen, misst der Prüfblock unten.
+
 **Prüflauf bei Otto** nach dem Merge oder nach dem nächsten Harvest. Der Block liest nur: Er zählt die Raster-Blöcke je
-Zustand und Weg, die Einträge, die für A22 zählen, und zeichnet für eine Stichprobe von höchstens 2 Einträgen je Weg die
-Kachel in der Mitte der Ausdehnung auf der ersten, einer mittleren und der letzten Stufe, kalt und warm, mit Status,
-Sekunden, KB und Anfragen von GDAL; zum Schluss die Anfragen je Host mit Zahl der Adressen und erlaubten Plätzen. Kacheln
-einer Datei an der Quelle gehen über die Route mit Policy und Plätzen des `tiler` (höchstens 12 Kacheln je Eintrag).
-Keine Kennung, Adresse, AOI oder URL in der Ausgabe.
+Zustand und Weg und die Einträge, die für A22 zählen. Für eine Stichprobe von höchstens 2 Einträgen je Weg fragt er zuerst
+eine Ansicht ab, 12 Kacheln (4 × 3) um die Mitte der Ausdehnung auf einer mittleren Stufe, zugleich wie ein Browser, mit
+Sekunden bis zur letzten, KB, Status und Anfragen von GDAL. Danach zeichnet er die Kachel in der Mitte auf der ersten,
+einer mittleren und der letzten Stufe, kalt und warm, mit Status, Sekunden, KB und Anfragen. Zum Schluss stehen die
+Anfragen je Host mit Zahl der Adressen und erlaubten Plätzen da. Kacheln einer Datei an der Quelle gehen über die Route
+mit Policy und Plätzen des `tiler` (höchstens 18 Kacheln je Eintrag). So misst der Block an echten Daten, was oben
+geschätzt ist: Anfragen je Kachel und die Ladezeit einer Ansicht unter dem Takt je Adresse. Keine Kennung, Adresse, AOI
+oder URL in der Ausgabe.
 
 **Aufruf** aus dem Wurzelverzeichnis (PR [#593](https://github.com/oscipal/earthX/pull/593)):
 
