@@ -827,7 +827,7 @@ PowerShell lief in der Sitzung nicht. Ich habe die Behandlung von 77 Zeile für 
 
 ## 25. QS-5: bev-atom liefert keinen gültigen Fund (19.12.2026, Stufe B)
 
-Auftrag QS-5 von Otto (Text, ohne eigene Plan-Datei). Teil 1: Ursache aus dem Code und Prüfblock `bev-atom-roh`. Der Fix
+Auftrag QS-5 von Otto (Text, ohne eigene Plan-Datei), Draft-PR [#590](https://github.com/oscipal/earthX/pull/590). Teil 1: Ursache aus dem Code und Prüfblock `bev-atom-roh`. Der Fix
 folgt erst nach Ottos Ausgabe (25.7).
 
 ### 25.1 Befund (Ottos Prüflauf `bev-atom-stand`, #588, 19.12.2026)
@@ -930,7 +930,7 @@ Erwartung, wenn M5-09 stimmt:
 Aufruf:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNUMMER -Name bev-atom-roh
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 590 -Name bev-atom-roh
 ```
 
 <!-- local-check:bev-atom-roh -->
