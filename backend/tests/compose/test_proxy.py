@@ -718,6 +718,22 @@ def test_the_accounts_stay_behind_the_lock(stage: str) -> None:
     assert not [path for path in _open_paths(stage) if path.startswith(ACCOUNT)]
 
 
+KEYS = "/keys"
+
+
+def test_the_keys_go_to_api_with_their_subpaths_in_both_servers() -> None:
+    """M5-45: /keys is a path of @api like /account, in the dev server as well."""
+    paths = re.search(r"^\t@api path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert KEYS in paths and KEYS + "/*" in paths
+    assert re.search(r"'/keys': \{ target: apiTarget, changeOrigin: true \}", VITE)
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_the_keys_stay_behind_the_lock(stage: str) -> None:
+    """Until M6-12 part B only the accounts of EARTHX_ACCOUNTS reach /keys, past the Basic Auth (M5-45 plan §5)."""
+    assert not [path for path in _open_paths(stage) if path.startswith(KEYS)]
+
+
 def test_the_check_asks_the_accounts_and_the_closed_console() -> None:
     assert "$(paths api)" in CHECK_SH
     for path in AUTH_CONSOLE:
