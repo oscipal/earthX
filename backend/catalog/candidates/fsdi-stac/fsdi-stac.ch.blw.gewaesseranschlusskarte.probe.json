@@ -1,0 +1,426 @@
+{
+ "collection": {
+  "description": "The potential water connection map shows areas in a worst case scenario (permanent fallow land, no buffer strips or construction measures) where, if the land is not cultivated in a suitable way, there is a significant risk of sediment input into bodies of water. Therefore, it helps with the targeted planning of measures to protect the bodies of water. The model for identifying the connection between bodies of water and agricultural areas that are at potential risk of erosion is based on the erosion risk map 2. The water connection model allows the probability of a connection to a body of water to be calculated for every cell in the grid on the erosion risk map 2. In order to move from potential to actual water connections, information is needed about the use of the areas that are at risk and about possible measures to reduce runoff. This information must be obtained in the field.",
+  "earthx:access": {
+   "account": "none",
+   "account_provider": null,
+   "delivery": "download"
+  },
+  "earthx:category": "other",
+  "earthx:coverage_states": null,
+  "earthx:data_kind": "raster",
+  "earthx:distributions": [],
+  "earthx:entry": "listed",
+  "earthx:extent_basis": "source",
+  "earthx:legal_note": null,
+  "earthx:legal_status": "cleared",
+  "earthx:license_flags": {
+   "attribution_modified": "© Federal Office for Agriculture - FOAG (modified)",
+   "attribution_required": true,
+   "attribution_unmodified": "© Federal Office for Agriculture - FOAG",
+   "commercial_use": true,
+   "derivatives": true,
+   "distribution": true,
+   "name": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht",
+   "share_alike": false,
+   "spdx_id": null,
+   "terms_notice": null,
+   "terms_url": null,
+   "tier": "catalog",
+   "url": "https://opendata.swiss/en/terms-of-use#terms_by"
+  },
+  "earthx:listing": {
+   "approved_on": "2026-11-21",
+   "license_rule": "fsdi-stac/Federal Office for Agriculture - FOAG/opendata-swiss-by",
+   "publisher": "Federal Office for Agriculture - FOAG",
+   "source_id": "fsdi-stac",
+   "source_key": "ch.blw.gewaesseranschlusskarte",
+   "source_rank": 1,
+   "source_url": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte"
+  },
+  "earthx:maturity": "stable",
+  "extent": {
+   "spatial": {
+    "bbox": [
+     [
+      5.94377089883162,
+      45.8162663806021,
+      10.49,
+      47.8138222273755
+     ]
+    ]
+   },
+   "temporal": {
+    "interval": [
+     [
+      "2012-12-01T00:00:00Z",
+      "2012-12-01T00:00:00Z"
+     ]
+    ]
+   }
+  },
+  "id": "fsdi-stac.ch.blw.gewaesseranschlusskarte",
+  "keywords": [
+   "other"
+  ],
+  "license": "proprietary",
+  "links": [
+   {
+    "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte",
+    "rel": "via",
+    "title": "Source"
+   },
+   {
+    "href": "https://opendata.swiss/en/terms-of-use#terms_by",
+    "rel": "license",
+    "title": "opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht"
+   }
+  ],
+  "providers": [
+   {
+    "name": "Federal Office for Agriculture - FOAG",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "stac_extensions": [],
+  "stac_version": "1.0.0",
+  "title": "Water connection map, probability of connection",
+  "type": "Collection"
+ },
+ "items": [
+  {
+   "assets": {
+    "gewaesseranschlusskarte_2056.tif": {
+     "created": "2023-03-20T16:18:06.490918Z",
+     "file:checksum": "1220742a57da82bab346ea9eee31ef6454809a81736f3d700a9459ebc55cec9b1128",
+     "href": "https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte/gewaesseranschlusskarte_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T21:58:19.094509Z"
+    }
+   },
+   "bbox": [
+    5.96,
+    45.82,
+    10.49,
+    47.81
+   ],
+   "collection": "ch.blw.gewaesseranschlusskarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       5.96,
+       45.82
+      ],
+      [
+       5.96,
+       47.81
+      ],
+      [
+       10.49,
+       47.81
+      ],
+      [
+       10.49,
+       45.82
+      ],
+      [
+       5.96,
+       45.82
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "gewaesseranschlusskarte",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte/items/gewaesseranschlusskarte",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte/items/gewaesseranschlusskarte",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2021-12-09T07:40:42.978224Z",
+    "datetime": "2012-12-01T00:00:00Z",
+    "title": "Water connection",
+    "updated": "2025-01-18T21:58:19.094509Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "gewaesseranschlusskarte_26_2056.tif": {
+     "created": "2023-03-20T16:04:34.764428Z",
+     "file:checksum": "12203c38bdec318e800216634f5ff188ac438075f93d548e2a28f53ad21bee1fe1c2",
+     "href": "https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte_26/gewaesseranschlusskarte_26_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T21:58:13.715866Z"
+    }
+   },
+   "bbox": [
+    6.96157614591375,
+    47.4358129610886,
+    7.70456375002797,
+    47.6010887172151
+   ],
+   "collection": "ch.blw.gewaesseranschlusskarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       6.96305527779673,
+       47.4358129610886
+      ],
+      [
+       7.7037438272509,
+       47.4364936640746
+      ],
+      [
+       7.70456375002797,
+       47.6010887172151
+      ],
+      [
+       6.96157614591375,
+       47.6004059049341
+      ],
+      [
+       6.96305527779673,
+       47.4358129610886
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "gewaesseranschlusskarte_26",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte/items/gewaesseranschlusskarte_26",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte/items/gewaesseranschlusskarte_26",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-03-20T16:04:33.725776Z",
+    "datetime": "2012-12-01T00:00:00Z",
+    "title": "Water connection - 26",
+    "updated": "2025-01-18T21:58:13.715866Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  },
+  {
+   "assets": {
+    "gewaesseranschlusskarte_27_2056.tif": {
+     "created": "2023-03-20T16:04:34.742542Z",
+     "file:checksum": "12200d931b0ed7a3629473188c04bacead5f9cd88d30c028f9e9aef532f981a98ae2",
+     "href": "https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte_27/gewaesseranschlusskarte_27_2056.tif",
+     "proj:epsg": 2056,
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "updated": "2025-01-18T21:58:13.604400Z"
+    }
+   },
+   "bbox": [
+    7.70374382592529,
+    47.4306470426277,
+    8.64009166732361,
+    47.8138222273755
+   ],
+   "collection": "ch.blw.gewaesseranschlusskarte",
+   "geometry": {
+    "coordinates": [
+     [
+      [
+       7.70374382592529,
+       47.4364936640777
+      ],
+      [
+       8.63157663574616,
+       47.4306470426277
+      ],
+      [
+       8.64009166732361,
+       47.8079342803632
+      ],
+      [
+       7.70563114701597,
+       47.8138222273755
+      ],
+      [
+       7.70374382592529,
+       47.4364936640777
+      ]
+     ]
+    ],
+    "type": "Polygon"
+   },
+   "id": "gewaesseranschlusskarte_27",
+   "links": [
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte/items/gewaesseranschlusskarte_27",
+     "rel": "self"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/",
+     "rel": "root"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte",
+     "rel": "parent"
+    },
+    {
+     "href": "https://data.geo.admin.ch/api/stac/v1/collections/ch.blw.gewaesseranschlusskarte",
+     "rel": "collection"
+    },
+    {
+     "href": "https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte/items/gewaesseranschlusskarte_27",
+     "rel": "alternate",
+     "title": "STAC Browser",
+     "type": "text/html"
+    }
+   ],
+   "properties": {
+    "created": "2023-03-20T16:04:33.716852Z",
+    "datetime": "2012-12-01T00:00:00Z",
+    "title": "Water connection - 27",
+    "updated": "2025-01-18T21:58:13.604400Z"
+   },
+   "stac_version": "1.0.0",
+   "type": "Feature"
+  }
+ ],
+ "verify": {
+  "account": "none",
+  "checked_on": "2026-12-19",
+  "data_region": null,
+  "files": [
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 110452,
+      "nodata": "127",
+      "overviews": 9,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 144100
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte/gewaesseranschlusskarte_2056.tif",
+    "length": 412768348,
+    "media_type": "image/tiff",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 20993,
+      "nodata": "0",
+      "overviews": 7,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 35000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte_26/gewaesseranschlusskarte_26_2056.tif",
+    "length": 10237249,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   },
+   {
+    "cors": "any",
+    "final_host": "data.geo.admin.ch",
+    "format": {
+     "format": "cog",
+     "tiff": {
+      "bands": 1,
+      "data_type": "int8",
+      "epsg": 2056,
+      "geo_keys_read": true,
+      "height": 20993,
+      "nodata": "0",
+      "overviews": 7,
+      "tile_size": [
+       256,
+       256
+      ],
+      "tiled": true,
+      "width": 35000
+     }
+    },
+    "href": "https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte_27/gewaesseranschlusskarte_27_2056.tif",
+    "length": 24519253,
+    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+    "outcome": "passed",
+    "partial": true,
+    "reason": "ok",
+    "status": 206
+   }
+  ],
+  "items": 3
+ }
+}

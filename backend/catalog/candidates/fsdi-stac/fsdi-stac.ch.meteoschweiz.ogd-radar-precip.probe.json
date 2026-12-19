@@ -53,8 +53,8 @@
    "temporal": {
     "interval": [
      [
-      "2026-12-06T04:00:20.183185Z",
-      "2026-12-06T04:00:20.188143Z"
+      "2026-12-18T04:00:33.931072Z",
+      "2026-12-18T04:00:33.933062Z"
      ]
     ]
    }
@@ -92,7 +92,7 @@
  "items": [],
  "verify": {
   "account": "none",
-  "checked_on": "2026-12-06",
+  "checked_on": "2026-12-19",
   "data_region": null,
   "files": [
    {
@@ -102,8 +102,8 @@
     "format": {
      "format": "hdf5"
     },
-    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261122-ch/cpc2632600000_00060.001.h5",
-    "length": 222858,
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261205-ch/cpc2633900000_00060.001.h5",
+    "length": 52156,
     "media_type": "application/x-hdf5",
     "outcome": "passed",
     "partial": true,
@@ -117,8 +117,8 @@
     "format": {
      "format": "hdf5"
     },
-    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261123-ch/cpc2632700009_00060.001.h5",
-    "length": 347406,
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261206-ch/cpc2634000000_00060.001.h5",
+    "length": 50160,
     "media_type": "application/x-hdf5",
     "outcome": "passed",
     "partial": true,
@@ -132,8 +132,8 @@
     "format": {
      "format": "hdf5"
     },
-    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261124-ch/cpc2632800008_00060.001.h5",
-    "length": 103724,
+    "href": "https://data.geo.admin.ch/ch.meteoschweiz.ogd-radar-precip/20261207-ch/cpc2634100000_00060.001.h5",
+    "length": 42558,
     "media_type": "application/x-hdf5",
     "outcome": "passed",
     "partial": true,

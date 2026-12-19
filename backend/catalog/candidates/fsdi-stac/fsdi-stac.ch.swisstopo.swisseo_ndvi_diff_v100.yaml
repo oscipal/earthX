@@ -38,7 +38,7 @@ harvested:
   extent_basis: source
   temporal:
   - '2018-07-31T23:59:59Z'
-  - '2026-08-31T23:59:59Z'
+  - '2026-09-30T23:59:59Z'
   source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100
   landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.swisseo_ndvi_diff_v100
   distributions: []
@@ -61,9 +61,9 @@ licence:
     terms_url: null
   legal_status: cleared
   decided_by: rules
-  decided_on: 2026-11-29
+  decided_on: 2026-12-19
 verify:
-  checked_on: 2026-11-29
+  checked_on: 2026-12-19
   files:
   - href: https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-07-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-07-31t235959_forest-10m.tif
     outcome: passed
@@ -88,6 +88,7 @@ verify:
         overviews: 7
         epsg: 2056
         nodata: '32701'
+        geo_keys_read: true
       big_tiff: true
   - href: https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-08-31t235959/swisseo_ndvi_diff_v100_mosaic_2018-08-31t235959_forest-10m.tif
     outcome: passed
@@ -112,6 +113,7 @@ verify:
         overviews: 7
         epsg: 2056
         nodata: '32701'
+        geo_keys_read: true
       big_tiff: true
   - href: https://data.geo.admin.ch/ch.swisstopo.swisseo_ndvi_diff_v100/2018-09-30t235959/swisseo_ndvi_diff_v100_mosaic_2018-09-30t235959_forest-10m.tif
     outcome: passed
@@ -136,6 +138,7 @@ verify:
         overviews: 7
         epsg: 2056
         nodata: '32701'
+        geo_keys_read: true
       big_tiff: true
   items: 3
   account: none

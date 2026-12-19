@@ -1,0 +1,146 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.blw.gewaesseranschlusskarte
+listed_id: fsdi-stac.ch.blw.gewaesseranschlusskarte
+listed_state: published
+first_proposed: 2026-12-19
+proposed_id: ch.blw.gewaesseranschlusskarte
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.blw.gewaesseranschlusskarte
+harvested:
+  title: Water connection map, probability of connection
+  description: The potential water connection map shows areas in a worst case scenario
+    (permanent fallow land, no buffer strips or construction measures) where, if the
+    land is not cultivated in a suitable way, there is a significant risk of sediment
+    input into bodies of water. Therefore, it helps with the targeted planning of
+    measures to protect the bodies of water. The model for identifying the connection
+    between bodies of water and agricultural areas that are at potential risk of erosion
+    is based on the erosion risk map 2. The water connection model allows the probability
+    of a connection to a body of water to be calculated for every cell in the grid
+    on the erosion risk map 2. In order to move from potential to actual water connections,
+    information is needed about the use of the areas that are at risk and about possible
+    measures to reduce runoff. This information must be obtained in the field.
+  publisher: Federal Office for Agriculture - FOAG
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use/#terms_by
+  bbox:
+  - 5.94377089883162
+  - 45.8162663806021
+  - 10.49
+  - 47.8138222273755
+  extent_basis: source
+  temporal:
+  - '2012-12-01T00:00:00Z'
+  - '2012-12-01T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.blw.gewaesseranschlusskarte
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-by
+  license_rule: fsdi-stac/Federal Office for Agriculture - FOAG/opendata-swiss-by
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht'
+    url: https://opendata.swiss/en/terms-of-use#terms_by
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office for Agriculture - FOAG (modified)
+    attribution_unmodified: © Federal Office for Agriculture - FOAG
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-19
+verify:
+  checked_on: 2026-12-19
+  files:
+  - href: https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte/gewaesseranschlusskarte_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 412768348
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 144100
+        height: 110452
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 9
+        epsg: 2056
+        nodata: '127'
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte_26/gewaesseranschlusskarte_26_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 10237249
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35000
+        height: 20993
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: '0'
+        geo_keys_read: true
+  - href: https://data.geo.admin.ch/ch.blw.gewaesseranschlusskarte/gewaesseranschlusskarte_27/gewaesseranschlusskarte_27_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 24519253
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 35000
+        height: 20993
+        bands: 1
+        data_type: int8
+        tiled: true
+        tile_size:
+        - 256
+        - 256
+        overviews: 7
+        epsg: 2056
+        nodata: '0'
+        geo_keys_read: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null

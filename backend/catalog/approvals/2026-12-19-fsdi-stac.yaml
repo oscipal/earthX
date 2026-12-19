@@ -1,0 +1,55 @@
+# Approval of a run of the harvest (adr/0033 §8; M5-20 plan §12), written by `discovery report`. Check the sample in
+# the report beside this file: open each link, compare licence, publisher, access, extent and that it is geodata; set
+# `ok: true` or `ok: false` for every entry. Then set `decision` (approved or rejected) and `decided_on` (the day).
+# `excluded_rules` takes licence rules whose entries stay out; `revoked_on` hides again what this file published.
+# `excluded_entries` are entries with a warning sign (M5-67 plan §5, in the report); they stay out and wait.
+# Only entries whose own link passed the automatic check become visible (M5-67 plan §4). Never a name, an address or the words of a request here: the repository is public.
+source_id: fsdi-stac
+batch_id: 45
+fingerprint: de1f0e34641fd13b25bae77d6151474c5f1759b5aaa750751e1d51a724b3b8dc
+created_on: 2026-12-19
+entries: 5
+decision: approved
+decided_on: 2026-12-19
+excluded_rules: []
+revoked_on: null
+sample:
+- dataset_id: fsdi-stac.ch.are.siedlung
+  why: all
+  title: Settlement
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.are.siedlung
+  license_rule: fsdi-stac/Federal Office for Spatial Development ARE/opendata-swiss-by
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: data.geo.admin.ch
+- dataset_id: fsdi-stac.ch.swisstopo.geologie-geophysik-geothermie
+  why: all
+  title: Geothermal heat flow density
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-geophysik-geothermie
+  license_rule: fsdi-stac/Federal Office of Topography swisstopo, Georesources Switzerland
+    Group/swisstopo-ogd
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: data.geo.admin.ch
+- dataset_id: fsdi-stac.ch.swisstopo.geologie-geothermie_gradient
+  why: all
+  title: Geothermal gradient
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.swisstopo.geologie-geothermie_gradient
+  license_rule: fsdi-stac/Federal Office of Topography swisstopo, Georesources Switzerland
+    Group/swisstopo-ogd
+  ok: true
+  check:
+    outcome: passed
+    reason: ok
+    status: 200
+    final_host: data.geo.admin.ch
+excluded_entries:
+- fsdi-stac.ch.bafu.hydrologie-hochwasserstatistik
+- fsdi-stac.ch.bafu.hydrologie-niedrigwasserstatistik
+decided_by: rules

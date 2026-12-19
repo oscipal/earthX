@@ -1,0 +1,152 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: fsdi-stac
+source_key: ch.bafu.landesforstinventar-vegetationshoehenmodell
+listed_id: fsdi-stac.ch.bafu.landesforstinventar-vegetationshoehenmodell
+listed_state: published
+first_proposed: 2026-12-19
+proposed_id: ch.bafu.landesforstinventar-vegetationshoehenmodell
+takeover:
+  via: coll
+  key: coll:data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell
+harvested:
+  title: Vegetation height model NFI
+  description: Countrywide vegetation height models (VHM) were generated for Switzerland
+    based on stereo aerial images, acquired by the Federal Office of Topography swisstopo.From
+    the ADS-80/100 sensor data, first a digital surface model (DSM) with a spatial
+    resolution of 1 × 1 m is processed. This DSM is then normalized using the digital
+    terrain model (DTM) swissALTI3D (swisstopo). Buildings and other artificial objects
+    are masked out from the normalized DSM (nDSM) using information from the topographic
+    landscape model - TLM (swisstopo) to obtain the actual vegetation height model
+    (VHM). These VHMs are produced in the framework of the Swiss National Forest Inventory
+    (NFI). Each year about 1/6 of Switzerland's surface is updated using the leaf-on
+    aerial images acquired by swisstopo (May - October). Further information on the
+    creation of the VHM NFI can be found in the paper Ginzler and Hobi (2015, https://doi.org/10.3390/rs70404343).
+  publisher: Federal Office for the Environment FOEN
+  keywords:
+  - other
+  doi: null
+  licence_statements:
+  - https://opendata.swiss/en/terms-of-use/#terms_by
+  bbox:
+  - 5.835645258473665
+  - 45.73922949988648
+  - 10.552510553220536
+  - 47.83944608953652
+  extent_basis: source
+  temporal:
+  - '2007-10-31T00:00:00Z'
+  - '2025-10-31T00:00:00Z'
+  source_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell
+  landing_url: https://data.geo.admin.ch/browser/index.html#/collections/ch.bafu.landesforstinventar-vegetationshoehenmodell
+  distributions: []
+licence:
+  license_ref:
+  - opendata-swiss-by
+  license_rule: fsdi-stac/Federal Office for the Environment FOEN/opendata-swiss-by
+  license:
+    spdx_id: null
+    name: 'opendata.swiss: Freie Nutzung, Quellenangabe ist Pflicht'
+    url: https://opendata.swiss/en/terms-of-use#terms_by
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: © Federal Office for the Environment FOEN (modified)
+    attribution_unmodified: © Federal Office for the Environment FOEN
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-19
+verify:
+  checked_on: 2026-12-19
+  files:
+  - href: https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell/landesforstinventar-vegetationshoehenmodell_2007/landesforstinventar-vegetationshoehenmodell_2007_stereo_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 4744067943
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 105401
+        height: 60400
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 6
+        epsg: 2056
+        nodata: '3.39999995214436425e+38'
+        geo_keys_read: true
+      big_tiff: true
+  - href: https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell/landesforstinventar-vegetationshoehenmodell_2008/landesforstinventar-vegetationshoehenmodell_2008_stereo_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 3516071318
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 360000
+        height: 230000
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 10
+        epsg: null
+        nodata: '3.39999995214436425e+38'
+        geo_keys_read: true
+      big_tiff: true
+  - href: https://data.geo.admin.ch/ch.bafu.landesforstinventar-vegetationshoehenmodell/landesforstinventar-vegetationshoehenmodell_2009/landesforstinventar-vegetationshoehenmodell_2009_stereo_2056.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff; application=geotiff; profile=cloud-optimized
+    length: 5465825068
+    accept_ranges: bytes
+    partial: true
+    cors: any
+    final_host: data.geo.admin.ch
+    format:
+      format: cog
+      tiff:
+        width: 360000
+        height: 230000
+        bands: 1
+        data_type: float32
+        tiled: true
+        tile_size:
+        - 512
+        - 512
+        overviews: 10
+        epsg: null
+        nodata: '3.39999995214436425e+38'
+        geo_keys_read: true
+      big_tiff: true
+  items: 3
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
