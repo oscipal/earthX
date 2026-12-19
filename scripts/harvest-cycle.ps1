@@ -56,6 +56,8 @@ $CheckMinutes = 90
 $DockerMinutes = 5
 # The exit code of `harvest` for a pause on purpose (EXIT_PAUSED in backend/earthx/discovery/harvest.py): a success.
 $PauseCode = 75
+# The exit code of `harvest` for a run the breaker or a resting host stopped (EXIT_RESTING, QS-4): a pause without report.
+$RestingCode = 77
 $HarvestServices = @('harvest', 'harvest-report', 'harvest-grants', 'harvest-linkcheck', 'harvest-display', 'harvest-propose', 'harvest-spellings', 'harvest-cycle', 'harvest-registers', 'harvest-tick')
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 
@@ -382,6 +384,7 @@ try {
     $Sources = Lines @('docker', 'compose', '--progress', 'quiet', 'run', '--rm', 'harvest-cycle', 'sources')
     if ($null -eq $Sources -or -not $Sources.Count) { throw 'Ernten: keine freigegebene Quelle gefunden.' }
     $Harvested = @()
+    $Resting = @()
     foreach ($source in $Sources) {
         Say "Ernte $source ..."
         $code = Compose "harvest $source" @('run', '--rm', 'harvest', $source) (Join-Path $RunDir "harvest-$source.txt")
@@ -393,6 +396,12 @@ try {
             $Harvested += $source
             [System.IO.File]::AppendAllText((Join-Path $RunDir 'quellen-pause.txt'), "$source`n", $Utf8)
             Say "Hinweis: $source hat planmaessig pausiert, der naechste Lauf setzt fort."
+        } elseif ($code -eq $RestingCode) {
+            # The host rests (breaker, or its turn too far ahead): a pause, but without report, so no stack and no entry
+            # changes in this run (QS-4). Never written as an error.
+            $Resting += $source
+            [System.IO.File]::AppendAllText((Join-Path $RunDir 'quellen-pause.txt'), "$source`n", $Utf8)
+            Say "Hinweis: Der Host von $source ruht, der naechste Lauf setzt fort; kein Bericht in diesem Lauf."
         } else {
             $failure = "Der Harvest endete mit Fehler (Exit-Code $code).$(Reason)"
             [System.IO.File]::AppendAllText((Join-Path $RunDir 'quellen-fehler.txt'), "${source}: $failure`n", $Utf8)
@@ -414,6 +423,10 @@ try {
 
     $Step = 'Bericht'
     foreach ($source in $Listing) {
+        if ($Resting -contains $source) {
+            Say "Bericht $source uebersprungen: Der Host ruhte, der naechste Lauf setzt fort."
+            continue
+        }
         if ($Harvested -notcontains $source) {
             Say "Bericht $source uebersprungen: Ernte gescheitert (siehe oben), der Bericht entfaellt in diesem Lauf."
             continue

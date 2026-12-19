@@ -303,7 +303,11 @@ async def test_the_budget_of_requests_stops_the_run_without_marking_anything_gon
     assert result.counts.gone == 0 and _states(db, source)["c"][0] == "invalid"
 
 
-async def test_a_resting_host_interrupts_the_run(db: psycopg.Connection, source: SourceConfig) -> None:
+async def test_a_resting_host_interrupts_the_run_and_leaves_every_find_as_it_was(
+    db: psycopg.Connection, source: SourceConfig
+) -> None:
+    first = await run_harvest(db, source, gateway=_gateway(Catalogue(THREE)))
+    before = _states(db, source)
     gateway = _gateway(Catalogue(THREE))
 
     async def resting(*args: object, **kwargs: object) -> None:
@@ -312,6 +316,9 @@ async def test_a_resting_host_interrupts_the_run(db: psycopg.Connection, source:
     gateway.get = resting  # type: ignore[method-assign]
     result = await run_harvest(db, source, gateway=gateway)
     assert (result.status, result.stop_reason) == ("interrupted", "host_resting")
+    assert (result.counts.requests, result.counts.gone) == (0, 0) and _states(db, source) == before
+    # "Stand der Quelle" is the state of the finds earlier runs read (QS-4): this run read none and judged none.
+    assert result.summary == first.summary and sum(result.summary.invalid.values()) == 1
 
 
 @pytest.mark.parametrize(
