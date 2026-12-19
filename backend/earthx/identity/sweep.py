@@ -1,7 +1,7 @@
 """The upkeep of the accounts (plan §3.7; adr/0043 §7.1, §7.3; M6-17a §8): once a day, and every few minutes the
-notice to the previous address (F14, I15) and the end of logins that never came back (plan §4.4b). Each part counts
-what it did and what failed; a failure at the IdP or the relay stops neither the part nor the round. The lines carry
-numbers only.
+notice to the previous address (F14, I15), the end of logins that never came back (plan §4.4b) and the term of the
+users' keys (M5-45). Each part counts what it did and what failed; a failure at the IdP or the relay stops neither the
+part nor the round. The lines carry numbers only.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from earthx.identity import store
 from earthx.identity.accounts import Accounts
 from earthx.identity.admin import User
 from earthx.identity.idp_client import IdpError
+from earthx.identity.keys import TERM as KEY_TERM
 from earthx.identity.mailer import MailError
 
 LOGGER = logging.getLogger("earthx.identity.sweep")
@@ -109,6 +110,18 @@ async def logins(accounts: Accounts) -> Counter[str]:
         counts = Counter({"expired_logins": await store.expire_logins(conn)})
     if counts["expired_logins"]:
         LOGGER.info("expired logins", extra={"counts": dict(counts)})
+    return +counts
+
+
+async def keys(accounts: Accounts) -> Counter[str]:
+    """Keys unused for 30 days or past their day, keys of a version the instance key no longer has, and the counted
+    inputs older than an hour (M5-45 plan §2.5, §3.2): every round, numbers only in the log."""
+    instance = accounts.config.user_keys
+    versions = None if instance is None else sorted(instance.keys)
+    async with accounts.pool.connection() as conn:
+        counts = Counter(await store.expire_keys(conn, unused_days=KEY_TERM.days, versions=versions))
+    if +counts:
+        LOGGER.info("expired keys", extra={"counts": dict(sorted((+counts).items()))})
     return +counts
 
 

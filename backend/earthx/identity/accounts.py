@@ -18,7 +18,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
-from earthx.identity import oidc, store
+from earthx.identity import keys, oidc, store
 from earthx.identity.admin import Admin
 from earthx.identity.config import IdentityConfig
 from earthx.identity.idp_client import IdpClient, IdpError
@@ -104,6 +104,8 @@ class Accounts:
         self._clock = clock
         self._keys: Mapping[str, Any] | None = None
         self._keys_at = 0.0
+        #: The keys of the users (M5-45), only with the instance key S29; ``None``: `/keys` answers ``404``.
+        self.user_keys = keys.Keys(config.user_keys, pool) if config.user_keys is not None else None
 
     # --- Sign in ------------------------------------------------------------------------------------------------------
 
@@ -319,6 +321,7 @@ class Accounts:
                 raise LoginRefused("account gone")
             await store.audit(conn, account.account_id, "exported")
             events = await store.audit_rows(conn, account.account_id)
+            key_rows = await store.key_rows(conn, account.account_id)
         user = await self.admin.user(account.subject)
         passkeys = await self.admin.passkeys(account.subject)
         document: dict[str, Any] = {
@@ -331,7 +334,11 @@ class Accounts:
             "email": user.email if user else None,
             "email_verified": user.email_verified if user else account.email_verified,
             "passkeys": [{"name": key.label, "created": _iso(key.created_at)} for key in passkeys],
-            "audit": [{"at": _iso(at), "event": event} for at, event in events],
+            "audit": [
+                {"at": _iso(at), "event": event} | ({"provider": provider} if provider is not None else {})
+                for at, event, provider in events
+            ],
+            "keys": keys.export(key_rows),
         }
         if account.terms_version is not None:
             document["terms"] = {"version": account.terms_version, "accepted": _iso(account.terms_accepted_at)}

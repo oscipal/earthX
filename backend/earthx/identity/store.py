@@ -11,6 +11,7 @@ from datetime import datetime
 from psycopg import AsyncConnection
 
 from earthx.identity.sessions import IDLE, TOUCH_EVERY, Session, digest
+from earthx.identity.user_keys import Sealed
 
 AUDIT_DAYS = 90
 # How long the mark of a sent notice to an old address is kept: longer than the realm keeps its events (7 days).
@@ -172,18 +173,139 @@ async def last_logins(conn: AsyncConnection) -> dict[str, tuple[str, datetime]]:
 # --- Audit ------------------------------------------------------------------------------------------------------------
 
 
-async def audit(conn: AsyncConnection, account_id: str, event: str) -> None:
-    await conn.execute("INSERT INTO identity.audit (account_id, event) VALUES (%s, %s)", (account_id, event))
+async def audit(conn: AsyncConnection, account_id: str, event: str, provider: str | None = None) -> None:
+    """One event; ``provider`` only with the events of keys (migration 059), never anything of the key."""
+    await conn.execute(
+        "INSERT INTO identity.audit (account_id, event, provider) VALUES (%s, %s, %s)", (account_id, event, provider)
+    )
 
 
-async def audit_rows(conn: AsyncConnection, account_id: str) -> list[tuple[datetime, str]]:
+async def audit_rows(conn: AsyncConnection, account_id: str) -> list[tuple[datetime, str, str | None]]:
     return list(
         await (
             await conn.execute(
-                "SELECT at, event FROM identity.audit WHERE account_id = %s ORDER BY at, audit_id", (account_id,)
+                "SELECT at, event, provider FROM identity.audit WHERE account_id = %s ORDER BY at, audit_id",
+                (account_id,),
             )
         ).fetchall()
     )
+
+
+# --- Keys of the users (migration 059; M5-45 plan §2) -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KeyRow:
+    provider: str
+    kind: str
+    sealed: Sealed
+    status: str
+    checked_at: datetime | None
+    expires_at: datetime | None
+    stored_at: datetime
+    last_used_at: datetime
+
+
+_KEY_COLUMNS = (
+    "provider, kind, sealed, nonce, salt, key_version, status, checked_at, expires_at, stored_at, last_used_at"
+)
+
+
+def _key_row(row: tuple) -> KeyRow:
+    provider, kind, sealed, nonce, salt, version, *rest = row
+    return KeyRow(provider, kind, Sealed(bytes(sealed), bytes(nonce), bytes(salt), version), *rest)
+
+
+async def key_rows(conn: AsyncConnection, account_id: str) -> list[KeyRow]:
+    rows = await (
+        await conn.execute(
+            f"SELECT {_KEY_COLUMNS} FROM identity.user_key WHERE account_id = %s ORDER BY provider", (account_id,)
+        )
+    ).fetchall()
+    return [_key_row(row) for row in rows]
+
+
+async def put_key(
+    conn: AsyncConnection,
+    account_id: str,
+    provider: str,
+    kind: str,
+    sealed: Sealed,
+    *,
+    status: str,
+    checked_at: datetime | None,
+    expires_at: datetime | None,
+) -> KeyRow:
+    """Stores or replaces the one key of the account for ``provider``: one row per account and provider (F1 = 1)."""
+    row = await (
+        await conn.execute(
+            "INSERT INTO identity.user_key (account_id, provider, kind, sealed, nonce, salt, key_version, status,"
+            " checked_at, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " ON CONFLICT (account_id, provider) DO UPDATE SET kind = excluded.kind, sealed = excluded.sealed,"
+            " nonce = excluded.nonce, salt = excluded.salt, key_version = excluded.key_version,"
+            " status = excluded.status, checked_at = excluded.checked_at, expires_at = excluded.expires_at,"
+            " stored_at = now(), last_used_at = now()"
+            f" RETURNING {_KEY_COLUMNS}",
+            (account_id, provider, kind, sealed.sealed, sealed.nonce, sealed.salt, sealed.version, status, checked_at,
+             expires_at),
+        )
+    ).fetchone()
+    return _key_row(row)
+
+
+async def rewrap_key(conn: AsyncConnection, account_id: str, provider: str, old_version: int, sealed: Sealed) -> None:
+    """The row sealed again under the current version of the instance key (rotation, plan §3.2), unless it changed."""
+    await conn.execute(
+        "UPDATE identity.user_key SET sealed = %s, nonce = %s, salt = %s, key_version = %s"
+        " WHERE account_id = %s AND provider = %s AND key_version = %s",
+        (sealed.sealed, sealed.nonce, sealed.salt, sealed.version, account_id, provider, old_version),
+    )
+
+
+async def drop_key(conn: AsyncConnection, account_id: str, provider: str) -> bool:
+    deleted = await conn.execute(
+        "DELETE FROM identity.user_key WHERE account_id = %s AND provider = %s", (account_id, provider)
+    )
+    return deleted.rowcount > 0
+
+
+async def key_attempts(conn: AsyncConnection, account_id: str) -> tuple[int, datetime | None, int, datetime | None]:
+    """The inputs of the last hour: of the account and its oldest, of all accounts and their oldest (plan §5)."""
+    row = await (
+        await conn.execute(
+            "SELECT count(*) FILTER (WHERE account_id = %s), min(at) FILTER (WHERE account_id = %s), count(*), min(at)"
+            " FROM identity.key_attempt WHERE at > now() - interval '1 hour'",
+            (account_id, account_id),
+        )
+    ).fetchone()
+    return row[0], row[1], row[2], row[3]
+
+
+async def add_key_attempt(conn: AsyncConnection, account_id: str) -> None:
+    await conn.execute("INSERT INTO identity.key_attempt (account_id) VALUES (%s)", (account_id,))
+
+
+async def expire_keys(conn: AsyncConnection, *, unused_days: int, versions: list[int] | None) -> dict[str, int]:
+    """Keys unused for ``unused_days`` or past their end, keys of a version the file no longer has (only while keys are
+    on, ``versions`` set), and the inputs older than an hour; counts only."""
+    counts = {
+        "keys_unused": (
+            await conn.execute(
+                "DELETE FROM identity.user_key WHERE last_used_at < now() - make_interval(days => %s)", (unused_days,)
+            )
+        ).rowcount,
+        "keys_expired": (
+            await conn.execute("DELETE FROM identity.user_key WHERE expires_at <= now()")
+        ).rowcount,
+        "key_attempts": (
+            await conn.execute("DELETE FROM identity.key_attempt WHERE at <= now() - interval '1 hour'")
+        ).rowcount,
+    }
+    if versions is not None:
+        counts["keys_retired"] = (
+            await conn.execute("DELETE FROM identity.user_key WHERE NOT key_version = ANY(%s)", (versions,))
+        ).rowcount
+    return counts
 
 
 # --- Deletion (adr/0043 §7.3; plan §3.6) ------------------------------------------------------------------------------
@@ -197,6 +319,8 @@ async def start_deletion(conn: AsyncConnection, account_id: str) -> str | None:
         )
     ).fetchone()
     await conn.execute("DELETE FROM identity.session WHERE account_id = %s", (account_id,))
+    await conn.execute("DELETE FROM identity.user_key WHERE account_id = %s", (account_id,))
+    await conn.execute("DELETE FROM identity.key_attempt WHERE account_id = %s", (account_id,))
     return row[0] if row is not None else None
 
 

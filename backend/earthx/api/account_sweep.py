@@ -83,6 +83,7 @@ async def one_round(accounts: Accounts, *, daily: bool) -> dict[str, int] | None
         try:
             counts = await sweep.logins(accounts)
             counts.update(await sweep.notices(accounts))
+            counts.update(await sweep.keys(accounts))
             if daily:
                 counts.update(await sweep.daily(accounts))
             return dict(counts)
