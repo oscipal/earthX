@@ -1,0 +1,142 @@
+# A candidate for a full entry (M5-20 plan §14.1; adr/0031 §4.4, §8), written by `discovery propose` in a harvest run.
+# What was harvested, the proposed id and how the full entry takes over the listed row (`takeover`), the licence with
+# its decision by rules (F15 = 1) and the result of Verify. The fields under `onboarding` are for the onboarding of the
+# full entry. To take a candidate out, block its entry in backend/catalog/blocked.yaml; this file is never deleted.
+source_id: govdata
+source_key: dfbd9eae-8272-46f8-b537-0c639a914f24
+listed_id: govdata.dfbd9eae-8272-46f8-b537-0c639a914f24
+listed_state: published
+first_proposed: 2026-12-19
+proposed_id: b-plan-790-seepark-1-aenderung
+takeover:
+  via: also_listed_as
+  key: also:govdata:c75bc77a-e795-4a4f-8f8d-b985d3766aeb
+  also_listed_as:
+  - govdata:c75bc77a-e795-4a4f-8f8d-b985d3766aeb
+harvested:
+  title: B-Plan 790 SEEPARK, 1. Änderung
+  description: Der Bebauungsplan enthält die rechtsverbindlichen Festsetzungen für
+    die städtebauliche Ordnung.
+  publisher: Stadt Lahr - Stadtplanungsamt
+  keywords:
+  - bauleitplan
+  - bauleitplanung
+  - bauplatz
+  - bauvorschrift
+  - bebauungsplan
+  - bodennutzung
+  - bplan
+  - inspireidentifiziert
+  - planungsrecht
+  - xplangml
+  - xplanung
+  doi: null
+  licence_statements:
+  - http://dcat-ap.de/def/licenses/dl-by-de/2.0
+  bbox:
+  - 7.84
+  - 48.3325
+  - 7.8408
+  - 48.3332
+  extent_basis: source
+  temporal:
+  - null
+  - null
+  source_url: https://www.govdata.de/suche/daten/b-plan-790-seepark-1-anderung
+  landing_url: https://www.govdata.de/suche/daten/b-plan-790-seepark-1-anderung
+  distributions:
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_SA.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 4. Satzung
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_SF.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 1. Schriftliche Festsetzungen
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_SAP.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 5.b spezielle artenschutzrechtliche Prüfung
+  - href: https://lahr.terragis.de/inspire/bplan/xml/inspire/inspire_08317065_4870_217_01.gml
+    format: application/gml+xml
+    media_type: application/gml+xml
+    title: SEEPARK, 1. Änderung - INSPIRE
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_RE.pdf
+    format: PDF
+    media_type: application/pdf
+    title: Nutzungsplan
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_BG.pdf
+    format: PDF
+    media_type: application/pdf
+    title: 3. Begründung
+  - href: https://lahr.terragis.de/inspire/bplan/georef/08317065_4870_217_01_RE.tif
+    format: TIFF
+    media_type: image/tiff
+    title: Geltungsbereich - GeoTIFF
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_GE.pdf
+    format: PDF
+    media_type: application/pdf
+    title: Gestaltungsplan
+  - href: https://lahr.terragis.de/inspire/bplan/ows/790?SERVICE=WMS&REQUEST=GetCapabilities
+    format: http://publications.europa.eu/resource/authority/file-type/WMS_SRVC
+    media_type: null
+    title: B-Plan 790 SEEPARK, 1. Änderung (WMS)
+  - href: https://lahr.terragis.de/inspire/bplan/doc/obj790_08317065_4870_217_01_RE2.pdf
+    format: PDF
+    media_type: application/pdf
+    title: Bestandsplan
+licence:
+  license_ref:
+  - dl-de-by-2.0
+  license_rule: govdata/Stadt Lahr - Stadtplanungsamt/dl-de-by-2.0
+  license:
+    spdx_id: DL-DE-BY-2.0
+    name: Datenlizenz Deutschland – Namensnennung – Version 2.0
+    url: https://www.govdata.de/dl-de/by-2-0
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland –
+      Namensnennung – Version 2.0 (modified)
+    attribution_unmodified: Stadt Lahr - Stadtplanungsamt, Datenlizenz Deutschland
+      – Namensnennung – Version 2.0
+    terms_url: null
+  legal_status: cleared
+  decided_by: rules
+  decided_on: 2026-12-19
+verify:
+  checked_on: 2026-12-19
+  files:
+  - href: https://lahr.terragis.de/inspire/bplan/georef/08317065_4870_217_01_RE.tif
+    outcome: passed
+    reason: ok
+    status: 206
+    media_type: image/tiff
+    length: 862856
+    accept_ranges: bytes
+    partial: true
+    cors: none
+    final_host: lahr.terragis.de
+    format:
+      format: geotiff
+      tiff:
+        width: 761
+        height: 942
+        bands: 4
+        data_type: uint8
+        tiled: false
+        tile_size: null
+        overviews: 1
+        epsg: 25832
+        nodata: null
+        geo_keys_read: true
+  items: 0
+  account: none
+  data_region: null
+onboarding:
+  way: null
+  profile: null
+  notes: null
