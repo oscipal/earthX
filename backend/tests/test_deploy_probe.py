@@ -469,6 +469,52 @@ def test_start_signs_in_with_the_check_account_and_wants_account_200_before_otto
     assert "'check_password'" in CODE[start:]
 
 
+_NATIVE_ARGS = re.compile(r"\b(?:Run|Must|Fetch)\b|\$dc\b|=\s*@\(")
+_SINGLE = re.compile(r"'(?:[^']|'')*'")
+_DOUBLE = re.compile(r'"(?:[^"`]|`.)*"')
+
+
+def quotes_in_native_arguments(code: str) -> list[str]:
+    """Lines that hand a native program an argument with a " inside (Windows PowerShell 5.1 drops those quotes)."""
+    found = []
+    for line in code.splitlines():
+        if not _NATIVE_ARGS.search(line):
+            continue
+        singles = [m.group() for m in _SINGLE.finditer(line)]
+        rest = _SINGLE.sub("''", line)
+        doubles = [m.group() for m in _DOUBLE.finditer(rest)]
+        if any('"' in literal for literal in singles) or any('`"' in d or '""' in d[1:-1] for d in doubles):
+            found.append(line.strip())
+    return found
+
+
+@pytest.mark.parametrize("line", [
+    "Run @('docker', 'ps', '--format', '{{.Label \"com.docker.compose.project.config_files\"}}')",
+    "Must @('docker', 'inspect', '--format', \"{{index .Config.Labels `\"x`\"}}\", $id) 'inspect'",
+    "Fetch @('-H', 'X-Probe: \"a\"', \"$Origin/\")",
+    "$cookies = @('-H', '\"x\"')",
+])
+def test_a_quote_inside_a_native_argument_is_found(line: str) -> None:
+    assert quotes_in_native_arguments(line) == [line]
+
+
+def test_no_native_call_of_the_script_hands_over_a_quote_inside_an_argument() -> None:
+    assert quotes_in_native_arguments(CODE) == []
+    assert "'--format', '{{json .Config.Labels}}'" in CODE
+
+
+def test_the_end_checks_only_with_the_files_of_the_project_and_else_says_fehler() -> None:
+    end = CODE[CODE.index("function Project-Files"):CODE.index("switch ($Action)")]
+    assert "Run @('docker', 'ps', '-aq', '--filter', \"label=com.docker.compose.project=$Project\")" in end
+    assert ".'com.docker.compose.project.config_files'" in end
+    # docker ps failing is not "nothing there"; only no container at all lets the end clean up without a FEHLER.
+    assert "Containers = -1" in end
+    assert "if ($found.Containers -eq 0) { throw 'Kein Container des Projekts; es wird nur aufgeraeumt.' }" in end
+    assert "if ($found.Containers -eq 0) { Write-Host $_.Exception.Message } else { Line $false $_.Exception.Message }" in end
+    for why in ("nicht lesbar", "verschiedene Dateien", "Dateien des Projekts fehlen"):
+        assert why in end
+
+
 def test_compose_only_ever_for_the_project_of_the_probe() -> None:
     assert re.search(r"^\$Project = 'earthx-stack-probe'$", CODE, re.MULTILINE)
     calls = re.findall(r"'compose', (.{0,40})", CODE)

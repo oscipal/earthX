@@ -332,17 +332,44 @@ function Start-Probe {
 
 # --- end -------------------------------------------------------------------------------------------------------------
 
+function Project-Files {
+    # The compose files of the project, from the labels of its containers: Compose gives each container the files, the
+    # base first, separated by commas. docker inspect hands the labels over as JSON. No format string with " inside:
+    # Windows PowerShell 5.1 drops those quotes on the way to a native program ({{.Label "x"}} broke the end of run 3).
+    Run @('docker', 'ps', '-aq', '--filter', "label=com.docker.compose.project=$Project")
+    if ($script:Code -ne 0) { return @{ Containers = -1; Files = @(); Why = "docker ps antwortet nicht: $($script:Lines -join ' ')" } }
+    $ids = @($script:Lines | Where-Object { $_ })
+    $sets = @()
+    foreach ($id in $ids) {
+        Run @('docker', 'inspect', '--format', '{{json .Config.Labels}}', $id)
+        $value = $null
+        if ($script:Code -eq 0) {
+            try { $value = (($script:Lines -join "`n") | ConvertFrom-Json).'com.docker.compose.project.config_files' } catch { $value = $null }
+        }
+        if (-not $value) { return @{ Containers = $ids.Count; Files = @(); Why = "Labels von Container $id nicht lesbar" } }
+        $sets += $value
+    }
+    $sets = @($sets | Select-Object -Unique)
+    if ($sets.Count -gt 1) { return @{ Containers = $ids.Count; Files = @(); Why = 'Container des Projekts nennen verschiedene Dateien' } }
+    $files = @()
+    if ($sets.Count -eq 1) { $files = @($sets[0] -split ',' | Where-Object { $_ }) }
+    $missing = @($files | Where-Object { -not (Test-Path -LiteralPath $_) })
+    if ($missing.Count) { return @{ Containers = $ids.Count; Files = @(); Why = "Dateien des Projekts fehlen: $($missing -join ', ')" } }
+    return @{ Containers = $ids.Count; Files = $files; Why = $null }
+}
+
 function End-Probe {
-    Run @('docker', 'ps', '-a', '--filter', "label=com.docker.compose.project=$Project", '--format', '{{.Label "com.docker.compose.project.config_files"}}')
-    # Compose labels every container with its files, the base first, separated by commas.
-    $files = @(@($script:Lines | Where-Object { $_ } | Select-Object -Unique)[0] -split ',' | Where-Object { $_ })
+    $found = Project-Files
+    $files = @($found.Files)
     $file = $null
-    if ($files.Count -and @($files | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) { $file = $files[0] }
+    if (-not $found.Why -and $files.Count) { $file = $files[0] }
     $probe = $null
     if ($file) { $probe = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $file)) }
     $dc = @('docker', 'compose', '-p', $Project) + @($files | ForEach-Object { '-f'; $_ })
     try {
-        if (-not $file) { throw 'Kein laufendes Projekt mit Dateien gefunden; es wird nur aufgeraeumt.' }
+        # Only cleaning up is fine when nothing of the project runs; containers without readable files are an error.
+        if ($found.Containers -eq 0) { throw 'Kein Container des Projekts; es wird nur aufgeraeumt.' }
+        if (-not $file) { throw "Keine Pruefungen: $($found.Why); es wird nur aufgeraeumt." }
         Set-Prod-Images
         try {
             $list = Invoke-RestMethod -Uri "$Mailpit/api/v1/messages?limit=200" -TimeoutSec 20
@@ -373,7 +400,7 @@ function End-Probe {
             }
         }
     } catch {
-        if ($file) { Line $false $_.Exception.Message } else { Write-Host $_.Exception.Message }
+        if ($found.Containers -eq 0) { Write-Host $_.Exception.Message } else { Line $false $_.Exception.Message }
     } finally {
         if ($file) {
             Run ($dc + @('--profile', 'setup', 'down', '-v', '--remove-orphans'))
