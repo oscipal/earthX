@@ -545,6 +545,11 @@ Gerätecookie mehr, also keinen „anderen Browser“ und nichts, was beim Abmel
 5. **Doku:** Nachträge in `adr/0034` (§5.2, §5.3, §5.4, §6.3, T13, Datenschutz), `adr/0043` (§7.2, §7.3, I6, I7, §13d),
    `docs/plans/m6/m6-14-datenschutz.md` (K3, F1, F2, F7), `docs/betrieb.md` (S29 in §9.1, §9.3, §9.5), Leitfaden, Log.
 6. **Prüfung:** K1–K11 und die Blöcke in §13.3 angepasst; K8: das zweite Fenster zeigt denselben Status.
+7. **Nachtrag Otto (19.12.2026, zweites Review):** Einstufung in `m6-14-datenschutz.md` bleibt: F1 „gering“, F2
+   „mittel“ (der Server wird nicht leichter übernommen, nur der Schaden ist größer; Keys begrenzt und widerrufbar, T9).
+   Maßnahme in `docs/betrieb.md` §9.5, Zeile S29: bei Verdacht auf S29 und Datenbank zusammen alle Nutzer mit Key per
+   Mail zum Widerruf auffordern und Art. 33/34 DSGVO prüfen. Ob der Worker-Container S29 halten darf, entscheidet der
+   Plan von M5-48 (`adr/0034` §5.4).
 
 ---
 

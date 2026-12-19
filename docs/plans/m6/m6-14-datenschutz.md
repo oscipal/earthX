@@ -231,8 +231,8 @@ Pflicht nach DSG Art. 22 bei voraussichtlich hohem Risiko, insbesondere bei umfa
 
 | # | Risiko für Betroffene | Ursache | Maßnahme (Quelle) | Restrisiko [A] |
 |---|---|---|---|---|
-| F1 | Zugang zum Konto des Nutzers bei der Quelle fließt ab | Abfluss der Datenbank oder Sicherung | Chiffrat ohne Instanzschlüssel nutzlos (`adr/0034` T1); Sicherung mit age (E5). *Nachtrag 19.12.2026:* ohne Gerätecookie öffnen Datenbank **plus** S29 alle Keys (`adr/0034` T13); S29 nie in der Sicherung der Datenbank | gering (Einstufung nach dem Nachtrag: Otto) |
-| F2 | dasselbe bei Übernahme des Servers | RCE im `tiler`, gestohlener Admin-Schlüssel | nur Keys laufender Anfragen im Speicher, Cache ≤ 60 s (T2); Härtung M6-05; Egress-Proxy erst F16. *Nachtrag 19.12.2026:* ein übernommener Server mit S29 und Datenbank öffnet alle Keys, nicht nur die laufender Anfragen (`adr/0034` T13) | mittel (Einstufung nach dem Nachtrag: Otto) |
+| F1 | Zugang zum Konto des Nutzers bei der Quelle fließt ab | Abfluss der Datenbank oder Sicherung | Chiffrat ohne Instanzschlüssel nutzlos (`adr/0034` T1); Sicherung mit age (E5). *Nachtrag 19.12.2026:* ohne Gerätecookie öffnen Datenbank **plus** S29 alle Keys (`adr/0034` T13); S29 nie in der Sicherung der Datenbank | gering (Otto, 19.12.2026) |
+| F2 | dasselbe bei Übernahme des Servers | RCE im `tiler`, gestohlener Admin-Schlüssel | nur Keys laufender Anfragen im Speicher, Cache ≤ 60 s (T2); Härtung M6-05; Egress-Proxy erst F16. *Nachtrag 19.12.2026:* ein übernommener Server mit S29 und Datenbank öffnet alle Keys, nicht nur die laufender Anfragen (`adr/0034` T13) | mittel (Otto, 19.12.2026: der Server wird nicht leichter übernommen, nur der Schaden ist größer; die Keys sind begrenzt und widerrufbar, `adr/0034` T9) |
 | F3 | Key wird im Browser gelesen | XSS | `HttpOnly`, CSP erzwungen vor dem ersten Key (T3, M5-45, Z13) | gering |
 | F4 | Key in Logs, URLs, Fehlern, `recipe.json` | Fehler im Code | Fangwert-Test (`adr/0034` §5.5); M6-16 | gering |
 | F5 | Kontingent oder Sperre beim Anbieter durch andere | falscher Key an der Anfrage | Key je Lesevorgang (T7), Grenzen je Key (T10) | gering |
