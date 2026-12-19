@@ -4,10 +4,10 @@
 #   earthx-watch [--dry-run] [--extra-disk <path>]... | ack hw
 #
 # Checks the platform and the host and reports on two heartbeats of the external service: `watch_critical` (services,
-# disk, data checksums, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule, inodes, a
-# lock held long, a failed earthx-* unit, a set immediate stop, a line of the blocked networks not applied). Each gets
-# its own signal on every run, the critical one first: `ok` when its class has no finding, `fail` with one line per
-# finding otherwise, so a critical finding never waits behind an open warning.
+# disk, data checksums, WAL archive, RAID and SMART, certificate, deploy) and `watch_warning` (pending reboot, schedule,
+# inodes, size of pg_wal, a lock held long, a failed earthx-* unit, a set immediate stop, a line of the blocked
+# networks not applied). Each gets its own signal on every run, the critical one first: `ok` when its class has no
+# finding, `fail` with one line per finding otherwise, so a critical finding never waits behind an open warning.
 # When the critical `fail` does not reach the service, the lines go straight to ntfy.sh, at most once an hour (P11).
 # Run by earthx-watch.timer every 5 minutes as earthx; by hand: sudo -u earthx earthx-watch.
 #
@@ -52,6 +52,9 @@ CERT_DAYS=10
 REBOOT_DAYS=7
 SCHEDULE_HOURS=26
 LOCK_MINUTES=60
+# The WAL archive (M6-23 §8, W11 = 1): the oldest WAL file not archived, and the size of pg_wal.
+WAL_ARCHIVE_MINUTES=15
+WAL_DIR_WARN_GIB=8
 # earthx-auth-egress.timer writes its status every 15 min; older than this, the refresh has stopped.
 AUTH_EGRESS_MINUTES=60
 FS_TYPES=' ext4 xfs btrfs '
@@ -280,6 +283,28 @@ if [ -n "$pg" ]; then
     warn "schedule: no health run since the first deploy"
   else
     ok "schedule: no health run yet, not due"
+  fi
+
+  # The WAL archive (M6-23 §8): only while archive_mode is on. An archive that fails keeps each WAL file as .ready in
+  # pg_wal, so the oldest one says how long it has failed; pg_wal grows meanwhile. No pgbackrest check here: it forces
+  # a switch of the WAL file, every 5 min a new one.
+  wal=$(psql_in_postgres 'SELECT 1' "SELECT current_setting('archive_mode'),
+      coalesce((SELECT extract(epoch FROM now() - min(modification))::bigint FROM pg_ls_archive_statusdir()
+        WHERE name LIKE '%.ready'), -1),
+      (SELECT coalesce(sum(size), 0) FROM pg_ls_waldir())" | sed -n 2p) || wal=""
+  IFS='|' read -r wal_mode wal_age wal_bytes <<<"$wal"
+  if [ -z "$wal" ] || ! [[ ${wal_age-} =~ ^-?[0-9]+$ && ${wal_bytes-} =~ ^[0-9]+$ ]]; then
+    crit "wal: the archive query failed"
+  elif [ "$wal_mode" != on ]; then
+    if [ "${settings[EARTHX_WAL_ARCHIVE]-}" = on ]; then crit "wal: EARTHX_WAL_ARCHIVE=on, but archive_mode is $wal_mode"; fi
+  else
+    wal_gib=$((wal_bytes / 1024 / 1024 / 1024))
+    if [ "$wal_age" -ge $((WAL_ARCHIVE_MINUTES * 60)) ]; then
+      crit "wal: not archived for $((wal_age / 60)) min"
+    else
+      ok "wal: archived"
+    fi
+    if [ "$wal_gib" -ge "$WAL_DIR_WARN_GIB" ]; then warn "wal: pg_wal holds $wal_gib GiB"; fi
   fi
 fi
 

@@ -11,10 +11,10 @@
 # Two services of its own, without an entry in docker-compose.yml: the proxy (M6-04) and Keycloak, the identity provider
 # under /auth/ (M6-17a, adr/0043).
 #
-# Needs Docker Compose 2.24.4 or newer (`!reset`, `!override`) and, for the proxy's image mount, Docker Engine 28.1 or
-# newer. No value of a secret, no address of our server and no domain in this file. What the server provides is a
-# required variable: an unset or empty one stops every compose command with this overlay, so nothing falls back to a
-# local build or to Garage.
+# Needs Docker Compose 2.33.0 or newer (`!reset`, `!override`, `gw_priority`) and, for the proxy's image mount, Docker
+# Engine 28.1 or newer; deploy/setup.sh checks both. No value of a secret, no address of our server and no domain in
+# this file. What the server provides is a required variable: an unset or empty one stops every compose command with
+# this overlay, so nothing falls back to a local build or to Garage.
 #   EARTHX_IMAGE_POSTGRES, EARTHX_IMAGE_APP, EARTHX_IMAGE_SEARCH, EARTHX_IMAGE_WORKER, EARTHX_IMAGE_FRONTEND
 #                        image references with digest (M6-07)
 #   EARTHX_DOMAIN        the public name, without scheme; the public addresses of api derive from it (M6-04)
@@ -154,6 +154,17 @@ services:
     # - effective_cache_size 20GB: shared_buffers plus the page cache left inside the 28 GB limit;
     # - maintenance_work_mem 2GB: the whole HNSW graph of 10^6 rows fits, so a rebuild does not spill (pgvector);
     # - work_mem 64MB: wide sorts of the search stay in memory (M5-66 F7 had 16MB for a laptop).
+    # M6-23 (docs/plans/m6/m6-23-sicherung-wal.md §3): pgBackRest from the image archives every WAL file into repo1 on
+    # the disk and repo2 at Scaleway; deploy/pgbackrest/start.sh writes its settings and keys, then starts the image's
+    # own entrypoint with the command below. EARTHX_WAL_ARCHIVE switches the archive (W10 = 1, off until the go-live);
+    # archive_mode takes effect only at a start, which a change of the command brings with the next deploy.
+    # archive_timeout 60 s bounds the loss to about two minutes (W5 = 1); wal_compression=zstd shrinks the full pages
+    # the data checksums put into the WAL.
+    entrypoint: ["bash", "/earthx/pgbackrest-start.sh"]
+    # Docker's init as PID 1, not the postmaster: archive-async forks a process of pgBackRest that outlives its parent.
+    # Orphaned, it would be reaped by the postmaster, which takes any exit code but 0 and 1 of a child for a crash and
+    # restarts every process; a target that fails would restart Postgres each time (plan §16.3, measured).
+    init: true
     command:
       - postgres
       - -c
@@ -164,6 +175,14 @@ services:
       - maintenance_work_mem=2GB
       - -c
       - work_mem=64MB
+      - -c
+      - archive_mode=${EARTHX_WAL_ARCHIVE:-off}
+      - -c
+      - archive_command=pgbackrest --stanza=earthx archive-push %p
+      - -c
+      - archive_timeout=60
+      - -c
+      - wal_compression=zstd
     # A parallel HNSW build and parallel queries take shared memory from /dev/shm; Docker's default is 64 MB.
     shm_size: 3g
     # Time for the checkpoint of a fast shutdown, so a deploy does not end in crash recovery.
@@ -175,19 +194,44 @@ services:
       # the password (docs/betrieb.md, rotation).
       POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+      # M6-23: read by deploy/pgbackrest/start.sh; the bucket and the region are names, not secrets.
+      EARTHX_WAL_ARCHIVE: ${EARTHX_WAL_ARCHIVE:-off}
+      EARTHX_WAL_BUCKET: ${EARTHX_WAL_BUCKET:-}
+      EARTHX_BACKUP_REGION: ${EARTHX_BACKUP_REGION:-}
+    volumes:
+      - ./deploy/pgbackrest/start.sh:/earthx/pgbackrest-start.sh:ro
+      - ./deploy/pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - pgbackrest-spool:/var/spool/pgbackrest
+    # What start.sh writes for pgBackRest, keys included: in memory, for postgres alone.
+    tmpfs:
+      - /etc/pgbackrest/conf.d:mode=0700
     secrets:
       - source: postgres-password
         target: /run/secrets/postgres-password
+      # M6-23 (S26, S27): the key of the application earthx-wal at Scaleway and the passphrase of repo2; empty while
+      # EARTHX_WAL_ARCHIVE is off.
+      - source: wal-s3-access-key
+        target: /run/secrets/wal/s3_access_key
+      - source: wal-s3-secret-key
+        target: /run/secrets/wal/s3_secret_key
+      - source: wal-cipher-pass
+        target: /run/secrets/wal/cipher_pass
       # M6-17a: read by deploy/auth/db.sh, which release.sh runs in this container (role and database keycloak).
       - source: auth-db-password
         target: /run/secrets/auth-db-password
       # M6-17b: read by deploy/identity/db.sh, the same way (login and password of the role earthx_identity, S24).
       - source: identity-db-password
         target: /run/secrets/identity-db-password
-    # `auth` carries Keycloak's connection to its database; it has no way out (M6-17a).
+    # `auth` carries Keycloak's connection to its database; it has no way out (M6-17a). `backup-out` is the only way
+    # out of postgres (M6-23, KLAERUNGEN B8 I16): its gw_priority makes it the default route, so `default` reaches only
+    # the services beside it, and deploy/firewall/docker-user.sh lets out of its bridge only HTTPS to the S3 endpoint of
+    # the backup, and nothing while EARTHX_WAL_ARCHIVE is off.
     networks:
       default: {}
       auth: {}
+      backup-out:
+        gw_priority: 1
     deploy:
       resources:
         limits: {memory: 28g, cpus: "8"}
@@ -559,11 +603,18 @@ networks:
   auth-out:
     driver_opts:
       com.docker.network.bridge.name: br-earthx-kc
+  # The way of postgres to the bucket of the WAL archive only (deploy/firewall/docker-user.sh, chain EARTHX-BACKUP).
+  backup-out:
+    driver_opts:
+      com.docker.network.bridge.name: br-earthx-bk
 
 volumes:
   proxy-data:
   proxy-config:
   proxy-logs:
+  # M6-23: repo1 of pgBackRest and the spool of its asynchronous archive.
+  pgbackrest-repo:
+  pgbackrest-spool:
 
 # The files of M6-06 (docs/plans/m6/m6-06-secrets.md §3), written by Otto, mode 0600, outside the checkout.
 # deploy/check-secrets.sh checks each of them before a start.
@@ -610,3 +661,10 @@ secrets:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/pgpass
   identity-smtp-password:
     file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/identity/smtp_password
+  # M6-23 (S26, S27): the key of the application earthx-wal and the passphrase of repo2 (empty: archive off).
+  wal-s3-access-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/wal/s3_access_key
+  wal-s3-secret-key:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/wal/s3_secret_key
+  wal-cipher-pass:
+    file: ${EARTHX_SECRETS_DIR:?absolute directory of the key files (M6-06)}/wal/cipher_pass
