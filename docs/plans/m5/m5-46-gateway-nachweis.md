@@ -1,6 +1,6 @@
 # M5-46 — gateway mit Nachweis des Nutzers, Prüfweg und Prüfung der Keys: Plan
 
-**Stand:** 19.12.2026, **Fassung 2: Antworten Ottos (§9a), PR 1 im Bau**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
+**Stand:** 19.12.2026, **Fassung 3: PR 1 gebaut (§10), Messung zu G1 über dem Doppelten bei einem Wert, Entscheidung bei Otto**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
 **Aufgabe:** M5-46 aus `adr/0034` §10 (Zeile M5-46) mit den Nachträgen Ottos vom 19.12.2026 (Keys am Konto ohne
 Gerätecookie; „ungültig heißt löschen“); Auftrag Otto 19.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der zweite auf
 einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht.
@@ -472,3 +472,107 @@ Zertifikat)?
   `EARTHX_GATEWAY_PROBE_CA_FILE` in `compose.env` oder in der Umgebung am Server gesetzt sind. `gateway` schreibt beim
   Start eine Warnzeile, wenn einer der Schalter aktiv ist (nur der Name des Schalters, kein Wert). Gebaut mit PR 2, weil
   die Schalter nur der Probe dienen.
+
+---
+
+## 10. Bericht PR 1 (19.12.2026)
+
+PR 1 liegt im Draft-PR [#595](https://github.com/oscipal/earthX/pull/595) neben dem Plan (G10 = 1). PR 2 (Prüfung in `api`
+und `identity`, Migration 060, Frontend, Probe mit Silo, G8) folgt auf einem zweiten `claude/`-Branch.
+
+### 10.1 Gebaut
+
+| Teil | Datei | Stand |
+|---|---|---|
+| Signatur V4 (G2 = 1) | `backend/earthx/gateway/sigv4.py` | eigener Code mit `hmac`/`hashlib`; `S3Signing` mit `repr` nur des Anbieters, nicht picklebar, nicht kopierbar |
+| Key-Hosts, erster Hop, Code statt Auszug | `gateway/policy.py`, `client.py`, `errors.py` | `Policy.key_hosts`; `get`/`head`/`download(signing=…)`; Logfeld `gateway_signed`; `UpstreamError.code` |
+| Key-Hosts aus `hosts.yaml` | `api/dependencies.py` (`policy_from_registry`) | `credential` → `key_hosts`, nur für Hosts der Allowlist |
+| `providers.yaml` (G3 = 1) | `catalog/providers.py`, `providers.yaml`, `deploy/probe/keys/prepare.py` | `s3_range`, `s3_region`, `check_object`; Prüfobjekt am ersten Key-Host (`check_host`, `check_url`) |
+| `Credential`, Schutz im Log | `readers/credential.py` | wie §3.1; Schutz siehe 10.3 |
+| Lesevorgang mit Key (G1 = 1) | `readers/keyed.py` | Opener über `gateway`, `MultiByteRangeResourceContainer`, Fehler nur als `KeyedReadFailed(kind)` |
+| Prüfweg | `readers/key_check.py` | `GET` `bytes=0-0`, ein Versuch, 5 s; Wertung nach §4.2 |
+
+### 10.2 Mehrere Bereiche in einer Anfrage (G1, Ergänzung Otto)
+
+rasterio 1.5.2 setzt den Rückruf für Mehrfachbereiche nur, wenn der Opener eine `MultiByteRangeResourceContainer` ist;
+dann übergibt GDAL die Blöcke einer Leseoperation zusammen an `get_byte_ranges` (gemessen: ein Fenster über drei
+Blockreihen kommt als ein Aufruf mit drei Bereichen, Test `test_gdal_hands_its_blocks_over_together`). S3 beantwortet
+je Anfrage nur **einen** Bereich. Der Opener legt deshalb Bereiche, die höchstens 16 KiB auseinander liegen, zu einer
+Anfrage zusammen (höchstens 4 MiB) und schickt die übrigen gleichzeitig über `gateway`. Mehrere getrennte Bereiche in
+**einer** Anfrage gibt es bei S3 nicht.
+
+Ein Fehler in `get_byte_ranges` geht über rasterio als ausgedruckter Traceback nach `stderr`; darum trägt jede Ausnahme
+dort nur den festen Text von `KeyedReadFailed` (Test mit `capfd`).
+
+### 10.3 Abweichungen vom Plan
+
+- **Größe und Kopf in einer Anfrage:** Statt `bytes=0-0` für die Größe und danach den Kopf holt das Öffnen sofort die
+  ersten 16 KiB; `Content-Range` nennt die Größe. Spart eine Anfrage je Kachel (die erste Messung lag sonst auch bei
+  den Anfragen über dem Doppelten). Der Prüfweg bleibt bei `bytes=0-0`.
+- **Schutz im Log:** nicht als Filter an den Handlern (§6), sondern in `logging.Logger.makeRecord`: Dort erhält jeder
+  Datensatz auch seine `extra`-Felder, und Handler, die später dazukommen (Test, Uvicorn), sind mit erfasst. Ein
+  Traceback geht dann nur als bereinigter Text mit (`exc_text`, im JSON-Log `exc_redacted`).
+- **GDAL-Optionen:** `CPL_CURL_VERBOSE=NO`, `CPL_DEBUG=OFF`, `GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` stehen in
+  `readers.keyed` (`KEYED_GDAL_OPTIONS`), nicht in `gateway/gdal.py`: GDAL verbindet sich für Key-Hosts nicht selbst,
+  die Optionen von `/vsicurl/` gelten dort nicht.
+- **Ein Faden je Datensatz:** rasterio findet den Opener im Kontext des Fadens, der öffnet. Ein Datensatz aus
+  `keyed_dataset` wird in diesem Faden gelesen; das ist für die Kachel in M5-47 zu beachten.
+- **Fehler und `__context__`:** `KeyedReadFailed` wird außerhalb des `except` geworfen und hat keinen `__cause__`. Weil
+  `keyed_dataset` ein Kontextmanager ist, kann Python die Ausnahme aus dem Körper des `with` als `__context__` anhängen;
+  der Traceback zeigt sie nicht (`__suppress_context__`), und sie enthält selbst nichts (Fehler von `gateway` ohne
+  Auszug, GDAL kennt weder URL noch Key). Die Tests prüfen die ganze Kette.
+
+### 10.4 Messung Opener gegen `/vsicurl/` (G1)
+
+Aufbau: `backend/tests/earthx/readers/measure_keyed_cost.py` (kein Test, Aufruf aus `backend/` mit
+`python -m tests.earthx.readers.measure_keyed_cost`). Eine synthetische COG (2048 px, Blöcke 256 px, drei Übersichten),
+derselbe S3-Fixture-Server auf der Loopback-Adresse für beide Wege; der Opener über `gateway` mit Key, `/vsicurl/`
+ohne Key mit den Kacheloptionen aus `gateway.gdal`. Je Kachel der Median aus sechs Lesevorgängen, rio-tiler `tile`.
+**kalt:** eine Datei, die noch niemand gelesen hat. **warm:** `/vsicurl/` hat den Kopf derselben Datei schon gelesen
+(sein Cache im Prozess); der Opener hat keinen solchen Zustand (G1: kein gemeinsamer Bereichscache), für ihn ist warm
+gleich kalt.
+
+| Kachel z/x/y | kalt `/vsicurl/` Anfr. / Bytes / ms | kalt Opener | warm `/vsicurl/` | warm Opener |
+|---|---|---|---|---|
+| 12/2048/2046 | 4 / 163 840 / 19,7 | 3 / 120 368 / 25,3 | 2 / 131 072 / 14,1 | 3 / 120 368 / 27,7 |
+| 12/2049/2046 | 3 / 262 144 / 14,8 | 2 / 224 325 / 21,6 | 1 / 229 376 / 12,6 | 2 / 224 325 / 21,1 |
+| 12/2048/2047 | 3 / 98 304 / 17,2 | 2 / 68 368 / 19,6 | 1 / 65 536 / 11,7 | 2 / 68 368 / 18,7 |
+| 12/2049/2047 | 3 / 147 456 / 13,5 | 2 / 120 343 / 22,9 | 1 / 114 688 / 12,1 | 2 / 120 343 / 22,6 |
+| 11/1024/1023 | 3 / 98 304 / 16,6 | 2 / 60 105 / 24,3 | 1 / 16 384 / 12,6 | 2 / 60 105 / 20,6 |
+| 10/512/511 | 3 / 49 152 / 19,3 | 2 / 60 105 / 28,6 | 1 / 16 384 / 15,0 | 2 / 60 105 / 21,2 |
+
+**Verhältnis Opener zu `/vsicurl/`:**
+
+| | Anfragen | Bytes | Zeit |
+|---|---|---|---|
+| kalt | 0,67–0,75× (weniger) | 0,6–1,2× | 1,1–1,7× |
+| warm | 1,5–2,0× | 0,9–1,05× bei vollen Kacheln, **3,7×** bei Übersichtskacheln | 1,4–2,0× |
+
+**Ergebnis:** Über dem Doppelten liegt **ein** Wert: die Bytes warmer Übersichtskacheln (60 KB statt 16 KB), weil der
+Opener je Kachel den Kopf (16 KiB) neu holt und `/vsicurl/` ihn samt den kleinen Übersichtsblöcken im Prozess hält.
+Anfragen liegen warm genau beim Doppelten, die Zeit knapp darunter. Am echten Netz zählt jede Anfrage mit einer
+Umlaufzeit; eine Kachel mit Key kostet warm also eine Umlaufzeit mehr als ohne Key. Die Zeiten hier sind Loopback und
+nur untereinander vergleichbar.
+
+**Meldung nach G1 (vor dem Merge):** Der Ausweg wäre G1 Option 2 (`/vsis3/` hinter einem CONNECT-Proxy von `gateway`),
+der den Prozesscache von GDAL wieder nutzt, aber §2 nur abmildert: Nach einer bösen Weiterleitung scheitern die
+Lesevorgänge des Buckets bis zum Neustart. Innerhalb von G1 = 1 gäbe es zwei kleinere Wege, die beide Ottos
+Entscheidung brauchen: (a) ein Kopfcache je Nutzer und Datei für die Dauer einer Kartensitzung (kein gemeinsamer
+Cache, aber ein Cache); (b) eine kleinere erste Anfrage (etwa 4 KiB) bei Übersichtskacheln. Empfehlung [A]: bei G1 = 1
+bleiben und die Kosten mit dem ersten echten Datensatz in M5-47 messen (Kacheln am echten Netz), dann über (a)
+entscheiden.
+
+### 10.5 Läufe in der Sitzung
+
+Nacheinander, nie zwei gleichzeitig (Ergebnis im PR-Text): die neuen und geänderten Tests unter
+`backend/tests/earthx/gateway/`, `backend/tests/earthx/readers/`, `backend/tests/catalog/test_user_keys.py`,
+`backend/tests/earthx/api/test_registry_policy.py`, `backend/tests/integration/test_user_key_routes.py`,
+`backend/tests/earthx/test_no_outbound_outside_gateway.py`, `backend/tests/test_module_boundaries.py`,
+`backend/tests/test_deploy_probe.py`, `backend/tests/test_deploy_setup.py` (wegen `deploy/probe/keys/prepare.py`),
+`test_plans_layout.py`, `test_decision_log_format.py`; `ruff check backend`; `lint-imports`. Die volle Suite prüft die CI.
+
+### 10.6 Prüfblöcke
+
+PR 1 hat **keinen** Prüfblock für Otto: Es ändert nichts, was die Gesamtprobe oder ein Dienst zeigt (`providers.yaml`
+bleibt leer, `api` prüft noch nicht). Die Blöcke `m5-46-keys-*` und die Browser-Schritte N1–N8 kommen mit PR 2 (§7).
+
