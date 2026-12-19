@@ -1638,7 +1638,7 @@ Erwartet: `backup repo1: done`, `backup repo2: done`, `backup: done in both repo
 Zielen sind; bis dahin bleiben sie in `pg_wal`, der Wächter meldet nach 15 min. Über 32 GiB in der Warteschlange
 (`archive-push-queue-max`) verwirft pgBackRest die WAL-Dateien, damit die Platte nicht vollläuft, und schreibt
 `WARN: dropped WAL file '…' because archive queue exceeded …` ins Journal von `postgres`. Die Lücke liegt dann in `repo2` **und zum
-Teil auch in `repo1`** (gemessen, Plan §17.3): Bis zur nächsten Vollsicherung geht keine Zeitpunkt-Wiederherstellung über sie hinweg.
+Teil auch in `repo1`** (gemessen in zwei Läufen: von 40 verworfenen Dateien fehlten 12–16 auch in `repo1`, Plan §17.3): Bis zur nächsten Vollsicherung geht keine Zeitpunkt-Wiederherstellung über sie hinweg.
 Nach der Störung darum eine Vollsicherung in beide Ziele (`EARTHX_WAL_WEEKDAY=7` macht aus dem Lauf den des Sonntags):
 
 ```bash

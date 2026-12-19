@@ -341,7 +341,11 @@ Vektoren komprimieren schlecht; der Dump ohne Indizes war 28,5 %, M6-08 §8); Di
   und läuft darum nicht monatlich, nur `--repo=1` (lokal) [A].
 - **Anfragen:** frei [S]; mit 60 s und async bis ~1 500 PUT je Tag.
 - **Platte:** 470 GB; `repo1` und `pg_wal` zusammen bleiben auch bei 15 GB unter ~130 GB, der Wächter meldet bei 80 % (§8).
-- **Unsicher ist nur das WAL.** Nach dem ersten Monat zeigt `pgbackrest info` die Größe des Archivs; der Restore-Test gibt sie aus
+- **WAL in Ruhe, gemessen [M]** (Block `m6-23-wal-groesse`, §17.4: alle 30 s eine kleine Schreibung, `archive_timeout=60`, zstd):
+  11 WAL-Dateien in 600 s, je **64 KB** bei Otto (19.12.2026), also rund **64 KB je Minute, ≈ 90 MB je Tag**; in der Sitzung 205 KB je
+  Datei (≈ 0,3 GB je Tag). Die Untergrenze der Annahme oben (0,3 GB je Tag) liegt damit eher zu hoch; mit Harvest und Nutzern kommt
+  der eigentliche Anteil dazu. Die Kosten der Tabelle ändern sich dadurch nur am unteren Rand (Cent-Beträge).
+- **Unsicher bleibt das WAL unter Last.** Nach dem ersten Monat zeigt `pgbackrest info` die Größe des Archivs; der Restore-Test gibt sie aus
   (`repo2: … GB, oldest backup … d`), und §5.3 wird mit dem Messwert neu gerechnet, wie M6-08 §8 nach dem `local-check`.
 
 ## 6. Verhältnis zum nächtlichen Dump (Auftrag Punkt 5)
@@ -942,14 +946,15 @@ erreichbar) und Silo:
 | Totalverlust (Volumes `postgres-data`, `repo1`, Spool entfernt), `restore` | aus `repo2`, Warnung zu `repo1`; nach `up -d postgres` Recovery in 1 s beendet, letzte Zeile da, Zeitlinie 2, Prüfsummen an; `stanza-create` und `check` ok |
 | `restore` mit Daten / falschem Datum / laufendem Container | Exit 3 / 2 / verweigert, nichts geändert |
 | Blöcke `start` … `ausfall` (in Bash nachgestellt) | Stanza 2 s; Voll in beide; PITR aus `repo2` 2 s, aus `repo1` 3 s; `keycloak` allein 200 000 Zeilen gleich |
-| `groesse` (alle 30 s eine Zeile, `archive_timeout=60`) | 11 WAL-Dateien in 600 s, **205 KB je Datei** nach zstd |
+| `groesse` (alle 30 s eine Zeile, `archive_timeout=60`) | 11 WAL-Dateien in 600 s, **205 KB je Datei** nach zstd (bei Otto 64 KB, §17.6) |
 | `ausfall` (Warteschlange 64 MiB) | 40 WAL-Dateien verworfen; danach `check` und `verify` beider Ziele ok, aber **Lücken: `repo1` 16, `repo2` 40 Dateien**; Vollsicherungen; `expire` 3 → 1 Voll; Angriff: Löschmarken ja, Löschen einer Version verweigert; Restore mit `--repo-target-time` ok, 2 000 000 Zeilen |
 
-- **`repo1` bekommt beim Verwerfen auch Lücken.** Von 40 verworfenen Dateien fehlten 16 auch im lokalen Ziel, obwohl es
-  erreichbar war; vermutlich gilt die Warteschlange für den asynchronen Upload als Ganzes, nicht je Ziel [A]. §8 und `docs/betrieb.md` §17.2 sind angepasst: nach einem Ausfall eine Vollsicherung in beide Ziele.
+- **`repo1` bekommt beim Verwerfen auch Lücken.** Von 40 verworfenen Dateien fehlten **12–16** auch im lokalen Ziel (16 in der
+  Sitzung, 12 bei Otto, §17.6), obwohl es erreichbar war; vermutlich gilt die Warteschlange für den asynchronen Upload als Ganzes, nicht je Ziel [A]. §8 und `docs/betrieb.md` §17.2 sind angepasst: nach einem Ausfall eine Vollsicherung in beide Ziele.
 - **`verify` findet keine Lücken im WAL**, nur beschädigte Dateien. `check.sh gaps` zählt fehlende Segmente je Zeitlinie über
   `repo-ls`; auf dem Server zeigt die Warnung `dropped WAL file` im Journal von `postgres` den Fall.
-- **WAL in Ruhe:** 205 KB je erzwungenem Wechsel; bei einer Schreibung je Minute rund 0,3 GB je Tag, die Untergrenze aus §5.3.
+- **WAL in Ruhe:** 205 KB je erzwungenem Wechsel in der Sitzung, 64 KB bei Otto; bei einer Schreibung je Minute 0,09–0,3 GB je
+  Tag (§5.3).
 - **Die 60 s aus PR 1** sind mit `init: true` weg: Stanza und `check` in 2 s.
 - Der Bucket-Name erscheint in Zeilen von pgBackRest im Log der Kopie; `earthx-wal` gibt davon nur `FATAL`/`PANIC` weiter, gekürzt.
 
@@ -1061,14 +1066,16 @@ if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-2
 $dc = @('compose', '-p', 'earthx-wal-check', '-f', $file)
 Write-Host 'pitr: repo2, repo1, dann keycloak allein'
 Run (@('docker') + $dc + @('exec', '-T', '-u', 'postgres', 'postgres', 'bash', '/earthx/check.sh', 'pitr'))
-$script:Lines | Where-Object { $_ -match '^(markers|pitr|keycloak)' } | ForEach-Object { Write-Host $_ }
+$script:Lines | Where-Object { $_ -match '^(markers|pitr|keycloak|slow)' } | ForEach-Object { Write-Host $_ }
 if ($script:Code -ne 0) { throw "pitr mit Exit $($script:Code) (docker.txt)" }
 Write-Host 'teil 2: ok; weiter mit m6-23-wal-groesse'
 ```
 <!-- /local-check -->
 
-Erwartet: `markers: A, target, B; archived`; je für `repo2` und `repo1`: `pitr repoN: … s, recovery f, markers A`,
-`checksums on`, `amcheck ok`; `keycloak alone: … s, dumped and restored, 200000 rows equal`; `teil 2: ok`.
+Erwartet: `markers: A, target, B; archived`; je für `repo2` und `repo1`: `pitr repoN: … s (restore … s, start and recovery … s), recovery f, markers A`,
+`checksums on`, `amcheck ok`; `keycloak alone: … s (…), dumped and restored, 200000 rows equal`; `teil 2: ok`. Dauert bei einer
+Kopie Start und Recovery über 10 s, folgen Zeilen `slow <kopie>: …` aus ihrem Log (Zeitstempel der Phasen, Warnungen, langsame
+`archive-get`), ohne Werte.
 
 <!-- local-check:m6-23-wal-groesse -->
 ```powershell
@@ -1110,7 +1117,7 @@ function Run([string[]]$Cmd) {
     $ErrorActionPreference = $previous
     $script:Lines | Add-Content -Path (Join-Path $out 'docker.txt') -Encoding UTF8
 }
-function Show { $script:Lines | Where-Object { $_ -match '^(status|catchup|verify|gaps|backup|expire|versions|attack|restore)' } | ForEach-Object { Write-Host $_ } }
+function Show { $script:Lines | Where-Object { $_ -match '^(status|catchup|verify|gaps|backup|expire|versions|attack|restore|slow)' } | ForEach-Object { Write-Host $_ } }
 $start = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'm6-23-wal-ausfall$', 'm6-23-wal-start')
 $file = Join-Path $start 'wal-check\compose.check.yaml'
 if (-not (Test-Path -LiteralPath $file)) { throw 'Keine Dateien von Teil 1 (m6-23-wal-start) gefunden.' }
@@ -1158,7 +1165,7 @@ Erwartet: `status: oldest .ready … s, pg_wal … MB, failed …` mit wachsende
 Sitzung in beiden, §17.3); `backup full repo1: ok`, `backup full repo2: ok`; `expire repo2: 3 full backups before, 1 after`;
 `versions: … object versions, … delete markers`; `attack: delete without a version by earthx-wal: every backup file has a delete
 marker`, `attack: delete of a version by earthx-wal refused`; danach mehr Löschmarken, gleich viele Versionen;
-`restore with repo-target-time: … s, recovery f, 2000000 rows`; `teil 4: ok`.
+`restore with repo-target-time: … s (…), recovery f, 2000000 rows`; `teil 4: ok`.
 
 <!-- local-check:m6-23-wal-ende -->
 ```powershell
@@ -1199,3 +1206,30 @@ Erwartet: `ende: …`. Zurück an die Sitzung: das Fenster oder `lauf.txt` der f
 - `ruff check backend` ohne Befund; `lint-imports` 19 Verträge eingehalten; `shellcheck` auf den geänderten Skripten ohne neuen
   Befund (SC2337 in `earthx-backup.sh` gab es vorher).
 - Die Läufe aus §17.3 in der Sitzung; das Projekt `earthx-wal-check` und die Images der Sitzung sind danach entfernt.
+
+### 17.6 Ergebnis Ottos (19.12.2026, 16:14–16:38, Stand `181e42eb`)
+
+Alle fünf Blöcke grün, Projekt danach entfernt.
+
+| Block | Ergebnis |
+|---|---|
+| `start` | Bau 2 s, `up` 13 s; Archiv an mit `repo1` und `repo2`; Bucket mit Versionierung, Sperre COMPLIANCE 1 Tag, Nutzer `earthx-wal` mit sechs Rechten; Stanza 1 s; 397 MB; Voll `repo1` 3 s, `repo2` 2 s; Unterschlüssel 2 von 2 |
+| `pitr` | aus `repo2` **8 s**, aus `repo1` **46 s** (je Recovery beendet, Marke A, Prüfsummen an, `amcheck` ok); `keycloak` allein 45 s, 200 000 Zeilen gleich |
+| `groesse` | 11 WAL-Dateien in 600 s, je **64 KB** komprimiert (§5.3) |
+| `ausfall` | `pg_wal` 672 MB, 81 Fehlversuche, 40 Dateien verworfen; Aufholen ok; `verify` beider Ziele ok, aber **Lücken `repo1` 12, `repo2` 40**; Voll in beide ok; `expire` in `repo2` 3 → 1; 116 Versionen, 74 Löschmarken; Angriff: Löschmarken ja, Löschen einer Version verweigert; danach 116 / 91; Restore mit `--repo-target-time` 54 s, 2 000 000 Zeilen |
+| `ende` | alles entfernt |
+
+**Frage 1: Warum ist PITR aus `repo1` (46 s) langsamer als aus `repo2` (8 s)?** In der Sitzung nicht nachzustellen [M]: Mit demselben
+Stand des Branches dauerten alle Kopien 2–4 s, aufgeteilt in Wiederherstellung 1–2 s und Start mit Recovery 2–3 s, auch `repo1` direkt
+nach `repo2` und umgekehrt. An `repo1` selbst liegt es nach Ottos Zahlen nicht: Schnell war nur die **erste** Kopie des Laufs (`repo2`,
+8 s); alle späteren brauchten 45–54 s, auch die aus `repo2` (`--repo-target-time`, 54 s). `keycloak` allein liest ebenfalls aus `repo1`.
+Gemeinsam ist den späteren Kopien, dass sie im **selben Container** wie die vorige laufen, mit demselben Spool und derselben Sperre von
+pgBackRest. Nach dem Anhalten einer Kopie läuft deren `archive-get` im Hintergrund noch weiter [M]. In der Sitzung bremste das die
+nächste Kopie nicht; ob es auf Docker Desktop die 40 s sind (Warten auf die Sperre bzw. `archive-timeout`), ist nicht belegt [A].
+`check.sh` nennt darum jetzt die beiden Phasen je Kopie und bei über 10 s die Zeilen ihres Logs (`slow …`).
+**Am Server so nicht zu erwarten [A]:** `earthx-wal restore-test` und `restore-db` machen je Lauf genau eine Kopie, in einem eigenen
+Container mit eigenem Spool, eigener Sperre und eigenem `/tmp`. Das entspricht der ersten Kopie hier (8 s für 397 MB). Das RTO am
+Server misst der monatliche Restore-Test (`rto: …` im Journal).
+
+**Frage 2:** Lücken in `repo1` als Bereich 12–16 von 40 in §17.3 und `docs/betrieb.md` §17.2.
+**Frage 3:** Messwert in §5.3.
