@@ -7,7 +7,8 @@
   PR-Titel und Log-Zeile.
 - **Stand 19.12.2026, PR 1:** Geändert sind dieser Plan, eine Zeile im Entscheidungslog und ein **nur lesendes
   Zählwerkzeug** `discovery/type_survey.py` mit Tests und einer synthetischen Fixture. Es greift nicht in Probe, Schritt
-  oder Harvest ein; die Typwahl selbst ist unverändert (Bau = PR 2, §6). Keine Migration.
+  oder Harvest ein; die Typwahl selbst ist unverändert (Bau = PR 2, §6). Keine Migration. Draft-PR
+  [#592](https://github.com/oscipal/earthX/pull/592).
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -182,8 +183,7 @@ würde.
 Er läuft im Image `worker` des Branches (`docker compose run --rm --no-deps --build`), wie `a4b-seiten`. Danach baut
 `local-check.ps1` das Image von `main` zurück. Die Datenbank wird nur gelesen. Ausgaben nur nach `$out`.
 
-Aufruf (Nummer nach dem Öffnen des PR eingetragen):
-`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <pr> -Name a24-typen`
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 592 -Name a24-typen`
 
 <!-- local-check:a24-typen -->
 ```powershell
