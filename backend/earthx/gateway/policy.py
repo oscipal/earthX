@@ -266,8 +266,9 @@ class Policy:
     # someone looks (A3 plan §5). A map image's or vector source's gateway says off whatever the process says.
     log_paths: bool = field(default_factory=log_paths_from_env)
     # Takt je Adresse (docs/plans/querschnitt/takt-je-adresse.md §3.1, §3.3): a request to a grouped host also takes a
-    # place and a turn of the address it connects to, with the host's own cap and interval. Off unless a caller of
-    # listed hosts sets it; hosts in ``address_separate`` (and their subdomains) are never grouped.
+    # place and a turn of the address it connects to, with the host's own cap and interval. Every way to a source sets
+    # it (QS-4, guarded by ``tests/earthx/test_every_way_paced.py``); off by default for tests and bare policies. Hosts
+    # in ``address_separate`` (and their subdomains) are never grouped.
     group_by_address: bool = False
     address_separate: frozenset[str] = frozenset()
     # The guard against the pattern of a scan (M6-30 §2.1): a first attempt of the run to a new address of a host
@@ -282,12 +283,15 @@ class Policy:
     # and the current token never stays in it (``__post_init__``).
     former_tokens: tuple[str, ...] = field(default_factory=former_tokens_from_env)
     # The way the requests under this policy belong to (``catalog``, ``link`` …), logged as ``gateway_kind`` where the
-    # request names no kind of its own (QS-4): every line of the log says which way sent it. A short code only.
+    # request names no kind of its own (QS-4): every line of the log says which way sent it. A short code only;
+    # ``robots`` is the gateway's own, for robots.txt on every way.
     kind: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind is not None and (not isinstance(self.kind, str) or not KIND_CODE.fullmatch(self.kind)):
             raise ValueError("kind is a short code of lower-case letters")
+        if self.kind == "robots":
+            raise ValueError("kind robots is the gateway's own")
         if not isinstance(self.group_by_address, bool):
             raise ValueError("group_by_address is True or False")
         if not isinstance(self.guard, bool):
