@@ -266,7 +266,9 @@ remove_copies() {
 room() {
   local free
   free=$(df --output=avail -B1 "$(docker info --format '{{.DockerRootDir}}')" | tail -n1 | tr -d ' ')
-  [[ $free =~ ^[0-9]+$ ]] && [ "$free" -ge "$1" ] || die "not enough space for the copy: $(($1 / 1048576)) MB wanted"
+  if ! [[ $free =~ ^[0-9]+$ ]] || [ "$free" -lt "$1" ]; then
+    die "not enough space for the copy: $(($1 / 1048576)) MB wanted"
+  fi
 }
 
 # start_copy NAME [-v VOLUME:PATH:ro] -- RESTORE-OPTIONS...: a throwaway container from the image of the running postgres,
@@ -282,7 +284,9 @@ start_copy() {
   shift
   net=$(docker network ls --format '{{.Name}}' --filter "label=com.docker.compose.project=$PROJECT" \
     --filter label=com.docker.compose.network=backup-out)
-  [ -n "$net" ] && [ "$(wc -l <<<"$net")" -eq 1 ] || die "the network backup-out of project $PROJECT is missing"
+  if [ -z "$net" ] || [ "$(wc -l <<<"$net")" -ne 1 ]; then
+    die "the network backup-out of project $PROJECT is missing"
+  fi
   image=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES")
   while IFS= read -r file; do env+=(-e "$file"); done \
     < <(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$POSTGRES" | grep '^PGBACKREST_' || true)
@@ -483,7 +487,7 @@ case ${1:-} in
     else usage; fi
     ;;
   restore-db)
-    [ "$#" -eq 4 ] && [ "$2" = "$AUTH_DB" ] && [ "$3" = --time ] || usage
+    if [ "$#" -ne 4 ] || [ "$2" != "$AUTH_DB" ] || [ "$3" != --time ]; then usage; fi
     target=$(utc_target "$4")
     cmd_restore_db "$target"
     ;;
