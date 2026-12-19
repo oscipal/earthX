@@ -349,3 +349,42 @@ def test_only_an_s3_credential(fixture: S3Fixture) -> None:
             with keyed_dataset(_url(PATH_A), object(), region=REGION, gateway=gateway, loop=loop):  # type: ignore[arg-type]
                 pass
     assert not fixture.seen
+
+
+def test_the_open_costs_one_request_for_size_and_header(fixture: S3Fixture) -> None:
+    with gateway_on_loop(fixture.transport()) as (gateway, loop):
+        with keyed_dataset(_url(PATH_A), _credential(), region=REGION, gateway=gateway, loop=loop) as dataset:
+            assert dataset.count == 3
+    (seen,) = fixture.seen
+    assert seen.headers["range"] == f"bytes=0-{keyed.CHUNK_BYTES - 1}"
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"0123456789", (10, b"0123456789")),
+        (b"x" * (keyed.CHUNK_BYTES + 5), (keyed.CHUNK_BYTES + 5, b"x" * keyed.CHUNK_BYTES)),
+    ],
+)
+def test_the_head_of_a_short_and_of_a_long_file(fixture: S3Fixture, data: bytes, expected: tuple[int, bytes]) -> None:
+    fixture.put(KEY_HOST, "/bucket/a/raw.bin", data, KEY_A)
+    with gateway_on_loop(fixture.transport()) as (gateway, loop):
+        fetch = keyed._Fetch(gateway, loop, _url("/bucket/a/raw.bin"), keyed.s3_signing(_credential(), REGION))
+        assert fetch.wait(fetch.head()) == expected
+
+
+def test_a_file_object_reads_across_its_window(fixture: S3Fixture) -> None:
+    data = bytes(range(256)) * 200
+    fixture.put(KEY_HOST, "/bucket/a/raw.bin", data, KEY_A)
+    with gateway_on_loop(fixture.transport()) as (gateway, loop):
+        fetch = keyed._Fetch(gateway, loop, _url("/bucket/a/raw.bin"), keyed.s3_signing(_credential(), REGION))
+        size, first = fetch.wait(fetch.head())
+        file = keyed._KeyedFile(fetch, size, first)
+        assert file.read(10) == data[:10]
+        file.seek(keyed.CHUNK_BYTES - 5)
+        assert file.read(10) == data[keyed.CHUNK_BYTES - 5 : keyed.CHUNK_BYTES + 5]
+        file.seek(-3, 2)
+        assert file.read() == data[-3:] and file.read(5) == b""
+        with pytest.raises(OSError):
+            file.seek(-1)
+    assert len(fixture.seen) == 3

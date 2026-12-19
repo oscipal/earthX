@@ -85,9 +85,10 @@ class S3Fixture:
         status, out, body = self._answer(method, host, raw_path, headers)
         if self.delay_s:
             time.sleep(self.delay_s)
+        body = b"" if method == "HEAD" else body
         with self._lock:
             self.seen.append(Seen(method, host, raw_path, headers, status, len(body)))
-        return status, out, b"" if method == "HEAD" else body
+        return status, out, body
 
     def _error(self, status: int, code: str) -> tuple[int, dict[str, str], bytes]:
         body = (
@@ -159,6 +160,8 @@ class S3Fixture:
 class _Handler(BaseHTTPRequestHandler):
     fixture: S3Fixture
     protocol_version = "HTTP/1.1"
+    # Headers and body go out in two writes; without this, Nagle and the client's delayed ACK add 40 ms to each answer.
+    disable_nagle_algorithm = True
 
     def _reply(self) -> None:
         host = self.headers.get("host", "").partition(":")[0]

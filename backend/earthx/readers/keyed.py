@@ -8,7 +8,8 @@ signed there for the first hop only (``gateway.client``). Pinned addresses, the 
 line apply to these reads as to every other; a redirect is followed unsigned and its answer is not used.
 
 **What is kept, and for how long.** Each open file object keeps the one window of bytes it fetched last, so that the
-many small reads of a TIFF header become one request; nothing else. No range is shared between file objects, opens,
+many small reads of a TIFF header become one request; the first window is the request that also tells the size.
+Nothing else. No range is shared between file objects, opens,
 threads or users (G1: no common range cache for key data in M5-46), and nothing outlives the ``with`` of
 :func:`keyed_dataset`.
 
@@ -134,17 +135,25 @@ class _Fetch:
             raise KeyedReadFailed("range_ignored")
         return response.content
 
-    async def size(self) -> int:
-        """The size of the file, from the ``Content-Range`` of its first byte."""
+    async def head(self) -> tuple[int, bytes]:
+        """The size of the file, from the ``Content-Range`` of its first :data:`CHUNK_BYTES`, and those bytes: the
+        header of a TIFF is in them, so the open costs one request, not one for the size and one for the header."""
         response = await self._gateway.get(
-            self._url, headers={"Range": "bytes=0-0"}, signing=self._signing, kind="keyed", first_bytes=1
+            self._url,
+            headers={"Range": f"bytes=0-{CHUNK_BYTES - 1}"},
+            signing=self._signing,
+            kind="keyed",
+            first_bytes=CHUNK_BYTES,
         )
         if response.url != self._url:
             raise KeyedReadFailed("redirected")
         found = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", ""))
-        if response.status_code != 206 or found is None or found[1] != "0" or found[2] != "0":
+        if response.status_code != 206 or found is None or found[1] != "0":
             raise KeyedReadFailed("range_ignored")
-        return int(found[3])
+        end, size = int(found[2]), int(found[3])
+        if end != min(CHUNK_BYTES, size) - 1 or len(response.content) != end + 1:
+            raise KeyedReadFailed("range_ignored")
+        return size, response.content
 
     async def ranges(self, spans: list[tuple[int, int]]) -> list[bytes]:
         return list(await asyncio.gather(*(self.range(start, end) for start, end in spans)))
@@ -161,13 +170,13 @@ def _spans(start: int, end: int) -> Iterator[tuple[int, int]]:
 class _KeyedFile(io.RawIOBase):
     """The file object GDAL reads: one window of the bytes fetched last, and the ranges GDAL asks for together."""
 
-    def __init__(self, fetch: _Fetch, size: int) -> None:
+    def __init__(self, fetch: _Fetch, size: int, first: bytes = b"") -> None:
         super().__init__()
         self._fetch = fetch
         self._size = size
         self._pos = 0
         self._window_start = 0
-        self._window = b""
+        self._window = first
 
     def readable(self) -> bool:
         return True
@@ -232,10 +241,11 @@ class _KeyedFile(io.RawIOBase):
 class _KeyedOpener(MultiByteRangeResourceContainer):
     """The one file of a keyed open; every other path does not exist (no sidecar, no listing)."""
 
-    def __init__(self, name: str, fetch: _Fetch, size: int) -> None:
+    def __init__(self, name: str, fetch: _Fetch, size: int, first: bytes) -> None:
         self._name = name
         self._fetch = fetch
         self._size = size
+        self._first = first
 
     def _known(self, path: str) -> bool:
         return path == self._name
@@ -243,7 +253,7 @@ class _KeyedOpener(MultiByteRangeResourceContainer):
     def open(self, path: str, mode: str = "rb", **_: Any) -> _KeyedFile:
         if not self._known(path) or any(flag in mode for flag in "wax+"):
             raise FileNotFoundError("no such file")
-        return _KeyedFile(self._fetch, self._size)
+        return _KeyedFile(self._fetch, self._size, self._first)
 
     def isfile(self, path: str) -> bool:
         return self._known(path)
@@ -300,7 +310,7 @@ def keyed_dataset(
     with in_use(credential), rasterio.Env(**KEYED_GDAL_OPTIONS):
         try:
             name = _name(url)
-            opener = _KeyedOpener(name, fetch, fetch.wait(fetch.size()))
+            opener = _KeyedOpener(name, fetch, *fetch.wait(fetch.head()))
             with rasterio.open(name, opener=opener, driver=driver) as dataset:
                 yield dataset
         except (KeyedReadFailed, RasterioError, GatewayError) as error:
