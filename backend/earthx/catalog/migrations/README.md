@@ -207,6 +207,12 @@ Schlüssel; Otto baute alle Images nach dem Merge von A23 neu). Der Rückweg (vo
 Block und eine Prüfung (F3, F5: der sichtbare Block, der kein WMS ist, die Daten vor dem Bild) und löscht den zweiten; er verliert deshalb Daten, die
 die nächste Ernte neu baut.
 
+`059_user_keys.sql` — die Keys der Nutzer am Konto (M5-45, `docs/plans/m5/m5-45-keys-am-konto.md` §2, `adr/0034` §5.2,
+`adr/0043` §7.2): `identity.user_key` je Konto und Anbieter mit Art, Chiffrat (AES-256-GCM), Nonce, Salz, Fassung des
+Instanzschlüssels, Status und Zeiten; `identity.key_attempt` zählt die Eingaben je Konto für die Grenzen (eine Stunde);
+`identity.audit` bekommt die Spalte `provider` und die Ereignisse `key_stored`, `key_removed`, `key_rejected`. Kein Key,
+kein Hash eines Keys, keine IP, kein User-Agent, keine AOI. Nur additiv.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

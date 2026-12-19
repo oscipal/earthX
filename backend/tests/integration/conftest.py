@@ -124,6 +124,8 @@ SHIPPED_TABLES = (
     "identity.audit",
     "identity.deletion",
     "identity.notice",
+    "identity.user_key",
+    "identity.key_attempt",
     "identity.account",
 )
 
