@@ -297,6 +297,8 @@ Ein Key je Anbieter heißt: Jede Zeile in `providers.yaml` legt die Art fest. Au
 
 Jeder weitere Anbieter kommt mit eigener kleiner Vorlage (Art, Prüfweg, Bedingungen); dieses ADR legt nur das Muster fest.
 
+*Nachtrag M5-45 (19.12.2026), nach `docs/plans/m6/m6-28-key-arten-clms-aws.md` K1 = 1, K5 = 1, K7 = 1:* CLMS (Dienstkonto mit RSA-Schlüssel) und AWS (Requester Pays) vorerst nicht; Begründung und Bedingungen für später in diesem Bericht. Bis dahin kennt die Ablage nur die Art `s3` von CDSE; eine neue Art braucht keine neue Spalte (eine Zeile je Konto und Anbieter, die Felder als ein verschlüsseltes Objekt, M6-28 §7).
+
 ### 6.3 Prüfung
 
 | Zeitpunkt | was | Folge |
