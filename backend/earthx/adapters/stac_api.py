@@ -113,7 +113,7 @@ class StacDialect:
     filters: FilterSupport
     write_conditions: Callable[[FilterConditions], dict[str, Any]] | None
     normalize_item: Callable[[Item], Item]
-    rate_limit_pause_s: float | None
+    rate_limit_pause_s: float | None = None
 
     def __post_init__(self) -> None:
         if self.rate_limit_pause_s is not None and not 0 < self.rate_limit_pause_s <= MAX_RATE_LIMIT_PAUSE_S:
@@ -160,7 +160,6 @@ EARTH_SEARCH = StacDialect(
     filters=FilterSupport(intersects=True, ids=True, cql2=False, query=True),
     write_conditions=lambda conditions: {"query": query_extension(conditions)},
     normalize_item=with_core_bands_on_assets,
-    rate_limit_pause_s=None,
 )
 
 
@@ -177,25 +176,64 @@ FSDI = StacDialect(
     filters=FilterSupport(intersects=True, ids=True, cql2=False, query=False),
     write_conditions=None,
     normalize_item=as_given,
-    rate_limit_pause_s=None,
 )
 
 
+# The extensions of STAC 1.1 that CDSE names, as their releases for STAC 1.0 (adr/0011 §5.3: items are 1.0.0).
+_EXTENSIONS_FOR_1_0 = {
+    "https://stac-extensions.github.io/eo/v2.0.0/schema.json": "https://stac-extensions.github.io/eo/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/projection/v2.0.0/schema.json": (
+        "https://stac-extensions.github.io/projection/v1.1.0/schema.json"
+    ),
+    "https://stac-extensions.github.io/raster/v2.0.0/schema.json": (
+        "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+    ),
+}
+_BAND_FIELDS = ("nodata", "data_type")
+
+
+def _projection_for_1_0(fields: dict[str, Any]) -> dict[str, Any]:
+    """``proj:code`` as 1.0 has it: ``proj:epsg``, ``null`` for a file located by GCPs only (M5-47 S2)."""
+    if "proj:code" not in fields:
+        return fields
+    code = fields["proj:code"]
+    number = code.removeprefix("EPSG:") if isinstance(code, str) and code.startswith("EPSG:") else None
+    if code is not None and not (number and number.isdigit()):
+        return fields
+    out = {name: value for name, value in fields.items() if name != "proj:code"}
+    out["proj:epsg"] = int(number) if number else None
+    return out
+
+
+def _asset_for_1_0(asset: dict[str, Any]) -> dict[str, Any]:
+    """An asset of CDSE as ours: no ``alternate`` links (OData behind OIDC, never used), the band fields of 1.1 on the
+    asset (``nodata``, ``data_type``) as the one entry of ``raster:bands``."""
+    out = _projection_for_1_0({name: value for name, value in asset.items() if name != "alternate"})
+    band = {name: out.pop(name) for name in _BAND_FIELDS if name in out}
+    if band and "raster:bands" not in out:
+        out["raster:bands"] = [band]
+    return out
+
+
 def cdse_item(item: Item) -> Item:
-    """An item of CDSE as ours (M5-47 S2): only the assets in its S3 store, the one a user's key reads, each without
-    its ``alternate`` links (OData behind OIDC, which the platform never uses); and without ``properties._private``,
-    which is the provider's own and never ours to pass on."""
+    """An item of CDSE as ours (M5-47 S2): STAC 1.0.0 as the item contract asks (adr/0011 §5.3; CDSE serves 1.1.0),
+    only the assets in its S3 store, the one a user's key reads; and without ``properties._private``, which is the
+    provider's own and never ours to pass on."""
     assets = item.get("assets")
     properties = item.get("properties")
+    extensions = item.get("stac_extensions")
     kept = dict(item)
+    kept["stac_version"] = "1.0.0"
+    if isinstance(extensions, list):
+        kept["stac_extensions"] = [_EXTENSIONS_FOR_1_0.get(name, name) for name in extensions]
     if isinstance(assets, dict):
         kept["assets"] = {
-            key: {name: value for name, value in asset.items() if name != "alternate"}
+            key: _asset_for_1_0(asset)
             for key, asset in assets.items()
             if isinstance(asset, dict) and isinstance(asset.get("href"), str) and asset["href"].startswith("s3://")
         }
     if isinstance(properties, dict):
-        kept["properties"] = {name: value for name, value in properties.items() if name != "_private"}
+        kept["properties"] = _projection_for_1_0({name: value for name, value in properties.items() if name != "_private"})
     return kept
 
 

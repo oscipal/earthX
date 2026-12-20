@@ -110,8 +110,42 @@ class TestTheItems:
         assert "_private" not in item["properties"] and "Product" not in item["assets"]
         assert source.requests[0].url.path.endswith(f"/collections/sentinel-1-grd/items/{item['id']}")
 
-    def test_an_item_without_assets_or_properties_stays_as_it_is(self) -> None:
-        assert CDSE.normalize_item({"id": "x"}) == {"id": "x"}
+    def test_an_item_without_assets_or_properties_only_gets_the_version(self) -> None:
+        assert CDSE.normalize_item({"id": "x", "stac_version": "1.1.0"}) == {"id": "x", "stac_version": "1.0.0"}
+
+    async def test_the_item_is_stac_1_0_with_the_band_fields_in_raster_bands(self) -> None:
+        source = Source(_ok())
+        async with source.gateway() as gateway:
+            (item,) = (await search_items(ENTRY, SearchParams(limit=1), gateway=gateway)).items
+        vv = item["assets"]["vv"]
+        assert item["stac_version"] == "1.0.0"
+        assert vv["raster:bands"] == [{"nodata": 0, "data_type": "uint16"}]
+        assert "nodata" not in vv and "data_type" not in vv
+        # Located by GCPs only: no code in 1.1, no EPSG in 1.0.
+        assert vv["proj:epsg"] is None and "proj:code" not in vv
+
+    def test_the_extensions_of_1_1_are_named_as_their_1_0_releases_and_others_stay(self) -> None:
+        item = {
+            "stac_extensions": [
+                "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+                "https://stac-extensions.github.io/sar/v1.2.0/schema.json",
+            ]
+        }
+        assert CDSE.normalize_item(item)["stac_extensions"] == [
+            "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+            "https://stac-extensions.github.io/sar/v1.2.0/schema.json",
+        ]
+
+    @pytest.mark.parametrize(
+        ("code", "expected"),
+        [("EPSG:32633", {"proj:epsg": 32633}), (None, {"proj:epsg": None}), ("IAU:30100", {"proj:code": "IAU:30100"})],
+    )
+    def test_a_code_becomes_an_epsg_number_only_where_it_is_one(self, code: object, expected: dict) -> None:
+        assert CDSE.normalize_item({"properties": {"proj:code": code}})["properties"] == expected
+
+    def test_raster_bands_the_source_gives_are_not_overwritten(self) -> None:
+        asset = {"href": "s3://eodata/a.tif", "nodata": 0, "raster:bands": [{"nodata": 1}]}
+        assert CDSE.normalize_item({"assets": {"a": asset}})["assets"]["a"]["raster:bands"] == [{"nodata": 1}]
 
 
 class TestThePages:

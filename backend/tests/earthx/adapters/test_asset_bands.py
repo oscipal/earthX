@@ -23,6 +23,9 @@ from earthx.gateway import Policy
 from tests.catalog.entries import REGISTRY, SENTINEL_1_GRD, SENTINEL_2_L2A
 from tests.catalog.synthetic_chain import DESCRIBED_SOURCES, DESCRIPTIONS, grid_archive
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
+from tests.earthx.adapters.test_cdse_stac import CATALOGUE as CDSE_CATALOGUE
+from tests.earthx.adapters.test_cdse_stac import ENTRY as CDSE_ENTRY
+from tests.earthx.adapters.test_cdse_stac import PAGE as CDSE_PAGE
 from tests.earthx.discovery import mini_archive
 from tests.earthx.readers import mini_zarr
 
@@ -72,6 +75,14 @@ async def sentinel_1_fixture() -> dict[str, Any]:
         return await earth_search_item(SENTINEL_1_GRD, item["id"], gateway=gateway)
 
 
+async def cdse_fixture() -> dict[str, Any]:
+    """A Sentinel-1 item of CDSE's catalogue (M5-47 S2), from the synthetic page of ``tests/fixtures/cdse``."""
+    item = CDSE_PAGE["features"][0]
+    gateway, _ = answering(httpx.Response(200, json=item), policy=Policy(allowed_hosts=frozenset({CDSE_CATALOGUE})))
+    async with gateway:
+        return await earth_search_item(CDSE_ENTRY, item["id"], gateway=gateway)
+
+
 async def described_fixture(entry: DatasetConfig) -> dict[str, Any]:
     """The item the synthetic source of the entry's adapter writes over its fixture description: for a grid, a day of
     the archive as `discovery` writes it (M5-11), `raster:bands` per quantity and no band names."""
@@ -88,6 +99,7 @@ async def items_by_dataset() -> dict[str, dict[str, Any]]:
     return {
         SENTINEL_2_L2A.dataset_id: await earth_search_fixture(),
         SENTINEL_1_GRD.dataset_id: await sentinel_1_fixture(),
+        CDSE_ENTRY.dataset_id: await cdse_fixture(),
         SYNTHETIC_ZARR.dataset_id: await zarr_fixture(),
         **{entry.dataset_id: await described_fixture(entry) for entry in REGISTRY if entry.dataset_id in DESCRIPTIONS},
     }
