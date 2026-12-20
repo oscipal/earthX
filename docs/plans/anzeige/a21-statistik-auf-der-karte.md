@@ -12,7 +12,8 @@
   - Die Bauaufgaben in §11 sind Stufe B.
 - **Status:** fest (Otto, 16.12.2026). Antworten auf F1–F12 in §13; Zählung `a21-bestand` vom 16.12.2026 in §2.5, ein
   Fehler des Blocks und seine Korrektur in §2.6. Draft-PR [#553](https://github.com/oscipal/earthX/pull/553).
-  **A21c (20.12.2026):** Befund, Schnitt und Fragen F29–F34 in §17, offen; gebaut wird nach den Antworten.
+  **A21c (20.12.2026):** Befund, Schnitt und Fragen F29–F34 in §17, offen; gebaut wird nach den Antworten. Draft-PR
+  [#597](https://github.com/oscipal/earthX/pull/597).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2, §4, §5; `KLAERUNGEN.md` B8, B9, B10, B11 (Nachträge 27.11. und 29.11.2026),
     B13 (Nachträge 15.11., 29.11.2026).
