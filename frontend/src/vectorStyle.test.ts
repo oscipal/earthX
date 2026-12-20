@@ -7,6 +7,7 @@ import {
   colourPaint,
   coloursFrom,
   dataClassToken,
+  kindFilter,
   opacityPaint,
   paletteIndex,
   parseVectorStyle,
@@ -104,7 +105,10 @@ describe('the colour of a layer', () => {
 
 describe('the layers of the map', () => {
   it('draws a polygon as a fill and its outline over it, the first with the id of the overlay', () => {
-    expect(vectorParts(style(), 'lyr')).toEqual([{ id: 'lyr', type: 'fill' }, { id: 'lyr-line', type: 'line' }]);
+    expect(vectorParts(style(), 'lyr')).toEqual([
+      { id: 'lyr', type: 'fill', area: true },
+      { id: 'lyr-line', type: 'line', area: true },
+    ]);
     const [fill, line] = vectorLayerSpecs(style(), 'lyr', 'src', COLOURS, 1);
     expect(fill).toMatchObject({ id: 'lyr', type: 'fill', source: 'src', 'source-layer': 'data' });
     expect(fill.paint).toMatchObject({ 'fill-opacity': 0.35 });
@@ -144,5 +148,65 @@ describe('the layers of the map', () => {
     expect(paint(0.5)).toEqual({ lyr: { 'fill-opacity': 0.175 }, 'lyr-line': { 'line-opacity': 0.5 } });
     expect(paint(0)).toEqual({ lyr: { 'fill-opacity': 0 }, 'lyr-line': { 'line-opacity': 0 } });
     expect(opacityPaint(style({ geometry: 'point' }), 'p', 0.4)[0].paint).toEqual({ 'circle-opacity': 0.4, 'circle-stroke-opacity': 0.4 });
+  });
+});
+
+// A24b PR 2: points, lines and areas in one layer (F13) and the colour the types of a block share beyond the eleven largest (F16).
+describe('a layer of mixed geometry', () => {
+  const mixed = () => style({ geometry: 'mixed' });
+
+  it('is read from its document', () => {
+    expect(parseVectorStyle(document({ geometry: 'mixed' }))?.geometry).toBe('mixed');
+    expect(parseVectorStyle(document({ geometry: 'collection' }))).toBeNull();
+  });
+
+  it('draws areas, their outlines, lines and points, bottom to top, each only for its own kind', () => {
+    const specs = vectorLayerSpecs(mixed(), 'lyr', 'src', COLOURS, 1);
+    expect(specs.map((spec) => [spec.id, spec.type])).toEqual([
+      ['lyr', 'fill'],
+      ['lyr-line', 'line'],
+      ['lyr-lines', 'line'],
+      ['lyr-points', 'circle'],
+    ]);
+    expect(specs.map((spec) => spec.filter)).toEqual([kindFilter('polygon'), kindFilter('polygon'), kindFilter('line'), kindFilter('point')]);
+    expect(kindFilter('polygon')).toEqual(['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]]);
+    expect((specs[1].paint as Record<string, unknown>)['line-width']).toBe(1);
+    expect((specs[2].paint as Record<string, unknown>)['line-width']).toBe(1.5);
+    expect(vectorParts(mixed(), 'lyr').filter((part) => part.area).map((part) => part.id)).toEqual(['lyr', 'lyr-line']);
+  });
+
+  it('takes the classes and the opacity in every part', () => {
+    const colour = colourExpression(mixed(), COLOURS);
+    expect(colourPaint(mixed(), 'lyr', COLOURS).map((part) => Object.values(part.paint)[0])).toEqual([colour, colour, colour, colour]);
+    expect(opacityPaint(mixed(), 'lyr', 0.5).map((part) => part.id)).toEqual(['lyr', 'lyr-line', 'lyr-lines', 'lyr-points']);
+  });
+
+  it('draws a layer of one kind without a filter, as before', () => {
+    for (const geometry of ['polygon', 'line', 'point'] as const) {
+      for (const spec of vectorLayerSpecs(style({ geometry }), 'lyr', 'src', COLOURS, 1)) expect(spec.filter).toBeUndefined();
+    }
+  });
+});
+
+describe('the colour the types of a block share', () => {
+  const eleven = Array.from({ length: 11 }, (_, n) => ({ value: `Typ ${n}`, colour: n }));
+  const shared = (other: unknown, values = eleven) => parseVectorStyle(document({ classes: { column: 'earthx_type', values, other } }));
+
+  it('is read beside the eleven largest types and colours every other value', () => {
+    const read = shared({ colour: 11, count: 4 })!;
+    expect(read.classes?.other).toEqual({ colour: 11, count: 4 });
+    const expression = colourExpression(read, COLOURS) as unknown[];
+    expect(expression.at(-1)).toBe('colour-11');
+    expect(expression).toContain('colour-10');
+  });
+
+  it('is left out where it is no count or stands beside twelve values', () => {
+    expect(shared({ colour: 11, count: 0 })?.classes?.other).toBeUndefined();
+    expect(shared({ colour: 11 })?.classes?.other).toBeUndefined();
+    expect(shared({ colour: 11, count: 2 }, [...eleven, { value: 'Typ 11', colour: 11 }])?.classes?.other).toBeUndefined();
+  });
+
+  it('leaves the colour of a layer without it as the fallback', () => {
+    expect((colourExpression(style(), COLOURS) as unknown[]).at(-1)).toBe('colour-5');
   });
 });
