@@ -23,6 +23,7 @@ from earthx.processing.vector_import import (
     Tools,
     _complete,
     _GatewayPages,
+    _read_json,
     _read_page,
     _service_pages,
     run_import,
@@ -254,6 +255,7 @@ def test_a_refused_number_is_no_number_but_a_resting_host_ends_the_import(tmp_pa
     (b"<FeatureCollection><member>", "head:xml"),
     (b'{"type": "Feature"}', "head:json"),
     (b"{", "head:json"),
+    (b'{"type": "FeatureCollection"}', "head:json"),
     (b"<html><body>Wartung</body></html>", "head:xml"),
 ])
 def test_a_page_that_is_no_collection_or_names_an_entity_is_a_format_error(
@@ -262,7 +264,28 @@ def test_a_page_that_is_no_collection_or_names_an_entity_is_a_format_error(
     page.write_bytes(body)
     with pytest.raises(ImportFailed) as caught:
         _read_page(page)
-    assert caught.value.code == "format_error" and caught.value.detail == (detail,)
+    assert caught.value.code == "format_error" and caught.value.detail[0] == detail
+    assert len(caught.value.detail) == (2 if detail == "head:json" else 1)
+
+
+@pytest.mark.parametrize(("body", "kind"), [
+    (b"{", "invalid"),
+    (b"[1, 2]", "no-object"),
+    (b'{"type": "Feature", "geometry": null}', "feature"),
+    (b'{"type": "MultiPolygon", "coordinates": []}', "geometry"),
+    (b'{"Exceptions": [{"code": "x", "text": "intern"}]}', "exception"),
+    (b'{"error": {"message": "nope"}}', "exception"),
+    (b'{"type": "FeatureCollection", "features": {}}', "no-features"),
+    (b'{"type": "Topology", "objects": {}}', "other-type"),
+])
+def test_a_json_answer_that_is_no_page_names_its_kind_never_its_content(tmp_path: Path, body: bytes, kind: str) -> None:
+    # A24b F15: what the answer is, so that Otto can decide whether GeoJSON of another form is read.
+    page = tmp_path / "page.json"
+    page.write_bytes(body)
+    with pytest.raises(ImportFailed) as caught:
+        _read_json(page)
+    assert caught.value.detail == ("head:json", f"json:{kind}")
+    assert "intern" not in str(caught.value.detail) and "nope" not in str(caught.value.detail)
 
 
 def test_the_entity_of_a_page_is_never_read(tmp_path: Path) -> None:
@@ -516,3 +539,27 @@ def test_a_next_link_to_another_host_ends_the_import_as_offhost(tmp_path: Path) 
                                         gateway_factory=_factory(_site(pages), [])))
     with pytest.raises(ImportFailed, match="redirect_offhost"):
         run_import(_job(tmp_path, source), fetch=_no_file, pages=lambda url: session)
+
+
+@pytest.mark.parametrize(("media", "shown"), [
+    ("application/json", "ctype:application/json"),
+    ("text/html", "ctype:text/html"),
+    ("application/vnd.some_vendor+json", "ctype:other"),
+    (None, "ctype:none"),
+])
+def test_a_page_that_is_no_page_names_the_media_type_and_size_of_the_answer(
+        tmp_path: Path, media: str | None, shown: str) -> None:
+    from earthx.readers.vector_source import SourceFacts
+
+    class _Typed(_Pages):
+        def download(self, url: str, target: Path, *, max_bytes: int) -> SourceFacts:
+            super().download(url, target, max_bytes=max_bytes)
+            return SourceFacts(target.stat().st_size, media)
+
+    body = b'{"exceptions": [{"text": "intern"}]}'
+    with pytest.raises(ImportFailed) as caught:
+        _pages(_Typed({"0": body}), tmp=tmp_path)
+    assert caught.value.code == "format_error"
+    assert caught.value.detail == ("head:json", "json:exception", shown, f"size:{len(body)}")
+    from earthx.jobs.display_imports import is_detail
+    assert all(is_detail(item) for item in caught.value.detail), "the worker keeps every detail of the answer"
