@@ -58,6 +58,7 @@ from earthx.gateway.errors import (
     AddressRejected,
     GuardClosed,
     HostBlocked,
+    HostBusy,
     HostResting,
     NameNotResolved,
     NetResting,
@@ -103,6 +104,22 @@ def _named(kind: str | None) -> Iterator[None]:
         yield
     finally:
         _KIND.reset(token)
+
+
+_NO_WAIT: ContextVar[bool] = ContextVar("gateway_no_wait", default=False)
+
+
+@contextmanager
+def without_waiting() -> Iterator[None]:
+    """Within the block, a request to a host with an interval of its own in the policy waits neither for its turn nor
+    for a place: if either is not free at once it raises :class:`HostBusy`, sent and booked nothing (M5-47, Otto
+    20.12.2026: a search never waits for a paced source). Every other host is asked as before."""
+    token = _NO_WAIT.set(True)
+    try:
+        yield
+    finally:
+        _NO_WAIT.reset(token)
+
 
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
@@ -604,19 +621,20 @@ class Gateway:
             if robots and self._policy.obey_robots:
                 await self._check_robots(checked)
             group = self._group(checked)
+            may_wait = not (_NO_WAIT.get() and self._policy.host_interval(checked.host) is not None)
             if not self._policy.allows_host(checked.host):
                 slot: AbstractAsyncContextManager[object] = nullcontext()
             elif group is None:
-                slot = self._slots.aslot(checked.host)
+                slot = self._slots.aslot(checked.host, wait=may_wait)
             else:
-                slot = self._slots.aslot(checked.host, checked.address)
+                slot = self._slots.aslot(checked.host, checked.address, wait=may_wait)
             cap = self._policy.connections_for(checked.host)
             asked = self._clock()
             sign = self._signing_for(checked, signing) if redirects == 0 else None
             async with slot, self._place(checked.host, cap), self._place(group.key if group else None, cap):
                 response = await self._attempt(
                     method, checked, headers=headers, content=content, retry=retry, redirects=redirects, sink=sink,
-                    group=group, waited=self._clock() - asked, signing=sign,
+                    group=group, waited=self._clock() - asked, signing=sign, may_wait=may_wait,
                 )
             if response.status_code == MISDIRECTED_STATUS and not misdirected:
                 # Our connection, not the host: once more on a fresh one (module doc).
@@ -857,7 +875,7 @@ class Gateway:
             return nullcontext()
         return self._coordinator.place(key, cap)
 
-    async def _space(self, host: str, group: _Group | None) -> None:
+    async def _space(self, host: str, group: _Group | None, *, wait: bool = True) -> None:
         """Wait until the spacing of this host, and of its address, allows the next start (adr/0025 §6.2).
 
         The start is reserved under the lock and waited for outside it, so six
@@ -877,33 +895,43 @@ class Gateway:
         interval = self._policy.interval_for(host)
         own = max(interval, self._crawl_delays.get(host, 0.0))
         if group is None:
-            await self._turn(host, own, host=host)
+            await self._turn(host, own, host=host, wait=wait)
             return
         budget = _MAX_GROUPED_WAIT_S
-        budget -= await self._turn(group.key, interval, host=host, address=True, within=budget)
+        budget -= await self._turn(group.key, interval, host=host, address=True, within=budget, wait=wait)
         for _ in range(_MAX_TURN_ROUNDS):
-            waited = await self._turn(host, own, host=host, within=budget)
+            waited = await self._turn(host, own, host=host, within=budget, wait=wait)
             if not waited:
                 return
             budget -= waited
-            waited = await self._turn(group.key, interval, host=host, address=True, within=budget)
+            waited = await self._turn(group.key, interval, host=host, address=True, within=budget, wait=wait)
             if not waited:
                 return
             budget -= waited
         raise AddressBusy(host=host)
 
     async def _turn(
-        self, key: str, interval: float, *, host: str, address: bool = False, within: float | None = None
+        self,
+        key: str,
+        interval: float,
+        *,
+        host: str,
+        address: bool = False,
+        within: float | None = None,
+        wait: bool = True,
     ) -> float:
         """Take the next turn of a host or an address and wait for it; the seconds waited.
 
         ``within`` is what a grouped request may still wait in all: a turn further off is not taken and ends the
         request as :class:`AddressBusy`, unless the host itself is paused, which lets it rest as before. Without it a
-        host's turn is kept as it always was.
+        host's turn is kept as it always was. ``wait=False`` takes a turn only if it is free at once, else raises
+        :class:`HostBusy` and books nothing (:func:`without_waiting`).
         """
         limit = MAX_SHARED_WAIT_S if within is None else max(0.0, min(MAX_SHARED_WAIT_S, within))
         if self._coordinator is not None:
-            delay = await self._coordinator.reserve(key, interval, limit)
+            delay = await self._coordinator.reserve(key, interval, limit if wait else 0.0)
+            if not wait and delay > 0:
+                raise HostBusy(host=host, retry_after_s=delay)
             if delay > limit:
                 if address:
                     raise AddressBusy(host=host)
@@ -930,6 +958,8 @@ class Gateway:
             start = max(now, self._next_start.get(key, now))
             if within is not None and start - now > limit:
                 raise AddressBusy(host=host)
+            if not wait and start > now:
+                raise HostBusy(host=host, retry_after_s=start - now)
             self._next_start[key] = start + interval
         if start <= now:
             return 0.0
@@ -979,13 +1009,14 @@ class Gateway:
         group: _Group | None = None,
         waited: float = 0.0,
         signing: S3Signing | None = None,
+        may_wait: bool = True,
     ) -> GatewayResponse:
         # `get()` defaults `retry` to True and `post_json()` to False — this is no
         # longer a per-method rule (M3-07a): the caller's flag decides for both.
         may_retry = retry
         for attempt in range(1, MAX_ATTEMPTS + 1):
             asked = self._clock()
-            await self._space(checked.host, group)
+            await self._space(checked.host, group, wait=may_wait)
             # A stop set while the request waited for places, turns or a retry: no attempt, nothing for the breakers.
             self._check_halt()
             # The places were waited for once, before the first attempt; each attempt waits for its own turns.
