@@ -2233,18 +2233,32 @@ selben Container, wie `a14-probe` (§10a von A14):
      Warteschlange die Tabelle nähme, Gebietsstand des Titels je Ebene und jüngstem Jahr (`annual` = „jeweiliger
      Gebietsstand“ oder ein Tag ohne Jahr), „GS“ als Grundschule (`(GS)`, „Grundschul“) oder als Stand, Treffer je Name
      von `statistics_publishers` und bis zu 15 andere Herausgeber mit „statist“ im Namen.
-   - **Stichprobe** von höchstens 60 Tabellen mit festem Startwert (`a21`), höchstens 8 je Host: GENESIS 20 (höchstens 4
-     je Host), Titel mit Stand ohne Jahr 10, `published` ohne Ebene 10 (F30), XLSX oder JSON der Ämter 6 (F33), PX des
-     BFS 6 (F31, Zeichen im Kopf), der Rest aus dem, was die Warteschlange nähme.
+   - **Herausgeber je Host eines Amts** (`www.landesdatenbank.nrw.de`, `www.statistik.sachsen.de`, GENESIS, BFS …):
+     die fünf häufigsten Namen der Einträge mit einer Ressource dort, so geschrieben wie im Bestand. Dazu die
+     Ressourcen der Einträge des BFS nach Format und Endung (warum ein PX fehlt oder da ist).
+   - **Stichprobe** von höchstens 60 Tabellen mit festem Startwert (`a21`), höchstens 8 je Host, die meisten aus dem,
+     was die Warteschlange nimmt: GENESIS 16 (höchstens 4 je Host), Titel mit Stand ohne Jahr 8, XLSX oder JSON der
+     Ämter 6 (F33), der Rest aus dem, was die Warteschlange nähme. Außerhalb der Warteschlange und in der Ausgabe so
+     gekennzeichnet: PX des BFS 4 (F31, nur der Kopf) und `published` ohne Ebene 4 (F30).
    - **`HEAD` je Tabelle** wie im Schritt, über `gateway`: eine Verbindung je Host, mindestens 1 s und der Abstand aus
      `hosts.yaml`, `robots.txt` gilt; je Host Status, Medientyp und welche von `ETag`, `Last-Modified`,
-     `Content-Length` kommen (F32). Höchstens 5 min.
+     `Content-Length` kommen (F32), Größe in KB. Die erste Tabelle jedes Hosts geht zuerst: Ruht ein Host, nennt die
+     Ausgabe den Grund (`robots_503`, `robots_unreadable_…`, `robots_crawl_delay`, `connect_failed`, `paused`,
+     `crowded`), seine übrigen Tabellen fallen weg, und andere derselben Schicht treten an ihre Stelle. Die Ruhe
+     selbst bleibt. Antwortet ein Host zuerst mit einer Notiz (Seite, Umleitung), bleiben ihm höchstens 2 Tabellen.
+     Höchstens 5 min und 90 `HEAD`.
 2. **Lesen** (`earthx.jobs.table_harvest_trial`): jede Tabelle, die der `HEAD` durchließ, in einem eigenen Kind
-   (`earthx.jobs.table_trial_child`): Download über `gateway` auf dem Takt des Hosts (der erste einen Abstand nach dem
-   `HEAD`), höchstens 50 MB und 5 min je Tabelle, Lesen mit den Lesern aus A21b im Schema des Landes der Quelle,
+   (`earthx.jobs.table_trial_child`): Download über `gateway` auf dem Takt des Hosts, mindestens im Abstand seines
+   `Crawl-delay` (bis 30 s wird gewartet, nie aufgegeben; der erste einen Abstand nach dem `HEAD`), die Hosts im
+   Wechsel, höchstens 50 MB und 5 min je Tabelle, Lesen mit den Lesern aus A21b im Schema des Landes der Quelle,
    Zuordnung gegen die gebauten Sätze (VG250 31.12.2025), bei mehreren Zeitpunkten je Zeitpunkt der Anteil der Zeilen
-   mit Wert, deren Schlüssel im Satz fehlt (Grenze der Zählung: §17.2). Sekunden (gesamt und nur Lesen) und Spitze des
-   Speichers (`VmHWM` des Kinds). Beide Schritte zusammen brechen nach 20 min ab; was übrig ist, heißt „Zeit um“.
+   mit Wert, deren Schlüssel im Satz fehlt (Grenze der Zählung: §17.2). Für jede gelesene Tabelle mit Ebene im Titel:
+   Treffer je Zeile und die drei häufigsten Klassen der Nicht-Treffer (`level_mismatch`, `level_unbuilt`,
+   `level_resting`, `key_length`, `not_in_set`; bei Namen `suffix`, `umlaut`, `ambiguous`, `absent`), ohne
+   Gebietsnamen. Eine Datei, die der Leser ablehnt, wird nach ihrer Art benannt (`html`, `xml`, `json`, `text`,
+   `empty` …); eine leere Antwort heißt `empty_file`. Vom PX des BFS nur der Kopf mit den Zeichen (`DATASYMBOL…`),
+   keine Zuordnung. Sekunden (gesamt und nur Lesen) und Spitze des Speichers (`VmHWM` des Kinds). Beide Schritte
+   zusammen brechen nach 20 min ab; was übrig ist, heißt „Zeit um“.
 
 - **Schreibt nichts** in Postgres oder den Objektspeicher; braucht keine Migration dieses Branches. Die Entwürfe mit
   den Adressen liegen nur in `/tmp` des Containers und werden nach dem Lesen gelöscht.
@@ -2285,12 +2299,63 @@ Get-Content (Join-Path $out 'dauer.txt')
 ```
 <!-- /local-check -->
 
-Erwartet: Zeilen „Bestand“ und „die Warteschlange naehme“, die Stichprobe je Schicht, je Tabelle eine Zeile des
-`HEAD` mit Host und Merkmalen, die Zählung je Host; dann „Grenzen“ (`de-state`, `de-district`, `de-municipality`
-2025-12-31) und je Tabelle eine Zeile mit Format, Schlüsselform, Gebietsstand, Zeit und Speicher und darunter die
-Zuordnung oder ihr Grund; am Ende die Summen. Dauer unter 20 min.
+Erwartet: Zeilen „Bestand“ und „die Warteschlange naehme“, „Herausgeber an <Host>“ und „Ressourcen des BFS“, die
+möglichen Tabellen je Schicht, je Tabelle eine Zeile des `HEAD` mit Host, Größe und Merkmalen (außerhalb der
+Warteschlange gekennzeichnet), die Zählung je Host mit dem Grund einer Ruhe; dann „Grenzen“ (`de-state`, `de-district`,
+`de-municipality` 2025-12-31) und je Tabelle eine Zeile mit Format, Schlüsselform, Gebietsstand, Zeit und Speicher,
+darunter Treffer und Nicht-Treffer nach der Ebene des Titels und die Zuordnung oder ihr Grund; am Ende die Summen mit
+„Was die Warteschlange naehme“ (Ziel: mindestens 15 gelesen mit Ebene) und „PX-Koepfe des BFS“. Dauer unter 20 min.
 
 **Was ich danach brauche:** `a21-probe.txt`, `a21-probe-1.json` und `a21-probe-2.json`. Daraus folgen für PR 2: welche
 Formate und Formen die Leser verfehlen (§5.6), ob die Namen der Ämter treffen (Abweichung 2), wie oft der Stand ohne
 Jahr vorkommt und für ältere Zeitpunkte nicht passt (F26), welche Hosts Merkmale für die Nachprüfung liefern (F32), Zeit
 und Speicher gegen §5.5, und die Zeichen im Kopf von PX als Frage für A21e.
+
+#### 17.7.1 Erster Lauf (Otto, 20.12.2026 16:37, 706 s) und was sich danach geändert hat
+
+Kein einziges Amt gelesen, die Zuordnung nicht geprüft; #597 so nicht gemergt. Befund und Änderung je Punkt:
+
+1. **`crawl_delay` (GENESIS 8×, `opendata.schleswig-holstein.de` 3×):** Das Kind lud über den Download des
+   Vektor-Imports, und der gibt bei einem `Crawl-delay` über 1 s auf, erst nach dem Download (A3 F11, die Regel der
+   Kartenbilder). Eine Tabelle wird einmal gelesen und braucht diesen Takt nicht: Der Abruf der Tabelle wartet jetzt
+   einen `Crawl-delay` bis zur Grenze des `gateway` (30 s) ab. Darüber lässt das `gateway` den Host ruhen, wie
+   überall. Das `gateway` hält den Abstand zwischen zwei Anfragen des Kinds ein, Stufe 2 zwischen den Kindern
+   (`Crawl-delay` aus dem `HEAD` als Mindestabstand). Der Import in PR 2 übernimmt das.
+2. **`host_resting` (`www.regionalstatistik.de`, `www.landesdatenbank.nrw.de`):** Die Ruhe steht nicht in der
+   Datenbank. Sie entsteht im `gateway` dieses Laufs, wenn `robots.txt` nicht lesbar ist (`429`, `5xx`, keine
+   Verbindung, zu groß), einen `Crawl-delay` über 30 s verlangt, oder wenn die Adresse nach einem gescheiterten
+   Verbindungsaufbau ruht. Sie gilt nur für diesen Lauf. Den Grund gab die Probe nicht aus; jetzt nennt sie ihn je
+   Host. Ob die Ruhe berechtigt ist, zeigt erst dieser Grund im nächsten Lauf. Die Stichprobe fragt jetzt zuerst
+   eine Tabelle je Host und ersetzt die Tabellen eines ruhenden Hosts durch andere derselben Schicht.
+3. **Zuordnung nicht geprüft:** `wanted` ist in A21b der Stichtag, den eine Tabelle nennt und kein Satz hält, nicht
+   die Ebene des Titels. Die Ebene gab Stufe 1 gar nicht weiter. Jetzt geht die Ebene des Titels in den Entwurf
+   (`level`), und für jede gelesene Tabelle mit Ebene zählt Stufe 2 Treffer und Klassen der Nicht-Treffer. Die
+   Stichprobe besteht zu 52 von 60 aus dem, was die Warteschlange nimmt. Ziel des nächsten Laufs: mindestens 15
+   gelesene Tabellen mit Ebene im Titel (`queue.read_with_level` in `a21-probe-2.json`).
+4. **PX des BFS:** keine in der Stichprobe. Die Schicht verlangt einen Eintrag eines Schweizer Herausgebers mit „BFS“
+   im Namen und eine PX-Ressource. Die neue Zählung der Ressourcen des BFS nach Format und Endung zeigt, ob es solche
+   Einträge im Bestand gibt. Die Schicht hat jetzt höchstens 4 Tabellen, von denen nur der Kopf gelesen wird.
+5. **Ämterliste:** „Statistikamt Nord“ heißt jetzt so wie im Bestand: „Statistisches Amt für Hamburg und
+   Schleswig-Holstein A.ö.R. (Statistikamt Nord)“ (159). „Information und Technik NRW“ und „Statistisches Landesamt
+   Sachsen“ trafen nichts und sind herausgenommen. Ihre exakten Namen zählt der nächste Lauf je Host und trägt sie
+   danach ein.
+6. **GENESIS-Dateien mit 0,0 MB:** Die Ausgabe rundete auf zwei Stellen in MB, also ist alles unter 5 KB 0,0 MB.
+   `Content-Length` kam bei allen acht. Jetzt steht die Größe in KB da. Liefert der Download 0 Byte, heißt das
+   `empty_file`; lehnt der Leser eine Datei ab, nennt die Ausgabe ihre Art (`html`, `text` …). `Content-Length: 0`
+   im `HEAD` liest der Schritt weiter als „Größe unbekannt“ (ein Skript, das keine Größe kennt).
+7. **Kleineres:**
+   - **`daten.transparenz.hamburg.de` antwortet auf `HEAD` mit 405:** Frage F35 unten.
+   - **`www.staedtebaufoerderung.info`:** Einträge mit Ebene im Titel und einer Ressource, die sich als CSV oder XLSX
+     ausgibt, unter deren Adresse aber eine HTML-Seite liegt. Die Warteschlange nimmt sie auch; die Probe des Schritts
+     macht daraus eine Notiz `not_a_table` ohne Block. In der Stichprobe hat ein Host, dessen erste Antwort eine
+     Notiz ist, jetzt höchstens 2 Tabellen.
+   - **`SyntaxWarning`** in `table_trial_probe.py`: Die SQL ist ein raw string.
+   - **`published_no_level`:** höchstens 4 Tabellen, in der Ausgabe als „nicht Warteschlange“ gekennzeichnet.
+
+**F35, Server ohne `HEAD` (Hamburg antwortet 405):**
+1. Wie jetzt: Fassung nur aus der Adresse; der Import lädt einmal, die Nachprüfung importiert nach 30 Tagen neu (F32
+   „ohne Merkmale“). Keine zusätzliche Anfrage. **(Empfehlung)**
+2. `GET` mit `Range: bytes=0-0`: eine Anfrage, liefert oft `ETag` und Größe (`Content-Range`); die Nachprüfung
+   könnte dann ohne Import entscheiden.
+3. Probe überspringen und gleich importieren.
+
