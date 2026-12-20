@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 2: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 im Bau**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; H19 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -329,24 +329,62 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
   `InvalidAccessKeyId` (aus M1). Der Pfad steht nach H4 (Ausnahme, Otto 20.12.2026) in `providers.yaml`.
 - **M-abgelaufen:** reicht Otto nach; bis dahin gilt die Tabelle aus M5-46 §4.2 (H11).
 
-### 4.2 Messblock mit PR 1 (Entwurf; Marker, Name und PR-Nummer mit PR 1)
+### 4.2 Messblock mit PR 1
 
-- **Werkzeug:** `backend/tests_live/measure_cdse_keyed.py`, kein Test, Aufruf als Modul aus `backend/`. Es liest Key und
-  2–3 Messdateien (URLs) aus einer Datei **außerhalb des Repos** (Pfad aus `EARTHX_MEASURE_KEY_FILE`, Vorgabe unter
-  `%USERPROFILE%\.earthx\`); es bricht ab, wenn die Datei im Repo liegt. Key, URLs, Hostnamen, ETags und Item-IDs gehen
-  nie in Argumente, Log oder Ausgabe; die Ausgabe sind Zahlen und feste Namen der Messung. Alle Anfragen über `gateway`
-  mit der Registry des Branches.
-- **Je Kachel** (z5, z8, z10, z12, z14 über zwei Dateien, kalt und warm, Median aus fünf): Anfragen, Bytes, ms für
-  (a) Opener ohne Kopfcache, (b) Opener mit Kopfcache, (c) `/vsicurl/` mit Signatur (H15).
-- **Kopf:** Bytes bis zum ersten Datenblock je Datei.
-- **TPS:** Zeit für den Bau des `WarpedVRT` je Öffnen, Warp je Kachel; Abweichung GCP-Polynom 1., 2., 3. Ordnung zum TPS
-  in Metern (Median, Maximum) auf einem Gitter.
-- **ETag:** `If-Match` mit dem richtigen ETag → `206`? Mit einem falschen → `412`?
-- **M4:** Weiterleitungen (Zahl; gleicher oder anderer Host, ohne Namen); 1 bis 8 gleichzeitige Bereichsanfragen mit
-  einem Key: Status und Wartezeit je Anfrage (warten, `429`, `503`, Abbruch).
-- Ergebnis: Otto gibt die Ausgabe zurück, ich trage sie in diesen Plan ein (§9). Liegt der Opener mit Kopfcache warm um
-  mehr als das Doppelte über `/vsicurl/`, entscheidet Otto über den Ausweg (M5-46 G1 Option 2), bevor PR 2 Kacheln
-  baut.
+- **Werkzeug:** `backend/earthx/api/measure_keyed.py`, aufgerufen als `python -m earthx.api.measure_keyed` im Image von
+  `measure-tiles` (Ziel `app`, wie `measure_tiles`). `tests_live` liegt nicht im Image, deshalb nicht dort (Abweichung
+  vom Entwurf). Alle Anfragen über `gateway` mit der Registry des Branches; nur der Vergleichsweg (c) geht über
+  `/vsicurl/` mit einer Signatur je Pfad in `GDAL_HTTP_HEADERS` (H15 = 1), GDAL sieht das Secret nie.
+- **Key-Datei** außerhalb des Repos, Pfad aus `EARTHX_MEASURE_KEY_FILE`, sonst `%USERPROFILE%\.earthx\cdse-messung.json`.
+  Der Block bricht ab, wenn sie fehlt oder im Repo liegt; sie wird nur lesend in den Container gelegt. Inhalt (JSON):
+  `access_key_id`, `secret_access_key` und `files`, eine Liste von zwei oder drei `s3://eodata/…/measurement/…-cog.tiff`
+  aus der Collection `IW_GRDH_1S-COG`, am besten ein aufsteigender und ein absteigender Überflug an verschiedenen Tagen.
+- **Ausgabe:** feste Namen und Zahlen, ein Fehler nur mit seiner Art. Key, Pfade, Hosts, ETags und Item-IDs stehen weder
+  in der Ausgabe noch in `messung.json` noch in einer Logzeile (Test `test_measure_keyed.py` mit Fangwerten). Die
+  Zeilen von GDAL und `gateway` werden nur gezählt.
+- **Schritte:** `check` (Key am Prüfobjekt); `head` (Pixel, GCPs, Übersichten, Bytes bis zum ersten Datenblock, MB je
+  Datei); `etag` (`If-Match` richtig und falsch: erwartet `206` und `412`); `tiles` (je Datei z5, z8, z10, z12, z14 in
+  der Mitte der GCPs, Median aus fünf, Anfragen, KiB, ms für (a) `opener_cold` ohne, (b) `opener_head` mit Kopfcache,
+  (c) `vsicurl`; dazu je Weg die erste Kachel einer Datei, kalt); `tps` (Bau des `WarpedVRT`, Abstand des GCP-Polynoms
+  zum TPS in Metern auf einem Gitter 20 × 20); `redirects` (Antworten, Weiterleitungen, andere Hosts als Zahl);
+  `filter` (Suche mit `sat:orbit_state` gegen ohne: engt die Query-Erweiterung ein?); `stretch` (DN-Perzentile 2/50/98
+  der gröbsten Übersicht je Datei); `parallel` (1 bis 8 Bereiche zu 4 MiB gleichzeitig mit einem Key, die Grenze des
+  `gateway` für den Speicher nur in diesem Schritt aufgehoben: Status und längste Zeit; M4).
+- **Last:** rund 800 Bereichsanfragen und 200–300 MB vom Speicher, 4 Suchen im Katalog, Dauer rund 10–15 min.
+- Ergebnis: Otto gibt `lauf.txt` und `messung.json` zurück, ich trage sie in §9 ein. Liegt `opener_head` warm um mehr
+  als das Doppelte über `vsicurl`, entscheidet Otto über den Ausweg (M5-46 G1 Option 2), bevor PR 2 Kacheln baut.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 599 -Name m5-47-messung
+```
+
+<!-- local-check:m5-47-messung -->
+```powershell
+# M5-47 PR 1, Messung mit Ottos CDSE-Key (Plan 4.2): Opener mit und ohne Kopfcache gegen /vsicurl/ je Kachel, ETag,
+# TPS, Weiterleitungen, 1 bis 8 gleichzeitige Bereiche (M4), Filter, Stretch. Liest echte Dateien bei CDSE mit dem Key
+# aus der Datei ausserhalb des Repos; der Key steht nie in Argumenten, Ausgabe oder Log. Image measure-tiles vom
+# Branch, ohne Datenbank (--no-deps), schreibt nur nach $out.
+$ErrorActionPreference = 'Stop'
+$keyFile = $env:EARTHX_MEASURE_KEY_FILE
+if (-not $keyFile) { $keyFile = Join-Path $env:USERPROFILE '.earthx\cdse-messung.json' }
+if (-not (Test-Path -LiteralPath $keyFile -PathType Leaf)) {
+    throw 'Key-Datei fehlt: EARTHX_MEASURE_KEY_FILE setzen oder %USERPROFILE%\.earthx\cdse-messung.json anlegen (Plan 4.2)'
+}
+$keyFull = (Resolve-Path -LiteralPath $keyFile).Path
+$repo = (Get-Location).Path
+if ($keyFull.StartsWith($repo + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Die Key-Datei liegt im Repo; bitte ausserhalb ablegen.'
+}
+Write-Host 'Messung laeuft, rund 10 bis 15 Minuten ...'
+$ErrorActionPreference = 'Continue'
+docker compose run --rm --no-deps -T --build --entrypoint python -v "${keyFull}:/key/messung.json:ro" -v "${out}:/run" measure-tiles -m earthx.api.measure_keyed --key /key/messung.json --json /run/messung.json 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "Messung mit Exit-Code $code beendet" }
+if (-not (Test-Path -LiteralPath (Join-Path $out 'messung.json'))) { throw 'messung.json fehlt' }
+Write-Host 'Fertig: messung.json und lauf.txt aus dem Ausgabeordner an Claude geben.'
+exit 0
+```
+<!-- /local-check -->
 
 ### 4.3 Gesamtprobe mit PR 2 (Entwurf)
 
@@ -388,12 +426,12 @@ seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
 | Datei | Änderung | PR |
 |---|---|---|
 | `backend/catalog/datasets/sentinel-1-grd-cdse.yaml` (neu), `providers.yaml`, `hosts.yaml` | Eintrag, Zeile `cdse`, Hosts | 1 |
-| `backend/earthx/catalog/registry.py` | `AdapterKind` `cdse-stac-v1` | 1 |
-| `backend/earthx/adapters/stac_api.py`, `spec.py` | Dialekt nach S1–S5 | 1 |
+| `backend/earthx/catalog/registry.py`, `hosts.py`, `profiles.py`, `api/dependencies.py`, `api/coverage_route.py` | `AdapterKind` `cdse-stac-v1`, `coverage.same_as` (H3), `search_interval_s` (S5) | 1 |
+| `backend/earthx/adapters/stac_api.py`, `spec.py`, `discovery/health.py` | Dialekt nach S1–S5 (STAC 1.0, Pause nach `429`), Gesundheitsprüfung | 1 |
 | `backend/earthx/readers/keyed.py`, `cog.py`, neu `readers/head_cache.py`, `readers/key_limits.py` | `KeyedAsset`, TPS über dem Opener, Kopfcache, Grenze je Key | 1 |
-| `backend/earthx/access/tiles.py`, `mosaic_tiles.py`, `resolve.py` | `credential` durchreichen (G9) | 1 |
-| `backend/earthx/api/tiler.py`, `area_statistics.py` | Sperre für `W3` | 1 |
-| `backend/tests_live/measure_cdse_keyed.py` (neu) | Messwerkzeug (§4.2) | 1 |
+| `backend/earthx/access/tiles.py`, `mosaic_tiles.py` | `credential` und `account` durchreichen (G9); `resolve.py` bleibt | 1 |
+| `backend/earthx/api/key_lock.py` (neu), `tiler.py`, `area_statistics.py`, `intake.py` | Sperre für `W3`; Auftrag `409` bis M5-48 | 1 |
+| `backend/earthx/api/measure_keyed.py` (neu) | Messwerkzeug (§4.2) | 1 |
 | `backend/earthx/api/keyed_tiles.py` (neu), `main.py`, `identity/keys.py` | Routen `/keyed/`, Prüfung vor Cache, 60-s-Cache, `recheck` | 2 |
 | `deploy/proxy/Caddyfile`, `compose.prod.yaml`, `docker-compose.yml` | Route `/keyed/*`, `EARTHX_KEYED_INSTANCES` | 2 |
 | `frontend/src/catalogue.ts`, `components/DataCatalogue.tsx`, `LayerManager.tsx`, `store.ts`, Tests, `e2e/data-catalogue.cjs` | §3.9 | 2 |
@@ -429,6 +467,28 @@ bei Dateien unter `deploy/` immer auch `backend/tests/test_deploy_setup.py` (daz
   Probe läuft nur bei Otto. `compose.prod.yaml` bekommt kein neues Secret (H6 = 1), also keinen Platzhalter in `ci.yml`.
 
 ---
+
+### 6.5 Stand PR 1 (20.12.2026)
+
+Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
+
+- **STAC 1.0:** CDSE liefert 1.1; der Dialekt setzt die Items auf 1.0.0 um (§9a), wie es der Item-Vertrag verlangt.
+- **Kopfcache nur für Dateien mit Kopf vorn:** `header_end` liest die IFDs und nimmt den Kopf nur, wenn alle IFDs und
+  alle Werte, auf die sie zeigen, vor dem ersten Datenblock liegen (COG). Bei einem `GTiff` mit IFD hinten bleibt der
+  Cache leer. Gefüllt wird nur aus der Antwort mit `ETag`, gelesen nur mit `If-Match`.
+- **`412` beim Öffnen** verwirft den Kopf, das Öffnen beginnt einmal neu. **`412` beim Lesen** einer Kachel verwirft den
+  Kopf und endet als `KeyedReadFailed("changed")`; die Route in PR 2 fragt dann einmal neu.
+- **Grenze je Key:** `KeyLimits` auf dem Loop des `gateway`, je (Konto, Anbieter) `floor(connections_per_key /
+  EARTHX_KEYED_INSTANCES)`. Die Variable liest erst PR 2 beim Start von `api`; PR 1 bringt Teilung, Startfehler und
+  Tests.
+- **Sperre:** zusätzlich nimmt die Auftragsannahme Einträge mit `W3` mit `409` nicht an (Jobs mit Key: M5-48).
+- **Kette:** Der Eintrag läuft nicht in der synthetischen Kette über `/vsicurl/`, sondern in
+  `tests/catalog/test_keyed_entry_chain.py` (Suche, Prüfung des Keys, Kachel mit TPS über den Opener). Das trägt
+  `path_checked_at: 2026-12-20` von `cdse`.
+- **Live-Smoke:** `tests_live/test_registry_smoke.py` fragt den Katalog von CDSE ohne Key (Collection und eine Suche),
+  wie bei jeder Quelle; Speicher und Key nie.
+- **Umfang:** Code rund 1 600 Zeilen (davon Eintrag rund 200, Messwerkzeug rund 470), Tests rund 1 600; deutlich über dem
+  Richtwert, wie in §6.2 angekündigt, aber mehr als geschätzt.
 
 ## 7. Fragen an Otto
 
