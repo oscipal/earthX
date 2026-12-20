@@ -91,6 +91,31 @@ class CannotMeasure(Exception):
     """The measurement cannot start; the text names no value."""
 
 
+class StepFailed(Exception):
+    """The measurement stopped at ``step``; ``text`` only where the error's text is known to hold no value."""
+
+    def __init__(self, step: str, kind: str, text: str | None) -> None:
+        super().__init__(step)
+        self.step, self.kind, self.text = step, kind, text
+
+    def line(self) -> str:
+        return f"measure failed at {self.step}: {self.kind}" + ("" if self.text is None else f": {self.text}")
+
+
+@contextmanager
+def stage(step: str, *own: type[Exception]) -> Iterator[None]:
+    """Name ``step`` in an error raised within. Only the types in ``own`` keep their text: this module's own errors
+    and those whose every message is fixed, naming a field or a variable and never a value. Every other error is its
+    kind alone, because the text of a library, a source or the driver may name a path, a host or a key."""
+    try:
+        yield
+    except StepFailed:
+        raise
+    except Exception as error:  # noqa: BLE001 - named, never passed on with its text
+        text = str(error) if isinstance(error, own) else None
+        raise StepFailed(step, type(error).__name__, text) from None
+
+
 def read_key_file(path: Path) -> tuple[dict[str, str], list[str]]:
     """The key and the files of ``path``; raises :class:`CannotMeasure` naming the field, never a value."""
     if Path.cwd().resolve() in path.resolve().parents:
@@ -104,6 +129,10 @@ def read_key_file(path: Path) -> tuple[dict[str, str], list[str]]:
     files = data["files"]
     if not isinstance(files, list) or not 2 <= len(files) <= 3 or not all(isinstance(f, str) for f in files):
         raise CannotMeasure("files lists two or three addresses")
+    for name in ("access_key_id", "secret_access_key"):
+        value = data[name]
+        if not isinstance(value, str) or not value or value != value.strip():
+            raise CannotMeasure(f"{name} is text without spaces at either end")
     return {"access_key_id": data["access_key_id"], "secret_access_key": data["secret_access_key"]}, files
 
 
@@ -196,19 +225,24 @@ class Measurement:
         self.build_gateway = build_gateway
         self.resolve = resolve
         self.ways = tuple(ways)
-        self.entry: DatasetConfig = registry.get(DATASET)
-        provider = registry.key_provider(self.entry)
-        if provider is None:
-            raise CannotMeasure(f"{DATASET} names no provider")
+        with stage("entry", CannotMeasure):
+            self.entry: DatasetConfig = registry.get(DATASET)
+            provider = registry.key_provider(self.entry)
+            if provider is None:
+                raise CannotMeasure(f"{DATASET} names no provider")
         self.provider = provider
         self.store = provider.check_host
-        self.policy = policy_from_registry(registry)
+        with stage("policy"):
+            self.policy = policy_from_registry(registry)
         self.credential = credential
-        self.urls = [rewrite_href(href, self.entry.source.asset_href_rewrites) for href in files]
+        with stage("rewrite", CannotMeasure):
+            self.urls = [rewrite_href(href, self.entry.source.asset_href_rewrites) for href in files]
+            if not all(url.startswith(f"https://{self.store}/") for url in self.urls):
+                raise CannotMeasure("a file is no address of the store after the rewrite of the entry (s3://eodata/…)")
         self.results: dict[str, Any] = {}
 
     def run(self) -> dict[str, Any]:
-        with gateway_lines() as lines, gateway_on_loop(self.policy, self.build_gateway) as (gateway, loop):
+        with stage("gateway"), gateway_lines() as lines, gateway_on_loop(self.policy, self.build_gateway) as (gateway, loop):
             self.lines, self.gateway, self.loop = lines, gateway, loop
             for name, step in (
                 ("check", self.check),
@@ -447,13 +481,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     configure_logging()
     try:
-        user_agent_from_env()
-        values, files = read_key_file(args.key)
-        credential = Credential("cdse", "s3", values)
-        results = Measurement(dataset_registry(), credential, files).run()
-    except (CannotMeasure, ValueError) as error:  # both name a field or a variable, never a value
-        print(f"measure failed: {type(error).__name__}: {error}" if isinstance(error, CannotMeasure) else
-              f"measure failed: {type(error).__name__}", file=sys.stderr)
+        # The ValueError of these two names the variable or the field, never a value (their messages are fixed).
+        with stage("user_agent", ValueError):
+            user_agent_from_env()
+        with stage("key_file", CannotMeasure):
+            values, files = read_key_file(args.key)
+        with stage("credential", ValueError):
+            credential = Credential("cdse", "s3", values)
+        with stage("registry"):
+            registry = dataset_registry()
+        results = Measurement(registry, credential, files).run()
+    except StepFailed as failed:
+        print(failed.line(), file=sys.stderr)
         return 1
     except Exception as error:  # noqa: BLE001 - the kind only
         print(f"measure failed: {type(error).__name__}", file=sys.stderr)

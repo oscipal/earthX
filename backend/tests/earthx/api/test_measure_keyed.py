@@ -145,3 +145,80 @@ class TestTheKeyFile:
         assert measure_keyed.main(["--key", str(path)]) == 1
         out = capsys.readouterr()
         assert "cannot be read as JSON" in out.err and found_in(out.out + out.err, (KEY, SECRET)) == []
+
+
+class TestAStopNamesItsStep:
+    """Otto, 20.12.2026: the block stopped with a bare ``ValueError``. A stop now names its step; an own error keeps its
+    text where that text is fixed (naming a field or a variable), any other error is its kind alone."""
+
+    UA_VALUE = "fangwert-agent/1.0 (fangwert@example.invalid)"
+
+    def _key_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: object) -> Path:
+        work = tmp_path / "work"
+        work.mkdir()
+        monkeypatch.chdir(work)
+        path = tmp_path / "key.json"
+        path.write_text(json.dumps(data), "utf-8")
+        return path
+
+    def _run(self, path: Path, capsys: pytest.CaptureFixture[str]) -> str:
+        assert measure_keyed.main(["--key", str(path)]) == 1
+        out = capsys.readouterr()
+        return out.out + out.err
+
+    def _good(self) -> dict[str, object]:
+        return {"access_key_id": KEY, "secret_access_key": SECRET, "files": FILES}
+
+    def test_a_bad_user_agent_names_the_step_and_the_variable_not_its_value(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setenv("EARTHX_USER_AGENT", self.UA_VALUE)
+        text = self._run(self._key_file(tmp_path, monkeypatch, self._good()), capsys)
+        assert "measure failed at user_agent: ValueError: EARTHX_USER_AGENT:" in text
+        assert found_in(text, (self.UA_VALUE, "fangwert", KEY, SECRET)) == []
+
+    @pytest.mark.parametrize("value", [None, 12, "", f" {SECRET}", {"value": SECRET}], ids=repr)
+    def test_a_key_value_that_is_no_text_stops_at_the_key_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: object
+    ) -> None:
+        monkeypatch.delenv("EARTHX_USER_AGENT", raising=False)
+        data = {**self._good(), "secret_access_key": value}
+        text = self._run(self._key_file(tmp_path, monkeypatch, data), capsys)
+        assert "measure failed at key_file: CannotMeasure: secret_access_key is text" in text
+        assert found_in(text, (KEY, SECRET)) == []
+
+    def test_a_foreign_error_is_its_kind_and_step_alone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.delenv("EARTHX_USER_AGENT", raising=False)
+
+        def broken() -> None:
+            raise ValueError(f"{SECRET} {KEY} {FILES[0]} {STORE}")
+
+        monkeypatch.setattr(measure_keyed, "dataset_registry", broken)
+        text = self._run(self._key_file(tmp_path, monkeypatch, self._good()), capsys)
+        assert text.strip().splitlines()[-1] == "measure failed at registry: ValueError"
+        assert found_in(text, (KEY, SECRET, FILES[0], STORE, "synthetic")) == []
+
+    def test_a_file_outside_the_store_stops_at_the_rewrite_without_its_address(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.delenv("EARTHX_USER_AGENT", raising=False)
+        elsewhere = ["https://fangwert.example.invalid/a-vv-cog.tiff", "s3://other-bucket/fangwert-vv-cog.tiff"]
+        text = self._run(self._key_file(tmp_path, monkeypatch, {**self._good(), "files": elsewhere}), capsys)
+        assert "measure failed at rewrite: CannotMeasure:" in text
+        assert found_in(text, ("fangwert", "other-bucket", KEY, SECRET)) == []
+
+    def test_the_files_of_the_entry_pass_every_step_before_the_gateway(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The shape of Otto's file: two `s3://eodata/…/measurement/…-vv-cog.tiff`, default User-Agent, the released
+        registry without a database. The run itself is stopped at the gateway, so nothing goes out."""
+        monkeypatch.delenv("EARTHX_USER_AGENT", raising=False)
+
+        def no_run(self: Measurement) -> dict[str, object]:
+            raise StopIteration
+
+        monkeypatch.setattr(Measurement, "run", no_run)
+        text = self._run(self._key_file(tmp_path, monkeypatch, self._good()), capsys)
+        assert text.strip().splitlines()[-1] == "measure failed: StopIteration"
