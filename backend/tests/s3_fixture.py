@@ -1,6 +1,7 @@
 """A small S3 for the tests of M5-46: objects in memory, a signature check with botocore, a log of every request.
 
-It answers ``GET`` and ``HEAD`` of ``/<bucket>/<key>`` in path style with one ``Range`` or none, as S3 does, and its
+It answers ``GET`` and ``HEAD`` of ``/<bucket>/<key>`` in path style with one ``Range`` or none, as S3 does, with the
+object's ``ETag`` (the MD5 of its bytes in quotes) and ``412`` for an ``If-Match`` that names another (M5-47), and its
 errors as S3 writes them (``<Error><Code>…</Code><Message>…</Message><RequestId>…</RequestId></Error>``). Each object
 names the key IDs that may read it; a request signed with another known key gets ``AccessDenied``, an unknown key ID
 ``InvalidAccessKeyId``, a wrong signature ``SignatureDoesNotMatch`` (Otto's measurement M1, plan §4.2). The signature is
@@ -14,6 +15,7 @@ of plan §3.3.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
 import time
@@ -113,15 +115,18 @@ class S3Fixture:
         data, readers = self.objects[(host, path)]
         if key_id not in readers:
             return self._error(403, "AccessDenied")
+        etag = f'"{hashlib.md5(data).hexdigest()}"'  # noqa: S324 - S3's ETag of a single-part object, no security
+        if "if-match" in headers and headers["if-match"] != etag:
+            return self._error(412, "PreconditionFailed")
         wanted = _RANGE.fullmatch(headers.get("range", ""))
         if not wanted:
-            return 200, {"content-length": str(len(data))}, data
+            return 200, {"content-length": str(len(data)), "etag": etag}, data
         start = int(wanted[1])
         end = min(int(wanted[2]) if wanted[2] else len(data) - 1, len(data) - 1)
         if start >= len(data):
             return self._error(416, "InvalidRange")
         part = data[start : end + 1]
-        return 206, {"content-range": f"bytes {start}-{end}/{len(data)}", "content-length": str(len(part))}, part
+        return 206, {"content-range": f"bytes {start}-{end}/{len(data)}", "content-length": str(len(part)), "etag": etag}, part
 
     def _signer(self, method: str, host: str, raw_path: str, headers: Mapping[str, str]) -> str | None:
         """The key ID of a valid signature, ``None`` for no signature, else the S3 code of the refusal."""
