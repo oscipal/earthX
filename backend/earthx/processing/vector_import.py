@@ -880,7 +880,7 @@ def _json_kind(document: object) -> str:
 def _answer_facts(facts: object, size: int) -> tuple[str, ...]:
     """The media type and the size of an answer as details: a media type of other characters is ``other``."""
     media = getattr(facts, "content_type", None)
-    shown = media if isinstance(media, str) and re.fullmatch(r"(?!.*//)[a-z0-9.+/-]{1,32}", media) else "other"
+    shown = media if isinstance(media, str) and re.fullmatch(r"(?!/)(?!.*//)[a-z0-9.+/-]{1,32}", media) else "other"
     return (f"ctype:{shown}" if media else "ctype:none", f"size:{size}")
 
 
@@ -1393,6 +1393,7 @@ def run_import(
     inputs = [DATA_NAME]
     if len(families) > 1:
         # `tippecanoe` reads a FlatGeobuf of one kind of geometry only: one file per kind, all into the one layer.
+        # `PROMOTE_TO_MULTI` made every feature of `data.fgb` a MULTI* of its family, so the parts hold all of them.
         inputs = [f"part-{kind}.fgb" for kind in families]
         for kind, part in zip(families, inputs, strict=True):
             runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", part, DATA_NAME, "-nln", LAYER, "-where",

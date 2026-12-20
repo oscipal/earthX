@@ -232,8 +232,9 @@ loggt sie nie. Nur additiv.
 
 `063_display_import_mixed.sql` — die Geometrieart `mixed` in `earthx_display_import.geometry` (A24b PR 2,
 `docs/plans/anzeige/a24-typwahl-wfs.md` §10.12, F13 = 1): Punkte, Linien und Flächen in einer Kachelebene, aus einem Block
-aller Typen eines WFS oder aus einem einzelnen Dienst oder einer Datei. Additiv; der Rückweg löscht die Importe der Art
-`mixed`, weil die alte Prüfung sie nicht kennt.
+aller Typen eines WFS oder aus einem einzelnen Dienst oder einer Datei. Additiv; die Migration läuft vor dem neuen Worker-Image,
+denn dieses schreibt `mixed`. Der Rückweg löscht die Importe der Art `mixed`, weil die alte Prüfung sie nicht kennt; ihre
+Kacheln und Stile im Objektspeicher bleiben liegen, ein älteres Frontend zeigt sie nicht an.
 
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes

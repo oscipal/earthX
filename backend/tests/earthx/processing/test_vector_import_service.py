@@ -545,6 +545,7 @@ def test_a_next_link_to_another_host_ends_the_import_as_offhost(tmp_path: Path) 
     ("application/json", "ctype:application/json"),
     ("text/html", "ctype:text/html"),
     ("application/vnd.some_vendor+json", "ctype:other"),
+    ("/etc", "ctype:other"),
     (None, "ctype:none"),
 ])
 def test_a_page_that_is_no_page_names_the_media_type_and_size_of_the_answer(
@@ -563,3 +564,28 @@ def test_a_page_that_is_no_page_names_the_media_type_and_size_of_the_answer(
     assert caught.value.detail == ("head:json", "json:exception", shown, f"size:{len(body)}")
     from earthx.jobs.display_imports import is_detail
     assert all(is_detail(item) for item in caught.value.detail), "the worker keeps every detail of the answer"
+
+
+def test_an_html_page_names_its_media_type_and_size_never_its_text(tmp_path: Path) -> None:
+    from earthx.readers.vector_source import SourceFacts
+
+    class _Html(_Pages):
+        def download(self, url: str, target: Path, *, max_bytes: int) -> SourceFacts:
+            super().download(url, target, max_bytes=max_bytes)
+            return SourceFacts(target.stat().st_size, "text/html")
+
+    body = b"<html><body>maintenance until noon</body></html>"
+    with pytest.raises(ImportFailed) as caught:
+        _pages(_Html({"0": body}), tmp=tmp_path)
+    assert caught.value.code == "format_error"
+    assert caught.value.detail == ("head:xml", "ctype:text/html", f"size:{len(body)}")
+
+
+@needs_tools
+def test_a_geometry_collection_in_a_page_of_a_service_stays_geometry_mixed(tmp_path: Path) -> None:
+    page = json.loads(_features(0, 1))
+    page["features"].append({"type": "Feature", "id": "roads.1", "properties": {"n": 1}, "geometry": {
+        "type": "GeometryCollection", "geometries": [{"type": "Point", "coordinates": [11.0, 48.0]}]}})
+    session = _Pages({"0": json.dumps(page).encode()}, _hits(2))
+    with pytest.raises(ImportFailed, match="geometry_mixed"):
+        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
