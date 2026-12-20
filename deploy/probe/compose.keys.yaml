@@ -1,16 +1,25 @@
-# Overlay `keys` of the stack probe (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §8, §12, §13; docs/lokale-pruefung.md,
-# "Gesamtprobe", "Erweitern"): `scripts/stack-probe.ps1 -Action start -Overlay keys` switches the user keys on in api and
-# brings the synthetic provider `probe` with the dataset `probe-keyed`.
+# Overlay `keys` of the stack probe (M5-45, M5-46; docs/plans/m5/m5-45-keys-am-konto.md §8, §12, §13;
+# docs/plans/m5/m5-46-gateway-nachweis.md §7, §11; docs/lokale-pruefung.md, "Gesamtprobe", "Erweitern"):
+# `scripts/stack-probe.ps1 -Action start -Overlay keys` switches the user keys on in api and brings the synthetic
+# provider `probe` with the dataset `probe-keyed`, and Silo as the S3 service that checks its keys.
 #
 # - A throwaway instance key S29 with one version, drawn inside the step `secrets-init` (no network, before api) into the
 #   volume `pgpass` that api already mounts read-only; never in $out, never shown. The step keeps its own command of
 #   compose.yaml and adds the key after it.
 # - `prepare-keys` (no network) copies the catalogue of the image to $out\probe\catalog-keys and adds the provider, its
-#   key host and the dataset (keys/prepare.py); `catalog-load` and api read that copy instead of their own.
+#   key host and the dataset (keys/prepare.py); `catalog-load` and api read that copy instead of their own. It also
+#   writes a throwaway certificate for data.probe.invalid: with its key into `s3-certs` (Silo alone), without into
+#   `s3-trust` (api).
+# - `s3` is Silo (pinned by digest as in deploy/pgbackrest/compose.check.yaml; F7 with Otto's extension of 19.12.2026)
+#   under the name data.probe.invalid in the internal network `probe` alone: no port, no way out. Its root user and
+#   password are throwaway values of the start. api reaches it through gateway with the two switches of the probe
+#   (M5-46 G8): the host may resolve to an address of this network, and its certificate is the only trust for it.
+#   Both switches stand here and nowhere else; deploy/check-secrets.sh fails on the server if either is set.
+# - keys/steps.psd1 names what `-Action start` runs after `up` (`setup-keys`: bucket, check object, two users) and
+#   what `-Action step -Step revoke|outage|restore` does for the browser steps N5-N7.
 # - `check-keys` runs at the end, before `down -v`: it searches the logs and the database of the probe for the canaries
-#   of the browser steps (keys/check.py) and prints counts only.
-# Both steps carry the profile `setup`, so `up` never starts them; the script runs them by name. Every host of the
-# provider ends in .invalid: no service reaches a source, and no key is ever checked (M5-46 brings the check).
+#   of the browser steps and counts the key checks of api (keys/check.py); it prints counts only.
+# The steps carry the profile `setup`, so `up` never starts them; the script runs them by name.
 services:
   secrets-init:
     entrypoint:
@@ -24,33 +33,101 @@ services:
   prepare-keys:
     profiles: ["setup"]
     image: earthx-stack-probe-search:local
-    command: ["python", "/probe/keys/prepare.py", "/app/catalog", "/out"]
+    command: ["python", "/probe/keys/prepare.py", "/app/catalog", "/out", "/s3-certs", "/s3-trust"]
     volumes:
       - ./keys:/probe/keys:ro
       - ../../catalog-keys:/out
+      - s3-certs:/s3-certs
+      - s3-trust:/s3-trust
     network_mode: none
 
   catalog-load:
     volumes:
       - ../../catalog-keys:/app/catalog:ro
 
-  api:
+  s3:
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    command: ["server", "/data", "--address", ":443", "--certs-dir", "/certs"]
     environment:
-      EARTHX_USER_KEYS_FILE: /run/pgpass/user_keys
+      MC_CONFIG_DIR: /tmp/.mc
     volumes:
-      - ../../catalog-keys:/app/catalog:ro
+      - s3-data:/data
+      - s3-certs:/certs:ro
+    # The image reads its root user and password from /run/secrets/access_key and secret_key.
+    secrets: &s3-root
+      - source: s3-root-user
+        target: /run/secrets/access_key
+      - source: s3-root-key
+        target: /run/secrets/secret_key
+    networks:
+      probe:
+        aliases: [data.probe.invalid]
 
-  check-keys:
+  setup-keys:
+    profiles: ["setup"]
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    entrypoint: ["bash", "/probe/keys/s3.sh"]
+    command: ["setup"]
+    environment: &mc
+      MC_CONFIG_DIR: /tmp/.mc
+    volumes: &mc-volumes
+      - ./keys:/probe/keys:ro
+      - s3-trust:/tmp/.mc/certs/CAs:ro
+    secrets: *s3-root
+    networks: [probe]
+
+  step-revoke:
+    profiles: ["setup"]
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    entrypoint: ["bash", "/probe/keys/s3.sh"]
+    command: ["revoke"]
+    environment: *mc
+    volumes: *mc-volumes
+    secrets: *s3-root
+    networks: [probe]
+
+  age-keys:
     profiles: ["setup"]
     image: earthx-stack-probe-search:local
-    command: ["python", "/probe/keys/check.py", "/probe-logs/logs.txt"]
-    environment:
+    command: ["python", "/probe/keys/age.py"]
+    environment: &pg
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: earthx
       PGDATABASE: earthx
       PGPASSFILE: /run/pgpass/pgpass
-    volumes:
+    volumes: &pg-volumes
       - pgpass:/run/pgpass:ro
       - ./keys:/probe/keys:ro
     networks: [probe]
+
+  api:
+    environment:
+      EARTHX_USER_KEYS_FILE: /run/pgpass/user_keys
+      EARTHX_GATEWAY_PROBE_HOSTS: data.probe.invalid
+      EARTHX_GATEWAY_PROBE_CA_FILE: /run/probe-s3/public.crt
+    volumes:
+      - ../../catalog-keys:/app/catalog:ro
+      - s3-trust:/run/probe-s3:ro
+    depends_on:
+      s3:
+        condition: service_started
+
+  check-keys:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "/probe/keys/check.py", "/probe-logs/logs.txt"]
+    environment: *pg
+    volumes: *pg-volumes
+    networks: [probe]
+
+volumes:
+  s3-certs: {}
+  s3-trust: {}
+  s3-data: {}
+
+secrets:
+  s3-root-user:
+    file: ./probe-secrets/s3_root_user
+  s3-root-key:
+    file: ./probe-secrets/s3_root_key
