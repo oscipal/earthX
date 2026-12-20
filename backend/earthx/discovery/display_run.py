@@ -425,7 +425,10 @@ async def _probe_all(
     if not due:
         return []
     allowed = frozenset(_host(c.resource.get("href")) for c in due if c.resource is not None)
-    biggest = max(c.profile.max_bytes for c in due)
+    # A table is asked by HEAD alone, which the gateway reads no body of: its 50 MB bound weighs Content-Length in
+    # judge_table_head and must not raise the bound of every other probe of the run.
+    read = [c.profile.max_bytes for c in due if c.profile.kind is not DisplayKind.TABLE]
+    biggest = max(read) if read else min(c.profile.max_bytes for c in due)
     results: list[tuple[DisplayCandidate, Draft | Note]] = []
     policy = display_policy(allowed, hosts, probe=True, max_bytes=biggest)
     async with open_gateway(policy) as gateway:

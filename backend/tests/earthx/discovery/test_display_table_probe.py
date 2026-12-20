@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
 
 from earthx.catalog.display import DisplayKind
 from earthx.catalog.display_profiles import read_display_profiles
+from earthx.discovery import display_run
 from earthx.discovery.display_fetch import Answer, Unanswered
 from earthx.discovery.display_probe import PROBES, Draft, Note, judge_table_head, probe_table_file, vector_version
+from earthx.discovery.display_queue import DisplayCandidate, ListedRow
 
 PROFILE = read_display_profiles()["table-file"]
 HREF = "https://stat.example.org/tables/t1.csv"
@@ -83,3 +86,29 @@ def test_a_host_that_does_not_answer_is_left_to_the_step() -> None:
 
     with pytest.raises(Unanswered):
         asyncio.run(probe_table_file({"href": HREF}, PROFILE, fetch))
+
+
+def _bound_of(profiles: list[str]) -> int:
+    """The byte bound of the gateway of a run whose due candidates have ``profiles``."""
+    every = read_display_profiles()
+    bounds: list[int] = []
+
+    @asynccontextmanager
+    async def open_gateway(policy):  # type: ignore[no-untyped-def]
+        bounds.append(policy.max_response_bytes)
+        raise RuntimeError("only the policy is wanted")
+        yield  # pragma: no cover
+
+    due = [DisplayCandidate(ListedRow(f"src.{n}", "src", str(n), None, None, None, None, None, ()), every[name], "K1",
+                            resource={"href": f"https://stat.example.org/{n}"}) for n, name in enumerate(profiles)]
+    with pytest.raises(RuntimeError):
+        asyncio.run(display_run._probe_all(due, open_gateway, {}, float("inf"), lambda: 0.0, 1.0))
+    return bounds[0]
+
+
+def test_a_table_does_not_raise_the_byte_bound_of_the_other_probes() -> None:
+    # The table is asked by HEAD alone: its 50 MB weigh Content-Length, never what the gateway reads for a map.
+    smaller = read_display_profiles()["map-wms"].max_bytes
+    assert smaller < LIMIT
+    assert _bound_of(["map-wms", "table-file"]) == smaller
+    assert _bound_of(["table-file"]) == LIMIT
