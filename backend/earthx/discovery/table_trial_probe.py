@@ -48,7 +48,7 @@ from earthx.catalog.table_imports import built_levels
 from earthx.catalog.table_scope import TableScope, level_of, plain, publisher_name
 from earthx.discovery.display_fetch import Unanswered, labelled
 from earthx.discovery.display_probe import Draft, Note, judge_table_head
-from earthx.discovery.display_queue import table_rank
+from earthx.discovery.display_queue import UNRANKED, table_rank
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
 from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
 from earthx.logging import configure_logging
@@ -59,6 +59,10 @@ __all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "Candidate", "Probed", "count_ti
 #: The formats of the profile `table-file` (backend/catalog/profiles/display/table-file.yaml); the profiles are not in
 #: the image of the worker, a test holds the two together.
 FORMATS = ("CSV", "TSV", "XLSX", "PX", "PCAXIS", "JSONSTAT", "JSON")
+#: The extensions of the other display profiles: a table by format yields to them, as in ``recognise``; a test holds them
+#: equal to the profiles.
+OTHER_EXTENSIONS = (".shp", ".gpkg", ".geojson", ".kml", ".kmz", ".fgb", ".parquet", ".gml", ".zip", ".tif", ".tiff",
+                    ".jp2", ".asc", ".img", ".nc", ".nc4", ".h5", ".hdf5", ".zarr", ".grib", ".grb2")
 #: The tables of one trial at most, and of one host (F34).
 MAX_TABLES = 60
 PER_HOST = 8
@@ -132,11 +136,14 @@ def _newest_year(title: object) -> str:
 
 
 def _is_table(resource: Mapping[str, Any]) -> bool:
-    """A table by its format, or, without a format, by its media type or extension (the order of the profile)."""
+    """A table as ``recognise`` finds one: by its format unless its extension is another form's, or, without a format,
+    by its media type or extension. A format of no table counts as none, though the step would go on to the
+    extension where no profile knows the format: the count can be lower than what the queue takes."""
     token = format_token(resource.get("format"))
     if token:
-        return token in FORMATS
-    return table_rank(resource) < 4
+        path = str(resource.get("href") or "").split("#", 1)[0].split("?", 1)[0].strip().lower()
+        return token in FORMATS and not path.endswith(OTHER_EXTENSIONS)
+    return table_rank(resource) != UNRANKED
 
 
 def _host(href: str) -> str | None:
@@ -268,7 +275,8 @@ def pick_sample(candidates: Sequence[Candidate], scope: TableScope, seed: str, t
                 continue
             href = str(resource.get("href")).strip()
             host = _host(href)
-            if host is None or per_host[host] >= PER_HOST:
+            country = scope.country(candidate.source_id)
+            if host is None or country is None or per_host[host] >= PER_HOST:
                 continue
             if stratum == "genesis":
                 if genesis_hosts[host] >= GENESIS_PER_HOST:
@@ -277,7 +285,7 @@ def pick_sample(candidates: Sequence[Candidate], scope: TableScope, seed: str, t
             used.add(candidate.dataset_id)
             per_host[host] += 1
             taken += 1
-            picked.append(Picked(len(picked) + 1, stratum, host, href, scope.country(candidate.source_id) or "DE"))
+            picked.append(Picked(len(picked) + 1, stratum, host, href, country))
     return picked
 
 
@@ -289,6 +297,8 @@ class Probed:
     status: int | None = None
     media: str | None = None
     size: int | None = None
+    #: The Crawl-delay of the host's robots.txt, as the gateway read it for the HEAD.
+    crawl_delay: float | None = None
 
     def summary(self) -> dict[str, Any]:
         """Number, stratum, host, code and numbers; nothing that names the table."""
@@ -327,8 +337,9 @@ async def probe_sample(
             headers = {name.lower(): value for name, value in answer.headers.items()}
             found = judge_table_head(item.href, answer.status, headers, answer.content_type, MAX_TABLE_BYTES)
             media = (answer.content_type or headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+            delay = gateway.crawl_delay(item.host) if callable(getattr(gateway, "crawl_delay", None)) else None
             return Probed(item, found, tuple(m for m in MARKS if str(headers.get(m, "")).strip()), answer.status,
-                          media[:80] or None, _size(headers))
+                          media[:80] or None, _size(headers), delay)
 
         for start in range(0, len(picked), BATCH):
             if clock() >= deadline:
@@ -358,9 +369,11 @@ def _spacing(host: str, hosts: Mapping[str, HostLimit]) -> float:
 
 
 def drafts_of(probed: Iterable[Probed], hosts: Mapping[str, HostLimit]) -> list[dict[str, Any]]:
-    """The drafts for stage 2: what the ``HEAD`` let pass, with the spacing of its host."""
+    """The drafts for stage 2: what the ``HEAD`` let pass, with the spacing of its host, at least its Crawl-delay: the
+    gateway of each child of stage 2 is new and has not read robots.txt before its download."""
     return [{"number": item.picked.number, "stratum": item.picked.stratum, "host": item.picked.host,
-             "country": item.picked.country, "spacing": _spacing(item.picked.host, hosts), "size": item.size,
+             "country": item.picked.country, "size": item.size,
+             "spacing": max(_spacing(item.picked.host, hosts), item.crawl_delay or 0.0),
              "marks": list(item.marks), "href": item.picked.href}
             for item in probed if isinstance(item.found, Draft)]
 

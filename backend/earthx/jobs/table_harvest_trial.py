@@ -53,6 +53,8 @@ MAX_BYTES = 50 * 1024**2
 SETS_NAME = "sets.json"
 _CODE = re.compile(r"[a-z0-9_]{2,40}")
 _HOST = re.compile(r"[a-z0-9.-]{1,253}")
+#: A country of a source with a built set: the readers say which schemes they know (A21e brings more).
+_COUNTRY = re.compile(r"[A-Z]{2}")
 
 
 class Draft(TypedDict):
@@ -88,7 +90,8 @@ def read_drafts(path: Path) -> tuple[float, list[Draft]]:
             item.get(key) for key in ("number", "stratum", "host", "country", "spacing", "size", "marks", "href"))
         if not (isinstance(number, int) and not isinstance(number, bool) and number > 0
                 and isinstance(stratum, str) and _CODE.fullmatch(stratum)
-                and isinstance(host, str) and _HOST.fullmatch(host) and country in ("DE", "CH")
+                and isinstance(host, str) and _HOST.fullmatch(host)
+                and isinstance(country, str) and _COUNTRY.fullmatch(country)
                 and isinstance(spacing, (int, float)) and not isinstance(spacing, bool) and 1.0 <= spacing <= 600.0
                 and (size is None or (isinstance(size, int) and not isinstance(size, bool) and size >= 0))
                 and isinstance(marks, list) and all(isinstance(m, str) for m in marks)

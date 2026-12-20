@@ -38,7 +38,7 @@ def test_the_drafts_are_read_once_and_deleted(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [{"href": "http://stat.example.org/t.csv"}, {"country": "AT"}, {"spacing": 0.5}, {"spacing": True},
+    [{"href": "http://stat.example.org/t.csv"}, {"country": "de"}, {"country": None}, {"spacing": 0.5}, {"spacing": True},
      {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"}],
 )
 def test_a_broken_draft_is_refused_and_the_file_still_deleted(tmp_path: Path, change: dict) -> None:
@@ -167,6 +167,6 @@ def test_a_failed_fetch_is_sent_as_its_code(tmp_path: Path, monkeypatch) -> None
 
 def test_main_without_a_readable_drafts_file_says_so_without_an_address(tmp_path: Path, capsys) -> None:  # noqa: ANN001
     path = tmp_path / "drafts.json"
-    path.write_text(json.dumps({"started": 1.0, "drafts": [{**DRAFT, "country": "XX"}]}))
+    path.write_text(json.dumps({"started": 1.0, "drafts": [{**DRAFT, "country": "Germany"}]}))
     assert trial.main(["--drafts", str(path), "--no-boundaries"]) == 3
     assert "secret-path" not in capsys.readouterr().out and not path.exists()

@@ -33,6 +33,23 @@ def test_the_formats_are_those_of_the_profile() -> None:
     profile = yaml.safe_load((DISPLAY_PROFILES_DIR / "table-file.yaml").read_text(encoding="utf-8"))
     assert tuple(profile["recognizes"]["formats"]) == probe.FORMATS
     assert profile["probe"]["max_bytes"] == probe.MAX_TABLE_BYTES
+    others = {extension for path in DISPLAY_PROFILES_DIR.glob("*.yaml") if path.name != "table-file.yaml"
+              for extension in yaml.safe_load(path.read_text(encoding="utf-8"))["recognizes"].get("extensions", [])}
+    assert set(probe.OTHER_EXTENSIONS) == others
+
+
+@pytest.mark.parametrize(
+    ("resource", "table"),
+    [({"format": "CSV", "href": "https://s.example.org/t.csv"}, True),
+     ({"format": "JSON", "href": "https://s.example.org/a.GeoJSON?x=1"}, False),
+     ({"format": "CSV", "href": "https://s.example.org/points.zip"}, False),
+     ({"format": "PDF", "href": "https://s.example.org/t.pdf"}, False),
+     ({"media_type": "text/csv", "href": "https://s.example.org/t"}, True),
+     ({"href": "https://s.example.org/t.xlsx"}, True),
+     ({"href": "https://s.example.org/t.zip"}, False)],
+)
+def test_a_table_is_what_the_profile_recognises(resource: dict, table: bool) -> None:
+    assert probe._is_table(resource) is table
 
 
 @pytest.mark.parametrize(
@@ -95,7 +112,9 @@ def test_the_sample_keeps_its_strata_and_limits_and_repeats_itself() -> None:
     assert probe.pick_sample(items, SCOPE, "other") != picked
 
 
-def _open(answers: dict[str, GatewayResponse | Exception], seen: list) -> object:
+def _open(answers: dict[str, GatewayResponse | Exception], seen: list, delays: dict[str, float] | None = None) -> object:
+    delays = delays or {}
+
     @asynccontextmanager
     async def open_gateway(policy):  # noqa: ANN001, ANN202
         seen.append(policy)
@@ -109,6 +128,9 @@ def _open(answers: dict[str, GatewayResponse | Exception], seen: list) -> object
 
             async def get(self, url: str, **_: object) -> GatewayResponse:
                 raise AssertionError("stage 1 reads no table")
+
+            def crawl_delay(self, host: str) -> float | None:
+                return delays.get(host)
 
         yield _Gateway()
 
@@ -133,6 +155,16 @@ def test_the_head_of_each_table_is_judged_and_its_marks_counted_per_host() -> No
     assert [(d["number"], d["spacing"], d["size"]) for d in drafts] == [(1, 1.0, 100), (2, 1.0, None)]
     summaries = json.dumps([p.summary() for p in probed])
     assert "a.csv" not in summaries and probed[2].summary()["detail"] == ["html"]
+
+
+def test_a_crawl_delay_of_robots_txt_becomes_the_spacing_of_stage_two() -> None:
+    # Each child of stage 2 opens a new gateway that has not read robots.txt before its download.
+    picked = [probe.Picked(1, "general", "slow.example.org", "https://slow.example.org/a.csv", "DE"),
+              probe.Picked(2, "general", "stat.example.org", "https://stat.example.org/b.csv", "DE")]
+    answers = {name: GatewayResponse(200, {"content-type": "text/csv"}, b"") for name in ("a.csv", "b.csv")}
+    probed = asyncio.run(probe.probe_sample(picked, _open(answers, [], {"slow.example.org": 7.5}), {},
+                                            deadline=float("inf")))
+    assert [d["spacing"] for d in probe.drafts_of(probed, {})] == [7.5, 1.0]
 
 
 def test_nothing_is_asked_after_the_deadline() -> None:

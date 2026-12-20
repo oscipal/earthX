@@ -6,7 +6,8 @@ one period it also counts, per period, the matched level's rows with a value who
 (``missing``): what the stand with the most hits gets wrong for older periods, as far as a key that went shows it
 (plan §17.2). :func:`run_trial_file` is the core of the child of the trial ``a21-probe``: it reads ``job.json`` of its
 work directory, fetches the table through the ``fetch`` it is given (``gateway`` on the host's turn, in the worker) and
-describes it. Pure apart from the files of its work directory (B9): no database, no object store.
+describes it. It reads only files given to it, the job of its work directory and the sets that job names, and writes
+none (B9): no database, no object store.
 
 The numbers name no key, no area, no address. The one text is what a PX head says its signs mean (``DATASYMBOL…``,
 F28): counted and shown, never applied, on one line, a link replaced by ``[Link]``.

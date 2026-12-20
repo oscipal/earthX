@@ -118,7 +118,8 @@ class LocalTurns:
     ) -> None:
         if host != self._host or not self._given:
             raise ValueError("an account for a turn not given")
-        self._next = time.monotonic() + max(self._spacing * max(requests, 1), retry_after or 0.0)
+        # A Crawl-delay of robots.txt holds over the spacing as in the gateway (Gateway._pace).
+        self._next = time.monotonic() + max(self._spacing * max(requests, 1), retry_after or 0.0, crawl_delay or 0.0)
         self.close()
 
     def close(self) -> None:
