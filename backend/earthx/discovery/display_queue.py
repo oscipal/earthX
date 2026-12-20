@@ -47,7 +47,7 @@ from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
 __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
-           "licence_class_of", "queue_hosts", "read_rows", "table_rank"]
+           "licence_class_of", "queue_hosts", "read_rows", "table_rank", "UNRANKED"]
 
 #: The requests a map service costs at first: capabilities, the overview (A3b), three tiles inside, one outside, one
 #: legend, one query of ``GetFeatureInfo`` (A13; Otto 03.12.2026: 8 instead of 7).
@@ -56,12 +56,15 @@ REQUESTS_PER_ENTRY = 8
 PROBE_INTERVAL_S = 1.0
 #: The table resources of one entry probed in one run at most, one after the other (A21 plan §8.1, F11).
 TABLES_PER_ENTRY = 3
-#: The order in which the table resources of an entry are tried (F11): CSV, XLSX, PX, JSON-stat; the first of a format.
+#: The order in which the table resources of an entry are tried (F11): CSV, XLSX, PX, JSON-stat; within a format, as the
+#: entry lists them.
 _TABLE_ORDER = {"CSV": 0, "TSV": 0, "XLSX": 1, "PX": 2, "PCAXIS": 2, "JSONSTAT": 3, "JSON": 3}
 _TABLE_MEDIA = {"text/csv": 0, "application/csv": 0, "text/tab-separated-values": 0,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": 1, "text/x-pc-axis": 2,
                 "application/x-pc-axis": 2, "application/json": 3}
 _TABLE_EXTENSION = {".csv": 0, ".tsv": 0, ".xlsx": 1, ".px": 2, ".json": 3}
+#: The rank of a resource that is no table by format, media type or extension: after every table.
+UNRANKED = 4
 
 
 def host_cap(rules: DisplayRules, interval_s: float | None = None, requests: int = REQUESTS_PER_ENTRY) -> int:
@@ -378,7 +381,7 @@ def table_rank(resource: Mapping[str, Any]) -> int:
     if (rank := _TABLE_MEDIA.get(media)) is not None:
         return rank
     path = str(resource.get("href") or "").split("#", 1)[0].split("?", 1)[0].lower()
-    return next((rank for ext, rank in _TABLE_EXTENSION.items() if path.endswith(ext)), len(_TABLE_EXTENSION))
+    return next((rank for ext, rank in _TABLE_EXTENSION.items() if path.endswith(ext)), UNRANKED)
 
 
 def _in_turn(candidates: Sequence[DisplayCandidate]) -> list[DisplayCandidate]:

@@ -66,6 +66,15 @@ def test_the_checkout_has_the_forms_of_adr_0039_and_a14() -> None:
         ({"href": "https://example.org/data/table.px"}, "table-file"),
         ({"format": "JSON-stat"}, "table-file"),
         ({"format": "GeoJSON", "href": "https://example.org/a.json"}, "vector-file"),
+        # A table by format or media type yields to the extension of another form (A21c): JSON and CSV label vectors
+        # and rasters too, and a ZIP is none of the tables.
+        ({"format": "JSON", "href": "https://example.org/a.geojson"}, "vector-file"),
+        ({"media_type": "application/json", "href": "https://example.org/a.GeoJSON?x=1"}, "vector-file"),
+        ({"format": "CSV", "href": "https://example.org/points.zip"}, "vector-file"),
+        ({"format": "JSON", "href": "https://example.org/dem.tif"}, "raster-file"),
+        ({"format": "CSV", "href": "https://example.org/table.csv"}, "table-file"),
+        ({"format": "JSON", "href": "https://example.org/api/table"}, "table-file"),
+        ({"format": "CSV", "href": 42}, "table-file"),
     ],
 )
 def test_a_resource_is_recognised_by_format_media_type_then_address(resource: dict, profile: str) -> None:
