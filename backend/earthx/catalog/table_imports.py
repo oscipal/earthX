@@ -5,17 +5,40 @@ worker, which reads the table with the readers of A21b (A21c PR 2). The step ask
 probe of a table; as with the vector files (``catalog.display_imports``), a new version replaces a request at most once
 per :data:`~earthx.catalog.display_imports.MIN_DAYS_BETWEEN_VERSIONS`, and no statement here locks a row the worker is
 working on. ``country`` is that of the entry's source, the scheme the worker reads the keys in.
+
+After the guard of a run, a passed import goes into its block (:func:`take_table_import`): the version, the prefix of
+``values.json.gz``, the extent of the matched areas and the boundary set and stand they hit (A21c PR 2, plan §8.3).
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime
 
 import psycopg
 
-from earthx.catalog.display_imports import MIN_DAYS_BETWEEN_VERSIONS, TRANSIENT_IMPORT
+from earthx.catalog.display_imports import MIN_DAYS_BETWEEN_VERSIONS, TRANSIENT_IMPORT, artifact_of
+from earthx.catalog.display_tiles import Bounds
 
-__all__ = ["built_levels", "confirm_table_import", "request_table_import"]
+__all__ = [
+    "MOVED",
+    "REFUSED",
+    "TAKEN",
+    "TableRow",
+    "built_levels",
+    "built_sets",
+    "confirm_table_import",
+    "held_tables",
+    "read_table_imports",
+    "request_table_import",
+    "take_table_import",
+]
+
+#: How :func:`take_table_import` ended: the import is in the block; it is no longer that version done and passed; the
+#: table of blocks refused what it brought.
+TAKEN, MOVED, REFUSED = "taken", "moved", "refused"
 
 _COUNTRY = re.compile(r"[A-Z]{2}")
 
@@ -81,3 +104,101 @@ def built_levels(conn: psycopg.Connection) -> list[tuple[str, str]]:
         "SELECT DISTINCT country, level FROM public.earthx_boundary_set WHERE status = 'built' ORDER BY 1, 2"
     ).fetchall()
     return [(row[0], row[1]) for row in rows]
+
+
+def built_sets(conn: psycopg.Connection) -> frozenset[tuple[str, str]]:
+    """Every boundary set and stand (``YYYY-MM-DD``) that is built now: a table block needs the one its keys hit (§8.4)."""
+    rows = conn.execute(
+        "SELECT set_id, to_char(stand, 'YYYY-MM-DD') FROM public.earthx_boundary_set WHERE status = 'built'"
+    ).fetchall()
+    return frozenset((row[0], row[1]) for row in rows)
+
+
+@dataclass(frozen=True, slots=True)
+class TableRow:
+    """How the table import of an entry stands: ``queued``, ``running``, ``done``, ``failed`` or ``expired``."""
+
+    version: str
+    status: str
+    reason: str | None
+    outcome: str | None
+    check_reason: str | None
+    #: What the worker counted of a failure or a passed table (``resting:N``, ``repeats:breakdown``).
+    detail: tuple[str, ...] = ()
+    #: The extent of the matched areas and the boundary set and stand (``YYYY-MM-DD``) they hit.
+    bounds: Bounds | None = None
+    boundary_set: str | None = None
+    boundary_stand: str | None = None
+    #: The format by the bytes and what the worker spent: seconds and peak memory in MB.
+    format: str | None = None
+    seconds: float | None = None
+    peak_mb: float | None = None
+
+
+def read_table_imports(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dict[str, TableRow]:
+    """The table import of each of these entries that has one."""
+    rows = conn.execute(
+        "SELECT dataset_id, version, status, reason, outcome, check_reason, detail, west, south, east, north,"
+        " boundary_set, to_char(boundary_stand, 'YYYY-MM-DD'), format, seconds, peak_mb"
+        " FROM public.earthx_table_import WHERE dataset_id = ANY(%s)",
+        (list(dataset_ids),),
+    ).fetchall()
+    found = {}
+    for row in rows:
+        box = row[7:11]
+        bounds = None if any(value is None for value in box) else (box[0], box[1], box[2], box[3])
+        found[row[0]] = TableRow(row[1], row[2], row[3], row[4], row[5], tuple(row[6] or ()), bounds, row[11], row[12],
+                                 row[13], row[14], row[15])
+    return found
+
+
+def held_tables(conn: psycopg.Connection) -> int:
+    """The tables the worker holds back because ``display/`` is at its cap (reason ``store_full``)."""
+    return conn.execute(
+        "SELECT count(*) FROM public.earthx_table_import WHERE status = 'queued' AND reason = 'store_full'"
+    ).fetchone()[0]
+
+
+_BLOCK = """
+UPDATE public.earthx_listed_display
+SET version = %(version)s, artifact = %(artifact)s,
+    bounds = ST_MakeEnvelope(%(west)s, %(south)s, %(east)s, %(north)s, 4326),
+    boundary_set = %(set)s, boundary_stand = %(stand)s::date, legend = 'style', checked_at = %(checked_at)s
+WHERE dataset_id = %(dataset)s AND kind = 'table'
+RETURNING 1
+"""
+
+
+def take_table_import(conn: psycopg.Connection, dataset_id: str, row: TableRow, checked_at: datetime) -> str:
+    """Point the table block of an entry at a passed import: its version, the prefix of ``values.json.gz``, the extent of
+    the matched areas, the boundary set and stand; the result of its check follows the version. ``moved`` where the
+    import is no longer that version done and passed (the worker's upkeep was faster), ``refused`` where the table of
+    blocks refuses what it brought (nothing of it stays), else ``taken``. A new version of a visible block takes no new
+    approval (adr/0039 §8.4: only with a passed check), as for a vector block."""
+    if row.status != "done" or row.outcome != "passed" or row.bounds is None or row.boundary_set is None:
+        raise ValueError("only a passed import is taken into a block")
+    still = conn.execute(
+        "SELECT 1 FROM public.earthx_table_import WHERE dataset_id = %s AND version = %s AND status = 'done'"
+        " AND outcome = 'passed'",
+        (dataset_id, row.version),
+    ).fetchone()
+    if still is None:
+        return MOVED
+    west, south, east, north = row.bounds
+    try:
+        with conn.transaction():  # a savepoint: a refused row must not end the transaction of the run
+            taken = conn.execute(
+                _BLOCK,
+                {"dataset": dataset_id, "version": row.version, "artifact": artifact_of(dataset_id, row.version),
+                 "west": west, "south": south, "east": east, "north": north, "set": row.boundary_set,
+                 "stand": row.boundary_stand, "checked_at": checked_at},
+            ).fetchone()
+            if taken is None:
+                return MOVED
+            conn.execute(
+                "UPDATE public.earthx_display_check SET version = %s WHERE dataset_id = %s AND art = 'table'",
+                (row.version, dataset_id),
+            )
+    except (psycopg.errors.IntegrityError, psycopg.errors.DataError):
+        return REFUSED
+    return TAKEN

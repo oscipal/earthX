@@ -102,7 +102,13 @@ from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
-from earthx.catalog.table_imports import built_levels, request_table_import
+from earthx.catalog.table_imports import (
+    built_levels,
+    built_sets,
+    held_tables,
+    read_table_imports,
+    request_table_import,
+)
 from earthx.catalog.table_scope import TableScope
 from earthx.discovery.display_addresses import AddressPlans, places_of
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
@@ -121,6 +127,9 @@ from earthx.discovery.display_queue import (
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
+from earthx.discovery.display_table import check_tables, head_tables
+from earthx.discovery.display_table import needs_head as table_needs_head
+from earthx.discovery.display_table import take_passed as take_passed_tables
 from earthx.discovery.display_vector import PENDING as IMPORT_PENDING
 from earthx.discovery.display_vector import (
     SERVICE,
@@ -324,7 +333,8 @@ class DisplayRun:
     convert_costs: dict[tuple[str, str], list[tuple[float | None, float | None]]] = field(default_factory=dict)
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
-    #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``.
+    #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``, ``moved``, ``taken`` into a
+    #: block, ``refused`` by the table of blocks; ``store_full``: tables the worker holds back while ``display/`` is full.
     tables: Counter[str] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
@@ -558,6 +568,26 @@ async def _head_raster_all(
         return await head_rasters(blocks, rows, labelled("file", gateway_fetch(gateway, "file")), rules=rules,
                                   deadline=deadline, clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+
+
+#: What a ``HEAD`` of a table may bring of a body: none is read, the bound only has to be set.
+TABLE_HEAD_BYTES = 64 * 1024
+
+
+async def _head_table_all(
+    blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules, open_gateway: OpenGateway,
+    hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], plans: AddressPlans | None = None,
+) -> dict[str, Draft | Note]:
+    """The ``HEAD`` of the tables of the due table blocks, one connection per host 1 s apart like a probe (A21c, F32)."""
+    profile = profiles.get("table-file")
+    if profile is None or not blocks:
+        return {}
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=TABLE_HEAD_BYTES)
+    async with open_gateway(policy) as gateway:
+        _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
+        return await head_tables(blocks, profile, labelled("file", gateway_fetch(gateway, "file")), deadline=deadline,
+                                 clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
+                                 max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
 
 
 async def _info_all(
@@ -867,6 +897,24 @@ def run_display(
             if row is not None and row.status == "failed" and block.dataset_id in checks:
                 for item in row.detail:
                     run.note_details[(block.profile, row.reason or "convert_failed", item)] += 1
+        # Table blocks: one HEAD each, then the verdict of their import (A21c PR 2, §8.4, F32).
+        table_blocks = [block for block in blocks if block.address.kind is DisplayKind.TABLE]
+        table_rows = read_table_imports(conn, [block.dataset_id for block in table_blocks])
+        table_heads = asyncio.run(_head_table_all(
+            [b for b in table_blocks if table_needs_head(b, table_rows.get(b.dataset_id))], profiles, rules,
+            open_gateway, hosts, deadline, clock, plans))
+        table_checks, table_takes, table_actions = check_tables(
+            conn, table_blocks, table_heads, table_rows, built=built_sets(conn), country=tables.country,
+            retry_days=rules.retry_days)
+        checks.update(table_checks)
+        run.tables.update(table_actions)
+        if waiting := held_tables(conn):
+            run.tables["store_full"] = waiting
+        for block in table_blocks:
+            row = table_rows.get(block.dataset_id)
+            if row is not None and row.status == "failed" and block.dataset_id in checks:
+                for item in row.detail:
+                    run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
         checks.update(asyncio.run(_check_all([block for block in blocks if not _from_job(block)],
                                              frozenset(), rules, open_gateway, hosts, deadline, clock, refused, plans)))
         by_id = {block.dataset_id: block for block in blocks}
@@ -894,6 +942,7 @@ def run_display(
         run.imports["taken"] += take_passed(conn, takes, started)
         run.service_hosts = service_import_counts(conn)
         run.converts.update(take_passed_rasters(conn, raster_takes, started, run.convert_costs))
+        run.tables.update(take_passed_tables(conn, table_takes, started))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
         if wms is not None:

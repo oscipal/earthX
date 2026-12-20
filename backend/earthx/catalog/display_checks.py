@@ -269,11 +269,11 @@ _DUE = """
     FROM public.earthx_listed_display d
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id AND c.art = d.art
-    WHERE e.state = 'published' AND d.tier IS NOT NULL
+    WHERE e.state IN ('published', 'not_geodata') AND d.tier IS NOT NULL
+      -- A table block of an entry hidden as not_geodata is checked too (A21c, F41): its pass is a geo signal for the
+      -- next classification, nothing more; it is stacked and shown only once its entry is published.
+      AND (e.state = 'published' OR d.kind = 'table')
       AND (%(wms)s OR d.kind <> 'map_wms')
-      -- A table block waits for its import job (A21c PR 2) and has no check of its own yet: due, it would hold the
-      -- turn of the other blocks of its entry for good (A23, one block per entry and run).
-      AND d.kind <> 'table'
       AND (
         -- Rotation of what is shown, or hidden by a failed recheck (about once a month).
         ((d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))
@@ -291,6 +291,12 @@ _DUE = """
                   SELECT 1 FROM public.earthx_display_convert i
                   WHERE i.dataset_id = d.dataset_id AND i.status = 'done' AND i.mode = 'convert'
                     AND i.outcome = 'passed' AND i.checked_at < %(now)s - make_interval(days => %(confirm)s)
+                    AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))
+              -- The same for the file of values of a table block (A21c).
+              OR (d.kind = 'table' AND EXISTS (
+                  SELECT 1 FROM public.earthx_table_import i
+                  WHERE i.dataset_id = d.dataset_id AND i.status = 'done' AND i.outcome = 'passed'
+                    AND i.checked_at < %(now)s - make_interval(days => %(confirm)s)
                     AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))))
         -- What waits for an approval: every run, unless its last failure waits its days or came max_attempts times
         -- (abort rule 17: then only with a new version, which only a new probe brings, or pin), or Otto revoked or
@@ -620,6 +626,8 @@ _SERVABLE = """
     JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id
     WHERE d.state = 'display_visible' AND d.tier IS NOT NULL AND d.approved_on IS NOT NULL
       AND e.state = 'published' AND e.license_ref IS NOT NULL
+      -- A table has no route before A21d (F42): it is served nowhere, also where its block is visible.
+      AND d.kind <> 'table'
       AND (%(id)s::text IS NULL OR d.dataset_id = %(id)s) AND (%(art)s::text IS NULL OR d.art = %(art)s)
       AND """ + RASTER_READY.format(d="d")
 
@@ -672,7 +680,8 @@ def servable_sql(
     ``lower()``: a block on such a host that is blocked by the other spelling can show up as a hit whose tile is a ``404``.
     ``tests/integration/test_display_search.py`` holds both rules to each other for every combination of licence classes
     and for the hosts above. A raster block also needs its values and, read in place, the file checked in its version
-    (``RASTER_READY``, A14a F8): the same condition in both."""
+    (``RASTER_READY``, A14a F8): the same condition in both. A table block is never servable before
+    the route of A21d (F42), in both as well."""
     tiers = {ref: grant_of_ref(ref, terms, rules).tier for ref in terms}
     host = _ENDPOINT_HOST.format(d=block)
     blocked = set(blocked_hosts)
@@ -689,6 +698,7 @@ def servable_sql(
              FROM unnest(string_to_array({entry}.license_ref, '+')) AS part)
         AND {host} ~ '[.]' AND {host} !~ '^[0-9.]+$'
         AND NOT ({host} = ANY(%(blocked_hosts)s::text[]))
+        AND {block}.kind <> 'table'
         AND {RASTER_READY.format(d=block)}"""
     if not rules.show_wms:
         condition += f"\n        AND {block}.kind <> 'map_wms'"

@@ -19,7 +19,7 @@ import psycopg
 import pytest
 
 from earthx.catalog.display import DisplayKind, DisplayRules
-from earthx.catalog.display_checks import due_blocks
+from earthx.catalog.display_checks import due_blocks, servable_blocks, servable_sql
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
@@ -133,13 +133,131 @@ def test_a_table_with_a_level_is_probed_and_its_import_asked(conn, tmp_path, bui
     numbers = run_numbers(run)
     assert numbers["tables"] == {"requested": 2} and numbers["blocks_made"] == {"table-file": 2}
     assert "Tabellen-Importe: {'requested': 2}" in summary_text(run)
-    # The next run neither probes nor checks the table again: it waits for its import.
+    # The next run neither probes nor asks the table again: it is due, and waits for its import (F41: the hidden one
+    # too).
     again = _Tables()
     _run(conn, tmp_path, again)
     assert again.asked == []
-    # Nor is it due: a block without a check of its own would hold the turn of the other blocks of its entry (A23).
     due = due_blocks(conn, RULES, datetime(2026, 12, 21, tzinfo=UTC))
-    assert not [block for block in due if block.address.kind is DisplayKind.TABLE]
+    assert sorted(b.dataset_id for b in due if b.address.kind is DisplayKind.TABLE) == ["t-hidden", "t-pub"]
+    for dataset_id in ("t-pub", "t-hidden"):
+        assert _check(conn, dataset_id) == ("unchecked", "import_pending")
+
+
+def _check(conn: psycopg.Connection, dataset_id: str) -> tuple | None:
+    return conn.execute("SELECT outcome, reason FROM public.earthx_display_check WHERE dataset_id = %s AND art = 'table'",
+                        (dataset_id,)).fetchone()
+
+
+def _done(conn: psycopg.Connection, dataset_id: str, *, bounds=(11.0, 48.0, 12.0, 49.0), outcome: str = "passed",
+          reason: str = "ok", stand: str = "2099-12-31") -> None:
+    """What the worker writes for a table (``earthx.jobs.table_imports.finish_done``)."""
+    passed = outcome == "passed"
+    conn.execute(
+        "UPDATE public.earthx_table_import SET status = 'done', outcome = %s, check_reason = %s, format = 'csv',"
+        " boundary_set = %s, boundary_stand = %s::date, regions = 40, matched = 40, west = %s, south = %s, east = %s,"
+        " north = %s, detail = ARRAY['resting:2'], seconds = 1.5, peak_mb = 80, checked_at = now()"
+        " WHERE dataset_id = %s",
+        (outcome, reason, "de-municipality" if passed else None, stand if passed else None,
+         *(bounds if passed else (None,) * 4), dataset_id),
+    )
+
+
+def _table_block(conn: psycopg.Connection, dataset_id: str) -> tuple:
+    return conn.execute(
+        "SELECT state, version, boundary_set, to_char(boundary_stand, 'YYYY-MM-DD'), ST_XMin(bounds), ST_YMax(bounds),"
+        " legend FROM public.earthx_listed_display WHERE dataset_id = %s AND kind = 'table'", (dataset_id,)
+    ).fetchone()
+
+
+def test_a_passed_import_goes_into_its_block_and_only_a_published_entry_is_stacked(conn, tmp_path, built) -> None:
+    _entry(conn, "t-pub")
+    _entry(conn, "t-hidden", state="not_geodata", publisher=OFFICE, title="Einwohner nach Gemeinden, 2024")
+    _run(conn, tmp_path, _Tables())
+    for dataset_id in ("t-pub", "t-hidden"):
+        _done(conn, dataset_id)
+    tables = _Tables()
+    run = _run(conn, tmp_path, tables)
+    assert sorted(tables.asked) == ["t-hidden.csv", "t-pub.csv"], "one HEAD each (F32)"
+    for dataset_id in ("t-pub", "t-hidden"):
+        version = _import(conn, dataset_id)[3]
+        assert _table_block(conn, dataset_id) == (
+            "display_review", version, "de-municipality", "2099-12-31", 11.0, 49.0, "style"
+        )
+        assert _check(conn, dataset_id) == ("passed", "ok")
+    numbers = run_numbers(run)
+    assert numbers["tables"] == {"confirmed": 2, "taken": 2}
+    # F41: a pass of the hidden entry is a geo signal and no more; it is neither stacked nor approved nor shown.
+    assert run.stack == {"src-1": 1}
+    stacked = conn.execute("SELECT dataset_id FROM public.earthx_display_check WHERE batch IS NOT NULL").fetchall()
+    assert stacked == [("t-pub",)]
+    assert conn.execute("SELECT state FROM public.earthx_listed_entry WHERE dataset_id = 't-hidden'").fetchone() == (
+        "not_geodata",
+    )
+
+
+@pytest.mark.parametrize(
+    ("done", "check"),
+    [
+        ({"outcome": "failed", "reason": "keys_unmatched"}, ("failed", "keys_unmatched")),
+        ({"outcome": "failed", "reason": "values_constant"}, ("failed", "values_constant")),
+        ({"stand": "2098-12-31"}, ("failed", "boundary_gone")),
+        ({"bounds": (9.0, 53.0, 10.0, 54.0)}, ("failed", "outside_extent")),
+    ],
+)
+def test_a_table_that_fails_its_check_stays_out_of_its_block(conn, tmp_path, built, done, check) -> None:
+    _entry(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    _done(conn, "t-pub", **done)
+    _run(conn, tmp_path, _Tables())
+    assert _check(conn, "t-pub") == check
+    assert _table_block(conn, "t-pub")[2] is None, "no set, no extent of a failed import"
+
+
+def test_a_failed_import_counts_its_code_and_details(conn, tmp_path, built) -> None:
+    _entry(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    conn.execute("UPDATE public.earthx_table_import SET status = 'failed', reason = 'not_a_table',"
+                 " detail = ARRAY['ctype:text/html'] WHERE dataset_id = 't-pub'")
+    run = _run(conn, tmp_path, _Tables())
+    assert _check(conn, "t-pub") == ("failed", "not_a_table")
+    assert run.note_details[("table-file", "not_a_table", "ctype:text/html")] == 1
+
+
+def test_a_new_version_at_the_source_asks_for_a_new_import(conn, tmp_path, built) -> None:
+    _entry(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    _done(conn, "t-pub")
+    conn.execute("UPDATE public.earthx_table_import SET version = 'old00001', checked_at = now() - interval '40 days'")
+    run = _run(conn, tmp_path, _Tables())
+    assert _import(conn, "t-pub")[0] == "queued" and run_numbers(run)["tables"] == {"requested": 1}
+    assert _check(conn, "t-pub") == ("unchecked", "import_pending")
+
+
+def test_a_table_is_served_nowhere_before_its_route(conn) -> None:
+    """F42: a visible, approved table block with its set is in neither rule of what may be served (A21d lifts it)."""
+    insert_row(conn, "t-shown")
+    conn.execute("UPDATE public.earthx_listed_entry SET license_ref = 'lic-k1' WHERE dataset_id = 't-shown'")
+    conn.execute(
+        "INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, version, artifact, checked_at, tier,"
+        " state, approved_on, boundary_set, boundary_stand, legend, bounds) VALUES ('t-shown', 'table',"
+        " 'https://stat.example.org/t.csv', 'aaaa0001', 'display/t-shown/aaaa0001/', now(), 'display',"
+        " 'display_visible', '2026-12-20', 'de-municipality', '2025-12-31', 'style',"
+        " ST_MakeEnvelope(11, 48, 12, 49, 4326))"
+    )
+    assert servable_blocks(conn, TERMS, RULES, frozenset()) == {}
+    condition, params = servable_sql(TERMS, RULES, frozenset())
+    found = conn.execute(
+        "SELECT count(*) FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e"
+        f" ON e.dataset_id = d.dataset_id WHERE {condition}", params
+    ).fetchone()[0]
+    assert found == 0
+    conn.execute("UPDATE public.earthx_listed_display SET kind = 'vector', boundary_set = NULL, boundary_stand = NULL"
+                 " WHERE dataset_id = 't-shown'")
+    assert conn.execute(
+        "SELECT count(*) FROM public.earthx_listed_display d JOIN public.earthx_listed_entry e"
+        f" ON e.dataset_id = d.dataset_id WHERE {condition}", params
+    ).fetchone()[0] == 1, "the same block as a vector block would be served: only the kind keeps it out"
 
 
 def test_tables_outside_the_scope_are_neither_probed_nor_written(conn, tmp_path, built) -> None:
