@@ -2202,11 +2202,26 @@ es nicht. Kein Force-Push, keine nachträglich geänderten Commits.
 5. **Nachtrag `adr/0033` und `geo_display_kinds` in `geodata.yaml` erst in PR 2:** Das Geo-Signal hängt an einem
    bestandenen Tabellen-Block (§17.4), und den gibt es erst mit dem Import aus PR 2. In PR 1 hätte der Schlüssel nichts
    zu tun.
+6. **Ein Tabellen-Block ist in PR 1 nie fällig** (`due_blocks`): Er hat bis zum Import keine eigene Prüfung. Wäre er
+   fällig, nähme er jedem anderen Block seines Eintrags den Platz, denn je Eintrag und Lauf ist nur ein Block fällig
+   (A23). Diese Sperre hebt PR 2 auf, sobald der Import den Block prüft.
+7. **`JSON` und `CSV` als Format überstimmen keine fremde Endung mehr.** Eine Tabelle, die über Format oder Medientyp
+   erkannt wird, weicht der Endung einer anderen Form (`.geojson`, `.zip`, `.tif` …). Sonst würde aus einem GeoJSON mit
+   Format `JSON` eine Tabelle.
+
+Der Prüfblock nimmt den `Crawl-delay` aus `robots.txt`, den der `HEAD` in Stufe 1 liest, als Mindestabstand für Stufe 2
+mit: Jedes Kind öffnet ein neues Gateway, das `robots.txt` erst beim Download liest.
 
 **Bleibt für PR 2:** Faden und Kind des Imports im Worker unter dem Deckel `EARTHX_DISPLAY_STORE_CAP_GB`, Kern
 `processing/table_import.py` (Klassen, Dichte, `values.json`), Prüfung §8.4, Übernahme in den Block (mit Satz und
 Stand), Nachprüfung nach F32, Geo-Signal (F1, `geo_display_kinds`), Notizen in `docs/harvest/befunde.md`, Nachtrag
 `adr/0033`. Abweichungen der echten Dateien aus `a21-probe` behebt PR 2.
+
+Dazu kommen zwei Fragen aus dem Review, die PR 2 mit Optionen stellt, bevor es baut:
+- `due_blocks`, `stack_rows`, `guard_checks` und `servable_sql` verlangen `e.state = 'published'`. Damit wird der
+  Tabellen-Block eines verborgenen Eintrags (`not_geodata`, F1) nie geprüft, gestapelt oder gezeigt.
+- `servable_sql` schließt die Art `table` nicht aus. In PR 1 greift das nicht, weil ein sichtbarer Tabellen-Block Satz
+  und Stand braucht. A21d muss es vor der Route festlegen.
 
 ### 17.7 Prüfblock `a21-probe`
 
