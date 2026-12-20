@@ -213,6 +213,13 @@ Instanzschlüssels, Status und Zeiten; `identity.key_attempt` zählt die Eingabe
 `identity.audit` bekommt die Spalte `provider` und die Ereignisse `key_stored`, `key_removed`, `key_rejected`. Kein Key,
 kein Hash eines Keys, keine IP, kein User-Agent, keine AOI. Nur additiv.
 
+`060_table_import.sql` — die Tabellen-Blöcke der Statistik-Karte (A21c, `docs/plans/anzeige/a21-statistik-auf-der-karte.md`
+§8.3, §17.4): `earthx_listed_display` kennt die Art `table` und nennt für sie Grenzsatz und Stand (`boundary_set`,
+`boundary_stand`, Pflicht vor dem Zeigen). `earthx_table_import` hält je Eintrag den Auftrag für die Tabelle (Fassung,
+Adresse, Host, Land der Quelle, Zustand mit Pacht wie 044, Ergebnis mit Format, Satz, Stand, Treffern, Rahmen, Zeit und
+Speicher). Eine eigene Tabelle, weil `earthx_display_import` nur `dataset_id` als Schlüssel hat und ein Eintrag Vektor
+und Tabelle haben kann. Additiv; der Rückweg löscht die Tabellen-Blöcke, weil die alte Prüfung von `kind` sie nicht kennt.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

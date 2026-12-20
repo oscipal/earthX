@@ -69,7 +69,7 @@ __all__ = [
 #: The profile of a block without a check yet, by its kind.
 _PROFILE_OF_KIND = {
     DisplayKind.MAP_WMS: "map-wms", DisplayKind.MAP_WMTS: "map-wmts", DisplayKind.MAP_OGCAPI: "map-ogcapi",
-    DisplayKind.VECTOR: "vector-file", DisplayKind.RASTER: "raster-file",
+    DisplayKind.VECTOR: "vector-file", DisplayKind.RASTER: "raster-file", DisplayKind.TABLE: "table-file",
 }
 
 
@@ -413,10 +413,11 @@ def write_block(
     conn: psycopg.Connection, dataset_id: str, address: BlockAddress, attribution: str | None, tier: str,
     checked_at: datetime,
 ) -> None:
-    """A new block from a probe, waiting for its check and approval (``display_review``). A vector block names the
-    files its import will write (``artifact``, A4)."""
+    """A new block from a probe, waiting for its check and approval (``display_review``). A vector or table block names
+    the files its import will write (``artifact``, A4, A21c)."""
     bounds = address.bounds
-    artifact = artifact_of(dataset_id, address.version) if address.kind is DisplayKind.VECTOR else None
+    artifact = (artifact_of(dataset_id, address.version) if address.kind in (DisplayKind.VECTOR, DisplayKind.TABLE)
+                else None)
     conn.execute(
         """
         INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, layer, style, format, tile_matrix_set,
