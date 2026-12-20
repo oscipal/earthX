@@ -2025,7 +2025,7 @@ Offen gelassen:
 - **H11:** Die Probe liest `.json` als DE. Eine österreichische JSON-stat mit fünfstelliger GKZ hätte die Form deutscher
   Kreisschlüssel; es schützt nur die Schwelle von 90 %. In A21c kommt das Land aus der Quelle.
 
-## 17. A21c: Harvest (Stand 20.12.2026, PR 1 gemergt, PR 2: Fragen vor dem Bau)
+## 17. A21c: Harvest (Stand 20.12.2026, PR 1 gemergt, PR 2 im Bau)
 
 - **Auftrag (Otto, 20.12.2026):** Tabellen von Statistikämtern ernten. Welche Einträge des Harvest Tabellen mit
   Gebietsschlüsseln sind (Format, Größe, Herausgeber); Abruf über `gateway` mit Takt je Adresse und den bestehenden
@@ -2496,3 +2496,15 @@ setzt; ohne Route (A21d) darf er nirgends als zeigbar gelten.
      Gebietsname. **(Empfehlung)**
 2. Nur `a21-probe` erweitert, zweimal (vor und nach den Regeln); der ganze Weg erst bei A21d.
 3. Nur `a21-import`; die Formen aus F36 und F38 zählt dann dieser Lauf.
+
+**Antworten F41–F43 (Otto, 20.12.2026):**
+
+| | Antwort | Festlegung |
+|---|---|---|
+| F41 | 1, mit Bedingung | Ein bestandener Tabellen-Block ist nur ein Geo-Signal: Er hebt die Verbergung auf, veröffentlicht aber nichts. Danach läuft der Eintrag wie jeder andere durch Lizenz-Einstufung und Freigabe nach `adr/0033` (Freigabedateien, Stichprobe, Ausschlüsse). Die Neueinstufung umgeht keine Freigabe und keinen Ausschluss, auch nicht W2 „Statistik“ in bestehenden Freigabedateien; ein Test sichert das ab, der Nachtrag zu `adr/0033` nennt es ausdrücklich |
+| F42 | 1 | `table` in `servable_sql` bis A21d ausdrücklich ausgeschlossen, mit Test |
+| F43 | 1 | Zuerst `a21-probe` erweitert (schreibt nichts), danach `a21-import` auf Ottos lokaler Instanz mit höchstens 20 Tabellen. Beide halten Takt und `robots.txt` ein; die Ausgaben gehen an Otto, nicht ins Repo |
+
+Größe über dem Richtwert angenommen, weil es nur zwei PRs gibt; Commits thematisch getrennt (Kern, Worker und Kind,
+Upload, Prüfung §8.4, Nachprüfung, Geo-Signal, Regeln F36/F38, Prüfblöcke). Migration nur, wenn nötig: `063`, falls
+A24b mit `062` vorher gemergt wird, sonst die nächste freie Nummer auf `main`.
