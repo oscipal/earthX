@@ -271,6 +271,9 @@ _DUE = """
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id AND c.art = d.art
     WHERE e.state = 'published' AND d.tier IS NOT NULL
       AND (%(wms)s OR d.kind <> 'map_wms')
+      -- A table block waits for its import job (A21c PR 2) and has no check of its own yet: due, it would hold the
+      -- turn of the other blocks of its entry for good (A23, one block per entry and run).
+      AND d.kind <> 'table'
       AND (
         -- Rotation of what is shown, or hidden by a failed recheck (about once a month).
         ((d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))

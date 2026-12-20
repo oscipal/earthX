@@ -11,14 +11,15 @@ import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import MappingProxyType
 
 import psycopg
 import pytest
 
-from earthx.catalog.display import DisplayRules
+from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display_checks import due_blocks
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
@@ -136,6 +137,9 @@ def test_a_table_with_a_level_is_probed_and_its_import_asked(conn, tmp_path, bui
     again = _Tables()
     _run(conn, tmp_path, again)
     assert again.asked == []
+    # Nor is it due: a block without a check of its own would hold the turn of the other blocks of its entry (A23).
+    due = due_blocks(conn, RULES, datetime(2026, 12, 21, tzinfo=UTC))
+    assert not [block for block in due if block.address.kind is DisplayKind.TABLE]
 
 
 def test_tables_outside_the_scope_are_neither_probed_nor_written(conn, tmp_path, built) -> None:
