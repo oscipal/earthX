@@ -1,6 +1,6 @@
 # M5-46 — gateway mit Nachweis des Nutzers, Prüfweg und Prüfung der Keys: Plan
 
-**Stand:** 20.12.2026, **Fassung 4: PR 1 gebaut (§10); G1 bleibt beim Opener (Otto 20.12.2026, §10.4), Folgen für M5-47 festgehalten**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
+**Stand:** 20.12.2026, **Fassung 5: PR 1 gemergt (§10, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595)); PR 2 gebaut (§11), Draft-PR [#PRNR](https://github.com/oscipal/earthX/pull/PRNR), Prüfblöcke in §11.3**.
 **Aufgabe:** M5-46 aus `adr/0034` §10 (Zeile M5-46) mit den Nachträgen Ottos vom 19.12.2026 (Keys am Konto ohne
 Gerätecookie; „ungültig heißt löschen“); Auftrag Otto 19.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der zweite auf
 einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht.
@@ -583,3 +583,185 @@ Nacheinander, nie zwei gleichzeitig (Ergebnis im PR-Text): die neuen und geände
 PR 1 hat **keinen** Prüfblock für Otto: Es ändert nichts, was die Gesamtprobe oder ein Dienst zeigt (`providers.yaml`
 bleibt leer, `api` prüft noch nicht). Die Blöcke `m5-46-keys-*` und die Browser-Schritte N1–N8 kommen mit PR 2 (§7).
 
+
+---
+
+## 11. Bericht PR 2 (20.12.2026)
+
+PR 2 liegt auf dem zweiten Branch `claude/m5-46-key-check-1797772412`, abgezweigt von `main` nach dem Merge von PR 1
+(#595), im Draft-PR [#PRNR](https://github.com/oscipal/earthX/pull/PRNR).
+
+### 11.1 Gebaut
+
+| Teil | Datei | Stand |
+|---|---|---|
+| Sperre der Prüfung (G5 = 1) | `catalog/migrations/060_key_check_tried.sql` (mit `down/`) | Spalte `check_tried_at` in `identity.user_key`, additiv |
+| Prüfung bei `PUT` und `GET` (§5) | `identity/keys.py`, `identity/store.py` | `PUT`: gültig speichern, ungültig `422` „Key rejected by <provider>“ mit Audit `key_rejected`, sonst `503`; `GET`: neu prüfen nach 6 h, je Key höchstens alle 10 min über ein bedingtes `UPDATE`; ungültig löscht die Zeile mit Audit in einer Transaktion und meldet einmal `"rejected": true` (G11) |
+| Prüfer in `api` | `api/key_checker.py`, `api/main.py` | baut den `Credential` aus den Werten von `identity` und ruft `readers.key_check` mit dem Gateway von `api`; Log `key checked` nur mit Anbieter, Grund und Ergebnis |
+| Schalter der Probe (G8 = 1 mit Ergänzung) | `gateway/policy.py`, `resolver.py`, `checks.py`, `client.py` | `EARTHX_GATEWAY_PROBE_HOSTS` (nur Hosts unter `.invalid`, sonst Startfehler), `EARTHX_GATEWAY_PROBE_CA_FILE` (nur mit Hosts); Warnzeile je Schalter beim ersten Bau einer Policy, nur mit dem Namen |
+| Abbruch am Server (G8) | `deploy/check-secrets.sh` | `FAIL`, wenn einer der Schalter in der Umgebung oder in `compose.env` steht |
+| Texte (§5, G11) | `frontend/src/userKeys.ts`, `components/DataCatalogue.tsx`, `docs/ui/leitfaden.md` | „Key stored.“, `422`, `503`, Hinweis nach G11 |
+| Gesamtprobe (G7 = 1) | `deploy/probe/compose.keys.yaml`, `deploy/probe/keys/*`, `scripts/stack-probe.ps1`, `docs/lokale-pruefung.md` | Silo als `data.probe.invalid`; Schritte nach `steps.psd1`; `check-keys` zählt die Prüfungen |
+
+### 11.2 Abweichungen vom Plan
+
+- **Vertrauen der Probe (G8):** `EARTHX_GATEWAY_PROBE_CA_FILE` ist für die Hosts der Probe das **einzige** Vertrauen,
+  nicht ein zusätzliches neben dem System: Ein Zertifikat, das nicht von der Datei kommt, scheitert dort. Für alle anderen
+  Hosts bleibt alles wie bisher. Private Adressen sind für Hosts der Probe erlaubt, Loopback, Link-Local, Multicast und
+  reservierte Adressen weiter nicht.
+- **Warnzeile (G8):** `gateway` schreibt sie, wenn eine Policy mit einem aktiven Schalter entsteht, einmal je Schalter und
+  Prozess. In `api` geschieht das beim Start (`policy_from_registry`).
+- **Zählung der Prüfungen (§7.2):** nicht aus dem Log von Silo, sondern aus den Zeilen `key checked` von `api` (Ergebnis
+  und Grund, ohne Wert). Das Audit `key_rejected` lässt sich am Ende nicht zählen: N8 löscht das Konto und mit ihm seine
+  Audit-Zeilen (adr/0043). Die Integrationstests prüfen das Audit.
+- **Fangwerte der Nutzer von Silo:** Die Secrets enden auf `…0001` und `…0002`, nicht auf `…0000` wie im Entwurf §7.1.
+- **Schritte der Probe:** Statt eines Dienstes je Schritt liest das Skript `deploy/probe/keys/steps.psd1` als Daten; ein
+  Eintrag ist `run`, `stop` oder `start` mit einem Dienst des Overlays. `outage` stoppt den Dienst `s3`, `restore` startet
+  ihn wieder (Daten bleiben im Volume). Beschrieben in `docs/lokale-pruefung.md`, „Schritte für Browser-Schritte“.
+- **`mc` ohne `--insecure`:** Die Schritte in Silo vertrauen dem Zertifikat der Probe über den Ordner der CAs von `mc`.
+- **Grenze der Eingaben:** N1, N2, N4, N6 und N7 sind fünf Eingaben in einer Stunde, genau die Grenze aus M5-45. Eine
+  zusätzliche Eingabe ergibt „Too many tries“; dann nach einer Stunde weiter.
+
+### 11.3 Lokale Prüfung (Gesamtprobe mit Overlay `keys` und Silo)
+
+Voraussetzung: Zertifikat der Probe aus `m6-35-ca` (PR 581) vorhanden und vertraut. Die Probe erreicht keine Quelle:
+`api` prüft die Keys an Silo im internen Netz der Probe unter `data.probe.invalid`, ohne Weg nach außen. Fangwerte zum
+Eintippen, erkennbar unecht:
+
+| Wofür | Key-ID | Secret |
+|---|---|---|
+| unbekannter Key (N1) | `AKIAPROBEUNBEKANNT01` | `probe-unbekannt-secret-0000-0000` |
+| erster Nutzer von Silo (N2, N6, N7) | `AKIAPROBEGUELTIG0001` | `probe-gueltig-secret-0000-0001` |
+| zweiter Nutzer von Silo (N4) | `AKIAPROBEGUELTIG0002` | `probe-gueltig-secret-0000-0002` |
+| Tippfehler (N7) | `AKIAPROBEGUELTIG0001` | `probe-gueltig-secret-0000-0010` |
+
+**Start** (wie `m5-45-keys-start`, dazu Silo mit Zertifikat, Bucket, Prüfobjekt und den beiden Nutzern):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-start
+```
+
+<!-- local-check:m5-46-keys-start -->
+```powershell
+# M5-46 PR 2, Gesamtprobe mit Overlay keys und Silo (Plan 11.3): wie m5-45-keys-start; prepare-keys (ohne Netz)
+# schreibt dazu ein Wegwerf-Zertifikat fuer data.probe.invalid in Volumes des Projekts. s3 ist Silo im internen Netz
+# probe, ohne Port und ohne Weg nach aussen; nach dem up legt setup-keys Bucket, Pruefobjekt und die zwei Nutzer der
+# Browser-Schritte an. api prueft Keys ueber gateway mit den zwei Schaltern der Probe (nur in compose.keys.yaml).
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-*, das Image
+# pgsty/silo per Digest (wird geladen) und der Ordner probe-ca neben $out (hier nur gelesen). Eigene Volumes und Netze,
+# kein Wert aus .env. Ottos Stack bleibt unberuehrt. Ende mit m5-46-keys-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+**Browser-Schritte N1–N8** (Chrome oder Edge, nach dem Start; App `https://earthx.localhost`, Basic Auth `probe` /
+`probe`; Mailpit `http://127.0.0.1:18026`; Wegwerf-Adresse `konto@probe.invalid`). „Expires on“ bleibt leer.
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| N1 | registrieren wie D2 (M6-35 §10.2), Data catalogue, Gruppe des Eintrags „Probe keyed dataset“, „Unlock“; unbekannter Key aus der Tabelle, „Unlock“ | „Key rejected by Probe Space Agency“ ohne Wert; Felder leer; Schloss „Needs a key from Probe Space Agency“; Panel „Account“ ohne Abschnitt „Keys“ |
+| N2 | „Unlock“ mit dem ersten Nutzer | „Key stored.“; Schloss offen mit „Key for Probe Space Agency is valid“; im Panel „Account“ der Abschnitt „Keys“ mit „Probe Space Agency“ |
+| N3 | Seite neu laden | Status bleibt gültig; keine neue Prüfung (zählt der Endblock) |
+| N4 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“; dann „Unlock“ mit dem zweiten Nutzer | nach „Remove key“ „Needs a key …“; danach „Key stored.“ und gültig |
+| N5 | Block `m5-46-keys-revoke`, dann Seite neu laden, „Unlock“; danach noch einmal neu laden, „Unlock“ | nach dem ersten Laden Schloss „Needs a key from Probe Space Agency“, Panel ohne Abschnitt „Keys“, im Formular über den Feldern „Key rejected by Probe Space Agency. Enter a new one.“; nach dem zweiten Laden das Formular ohne diesen Hinweis |
+| N6 | „Unlock“ mit dem ersten Nutzer (gültig); dann Block `m5-46-keys-outage`, Seite neu laden | erst „Key stored.“ und gültig; nach dem Ausfall bleibt der Status gültig (nicht erreichbar löscht nicht) |
+| N7 | Block `m5-46-keys-restore`; sofort neu laden; dann „Unlock“ mit dem Tippfehler | nach dem Laden gültig, keine Prüfung binnen 10 min (zählt der Endblock); nach dem Tippfehler „Key rejected by Probe Space Agency“, der gespeicherte Key bleibt gültig |
+| N8 | Panel „Account“ → „Delete account“ (wie D9); dann `https://earthx.localhost/keys` | `/keys` antwortet `401` |
+
+Rückmeldung je Schritt: `N<n>: ok` oder `N<n>: FEHLER <Kurzfassung>`, dazu `$out\lauf.txt` von Start, Schritten und Ende.
+Eine zusätzliche Eingabe ergibt nach der fünften „Too many tries“ (11.2); ein zusätzliches Neuladen ändert nichts.
+
+**Schritte während N5–N7** (laufendes Projekt; je ein Block):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-revoke
+```
+
+<!-- local-check:m5-46-keys-revoke -->
+```powershell
+# M5-46 PR 2, Schritt revoke vor N5 (Plan 11.3): step-revoke entfernt in Silo den zweiten Nutzer (sein Key ist Silo
+# danach unbekannt), age-keys stellt checked_at und den letzten Versuch jedes Keys in der Datenbank der Probe um 7 h
+# zurueck, damit das naechste Laden sofort prueft. Die Fristen im Code bleiben fest.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit den Images earthx-stack-probe-* und pgsty/silo per
+# Digest. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step revoke -Out $out
+```
+<!-- /local-check -->
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-outage
+```
+
+<!-- local-check:m5-46-keys-outage -->
+```powershell
+# M5-46 PR 2, Schritt outage in N6 (Plan 11.3): stoppt den Dienst s3 (Silo) des Projekts und stellt checked_at und den
+# letzten Versuch jedes Keys um 7 h zurueck; das naechste Laden prueft und erreicht Silo nicht.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit den Images earthx-stack-probe-* und pgsty/silo per
+# Digest. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step outage -Out $out
+```
+<!-- /local-check -->
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-restore
+```
+
+<!-- local-check:m5-46-keys-restore -->
+```powershell
+# M5-46 PR 2, Schritt restore in N7 (Plan 11.3): startet den Dienst s3 (Silo) des Projekts wieder; Bucket und Nutzer
+# bleiben im Volume. Keine Zeit wird verstellt: die Sperre von 10 min aus N6 gilt.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit dem Image pgsty/silo per Digest. Ottos Stack bleibt
+# unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step restore -Out $out
+```
+<!-- /local-check -->
+
+**Ende** (auch nach einem Fehler beim Start): wie `m5-45-keys-end`; `check-keys` sucht dazu die Fangwerte der Tabelle oben
+in den Logs von `api`, `auth`, `proxy` und in der Datenbank, zählt die Prüfungen von `api` (erwartet: gültig 3, ungültig
+3, davon 2 unbekannter Key und 1 Signatur, nicht erreichbar 1) und die Warnzeilen beider Schalter, und erwartet
+`identity.user_key: 0 Zeilen`. Danach entfernt das Ende auch das Image von Silo.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-end
+```
+
+<!-- local-check:m5-46-keys-end -->
+```powershell
+# M5-46 PR 2, Ende der Gesamtprobe (Plan 11.3): wie m5-45-keys-end; check-keys im internen Netz der Probe sucht die
+# Fangwerte von N1-N8 und der Nutzer von Silo in den Logs und in der Datenbank, zaehlt die Pruefungen von api und die
+# Warnzeilen der Schalter und die Zeilen von identity.user_key; es gibt nur Zahlen und Namen aus. Danach down -v (mit den
+# Wegwerf-Secrets, dem Zertifikat von Silo und der Katalogkopie unter $out\probe), Entfernen der Images
+# earthx-stack-probe-* und des Images pgsty/silo per Digest, Kontrolle nichts uebrig.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-* und das Image
+# pgsty/silo per Digest. Zertifikat und Wurzel der Probe bleiben. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+### 11.4 Läufe in der Sitzung
+
+Nacheinander, nie zwei gleichzeitig; alle grün:
+
+- pytest über `backend/tests/catalog/test_user_keys.py`, `compose/test_compose_prod.py`,
+  `earthx/api/test_one_registry_per_app.py`, `earthx/api/test_registry_policy.py`, `earthx/gateway/`, `earthx/identity/`,
+  `earthx/readers/test_key_check.py`, `earthx/test_no_outbound_outside_gateway.py`, `integration/test_api_one_registry.py`,
+  `integration/test_identity_schema.py`, `test_migrations.py`, `test_user_key_canaries.py`, `test_user_key_check.py`,
+  `test_user_key_routes.py`, `test_decision_log_format.py`, `test_deploy_check_secrets.py`, `test_deploy_probe.py`,
+  `test_deploy_setup.py`, `test_local_check_script.py`, `test_module_boundaries.py`, `test_plans_layout.py`:
+  **3432 passed, 3 skipped**
+- `ruff check backend deploy`: ohne Befund; `lint-imports`: 19 Verträge eingehalten, 0 verletzt
+- Frontend: `vitest` (`userKeys`, `accountStore`, `DataCatalogue`, Fixture): 174 passed; `e2e/data-catalogue.cjs` gegen
+  `npm run dev` in allen vier Varianten (hell/dunkel, breit/schmal): PASS; `npx tsc -b`: ohne Befund; `npm run lint`: Exit 0
+- Silo per Digest mit einem lokalen Docker in der Sitzung, ohne Port nach außen: `docker compose config` mit `compose.yaml`
+  und `compose.keys.yaml`; `s3`, `setup-keys` und `step-revoke` aus dem Overlay mit einem Zertifikat aus `prepare.py`;
+  `readers.key_check` über `gateway` mit beiden Schaltern: erster und zweiter Nutzer gültig, unbekannter Key
+  `invalid_key_id`, Tippfehler `signature`, fehlendes Objekt `object_missing`, nach `revoke` der zweite Nutzer
+  `invalid_key_id`, nach `stop s3` `unreachable`, nach `start s3` wieder gültig. Projekt danach mit `down -v` entfernt.
+- `scripts/stack-probe.ps1` mit PowerShell 7.4 unter Linux: Parser ohne Fehler; `steps.psd1` mit
+  `Import-PowerShellDataFile` gelesen; `Overlay-Steps` und `Run-Steps` mit einem Ersatz für `Run`: Befehle wie erwartet,
+  ein fremdes Verb bricht ab. Windows PowerShell 5.1 läuft nur bei Otto.
