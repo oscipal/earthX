@@ -110,6 +110,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             address_separate=address_separate_hosts(),
             display=display,
             raster=True,
+            tables=True,
         )
         await run_in_threadpool(supervisor.start)
     except (WorkerConfigError, RuntimeError, ValueError) as exc:
