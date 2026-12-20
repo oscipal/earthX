@@ -1,5 +1,6 @@
 // A user's own key for a provider, stored at the account (M5-45, docs/plans/m5/m5-45-keys-am-konto.md §6; `adr/0034` §5.2): the status per
-// provider from `GET /keys`, storing with `PUT /keys/{provider}` and removing with `DELETE`. The values of a key go into the body of the one
+// provider from `GET /keys`, storing with `PUT /keys/{provider}` and removing with `DELETE`. Since M5-46 the provider checks every key before
+// it is stored, and `GET /keys` deletes a key the provider rejects and says so once (`rejected`, docs/plans/m5/m5-46-gateway-nachweis.md §5). The values of a key go into the body of the one
 // request that stores them and nowhere else: not into a store, the browser's storage, an address or the console.
 
 import { endsSession } from './account';
@@ -13,6 +14,8 @@ export interface UserKey {
   title: string;
   status: KeyState;
   expires_on: string | null;
+  // The provider rejected the stored key just now and it was deleted (G11): said once, by the answer that deleted it.
+  rejected: boolean;
 }
 
 const STATES: readonly KeyState[] = ['none', 'unchecked', 'valid', 'invalid', 'expired'];
@@ -27,6 +30,7 @@ function keyOf(value: unknown): UserKey | null {
     title: v.title,
     status: v.status as KeyState,
     expires_on: typeof v.expires_on === 'string' ? v.expires_on : null,
+    rejected: v.rejected === true,
   };
 }
 
@@ -63,7 +67,7 @@ export async function readKeys(fetcher: typeof fetch = fetch): Promise<KeysRead>
 
 export type KeyAnswer = { ok: true; key: UserKey } | { ok: false; signedOut: boolean; message: string };
 
-export const KEY_STORED = 'Key stored. It is not checked yet.';
+export const KEY_STORED = 'Key stored.';
 export const KEY_NOT_STORED = 'The key could not be stored. Try again later.';
 export const KEY_NOT_REMOVED = 'The key could not be removed. Try again later.';
 
@@ -79,7 +83,7 @@ export function refusalText(status: number, detail: string, retryAfter: string |
     const label = KEY_FIELD_LABELS[detail.split(':')[0]];
     if (label) return `${label} doesn't look like a key from ${title}`;
   }
-  if (status === 503 && detail) return 'The key could not be checked right now. Try again later.';
+  if (status === 503 && detail) return `The key can't be checked at ${title} right now. Try again later.`;
   return KEY_NOT_STORED;
 }
 
@@ -127,6 +131,11 @@ export async function deleteKey(provider: string, fetcher: typeof fetch = fetch)
     return { ok: false, signedOut: false };
   }
   return { ok: res.ok, signedOut: endsSession(res) };
+}
+
+// What the form says after `GET /keys` deleted a key the provider rejected (G11); the lock says "Needs a key" again.
+export function keyRejectedText(title: string): string {
+  return `Key rejected by ${title}. Enter a new one.`;
 }
 
 // "Expires 31 Mar 2027", from the day the user gave.

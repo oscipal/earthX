@@ -25,7 +25,7 @@
 //     leaves the browser window, has a field that takes text or an "Unlock" that is not locked, or sends a request;
 //   - signed in where keys can be stored (M5-45), the form does not store a key with one `PUT /keys/<provider>`, keeps a value in its
 //     fields, an address or the browser's storage, does not show the status at the lock and in the form, leaves the browser window, or
-//     "Remove key" does not ask first and keep the key on "Cancel";
+//     "Remove key" does not ask first and keep the key on "Cancel"; a key the provider accepted (M5-46) does not open the lock;
 //   - the group "WMS" (A12e) is not the first group, its row "WMS" has no "Remove" or does not show what a WMS is in the details, its entries
 //     (asked with `display: ["wms"]`) lack "Show on map", "Source" or "Add", "Add" does not put the entry into "Search and area" as a tile with the
 //     mark "WMS" without picking it and turn "Remove" in the group of its theme too, or "Addable only" hides the group;
@@ -139,7 +139,7 @@ const ACCOUNT = {
   role: 'user', email: 'someone@example.invalid', email_verified: true, passkeys: [], usage: null, keys: true,
   links: { change_email: `${LOGIN}UPDATE_EMAIL`, change_password: `${LOGIN}UPDATE_PASSWORD`, add_passkey: `${LOGIN}webauthn-register-passwordless`, delete_account: '/account/login?fresh=1' },
 };
-const KEY_STATUS = { provider: 'example', title: 'Example Space Agency', status: 'unchecked', expires_on: null, checked_at: null, stored: '2026-12-19T10:00:00Z' };
+const KEY_STATUS = { provider: 'example', title: 'Example Space Agency', status: 'valid', expires_on: null, checked_at: '2026-12-19T10:00:00Z', stored: '2026-12-19T10:00:00Z', rejected: false };
 const KEY_ID = 'AKIAMADEUPVALUE00001';
 const KEY_SECRET = 'made-up-secret-0000-0000';
 
@@ -469,15 +469,16 @@ async function check(browser, { theme, viewport }) {
   await form.locator('.catalogue-key-unlock').click();
   await form.locator('[role="status"]').waitFor();
   const said = (await form.locator('[role="status"]').textContent())?.trim();
-  expect('the form says the key is stored', said === 'Key stored. It is not checked yet.', String(said));
+  expect('the form says the key is stored', said === 'Key stored.', String(said));
   const left = await form.locator('input[name]').evaluateAll((els) => els.map((el) => el.value).join(''));
   expect('the fields are empty after "Unlock"', left === '', left);
   expect('one PUT carries the key', putBodies.length === 1 && putBodies[0].includes(KEY_ID) && putBodies[0].includes(KEY_SECRET), String(putBodies.length));
   expect('no address carries the key', !requested.some((u) => u.includes(KEY_ID) || u.includes(KEY_SECRET)));
   const storage = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie);
   expect('the browser keeps no value of the key', !storage.includes(KEY_ID) && !storage.includes(KEY_SECRET));
-  expect('the lock shows the status', (await keyedIn.locator('.catalogue-lock').getAttribute('data-tip')) === 'Key stored, not checked yet');
-  expect('the form shows the status', (await form.locator('.catalogue-key-status').textContent())?.trim() === 'Key stored, not checked yet');
+  expect('the lock shows the status', (await keyedIn.locator('.catalogue-lock').getAttribute('data-tip')) === 'Key for Example Space Agency is valid');
+  expect('the lock is open', (await keyedIn.locator('.catalogue-lock svg').getAttribute('class'))?.includes('lock-open'));
+  expect('the form shows the status', (await form.locator('.catalogue-key-status').textContent())?.trim() === 'Key for Example Space Agency is valid');
   const f = await box('.catalogue-key-popup');
   expect('the form with its status stays in the browser window', f && f.x >= 0 && f.y >= 0 && f.x + f.width <= size.width + 0.5 && f.y + f.height <= size.height + 0.5, JSON.stringify(f));
   await shot('6-key-stored');

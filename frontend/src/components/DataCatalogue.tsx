@@ -40,7 +40,7 @@ import { vectorOf } from '../vector';
 import { listedRasterOf, rasterMarkOf } from '../listedRaster';
 import { useAppStore } from '../store';
 import type { KeyProvider } from '../types';
-import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyStatusText } from '../userKeys';
+import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyRejectedText, keyStatusText } from '../userKeys';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
@@ -68,7 +68,7 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
 }
 
 // The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"), with the status of the key
-// (M5-45 plan §6.2): open only for a valid key; `unchecked` stays closed, as a key opens nothing before M5-47.
+// (M5-45 plan §6.2): open only for a key the provider accepted; `unchecked` (a key of M5-45 until `GET /keys` checks it) stays closed.
 function LockMark({ provider }: { provider: KeyProvider }) {
   const key = useAccountStore((s) => s.keys[provider.id]);
   const { text, open, warn } = keyStatusText(provider.title, key);
@@ -135,6 +135,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
       </button>
       <Popover anchorRef={button} open={open} onClose={close} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
         <div className="catalogue-key">
+          {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title)}</p>}
           {stored && (
             <p className={`catalogue-key-status${status.warn ? ' warn' : ''}`}>
               {status.text}
