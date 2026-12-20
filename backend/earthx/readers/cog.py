@@ -37,6 +37,7 @@ never by the one GDAL would guess, so that a VRT behind a ``.tif`` reads no othe
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -63,6 +64,7 @@ __all__ = [
     "Georeferencing",
     "asset_host",
     "asset_path",
+    "listed_raster_policy",
     "local_path",
     "open_file",
     "source_address",
@@ -184,6 +186,38 @@ def asset_path(
         asset=asset,
         georeferencing=georeferencing,
         address=checked.address if policy.groups_by_address(checked.host) else None,
+    )
+
+
+#: The cap per host of a listed raster read in place where ``hosts.yaml`` has no line (adr/0039 §8.6, A14 §3.2).
+LISTED_RASTER_CONNECTIONS = 2
+
+
+def listed_raster_policy(
+    hosts: frozenset[str],
+    *,
+    connections: Mapping[str, int] | None = None,
+    read_timeouts: Mapping[str, float] | None = None,
+    address_separate: Iterable[str] = (),
+) -> Policy:
+    """The policy under which the tiler reads the raster file of a listed entry in place (A14b; A14 plan §3.2).
+
+    Exactly ``hosts``, the hosts of the direct raster blocks that may be served now. Two holders per host unless
+    ``hosts.yaml`` gives a line (``connections``); a host without a line, and not in ``address_separate``, shares the
+    places of its address with the others on it (Takt je Adresse, QS-2). No spacing: tiles of a user keep none (M6-26
+    F9, ``api.dependencies.policy_from_registry``). GDAL makes the requests; the policy clears the address
+    (:func:`asset_path`), counts the places (``ReadSlots``) and gives GDAL its timeouts.
+    """
+    return Policy(
+        allowed_hosts=hosts,
+        group_by_address=True,
+        address_separate=frozenset(connections or ()) | frozenset(address_separate),
+        max_connections_per_host=LISTED_RASTER_CONNECTIONS,
+        host_connections={h: n for h, n in (connections or {}).items() if h in hosts},
+        host_read_timeouts={h: s for h, s in (read_timeouts or {}).items() if h in hosts},
+        obey_robots=True,
+        log_paths=False,
+        kind="listed_raster",
     )
 
 

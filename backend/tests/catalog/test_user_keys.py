@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from earthx.api.dependencies import policy_from_registry
 from earthx.catalog.collection import to_stac_collection
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.entry_files import EntryFileError
@@ -39,7 +40,9 @@ PROVIDER = {
     "title": "Example Space Agency",
     "credential": "s3",
     "fields": ["access_key_id", "secret_access_key", "expires_on"],
-    "check": "s3_head",
+    "check": "s3_range",
+    "s3_region": "default",
+    "check_object": "probe-bucket/check/one-byte.bin",
     "key_hosts": [ASSETS],
     "connections_per_key": 4,
     "create_key_url": "https://www.example.org/keys",
@@ -61,7 +64,10 @@ def _provider(**changes: object) -> KeyProvider:
         title="Example Space Agency",
         credential=CredentialKind.S3,
         fields=("access_key_id", "secret_access_key", "expires_on"),
-        check="s3_head",
+        check="s3_range",
+        s3_region="default",
+        check_object="probe-bucket/check/one-byte.bin",
+        check_host=ASSETS,
         key_hosts=frozenset({ASSETS}),
         connections_per_key=4,
         create_key_url="https://www.example.org/keys",
@@ -107,6 +113,12 @@ class TestTheProvidersFile:
         loaded = load_providers(_providers_file(tmp_path, {"example": PROVIDER | {"path_checked_at": None}}))
         assert loaded["example"].path_checked_at is None
 
+    def test_the_check_reads_from_the_first_key_host(self, tmp_path: Path) -> None:
+        hosts = ["b.example.invalid", ASSETS]
+        loaded = load_providers(_providers_file(tmp_path, {"example": PROVIDER | {"key_hosts": hosts}}))["example"]
+        assert loaded.check_host == "b.example.invalid"
+        assert loaded.check_url == "https://b.example.invalid/probe-bucket/check/one-byte.bin"
+
     def test_the_expiry_field_is_optional(self, tmp_path: Path) -> None:
         fields = ["secret_access_key", "access_key_id"]
         loaded = load_providers(_providers_file(tmp_path, {"example": PROVIDER | {"fields": fields}}))
@@ -148,6 +160,24 @@ class TestTheProvidersFile:
             ({"fields": ["access_key_id", "secret_access_key", "access_key_id"]}, "fields of a s3 key"),
             ({"fields": "access_key_id"}, "fields of a s3 key"),
             ({"check": "token_introspection"}, "check of a s3 key"),
+            ({"check": "s3_head"}, "check of a s3 key"),
+            ({"s3_region": ""}, "s3_region is a region code"),
+            ({"s3_region": "EU-1"}, "s3_region is a region code"),
+            ({"s3_region": "eu central"}, "s3_region is a region code"),
+            ({"s3_region": None}, "s3_region is a region code"),
+            ({"check_object": ""}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "/probe-bucket/key"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "Probe_Bucket/key"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/key?versionId=1"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/key#a"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/a/../key"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/a//key"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/a key"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/a%2Fkey"}, "check_object is <bucket>/<key>"),
+            ({"check_object": "probe-bucket/" + "k" * 513}, "check_object is <bucket>/<key>"),
+            ({"check_object": ["probe-bucket/key"]}, "check_object is <bucket>/<key>"),
             ({"key_hosts": []}, "key_hosts is a list"),
             ({"key_hosts": ASSETS}, "key_hosts is a list"),
             ({"key_hosts": [ASSETS, ASSETS]}, "names a host twice"),
@@ -255,6 +285,12 @@ class TestWhereTheyMeet:
         loaded = DatasetRegistry((entry,), hosts=_hosts(), providers={"example": _provider()})
         assert loaded.key_provider(entry) == _provider()
         assert loaded.key_provider(valid_config) is None
+
+    def test_the_read_policy_signs_for_the_key_host_only(self, valid_config: DatasetConfig) -> None:
+        # M5-46 plan §3.2: the `credential` of hosts.yaml becomes the gateway's `key_hosts`, nothing else does.
+        registry = DatasetRegistry((_keyed(valid_config),), hosts=_hosts(), providers={"example": _provider()})
+        assert dict(policy_from_registry(registry).key_hosts) == {ASSETS: "example"}
+        assert dict(policy_from_registry(DatasetRegistry((valid_config,))).key_hosts) == {}
 
     def test_a_provider_the_file_does_not_know(self, valid_config: DatasetConfig) -> None:
         with pytest.raises(ConfigError, match="'other' is no provider of providers.yaml"):

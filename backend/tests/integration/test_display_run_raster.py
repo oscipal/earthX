@@ -319,6 +319,30 @@ def test_a_passed_copy_is_taken_with_its_files_and_its_values(conn: psycopg.Conn
     assert run_numbers(run)["converts"] == [["convert", "confirmed", 1], ["convert", "taken", 1]]
 
 
+def test_the_seconds_and_mb_of_a_job_are_counted_at_its_first_take_only(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """F7 of A14a: the run counts what a job cost when it takes its version, not again at the checks after."""
+    files = _Files({"dem.tif": 1_000_000})
+    _probed(conn, tmp_path, files)
+    _worker_done(conn, "dem")
+    run = _run(conn, tmp_path, files)
+    assert run.convert_costs == {("raster-file", "convert"): [(4.5, 120.0)]}
+    assert run_numbers(run)["convert_costs"] == [["raster-file", "convert", 1, [4.5, 4.5], [120.0, 120.0]]]
+    assert "raster-file convert: 1; 4.5/4.5 s; 120/120 MB" in summary_text(run)
+    conn.execute("UPDATE public.earthx_display_convert SET checked_at = now() - interval '31 days', confirmed_at = NULL")
+    again = _run(conn, tmp_path, files)
+    assert again.convert_costs == {}, "the same version is not counted twice"
+
+
+def test_a_job_without_measures_is_counted_without_numbers(conn: psycopg.Connection, tmp_path: Path) -> None:
+    files = _Files({"dem.tif": 1_000_000})
+    _probed(conn, tmp_path, files)
+    _worker_done(conn, "dem")
+    conn.execute("UPDATE public.earthx_display_convert SET seconds = NULL, peak_mb = NULL")
+    run = _run(conn, tmp_path, files)
+    assert run_numbers(run)["convert_costs"] == [["raster-file", "convert", 1, None, None]]
+    assert "raster-file convert: 1; – s; – MB" in summary_text(run)
+
+
 def test_a_passed_direct_block_has_no_files(conn: psycopg.Connection, tmp_path: Path) -> None:
     files = _Files({"dem.tif": 1_000_000})
     version = _probed(conn, tmp_path, files)

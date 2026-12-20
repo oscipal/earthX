@@ -679,11 +679,11 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     const put = sent.find((r) => r.method === 'PUT')!;
     expect(put.url).toBe('/keys/example');
     expect(JSON.parse(put.body)).toEqual({ access_key_id: ID, secret_access_key: SECRET });
-    expect(popup()!.querySelector('[role="status"]')!.textContent).toBe('Key stored. It is not checked yet.');
-    expect(popup()!.querySelector('.catalogue-key-status')!.textContent).toBe('Key stored, not checked yet · Expires 31 Mar 2027');
-    // Both datasets of the provider change together; unchecked stays closed.
+    expect(popup()!.querySelector('[role="status"]')!.textContent).toBe('Key stored.');
+    expect(popup()!.querySelector('.catalogue-key-status')!.textContent).toBe('Key for Example Space Agency is valid · Expires 31 Mar 2027');
+    // Both datasets of the provider change together: the provider accepted the key (M5-46).
     for (const title of ['Keyed radar', 'Keyed optical']) {
-      expect(lock(title).getAttribute('data-tip')).toBe('Key stored, not checked yet');
+      expect(lock(title).getAttribute('data-tip')).toBe('Key for Example Space Agency is valid');
     }
     const kept = JSON.stringify(useAccountStore.getState()) + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
     expect(kept.includes(ID) || kept.includes(SECRET)).toBe(false);
@@ -694,6 +694,8 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
   it.each([
     [422, { detail: 'secret_access_key: want 16 to 256 printable characters' }, null, "Secret access key doesn't look like a key from Example Space Agency"],
     [422, { detail: 'expires_on: the key has expired' }, null, 'This key has expired'],
+    [422, { detail: 'Key rejected by Example Space Agency' }, null, 'Key rejected by Example Space Agency'],
+    [503, { detail: "The key can't be checked at Example Space Agency right now. Try again later." }, null, "The key can't be checked at Example Space Agency right now. Try again later."],
     [429, { detail: 'Too many tries; try again later' }, '1200', 'Too many tries. Try again in 20 min.'],
     [500, {}, null, 'The key could not be stored. Try again later.'],
   ])('says a refusal %i in the form, naming a field at most, and empties the fields', async (status, body, retry, text) => {
@@ -709,7 +711,22 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
   });
 
+  it('says in the form, once GET /keys deleted a rejected key, that it was rejected, the lock asking for a key again (G11)', async () => {
+    stored = [keyDocument({ status: 'none', rejected: true, expires_on: null, checked_at: null, stored: null })];
+    await act(async () => useAccountStore.getState().loadKeys());
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+    click(action('Keyed radar'));
+    const status = popup()!.querySelector('.catalogue-key-status')!;
+    expect(status.textContent).toBe('Key rejected by Example Space Agency. Enter a new one.');
+    expect(status.classList.contains('warn')).toBe(true);
+    expect(popup()!.querySelector('.catalogue-key-remove')).toBeNull();
+    stored = [keyDocument({ status: 'none', expires_on: null, checked_at: null, stored: null })];
+    await act(async () => useAccountStore.getState().loadKeys());
+    expect(popup()!.querySelector('.catalogue-key-status')).toBeNull();
+  });
+
   it.each([
+    [{ status: 'unchecked' }, 'Key stored, not checked yet', false, false],
     [{ status: 'valid' }, 'Key for Example Space Agency is valid', true, false],
     [{ status: 'invalid' }, 'Key rejected – click to renew', false, true],
     [{ status: 'expired' }, 'Key expired – click to renew', false, true],

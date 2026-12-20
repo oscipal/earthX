@@ -60,6 +60,7 @@ from earthx.api.federating_client import ESTIMATED_FROM, FederatingCoreCrudClien
 from earthx.api.geocode_route import router as geocode_router
 from earthx.api.item_source import build_item_source, check_item_holdings
 from earthx.api.job_events import JobEvents
+from earthx.api.key_checker import KeyChecker
 from earthx.api.keys_route import router as keys_router
 from earthx.api.map_image_route import open_map_images
 from earthx.api.map_image_route import router as map_image_router
@@ -189,6 +190,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             # M6-17b: the accounts and their upkeep (plan §3.7); `None` while they are off, and `/account` is a 404.
             accounts = await vectors_stack.enter_async_context(open_accounts(accounts_config))
             await vectors_stack.enter_async_context(sweeping(accounts))
+            if accounts is not None and accounts.user_keys is not None:
+                # M5-46: a key is checked at its provider through this process's gateway before it is stored.
+                accounts.user_keys.check = KeyChecker(app.state.earthx_registry.providers, app.state.earthx_gateway)
             app.state.earthx_accounts = accounts
             # `timeout`: a request that waits for one of the four connections waits 5 s, not 30,
             # so a flood of job requests cannot hold every worker thread of the process for long

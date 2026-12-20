@@ -1154,3 +1154,20 @@ def test_setup_links_each_checkout_to_the_settings_and_the_defaults_agree() -> N
     assert 'as_service git -C "$dir" check-ignore -q .env || die' in setup
     assert 'as_service ln -s "$SETTINGS" "$dir/.env"' in setup
     assert "SERVICE_USER=earthx" in setup and "OWNER=earthx" in script
+
+
+@pytest.mark.parametrize("name", ["EARTHX_GATEWAY_PROBE_HOSTS", "EARTHX_GATEWAY_PROBE_CA_FILE"])
+@pytest.mark.parametrize("value", ["data.probe.invalid", "/run/probe/ca.crt", ""])
+def test_a_switch_of_the_stack_probe_fails_in_the_settings_and_in_the_environment(box: Secrets, name: str,
+                                                                                  value: str) -> None:
+    """M5-46 G8 (Otto 19.12.2026): the switches of the stack probe are never set on the server, not even empty."""
+    result = box.run()
+    assert f"ok    settings: {name} not set" in result.stdout.splitlines()
+    wanted = f"settings: {name} is a switch of the stack probe and must not be set on the server"
+    result = box.run(env={name: value})
+    assert result.returncode == 1 and wanted in _fails(result)
+    box.settings[name] = value
+    box.write_settings()
+    result = box.run()
+    assert result.returncode == 1 and wanted in _fails(result)
+    assert value == "" or value not in result.stdout + result.stderr

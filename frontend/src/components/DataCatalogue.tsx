@@ -37,9 +37,10 @@ import { formatCount } from '../numberFormat';
 import { MAX_WMS } from '../preferences';
 import { MAP_IMAGES_TITLE } from '../mapImageHits';
 import { vectorOf } from '../vector';
+import { listedRasterOf, rasterMarkOf } from '../listedRaster';
 import { useAppStore } from '../store';
 import type { KeyProvider } from '../types';
-import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyStatusText } from '../userKeys';
+import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyRejectedText, keyStatusText } from '../userKeys';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
@@ -50,8 +51,11 @@ import RemoveKeyButton from './RemoveKeyButton';
 import Tip from './Tip';
 
 function Marks({ dataset }: { dataset: DatasetOption }) {
-  // A listed entry carries no mark (M5-40 plan F6).
-  if (isListed(dataset.collection)) return null;
+  // A listed entry carries no mark (M5-40 plan F6), but a raster file the mark of its format (A14 F9).
+  if (isListed(dataset.collection)) {
+    const raster = listedRasterOf(dataset.collection);
+    return raster ? <Badge>{rasterMarkOf(raster)}</Badge> : null;
+  }
   const maturity = maturityLabel(dataset.collection);
   const lock = lockOf(dataset.collection);
   return (
@@ -64,7 +68,7 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
 }
 
 // The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"), with the status of the key
-// (M5-45 plan §6.2): open only for a valid key; `unchecked` stays closed, as a key opens nothing before M5-47.
+// (M5-45 plan §6.2): open only for a key the provider accepted; `unchecked` (a key of M5-45 until `GET /keys` checks it) stays closed.
 function LockMark({ provider }: { provider: KeyProvider }) {
   const key = useAccountStore((s) => s.keys[provider.id]);
   const { text, open, warn } = keyStatusText(provider.title, key);
@@ -131,6 +135,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
       </button>
       <Popover anchorRef={button} open={open} onClose={close} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
         <div className="catalogue-key">
+          {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title)}</p>}
           {stored && (
             <p className={`catalogue-key-status${status.warn ? ' warn' : ''}`}>
               {status.text}
@@ -222,23 +227,31 @@ function Links({ values }: { values: LinkText[] }) {
   );
 }
 
-// "Show on map" for a listed entry with a map image (A3) or vector tiles (A4): its layer goes to the top of the layer manager.
+// "Show on map" for a listed entry with a map image (A3), vector tiles (A4) or a raster file (A14b): its layer goes to the top of the layer manager.
 function ShowOnMap({ dataset }: { dataset: DatasetOption }) {
   const showMapImage = useAppStore((s) => s.showMapImage);
   const showVectorLayer = useAppStore((s) => s.showVectorLayer);
+  const showListedRaster = useAppStore((s) => s.showListedRaster);
   const wmsEnabled = useAppStore((s) => s.wmsEnabled);
   const vector = vectorOf(dataset.collection) !== null;
+  const raster = listedRasterOf(dataset.collection) !== null;
   // Where WMS is off (A20) a WMS block is not shown on the map, whatever the answer of the backend holds.
   const image = mapImageOf(dataset.collection);
-  if (!vector && (!image || (image.kind === WMS_KIND && !wmsEnabled))) return null;
+  if (!vector && !raster && (!image || (image.kind === WMS_KIND && !wmsEnabled))) return null;
+  const tip = vector ? 'Add the vector layer to the layers' : raster ? 'Add the raster layer to the layers' : 'Add the map image to the layers';
+  const show = () => {
+    if (vector) void showVectorLayer(dataset.collection);
+    else if (raster) void showListedRaster(dataset.collection);
+    else showMapImage(dataset.collection);
+  };
   return (
     <button
       type="button"
       className="btn catalogue-action"
       aria-label={`${SHOW_ON_MAP}: ${dataset.title}`}
       data-tip-level="advanced"
-      data-tip={vector ? 'Add the vector layer to the layers' : 'Add the map image to the layers'}
-      onClick={() => (vector ? void showVectorLayer(dataset.collection) : showMapImage(dataset.collection))}
+      data-tip={tip}
+      onClick={show}
     >
       <LayersIcon lead size={14} />
       {SHOW_ON_MAP}

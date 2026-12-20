@@ -12,12 +12,15 @@ from fastapi import FastAPI
 from psycopg_pool import AsyncConnectionPool
 
 from earthx.api.account_route import router
+from earthx.api.key_checker import KeyChecker
 from earthx.api.keys_route import router as keys_router
 from earthx.catalog.providers import CredentialKind, KeyProvider
+from earthx.gateway import Gateway, Policy
 from earthx.identity.accounts import Accounts
 from earthx.identity.idp_client import IdpClient
 from earthx.identity.mailer import Mailer
 from tests.earthx.identity.oidc_idp import INTERNAL_URL, PUBLIC_URL, SUBJECT, FixtureIdp, config
+from tests.s3_fixture import S3Fixture
 
 TABLES = (
     "identity.session, identity.login, identity.audit, identity.deletion, identity.notice, identity.user_key,"
@@ -47,7 +50,10 @@ EXAMPLE = KeyProvider(
     title="Example Space Agency",
     credential=CredentialKind.S3,
     fields=("access_key_id", "secret_access_key", "expires_on"),
-    check="s3_head",
+    check="s3_range",
+    s3_region="default",
+    check_object="probe-bucket/check.bin",
+    check_host="data.example.invalid",
     key_hosts=frozenset({"data.example.invalid"}),
     connections_per_key=2,
     create_key_url="https://example.invalid/keys",
@@ -55,6 +61,37 @@ EXAMPLE = KeyProvider(
     results_shareable=False,
     path_checked_at=None,
 )
+
+
+#: The check object of :data:`EXAMPLE` at its key host, as the S3 fixture keeps it.
+EXAMPLE_CHECK = ("data.example.invalid", "/probe-bucket/check.bin")
+
+
+def example_s3(*key_ids: str, secrets: dict[str, str] | None = None) -> S3Fixture:
+    """An S3 fixture whose check object of :data:`EXAMPLE` the keys ``secrets`` may read (M5-46)."""
+    s3 = S3Fixture(secrets=dict(secrets or {}))
+    s3.put(*EXAMPLE_CHECK, b"\x00" * 1024, *(key_ids or tuple(s3.secrets)))
+    return s3
+
+
+async def _no_sleep(_: float) -> None:
+    return None
+
+
+@asynccontextmanager
+async def checking(
+    accounts: Accounts, s3: S3Fixture, providers: tuple[KeyProvider, ...] = (EXAMPLE,)
+) -> AsyncIterator[Gateway]:
+    """The keys of ``accounts`` checked as `api` does (M5-46): :class:`KeyChecker` through a gateway whose key hosts are
+    those of ``providers``, answered by ``s3``."""
+    hosts = {host: provider.provider_id for provider in providers for host in provider.key_hosts}
+    policy = Policy(allowed_hosts=frozenset(hosts), key_hosts=hosts, user_agent="EarthX-test/0.1")
+    gateway = Gateway(policy, transport=s3.transport(), resolve=lambda host, port: ("93.184.216.34",), sleep=_no_sleep)
+    accounts.user_keys.check = KeyChecker({provider.provider_id: provider for provider in providers}, gateway)
+    try:
+        yield gateway
+    finally:
+        await gateway.aclose()
 
 
 def app_with(accounts: Accounts | None, providers: tuple[KeyProvider, ...] = (EXAMPLE,)) -> FastAPI:

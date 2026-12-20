@@ -90,6 +90,8 @@ Der M1-Test "kein Request außerhalb des Gateways" besteht deshalb aus: (a) stat
 
 **Nachtrag M5-44 (08.12.2026, `adr/0034` §12):** Der Satz „Token-Logik ist nicht Teil des Gateways“ gilt mit einer Ausnahme: `gateway` setzt den Nachweis des Nutzers nur für Key-Hosts aus der Registry (`backend/catalog/providers.yaml`, `credential` in `hosts.yaml`); es holt und speichert keinen. Der Asset-Proxy bleibt ohne Token-Injektion (`ENTSCHEIDUNGEN` §2). Gebaut in M5-46.
 
+**Nachtrag M5-46 (19.12.2026, Plan `docs/plans/m5/m5-46-gateway-nachweis.md` §2, Otto G1 = 1):** Für Dateien auf Key-Hosts übergibt `readers` GDAL keine URL: GDAL liest über einen Opener von rasterio, dessen Bereichsanfragen über `gateway` gehen. Für diese Hosts verbindet GDAL sich also nicht selbst, und Punkt 1 oben („jede URL wird vor der Übergabe an rasterio/GDAL geprüft“) gilt dort strenger: Jede Anfrage selbst läuft durch `gateway`. Für alle anderen Hosts bleibt `/vsicurl/` wie bisher.
+
 ### B9. "Reine Funktion" trotz I/O; lokaler Runner — *Festgelegt (Begriff präzisiert)*
 
 Gemeint ist: Der Worker-Kern ist **plattformunabhängig und zustandslos**. Er hat keinen Zugriff auf Plattformdienste (Datenbank, Queue, Objektspeicher, interne APIs) und hält keinen Zustand zwischen Aufrufen. Lesender Zugriff auf die **Datenquellen** ist erlaubt und nötig, und zwar über die Bibliothek `gateway`, die deshalb auch im lokalen Runner mitläuft. Die Allowlist ergibt sich dort aus den aufgelösten Asset-Adressen des Rezepts. "Umgeht das Fetch-Gateway" im Architekturplan 7.7 meint nur: Die Zugriffe kommen von der IP des Nutzers statt von der Plattform.

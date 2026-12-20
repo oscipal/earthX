@@ -532,6 +532,8 @@ bleiben offen bis M6.
 
 **Nachtrag M5-44 (08.12.2026, `adr/0034` §12, F4):** Für Key-Hosts aus der Registry (`credential` in `hosts.yaml`) liest GDAL über `/vsis3/`, weiter über `https`; der Nachweis des Nutzers geht nur an diese Hosts, je Lesevorgang und nie bei Weiterleitung. Gebaut in M5-46.
 
+**Nachtrag M5-46 (19.12.2026, `plans/m5/m5-46-gateway-nachweis.md`, Otto G1 = 1, G2 = 1):** Statt `/vsis3/` liest GDAL Key-Hosts über einen Opener von rasterio; jede Bereichsanfrage geht über `gateway`, das sie mit Signatur V4 nur am ersten Hop und nur ohne Query signiert (`Policy.key_hosts` aus `credential` in `hosts.yaml`). Nach jeder Weiterleitung geht die Anfrage ohne Nachweis, auch auf demselben Host; Fehler zu Key-Hosts tragen keinen Auszug der Antwort, nur den S3-Code. GDAL öffnet keine Verbindung zu Key-Hosts. Grund: `/vsis3/` folgt S3-Weiterleitungen zu jedem Host und merkt sich den Endpunkt für den Prozess. Ein gemeinsamer Bereichscache für Key-Daten (Nachtrag M5-44 zu 12.3) entfällt in M5-46.
+
 ---
 
 ## 7. Processing-Ebene

@@ -47,6 +47,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 import psycopg
@@ -316,6 +317,9 @@ class DisplayRun:
     #: is at its cap. And by way and size class of the ``HEAD``.
     converts: Counter[tuple[str, str]] = field(default_factory=Counter)
     raster_sizes: Counter[tuple[str, str]] = field(default_factory=Counter)
+    #: Seconds and peak MB of the raster jobs taken in a new version, by profile and way (F7 of A14a); ``None`` where the
+    #: worker wrote none.
+    convert_costs: dict[tuple[str, str], list[tuple[float | None, float | None]]] = field(default_factory=dict)
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
@@ -864,7 +868,7 @@ def run_display(
         # A passed import goes into its block only now, and only where the guard did not hold its result (A4).
         run.imports["taken"] += take_passed(conn, takes, started)
         run.service_hosts = service_import_counts(conn)
-        run.converts.update(take_passed_rasters(conn, raster_takes, started))
+        run.converts.update(take_passed_rasters(conn, raster_takes, started, run.convert_costs))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
         if wms is not None:
@@ -933,6 +937,22 @@ def run_display(
     return run
 
 
+def cost_summary(
+    values: list[tuple[float | None, float | None]],
+) -> tuple[int, tuple[float, float] | None, tuple[float, float] | None]:
+    """The number of jobs and, of those the worker measured, the median and maximum of the seconds and of the MB."""
+
+    def median_max(found: list[float]) -> tuple[float, float] | None:
+        return (round(median(found), 1), round(max(found), 1)) if found else None
+
+    return (len(values), median_max([s for s, _ in values if s is not None]),
+            median_max([m for _, m in values if m is not None]))
+
+
+def _pair(pair: tuple[float, float] | None) -> str:
+    return "–" if pair is None else f"{pair[0]:g}/{pair[1]:g}"
+
+
 def run_numbers(run: DisplayRun) -> dict[str, Any]:
     """The run as numbers for the files of a harvest run: no id, address or title outside the sample's ids."""
     return {
@@ -957,6 +977,9 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "service_hosts": {host: dict(sorted(counts.items())) for host, counts in sorted(run.service_hosts.items())},
         "converts": [[m, a, n] for (m, a), n in sorted(run.converts.items())],
         "raster_sizes": [[m, c, n] for (m, c), n in sorted(run.raster_sizes.items())],
+        "convert_costs": [[p, m, n, sec and list(sec), mb and list(mb)]
+                          for (p, m), values in sorted(run.convert_costs.items())
+                          for n, sec, mb in [cost_summary(values)]],
         "sham_links": [[p, r, h, n] for (p, r, h), n in sorted(run.sham_links.items())],
         "info_only": run.info_only,
         "info": [[s, p, k, r, n] for (s, p, k, r), n in sorted(run.info.items())],
@@ -1032,6 +1055,10 @@ def summary_text(run: DisplayRun) -> str:
     lines += service_host_lines(run)
     lines.append(f"  Raster-Aufträge je Weg: {', '.join(f'{m} {a} {n}' for (m, a), n in sorted(run.converts.items())) or 'keine'};"
                  f" je Größe: {', '.join(f'{m} {c} {n}' for (m, c), n in sorted(run.raster_sizes.items())) or 'keine'}")
+    lines.append("  Raster-Aufträge bei erster Übernahme je Profil und Weg (Jobs; Sekunden und MB je Job, Median/Max):")
+    lines += [f"    {p} {m}: {n}; {_pair(sec)} s; {_pair(mb)} MB"
+              for (p, m), values in sorted(run.convert_costs.items())
+              for n, sec, mb in [cost_summary(values)]] or ["    keine"]
     lines.append(f"  robots.txt gemerkter Hosts: {dict(sorted(run.robots_read.items())) or 'keine'}; Blöcke nicht"
                  f" gefragt (robots.txt unverändert): {dict(sorted(run.robots_held.items())) or 'keine'}")
     lines += info_lines(run)

@@ -1,0 +1,154 @@
+"""A14b: a raster block is served, found and counted only where a tile can be drawn — its values in the version of the
+block, the files of a copy, and for a file read in place the job of that version (A14a F8, Otto 05.12.2026).
+
+One rule for the tile route (``servable_block``), the allowlist of the tiler (``servable_hosts``), the search
+(``servable_sql``), the catalogue (A22, ``listed_shown``) and ``earthx:display``. Invented rows under ``example.org`` on the
+rolled-back connection of a test; nothing goes out.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from dataclasses import replace
+
+import psycopg
+import pytest
+
+from earthx.api.listed_raster_check import _counts
+from earthx.api.listed_raster_route import ListedRasters
+from earthx.catalog.display_checks import servable_block, servable_hosts, servable_sql
+from earthx.catalog.display_search import DisplayFilter, display_page, kinds_of
+from earthx.catalog.listed_search import ListedFilter, listed_page
+from earthx.catalog.listed_shown import listed_shown
+from tests.integration.display_rows import OFF, RASTER_VERSION, TERMS, block, raster_ready, shown
+from tests.integration.listed_rows import AsyncFace
+
+RULES = replace(OFF, listed_visible="displayable", show_wms=False)
+
+
+@pytest.fixture
+def conn(conn: psycopg.Connection) -> psycopg.Connection:
+    """Without the listed entries a ``catalog-load`` of another test committed: the tests compare whole lists."""
+    conn.execute("DELETE FROM public.earthx_listed_entry")
+    return conn
+
+
+def _served(conn: psycopg.Connection, dataset_id: str = "dem") -> object:
+    return asyncio.run(servable_block(AsyncFace(conn), dataset_id, "raster", TERMS, RULES, frozenset()))  # type: ignore[arg-type]
+
+
+def _hosts(conn: psycopg.Connection) -> frozenset[str]:
+    return asyncio.run(servable_hosts(AsyncFace(conn), TERMS, RULES, frozenset(), art="raster"))  # type: ignore[arg-type]
+
+
+def _found(conn: psycopg.Connection) -> list[str]:
+    where = DisplayFilter(kinds_of(("raster",)), servable_sql(TERMS, RULES, frozenset()))
+    hits = asyncio.run(display_page(AsyncFace(conn), where, order="title", after=None, limit=100))  # type: ignore[arg-type]
+    return [hit.row.dataset_id for hit in hits]
+
+
+def _listed(conn: psycopg.Connection) -> list[str]:
+    where = ListedFilter(shown=listed_shown(TERMS, RULES, frozenset()))
+    return [row.dataset_id for row in asyncio.run(listed_page(AsyncFace(conn), where, after=None, limit=100))]
+
+
+def _everywhere(conn: psycopg.Connection) -> tuple[bool, bool, bool, bool]:
+    """Whether the block of ``dem`` is served, its host allowed, the search finds it and the catalogue names it."""
+    return (_served(conn) is not None, "files.example.org" in _hosts(conn), _found(conn) == ["dem"],
+            _listed(conn) == ["dem"])
+
+
+def _raster(conn: psycopg.Connection) -> None:
+    shown(conn, "dem", kind="raster", host="files.example.org")
+
+
+def test_a_copy_with_its_values_is_served_found_and_counted(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem")
+    assert _everywhere(conn) == (True, True, True, True)
+    assert _served(conn).version == RASTER_VERSION  # type: ignore[union-attr]
+
+
+def test_a_raster_block_without_values_is_nowhere(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    assert _everywhere(conn) == (False, False, False, False)
+
+
+def test_values_of_another_version_are_none(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem", values_version="ffff0000")
+    assert _everywhere(conn) == (False, False, False, False)
+
+
+def test_a_copy_without_its_files_is_nowhere(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem")
+    conn.execute("UPDATE public.earthx_listed_display SET artifact = NULL WHERE dataset_id = 'dem'")
+    assert _everywhere(conn) == (False, False, False, False)
+
+
+def test_a_file_read_in_place_is_served_in_the_version_its_job_checked(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct")
+    assert _everywhere(conn) == (True, True, True, True)
+
+
+def test_a_file_read_in_place_whose_source_changed_is_hidden_until_checked(conn: psycopg.Connection) -> None:
+    """F8 = 1: the run found a new version and asked for its job; until it passes GDAL would read an unchecked file."""
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct", job_version="ffff0000")
+    assert _everywhere(conn) == (False, False, False, False)
+
+
+def test_a_file_read_in_place_without_a_job_is_hidden(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct")
+    conn.execute("DELETE FROM public.earthx_display_convert WHERE dataset_id = 'dem'")
+    assert _everywhere(conn) == (False, False, False, False)
+
+
+def test_a_raster_block_under_review_is_nowhere(conn: psycopg.Connection) -> None:
+    shown(conn, "dem", kind="raster", host="files.example.org", state="display_review", approved=False)
+    raster_ready(conn, "dem")
+    assert _everywhere(conn) == (False, False, False, False)
+
+
+def _display(conn: psycopg.Connection) -> dict:
+    (row,) = asyncio.run(listed_page(AsyncFace(conn), ListedFilter(shown=None), after=None, limit=100))
+    return row.content["earthx:display"]
+
+
+def test_earthx_display_names_the_format_of_a_raster_block(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem")
+    assert (_display(conn)["kind"], _display(conn)["format"]) == ("raster", "geotiff")
+
+
+def test_earthx_display_never_names_a_raster_block_that_cannot_be_drawn(conn: psycopg.Connection) -> None:
+    shown(conn, "dem", kind="map_wmts", host="maps.example.org")
+    block(conn, "dem", kind="raster", host="files.example.org")
+    assert _display(conn)["kind"] == "map_wmts", "the raster block is preferred only once a tile can be drawn"
+    raster_ready(conn, "dem")
+    assert _display(conn)["kind"] == "raster"
+
+
+def test_the_local_check_counts_what_a_tile_can_be_drawn_of(conn: psycopg.Connection) -> None:
+    _raster(conn)
+    raster_ready(conn, "dem")
+    shown(conn, "dem-moved", kind="raster", host="files.example.org")
+    raster_ready(conn, "dem-moved", mode="direct", job_version="ffff0000")
+
+    class Pool:
+        @asynccontextmanager
+        async def connection(self):  # noqa: ANN202
+            yield AsyncFace(conn)
+
+    service = ListedRasters(Pool(), TERMS, RULES, frozenset(), None)
+    lines = asyncio.run(_counts(service))
+    assert lines == [
+        "Raster-Blöcke je Zustand: display_visible 2",
+        "sichtbar, aber ohne Werte der Fassung oder ungeprüfte Fassung (F8): 1",
+        "Kacheln möglich (zählen für A22): 1",
+        "  convert geotiff grey: 1",
+    ]

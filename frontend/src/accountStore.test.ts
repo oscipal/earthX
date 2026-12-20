@@ -238,7 +238,7 @@ describe('the statuses of the keys (M5-45 plan §6.3)', () => {
     fetcher.mockResolvedValue(answer(200, { keys: [keyDocument()] }));
     await useAccountStore.getState().loadKeys();
     expect(fetcher.mock.calls[0][0]).toBe('/keys');
-    expect(useAccountStore.getState().keys.example.status).toBe('unchecked');
+    expect(useAccountStore.getState().keys.example.status).toBe('valid');
   });
 
   it('forgets them on signing out, on a lost session and when the account is gone', async () => {
@@ -258,7 +258,7 @@ describe('the statuses of the keys (M5-45 plan §6.3)', () => {
       },
     ]) {
       signedIn(true);
-      useAccountStore.setState({ keys: { example: { provider: 'example', title: 'E', status: 'valid', expires_on: null } } });
+      useAccountStore.setState({ keys: { example: { provider: 'example', title: 'E', status: 'valid', expires_on: null, rejected: false } } });
       await end();
       expect(useAccountStore.getState().keys).toEqual({});
     }

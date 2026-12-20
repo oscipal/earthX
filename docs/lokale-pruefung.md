@@ -84,6 +84,10 @@ Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie g
 - **Nur** das Compose-Projekt `earthx-stack-probe`, seine Images `earthx-stack-probe-*` und der Ordner
   `..\earthx-ausgaben\probe-ca\` (Zertifikat und Wurzel der Probe). Bau, Start, `exec`, Schreiben in die Datenbank des
   Projekts, `down -v` und Entfernen der Images sind dort erlaubt; nirgends sonst.
+- **Erweiterung (Otto 19.12.2026, M5-46 G7):** Zusätzlich Laden und Entfernen genau des Images
+  `pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f` (per Digest wie im WAL-Test,
+  `deploy/pgbackrest/compose.check.yaml`), nur als Dienst im Projekt `earthx-stack-probe`
+  (`docs/plans/m5/m5-46-gateway-nachweis.md` §7).
 - Alles läuft über `scripts/stack-probe.ps1` (`-Action ca`, `start`, `end`, `ca-remove`, optional `-Overlay <name>`).
   Der Block ruft nur das Skript auf; Compose-Befehle stehen nicht im Block, darum greift die Vorprüfung nicht.
 - **Kopf jedes Blocks:** Er nennt die Ausnahme mit F7, Datum und diesem Abschnitt, das Projekt, die Images und den
@@ -101,3 +105,11 @@ Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie g
   `deploy/probe/<name>/prepare.py`, führt der Start den Dienst `prepare-<name>` des Overlays vor `catalog-load` aus; liegt
   dort `check.py`, führt das Ende `check-<name>` mit den gesammelten Logs vor `down -v` aus. Beide Dienste tragen das
   Profil `setup`, laufen nur über das Skript und schreiben nur unter `$out\probe`; ihre Ausgabe nennt nur Zahlen.
+- **Schritte für Browser-Schritte** (M5-46, `docs/plans/m5/m5-46-gateway-nachweis.md` §11): Liegt neben dem Overlay
+  `deploy/probe/<name>/steps.psd1`, liest das Skript die Datei als Daten (`Import-PowerShellDataFile`, kein Code). Die
+  Liste `start` läuft nach dem `up` des Starts; jede andere Liste ruft ein Block mit
+  `stack-probe.ps1 -Action step -Step <liste>` im laufenden Projekt auf. Ein Eintrag ist ein Verb und ein Dienst des
+  Overlays: `run` (ein Schritt mit Profil `setup`, einmal), `stop` oder `start` (ein Dienst des Projekts). Andere Verben
+  oder Namen bricht das Skript ab.
+- **Images per Digest:** Das Ende entfernt die Images, die ein Overlay nach einer Erweiterung von F7 per Digest lädt
+  (`$PulledImages` im Skript, derzeit nur Silo), und zählt sie bei „nichts uebrig“ mit.

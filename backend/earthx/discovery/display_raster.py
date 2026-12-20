@@ -195,14 +195,25 @@ def check_rasters(
 
 
 def take_passed(
-    conn: psycopg.Connection, takes: Mapping[str, ConvertRow], now: datetime
+    conn: psycopg.Connection, takes: Mapping[str, ConvertRow], now: datetime,
+    costs: dict[tuple[str, str], list[tuple[float | None, float | None]]] | None = None,
 ) -> Counter[tuple[str, str]]:
     """After the guard: take each passed job whose result is not guarded into its block; the number by way and answer
     (``taken``, or ``refused`` where the table of the values refused what the job brought). A guarded pass changes
-    nothing, not even the version of a visible block (adr/0039 §8.4 rule 2)."""
+    nothing, not even the version of a visible block (adr/0039 §8.4 rule 2).
+
+    ``costs`` gets the seconds and MB of each job taken in a version whose values the block did not hold yet, by profile
+    and way (F7 of A14a, Otto 05.12.2026): a job is counted once, at its first take, not at every check after. The
+    values, not the version of the block: the probe writes a new version into the block before its job is done."""
     taken: Counter[tuple[str, str]] = Counter()
     if not takes:
         return taken
+    held = dict(
+        conn.execute(
+            "SELECT dataset_id, version FROM public.earthx_display_raster WHERE dataset_id = ANY(%s)",
+            (list(takes),),
+        ).fetchall()
+    )
     open_ = {
         row[0]
         for row in conn.execute(
@@ -214,4 +225,6 @@ def take_passed(
     for dataset_id, row in takes.items():
         if dataset_id in open_ and (outcome := take_convert_outcome(conn, dataset_id, row, now)) in (TAKEN, REFUSED):
             taken[(row.mode, outcome)] += 1
+            if costs is not None and outcome == TAKEN and held.get(dataset_id) != row.version:
+                costs.setdefault((row.profile, row.mode), []).append((row.seconds, row.peak_mb))
     return taken
