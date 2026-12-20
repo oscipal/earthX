@@ -38,7 +38,10 @@ from earthx.discovery.display_queue import _open
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
 from earthx.discovery.feature_capabilities import (
     JSON_ACCEPT,
+    TypeKeys,
+    _chosen,
     _size,
+    _Type,
     loose,
     oapif_start,
     service_kind,
@@ -50,7 +53,7 @@ from earthx.discovery.vector_service_trial_probe import PROFILE
 from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["RULES", "Entry", "Offer", "Service", "TypeInfo", "describe", "main", "match_entry", "pick_services",
+__all__ = ["RULES", "Entry", "Offer", "Service", "TypeInfo", "chosen_by", "describe", "main", "match_entry", "pick_services",
            "read_offer", "resource_title_kind", "service_of", "shared", "survey", "totals", "type_pattern"]
 
 MAX_SERVICES = 60
@@ -224,8 +227,20 @@ def _identifier(entry: Entry, item: TypeInfo) -> bool:
     return len(wanted) >= 8 and any(wanted in loose(text) for text in (*item.metadata, item.name, item.title))
 
 
+#: The UUID of the count of 19.12.2026: hyphens anywhere or not, and no bound, so also 32 digits of a longer hash. Only to
+#: compare with that count (``uuid_1912``); every rule that chooses takes the bounded UUID of ``feature_capabilities``.
+_UUID_1912 = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
+
+
+def _uuids_1912(texts: Iterable[str | None]) -> set[str]:
+    return {found.group(0).replace("-", "").lower() for text in texts if text for found in _UUID_1912.finditer(text)}
+
+
 #: The keys of an entry that may name its type, in the order a rule would try them; each says whether ``item`` matches.
-#: ``resource_title`` is the rule of the probe today (the title of the resource equals a type's title or name).
+#: ``resource_title`` is the rule of the probe before A24. After ``title_part`` only for the decision on F8 (A24 §6.4):
+#: ``uuid_1912`` the rule ``uuid`` exactly as on 19.12.2026, ``uuid_metadata`` the way the probe takes (UUIDs of
+#: identifier, landing page and source page in ``MetadataURL`` alone), ``uuid_identifier`` that of PR 2 before F8 (the
+#: identifier alone).
 RULES: dict[str, Callable[[Entry, TypeInfo], bool]] = {
     "uuid": lambda e, t: bool(uuids((e.identifier, *e.links)) & uuids((*t.metadata, t.name, t.title, *t.keywords))),
     "identifier": _identifier,
@@ -233,7 +248,21 @@ RULES: dict[str, Callable[[Entry, TypeInfo], bool]] = {
     "entry_title": lambda e, t: _key(e.title) in _names(t),
     "keyword": lambda e, t: bool({_key(word) for word in e.keywords} & _names(t)),
     "title_part": _part,
+    "uuid_1912": lambda e, t: bool(_uuids_1912((e.identifier, *e.links))
+                                   & _uuids_1912((*t.metadata, t.name, t.title, *t.keywords))),
+    "uuid_metadata": lambda e, t: bool(uuids((e.identifier, *e.links)) & uuids(t.metadata)),
+    "uuid_identifier": lambda e, t: bool(uuids((e.identifier,)) & uuids(t.metadata)),
 }
+#: The rules that may be ``first_one``: those a probe would try, not the comparisons for F8.
+_FIRST = ("uuid", "identifier", "resource_title", "entry_title", "keyword", "title_part")
+
+
+def chosen_by(entry: Entry, offer: Offer) -> str:
+    """What the probe of the step chooses for ``entry`` (``feature_capabilities._chosen`` without a type in the
+    address): the rule, else ``type_ambiguous``."""
+    keys = TypeKeys(entry.resource_title, entry.title or None, entry.keywords, entry.identifier, entry.links)
+    found = _chosen([_Type(t.name, t.title, t.metadata) for t in offer.types], None, keys)
+    return found[1] if isinstance(found, tuple) else str(found)
 
 
 def match_entry(entry: Entry, offer: Offer) -> dict[str, str]:
@@ -242,7 +271,8 @@ def match_entry(entry: Entry, offer: Offer) -> dict[str, str]:
     for name, rule in RULES.items():
         hits = sum(rule(entry, item) for item in offer.types)
         found[name] = "one" if hits == 1 else "many" if hits else "none"
-    found["first_one"] = next((name for name in RULES if found[name] == "one"), "none")
+    found["first_one"] = next((name for name in _FIRST if found[name] == "one"), "none")
+    found["chosen"] = chosen_by(entry, offer)
     return found
 
 
@@ -277,6 +307,7 @@ def describe(service: Service, offer: Offer | str) -> dict[str, Any]:
         "filter_equal": offer.filter_equal, "resource_id": offer.resource_id,
         "rules": {name: dict(sorted(Counter(m[name] for m in matches).items())) for name in RULES},
         "first_one": dict(sorted(Counter(m["first_one"] for m in matches).items())),
+        "chosen": dict(sorted(Counter(m["chosen"] for m in matches).items())),
     }
 
 
@@ -427,6 +458,7 @@ def totals(rows: Sequence[dict[str, Any]], ambiguous: int) -> dict[str, Any]:
         "size_pattern": dict(sorted(Counter(f"{row['size']} {row['pattern']}" for row in done).items())),
         "rules": rules,
         "first_one": dict(sorted(sum((Counter(row["first_one"]) for row in done), Counter()).items())),
+        "chosen": dict(sorted(sum((Counter(row["chosen"]) for row in done), Counter()).items())),
         "filter_equal": sum(row["filter_equal"] is True for row in done),
         "filter_unknown": sum(row["filter_equal"] is None for row in done),
         "resource_id": sum(bool(row["resource_id"]) for row in done),
@@ -443,8 +475,12 @@ def _line(row: dict[str, Any]) -> str:
     if row["code"] != "ok":
         return f"{head}, {row['code']}"
     first = " ".join(f"{k}:{v}" for k, v in row["first_one"].items())
+    chosen = " ".join(f"{k}:{v}" for k, v in row["chosen"].items())
+    uuid = " ".join(f"{name}:{row['rules'][name].get('one', 0)}" for name in ("uuid", "uuid_1912", "uuid_metadata",
+                                                                               "uuid_identifier"))
     return (f"{head}, {row['types']} Typen {row['pattern']}, Metadaten {row['types_with_metadata']}"
-            f" ({row['metadata_links']}), Filter {_FILTER[row['filter_equal']]}, erste Regel {first}")
+            f" ({row['metadata_links']}), Filter {_FILTER[row['filter_equal']]}, erste Regel {first},"
+            f" Probe waehlt {chosen}, eindeutig {uuid}")
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -491,7 +527,7 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         print(f"Typen-Zaehlung abgebrochen ({type(error).__name__})", flush=True)
         return 4
     summed = totals(rows, ambiguous)
-    for name in ("codes", "size_pattern", "first_one", "metadata_links"):
+    for name in ("codes", "size_pattern", "first_one", "chosen", "metadata_links"):
         print(f"{name}: " + (", ".join(f"{k} {v}" for k, v in summed[name].items()) or "keine"), flush=True)
     for name, counts in summed["rules"].items():
         print(f"Regel {name}: " + ", ".join(f"{k} {v}" for k, v in counts.items()), flush=True)
