@@ -240,7 +240,7 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
                 raise Unanswered("misdirected") from None
             return Answer(error.status_code, None, b"")
         except GatewayError as error:
-            raise Unanswered(_reason(error)) from None
+            raise Unanswered(_reason(error), type(error).__name__) from None
         return Answer(response.status_code, response.headers.get("content-type"), response.content,
                       dict(response.headers))
 
@@ -288,6 +288,9 @@ class DisplayRun:
     #: What notes tell beyond their code, by profile, code and item: the CRS of ``no_3857``, the kind of
     #: ``layer_ambiguous`` (A3 plan §13).
     note_details: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: The drafts of feature services by profile and the rule that chose their type (A24 §6.1, ``TYPE_RULES``); those
+    #: left ``type_ambiguous`` are in ``note_details`` with what the entry offered.
+    type_by: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: The deeper check of the sample, by profile, outcome and reason; what did not pass by host, profile and reason; and
     #: per profile how often it left out tiles under an empty parent (A3, Otto 30.11.2026).
     deep: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -739,6 +742,8 @@ def run_display(
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
                                                        rules.max_crawl_delay, refused, rules, plans)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
+            if isinstance(found, Draft) and found.type_by is not None:
+                run.type_by[(candidate.profile.name, found.type_by)] += 1
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
                 found = Note("extent_mismatch")
@@ -959,6 +964,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
         "time_axes": [[p, k, n] for (p, k), n in sorted(run.time_axes.items())],
         "note_details": [[p, r, d, n] for (p, r, d), n in sorted(run.note_details.items())],
+        "type_by": [[p, r, n] for (p, r), n in sorted(run.type_by.items())],
         "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
         "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
         "deep_narrowed": dict(sorted(run.deep_narrowed.items())),
@@ -1042,6 +1048,9 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {p} {k}: {n}" for (p, k), n in sorted(run.time_axes.items())] or ["    keine"]
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
+    lines.append("  Typ eines Vektor-Dienstes je Regel, Entwürfe der Probe (der Rest steht als type_ambiguous unter den"
+                 " Einzelheiten):")
+    lines += [f"    {p} type_by:{r}: {n}" for (p, r), n in sorted(run.type_by.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
     lines += service_host_lines(run)
     lines.append(f"  Raster-Aufträge je Weg: {', '.join(f'{m} {a} {n}' for (m, a), n in sorted(run.converts.items())) or 'keine'};"

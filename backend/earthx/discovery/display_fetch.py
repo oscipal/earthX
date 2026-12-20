@@ -33,11 +33,13 @@ class Answer:
 
 
 class Unanswered(Exception):
-    """The source gave no answer to judge (no connection, ``robots.txt``, the host resting); ``reason`` is a code."""
+    """The source gave no answer to judge (no connection, ``robots.txt``, the host resting); ``reason`` is a code,
+    ``cause`` the class of the error of ``gateway`` behind it (never its message, which may quote an address)."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, cause: str = "") -> None:
         super().__init__(reason)
         self.reason = reason
+        self.cause = cause
 
 
 class Fetch(Protocol):

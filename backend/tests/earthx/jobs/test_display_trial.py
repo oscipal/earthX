@@ -128,3 +128,28 @@ def test_a_service_goes_through_the_child_with_its_profile_page_by_page(tmp_path
     assert "secret" not in json.dumps(outcome) and "example.org" not in json.dumps(outcome)
     assert display_trial._one(importer, tmp_path, "wfs.example.org", href)["code"] == "tool_missing"
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(("outcome", "paging"), [
+    ({"code": "passed", "detail": ["pages:4", "read:3500", "matched:3500"]}, "complete"),
+    ({"code": "check_empty", "detail": ["pages:4", "read:3500", "matched:3500", "dropped:2"]}, "complete"),
+    ({"code": "passed", "detail": ["pages:3", "read:2400"]}, "complete_no_count"),
+    ({"code": "paging_unstable", "detail": ["pages:5", "read:4900", "matched:5000"]}, "gap"),
+    ({"code": "passed", "detail": ["pages:5", "read:4900", "matched:5000"]}, "gap"),
+    ({"code": "paging_unstable", "detail": ["pages:2", "read:1500", "matched:5000", "dup:3"]}, "duplicates"),
+    ({"code": "truncated", "detail": ["pages:3", "read:3000"]}, "truncated"),
+    ({"code": "time_limit", "detail": [], "seconds": 1800.0}, "time_limit"),
+    ({"code": "http_503", "detail": []}, "other"),
+    ({"code": "passed", "detail": ["pages:x", "read:", "matched:99999999999999"]}, "complete_no_count"),
+    ({"code": "too_many"}, "too_many"),
+    ({"code": "no_features", "detail": []}, "other"),
+])
+def test_the_pages_of_a_service_are_whole_or_named_by_what_broke_them(outcome: dict, paging: str) -> None:
+    assert display_trial.paging_of(outcome) == paging
+
+
+def test_the_sum_of_the_paging_counts_each_kind_and_the_dropped_objects() -> None:
+    files = [{"paging": "complete", "detail": ["dropped:5"]}, {"paging": "complete", "detail": []},
+             {"paging": "gap", "detail": ["dropped:2"]}, {"paging": "time_limit"}]
+    assert display_trial.paging_line(files) == (
+        "Paging je Dienst: complete 2, gap 1, time_limit 1; verworfen (ohne Geometrie): 7 Objekte in 2 Diensten")
