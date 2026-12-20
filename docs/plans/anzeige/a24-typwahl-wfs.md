@@ -22,6 +22,9 @@
 - **Stand 20.12.2026, nach `a24-regeln` und F8:** Otto hat `a24-regeln` um 14:12 laufen lassen (§6.4) und F8 = 2
   beantwortet: `uuid` nimmt auch die UUIDs von Landing Page und Quellseite. Gebaut im selben PR (§6.4), dazu eine
   Aufteilung von `uuid` nach Weg in `a24-typen`. Keine Migration; die nächste freie Nummer auf `main` ist 060.
+- **Stand 20.12.2026, nach dem zweiten Lauf `a24-regeln`:** F8 nicht erfüllt. Ursache: Der Probelauf sah je Dienst nur
+  einen Eintrag und je Host eine zufällige Adresse. Er nimmt jetzt den Dienst der Zählung und beurteilt alle ihre
+  Einträge (§6.5). Neue Frage F9 nach dem nächsten Lauf.
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -585,6 +588,94 @@ fragt nur GetCapabilities. Neue Vergleichsregeln, die nichts wählen:
 
 **Im nächsten Harvest nach dem Merge:** `type_by:uuid` bis 8, wenn `a24-typen` `uuid_metadata:8` zeigt.
 
+### 6.5 Nach dem zweiten Lauf `a24-regeln`: Probe und Zählung angeglichen (20.12.2026)
+
+**Lauf `a24-regeln` (Otto, 20.12.2026, 15:02, Stand efd3f9d):**
+
+- Typ je Regel: `entry_title` 2, `keyword` 1, `only` 2, `uuid` 0, also dieselben Treffer wie um 14:12. Von 21 vorher
+  mehrdeutigen Diensten sind 2 gelöst. **F8 ist damit nicht erfüllt; #596 wird noch nicht gemergt.**
+- `wfs.geo.sh.ch`: wieder `type_ambiguous no_match keys:id+resource+title+keywords types_gt_50`, ohne `links`.
+- `vector.sitg.ge.ch`: Code `gateway`; um 14:12 war es ein Entwurf mit 23 Seiten, `complete`.
+- `regeln-probe.json` ist als Anhang in dieser Sitzung **nicht angekommen**. Die Aussagen unten stützen sich auf den
+  Code und auf Ottos Text.
+
+**Vergleich, was Zählung und Probelauf lesen [P]:**
+
+| | Zählung `a24-typen` (`type_survey`) | Probelauf `a24-regeln` (`vector_service_trial_probe`), Stand efd3f9d |
+|---|---|---|
+| Felder des Eintrags | `extracted.identifier`, `extracted.landing_url` (`LEFT JOIN earthx_record_state`), `content.earthx:listing.source_url`, Titel, Schlagworte, Titel der Ressource | **dieselben**, mit demselben Join |
+| Capabilities | `MetadataURL` als `xlink:href` oder Text | **gleich** (`_metadata`) |
+| Welcher Dienst je Host | die Capabilities-Adresse mit den **meisten** Einträgen mit `type_ambiguous` | eine Adresse des Hosts **nach Zufall** (`md5` mit dem Seed) |
+| Welche Einträge | **alle** Einträge mit `type_ambiguous` an diesem Dienst | **einer** je Adresse; mit festem Seed `a24-regeln` in jedem Lauf derselbe |
+| Ziel der UUID | 19.12.: `MetadataURL`, Name, Titel, Schlagworte, Muster ohne Grenzen | nur `MetadataURL`, begrenzt (F2, F8) |
+
+**Warum `links` fehlt [P]:**
+
+- `links` steht in `keys:` nur, wenn ein Link **eine UUID enthält** (§6.4, so gebaut und getestet).
+- Für den einen Eintrag, den der Probelauf bei sh.ch nimmt, enthalten Landing Page und Quellseite also keine UUID, oder
+  sie fehlen.
+- Dass die Links an der Probe ankommen, zeigen die Tests mit echtem Postgres (`read_rows` und Auswahl des Probelaufs).
+  Die Ursache liegt in der Auswahl: zwei Läufe mit demselben Seed sahen denselben einen Eintrag, und vielleicht einen
+  anderen Dienst des Hosts als die Zählung.
+
+**Behoben [M]:** Die Probe benutzt jetzt dieselben Einträge mit denselben Kennungen wie die Zählung.
+
+- Mit `--ambiguous-first` nimmt der Probelauf je Host die Adresse, die die meisten Einträge mit `type_ambiguous` teilen
+  (`shared`).
+- Er liest die Einträge mit `type_ambiguous` dieser Hosts mit der Abfrage und der Gruppierung der Zählung
+  (`type_survey.ambiguous_entries`).
+- Die Capabilities, die die Probe ohnehin holt, beurteilen danach **jeden** dieser Einträge: was `_chosen` wählt, und
+  die Wege von `uuid` wie in `a24-typen`. Das kostet **keine weitere Anfrage**. Keine neue Regel; jeder Eintrag
+  bekommt genau die Wahl, die der Schritt für ihn träfe.
+- Neue Zeile je Dienst: `N Eintraege mit type_ambiguous am Dienst, Probe waehlt uuid:… …, eindeutig uuid:…
+  uuid_1912:… uuid_metadata:… uuid_identifier:…`.
+- Neue Summe: `Eintraege mit type_ambiguous an den geprobten Diensten: …`. Im JSON stehen `entries` je Dienst und
+  `entries_on_services`, nur Zahlen.
+- Der Block `a24-regeln` bleibt unverändert, er gibt `--ambiguous-first` schon mit.
+
+**`vector.sitg.ge.ch` mit `gateway` [P]:**
+
+- `gateway` ist der Rest von `_reason` (`display_run`). Es ist **kein** Timeout und keine fehlende Verbindung (beides
+  `unreachable`), kein robots, kein ruhender Host und kein HTTP-Status (der kommt als Antwort zurück).
+- Übrig bleiben:
+  - eine Antwort über der Grenze des Profils (`ResponseTooLarge`, nur bei den Capabilities möglich: Zahl und erste
+    Seite lesen mit Grenze, ohne Fehler);
+  - zu viele Umleitungen (`TooManyRedirects`);
+  - eine Adresse, die auf ein nicht öffentliches Netz zeigt (`AddressRejected`);
+  - eine zu lange oder abgelehnte URL.
+- **Ob der neue Code die Ursache ist:** Mit demselben Seed nahm der Lauf denselben Eintrag und dieselbe Adresse wie um
+  14:12, sofern sich die Datenbank dazwischen nicht geändert hat (die Auswahl im Code hat sich erst nach diesem Lauf
+  geändert). Die Capabilities fragt die Probe vor der Typwahl. Zahl (`RESULTTYPE=hits`) und erste Seite hängen am
+  gewählten Typ.
+  - Steht in `regeln-probe.json` von 14:12 für sitg `type_by` = `only` oder `address`, hat F8 dort nichts geändert.
+    Die Anfragen waren dann gleich, und `gateway` kam von der Quelle oder vom Netz: **vorübergehend**.
+  - Stand dort eine andere Regel, ist ein Typwechsel durch F8 möglich. Dann hätte `uuid` gewählt, und der Fehler lag
+    bei Zahl oder erster Seite eines anderen Typs.
+- **Neu [M]:** Eine Notiz `gateway` nennt im Probelauf die Klasse des Fehlers als Einzelheit, etwa
+  `gateway TooManyRedirects`, nie die Meldung. Der nächste Lauf sagt es also selbst.
+
+**Werden die 8 Treffer der Zählung reproduziert?** Das zeigt der nächste Lauf an der Zeile von `wfs.geo.sh.ch`:
+
+| Befund | Bedeutung |
+|---|---|
+| `Probe waehlt uuid:8` (bzw. `uuid_metadata:8`) | reproduziert; im nächsten Harvest `type_by:uuid` bis 8 |
+| `uuid_1912:8`, `uuid:8`, `uuid_metadata` kleiner | die Treffer lagen an Name, Titel oder Schlagworten des Typs; unter F2 (nur `MetadataURL`) **nicht reproduzierbar** |
+| `uuid_1912:8`, `uuid` kleiner | die Treffer hingen am Muster ohne Grenzen (Stück einer Hex-Folge oder halbe Bindestriche); nach Ottos Vorgabe **nicht reproduzierbar** |
+| weniger als 8 Einträge am Dienst | der Dienst oder die Einträge haben sich seit dem 19.12. geändert; die Zahl der Zählung ist dann nicht mehr die Messlatte |
+
+**F9 (nach dem Lauf, Otto):** Zeigt der Lauf, dass die 8 unter F2 nicht reproduzierbar sind:
+
+| Option | Folge |
+|---|---|
+| 1 | #596 so mergen; sh.ch bleibt `type_ambiguous` und gezählt |
+| 2 | F2 erweitern: die UUID auch genau gleich im Namen des Typs (neue Regel, also neue Entscheidung) |
+
+**Empfehlung 1.** Option 2 wäre eine neue Regel. Der Rest gehört zu A24b und F6.
+
+**Prüflauf:** derselbe Block `a24-regeln` (§6.3):
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 596 -Name a24-regeln`
+Bitte `regeln.txt` und `regeln-probe.json` anhängen.
+
 ## 7. Ergebnis der Zählung
 
 **Lauf `a24-typen` (Otto, 19.12.2026, 22:28):** 20 Dienste, je Host einer, mit 67 Einträgen, die als `type_ambiguous`
@@ -677,6 +768,18 @@ notiert sind; Dauer 132 s. Kurzfassung nach Ottos Auswertung (keine Adressen):
 - **[M] Zählung** (`test_type_survey.py`): `uuid_1912` trifft eine UUID als Stück eines Hashes, `uuid` nicht;
   `uuid_metadata` nur im `MetadataURL`; `uuid_identifier` nur die Kennung; `chosen` je Eintrag aus `_chosen`.
 - **Nicht geprüft:** welcher Weg die 8 Treffer bei `wfs.geo.sh.ch` erzeugt hat (§6.4, zeigt `a24-typen`).
+
+**Nach dem zweiten Lauf `a24-regeln` (20.12.2026, §6.5):**
+
+- **[M] Probelauf** (`test_vector_service_trial_probe.py`): Die Capabilities einer Probe beurteilen alle Einträge des
+  Dienstes ohne weitere Anfrage (`uuid` über Kennung und über Landing Page, `entry_title`, Rest `type_ambiguous`);
+  Capabilities nicht gelesen → `not_read`; ein Dokument, das die Zählung nicht liest → Code, ein Fehler →
+  `count_error`. Einträge gehen nur an die Quelle mit derselben Capabilities-Adresse. Der ganze Lauf druckt die Zeile je
+  Dienst und die Summe, ohne Wert. Eine Umleitungsschleife ergibt `gateway TooManyRedirects`.
+- **[M] Auswahl** (`integration/test_display_run_vector_service.py`, echtes Postgres): Bei vier Seeds nimmt der
+  Probelauf die Adresse, die die meisten mehrdeutigen Einträge teilen. `ambiguous_entries` liest sie je
+  Capabilities-Adresse, mit Kennung und Landing Page.
+- **Nicht geprüft:** jede echte Antwort (`adr/0002`). Ob die 8 Treffer reproduzierbar sind, zeigt erst der Lauf.
 
 ## 10. A24b — alle Typen eines Dienstes als ein Block (F4, F7)
 
