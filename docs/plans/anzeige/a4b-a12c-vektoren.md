@@ -1308,6 +1308,10 @@ Die Auslegung von F16 (statt `empty` die Codes `no_features`/`no_geometry`, Zahl
 
 **Probeblock `a4b-seiten` (Otto, nach dem Merge, schreibt nichts):**
 
+Korrektur 20.12.2026 (A24 PR 2, #596): `--max-probes` 40 statt 60; der Probelauf erlaubt höchstens 40 Proben
+(`MAX_PROBES`) und bricht mit 60 beim Lesen der Optionen ab. Mit den Titeln der Einträge probt jetzt `a24-regeln` in
+`a24-typwahl-wfs.md` §6.3 das Paging über mehrere Seiten.
+
 Er probt wie `a4b-probe-2` B, aber mit **mindestens 3 Seiten** (bisher ist nur ein Dienst mit 2 Seiten real gelesen) und
 einem anderen Seed (`a4b-pr2`), also anderen Diensten. Das Kind zeigt je Dienst die Zahlen `pages`, `read`, `matched`,
 `dup` und `dropped`. Datenbank nur lesend, kein Upload; die Entwürfe mit Adressen bleiben im Container. Die Ausgabe
@@ -1325,7 +1329,7 @@ foreach ($name in $files) {
 Write-Host 'Dienst-Probelauf: Dienste mit 3 bis 100 Seiten, Zahlen je Dienst; die Ausgabe folgt Zeile fuer Zeile ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'dienste.txt'
-$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 60 --min-pages 3 --max-pages 100 --seed a4b-pr2 --drafts /tmp/service-drafts-pages.json --json /run/seiten-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-pages.json --json /run/seiten.json'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 3 --max-pages 100 --seed a4b-pr2 --drafts /tmp/service-drafts-pages.json --json /run/seiten-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-pages.json --json /run/seiten.json'
 $start = Get-Date
 docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"
@@ -1345,7 +1349,7 @@ Get-Content (Join-Path $out 'dauer.txt')
 
 **Erwartung [A]:**
 
-- Kopfzeile mit der Zahl der Dienste (bis 10, je Host einer). Gibt es unter 60 Proben weniger Dienste mit 3 oder mehr
+- Kopfzeile mit der Zahl der Dienste (bis 10, je Host einer). Gibt es unter 40 Proben weniger Dienste mit 3 oder mehr
   Seiten, nennt die Ausgabe, wie viele nur geprobt wurden; dann sind es weniger Zeilen, kein Fehler.
 - Je Dienst eine Zeile des Kinds. **Bestanden:** `passed` mit Objekten, Seiten (`detail pages:… read:… matched:…`), wobei
   `read` und `matched` übereinstimmen (Lücke 0) und `dup` fehlt oder 0 ist; `dropped:<n>` nur bei Diensten mit Objekten ohne

@@ -15,6 +15,10 @@
 - **Stand 19.12.2026, F7 und Schnitt:** Otto hat F7 = 1 beantwortet (§5.2) und den Schnitt festgelegt: höchstens zwei
   PRs je Aufgabe. A24 hat PR 1 (dieser Plan) und PR 2 (§6). Der Block aus allen Typen eines Dienstes ist die eigene
   Aufgabe **A24b** mit eigenem Kürzel, im eigenen Abschnitt dieser Datei (§10). F6 bleibt vorgemerkt.
+- **Stand 20.12.2026, PR 2 gebaut:** Auftrag von Otto vom 20.12.2026 (Stufe B). Die Probe wählt den Typ über Kennung im
+  `MetadataURL`, Titel der Ressource, Titel des Eintrags und Schlagwort; der Probelauf gibt Titel, Schlagworte und
+  Kennung mit; der Bericht zählt je Regel. Was gebaut ist, wo es vom Schnitt abweicht, Prüfblock `a24-regeln` und die
+  neue Frage F8 stehen in §6.3. Keine Migration. Draft-PR [#596](https://github.com/oscipal/earthX/pull/596).
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -352,6 +356,147 @@ Eigene Session nach dem Merge von PR 1, Stufe B.
 - Basel (F6): vorgemerkt, erst nach A24 PR 2.
 - Dienste mit mehr als 25 Typen ohne Treffer: bleiben Notiz (F5).
 
+### 6.3 Gebaut in PR 2 (20.12.2026)
+
+**Typwahl [M] (`feature_capabilities._chosen`):**
+
+| Schritt | Regel (`type_by`) | trifft, wenn genau ein Typ … |
+|---|---|---|
+| 1 | `address` | wie bisher: der Typ in der Adresse (mit oder ohne Präfix) |
+| 2 | `only` | wie bisher: der einzige Typ |
+| 3 | `uuid` bzw. `identifier` | die UUID aus der Kennung des Eintrags in seinem `MetadataURL` hat (mit oder ohne Bindestriche, Groß-/Kleinschreibung egal); hat die Kennung keine UUID, die Kennung selbst als Folge von Buchstaben und Ziffern, mindestens 8 |
+| 4 | `resource_title` | Titel oder lokalen Namen gleich dem Titel der Ressource hat (`_key`, wie bisher) |
+| 5 | `entry_title` | Titel oder lokalen Namen gleich dem Titel des Eintrags hat |
+| 6 | `keyword` | Titel oder lokalen Namen gleich einem Schlagwort des Eintrags hat |
+
+- **`MetadataURL`:** bei WFS 2.0 `xlink:href`, bei WFS 1.1 der Text des Elements; bei OAPIF die Links einer Collection
+  mit `rel` `describedby` oder `metadata` (wie `type_survey`).
+- **Nur „genau ein Typ“:** Trifft ein Schritt mehrere Typen, geht es zum nächsten. Mehrere Schlagworte, die je einen
+  anderen Typ treffen, zählen als mehrere.
+- **Rest:** `type_ambiguous` mit drei Einzelheiten statt bisher `no_title_match`:
+  - `many` (ein Schritt traf mehrere Typen) oder `no_match`;
+  - `keys:<…>`: welche Schlüssel der Eintrag hatte, in der Reihenfolge `id`, `resource`, `title`, `keywords`, oder
+    `keys:none`;
+  - die Größe wie bisher (`types_le_10` …).
+
+  Nie ein Wert, ein Name oder eine Kennung. `address_many` und `type_missing` bleiben, wie sie waren.
+- **Werte des Eintrags:** nur Text, höchstens 500 Zeichen, druckbar; höchstens 100 Schlagworte. Längere oder leere
+  Werte zählen als keine.
+- **Nur Vektor-Dienste:** Die Warteschlange hängt Titel, Schlagworte und Kennung nur an die Ressource eines Eintrags
+  mit Profil `vector-service` (`earthx:entry_title`, `earthx:entry_keywords`, `earthx:entry_identifier`). Die Probe
+  eines WMS wählt weiter nur über den Titel der Ressource; die Nachprobe eines Blocks hat den Typ in der Adresse.
+- **Kennung (F2 = 1):** `display_queue.read_rows` liest `content ->> 'title'` und `content -> 'keywords'` und holt
+  `extracted ->> 'identifier'` per `LEFT JOIN` aus `earthx_record_state` (Schlüssel `source_id`, `source_key`, der
+  Primärschlüssel der Tabelle). Keine Migration, keine neue Ableitung.
+
+**Bericht [M]:** Der Lauf zählt die Entwürfe je Profil und Regel (`type_by`, in `run_numbers` und der Zusammenfassung).
+`anzeige.md` hat den Abschnitt „Typ der Vektor-Dienste je Regel und, ohne Treffer, type_ambiguous je Einzelheit“:
+`type_by:<regel>` je Zahl, darunter die Einzelheiten von `type_ambiguous`. Ein Entwurf, der danach an
+`extent_mismatch` scheitert, zählt bei seiner Regel mit: Die Regel hat getroffen.
+
+**Probelauf [M]:** `vector_service_trial_probe` liest je Adresse die Schlüssel eines Eintrags mit (Titel der
+Ressource, Titel, Schlagworte, Kennung per Join) und gibt sie der Probe wie der Schritt. Neu:
+
+- `--ambiguous-first`: zuerst die Hosts von Einträgen, deren letzte Prüfung `type_ambiguous` war, je Host einer
+  davon; der Rest wie bisher nach Seed. Ohne die Option bleibt die Auswahl, wie sie war.
+- Ausgabe: je Probe die Regel bei einem Entwurf und „(vorher type_ambiguous)“; am Ende „Typ je Regel“ und die
+  Einzelheiten von `type_ambiguous`, einmal über alle Proben, einmal über die vorher mehrdeutigen.
+
+**Kind des Probelaufs [M]:** `jobs/display_trial` nennt bei `--profile vector-service` je Dienst `paging`:
+
+| Wert | heißt |
+|---|---|
+| `complete` | bestanden oder nur an der Prüfung gescheitert (`check_…`), gelesen = Zahl des Dienstes |
+| `complete_no_count` | wie oben, der Dienst nannte keine Zahl (Lücke nicht prüfbar) |
+| `gap` | gelesen ungleich Zahl, oder `paging_unstable` ohne Doppelte |
+| `duplicates` | `dup:` größer 0 |
+| `truncated` | volle letzte Seite ohne Zahl |
+| `time_limit` | Frist des Imports abgelaufen |
+| `other` | jeder andere Grund (`http_503`, `too_many` …) |
+
+Dazu eine Zeile „Paging je Dienst“ mit der Summe und den verworfenen Objekten ohne Geometrie (`dropped`).
+
+**Abweichungen vom Schnitt in §6.1 [A]:**
+
+- **Kennung nur aus `identifier`:** Die Regel `uuid` der Zählung (§3.3) nahm dazu Quellseite und Landing Page des
+  Eintrags und suchte auch in Name, Titel und Schlagworten des Typs. PR 2 nimmt, wie F2 und der Auftrag sagen, nur die
+  Kennung des Datensatzes und nur den `MetadataURL`. Trafen die 8 Einträge der Zählung nur über die Landing Page, trifft
+  PR 2 sie nicht. Das zeigt der Prüfblock; F8 unten.
+- **Teil-Treffer der Kennung ohne UUID:** „steht im `MetadataURL`“ heißt: Die Kennung (nur Buchstaben und Ziffern)
+  ist ein Teil des `MetadataURL` (nur Buchstaben und Ziffern). Das ist der Abgleich der Zählung (`identifier`); der
+  Titelabgleich bleibt „genau gleich“.
+- **`--ambiguous-first` und die Zeile „Paging je Dienst“** sind neu; ohne sie zeigte der Prüfblock die Regeln kaum.
+
+**Prüfblock `a24-regeln` (Otto, nach dem Merge; schreibt nichts):**
+
+- Probe mit den neuen Regeln gegen echte Dienste: höchstens 40 Proben (die Grenze des Probelaufs), je Host eine,
+  zuerst die Hosts mit `type_ambiguous`.
+- Über `gateway` mit der Policy der Probe des Schritts: `robots.txt`, eine Verbindung je Host, mindestens 1 s und die
+  Zeile in `hosts.yaml`, Takt je Adresse, `429` ohne Wiederholung. Je Probe 2 bis 3 Anfragen, also höchstens 120 plus
+  `robots.txt`.
+- Dann die Entwürfe mit **3 bis 100 Seiten**, höchstens 10, durch das Kind des Imports (ohne Upload, ohne Postgres):
+  je Seite eine Anfrage im Takt des Hosts, höchstens 10 × 100 Seiten.
+- Im Image `worker` des Branches (`docker compose run --rm --no-deps --build`), wie `a4b-seiten`. Danach baut
+  `local-check.ps1` das Image von `main` zurück. Die Datenbank wird nur gelesen. Ausgaben nur nach `$out`.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 596 -Name a24-regeln`
+
+<!-- local-check:a24-regeln -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('regeln.txt', 'regeln-probe.json', 'regeln-seiten.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Typwahl mit den neuen Regeln: hoechstens 40 Proben, je Host eine, zuerst Hosts mit type_ambiguous; Dienste mit 3 bis 100 Seiten durch das Kind ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'regeln.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 3 --max-pages 100 --ambiguous-first --seed a24-regeln --drafts /tmp/service-drafts-a24.json --json /run/regeln-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-a24.json --json /run/regeln-seiten.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Typwahl-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'regeln.txt fehlt oder ist leer' }
+foreach ($name in @('regeln-probe.json', 'regeln-seiten.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- **Kopfzeile:** bis 40 Dienste, je Host einer, davon rund 20 „vorher type_ambiguous“ (die Hosts der Zählung vom
+  19.12.).
+- **Je Probe eine Zeile:** Entwurf mit Seiten und Regel, oder Code mit Einzelheiten. Bei den vorher mehrdeutigen
+  erwartet: wenige Entwürfe über `uuid`, `entry_title`/`resource_title` und `keyword`. Die Zählung vom 19.12. fand
+  über alle Einträge `uuid` 8 (alle an einem Dienst), Titel 1, Schlagwort 2; je Host probt der Block nur **einen**
+  Eintrag, also höchstens je eine Probe an diesen Diensten. Basel (`wfs.geo.bs.ch`) bleibt `type_ambiguous no_match
+  keys:…` mit `types_gt_50` (F6).
+- **„Typ je Regel“:** über alle Proben vor allem `address` und `only`; über die vorher mehrdeutigen die neuen Regeln.
+  Der Rest `type_ambiguous` mit `no_match` oder `many` und `keys:…`.
+- **Kind:** je Entwurf mit 3 bis 100 Seiten eine Zeile mit `paging`. **Bestanden** heißt `complete` (oder
+  `complete_no_count`), `dup` fehlt, `dropped` nur bei Objekten ohne Geometrie. Jede andere Art (`gap`, `duplicates`,
+  `truncated`, `time_limit`) ist ein Befund für F14 aus A4b (`sortBy`); bitte die Zeile melden.
+- **Gibt es keinen Entwurf mit 3 oder mehr Seiten,** nennt die Ausgabe, wie viele nur geprobt wurden, und das Kind
+  hat 0 Dienste; dann ist das Paging weiter ungeprüft, kein Fehler. Ein zweiter Lauf mit anderem Seed
+  (`--seed a24-regeln-2`) nimmt andere Hosts ohne `type_ambiguous`.
+- **Dauer:** Proben wenige Minuten, das Kind höchstens 10 × 100 Seiten zu mindestens 1 s plus Werkzeuge, unter 30 min.
+- Bitte `regeln.txt`, `regeln-probe.json` und `regeln-seiten.json` anhängen.
+
+**Im nächsten Harvest nach dem Merge** (kein Prüfblock): `anzeige.md` zeigt den neuen Abschnitt. Erwartet nach der
+Zählung: `type_by:uuid` bis 8 (F8), Titel 1, Schlagwort 2; der Rest bleibt `type_ambiguous`, davon 37 bei Basel.
+
+**F8 (neu, nicht blockierend):**
+
+| Frage | Optionen | Empfehlung |
+|---|---|---|
+| **F8** Soll die Regel `uuid` auch die UUID der Landing Page des Eintrags nehmen, wenn Prüfblock oder Harvest bei `uuid` deutlich weniger zeigen als die 8 der Zählung? | 1 erst Prüfblock und nächsten Harvest abwarten, dann entscheiden · 2 jetzt dazunehmen (Landing Page aus `earthx_record_state`, wie die Zählung) · 3 nein, nur die Kennung (F2 wörtlich) | **1**: F2 nennt die Kennung; ob die Landing Page nötig ist, zeigen die Zahlen. Option 2 wäre ein kleiner Folge-PR ohne Migration (Bezug A24, höchstens zwei PRs: dann unter A24b oder eigenem Kürzel, Otto entscheidet) |
+
 ## 7. Ergebnis der Zählung
 
 **Lauf `a24-typen` (Otto, 19.12.2026, 22:28):** 20 Dienste, je Host einer, mit 67 Einträgen, die als `type_ambiguous`
@@ -407,6 +552,25 @@ notiert sind; Dauer 132 s. Kurzfassung nach Ottos Auswertung (keine Adressen):
   Fehlerpfad, Reihenfolge der Regeln und Lücken der Tests sind eingearbeitet.
 - **Nicht geprüft:** der Block unter PowerShell 5.1 (gibt es in der Sitzung nicht; die Vorprüfung deckt
   `test_local_check_script.py` ab) und jede echte Antwort eines Dienstes (`adr/0002`).
+
+**PR 2 (20.12.2026):**
+
+- **[M] Typwahl** (`test_type_choice.py`, Fixture `features/wfs-2.0.0-keys.xml`): jede Regel; UUID mit und ohne
+  Bindestriche, groß geschrieben, in einer Adresse; Kennung ohne UUID, zu kurz, fremd; Reihenfolge der Regeln; zwei
+  Treffer gehen zur nächsten Regel, zwei Schlagworte mit je einem Typ sind zwei; Teilstring trifft nicht; Adresse und
+  einziger Typ zuerst; WFS 1.1 mit `MetadataURL` als Text; OAPIF mit `describedby`; leere, lange, nicht druckbare und
+  fremde Werte, Liste der Schlagworte gekappt; die Notiz nennt die Schlüssel, nie einen Wert; Probe mit den Schlüsseln
+  der Ressource.
+- **[M] Warteschlange und Lauf:** nur die Ressource eines Vektor-Dienstes bekommt die Schlüssel
+  (`test_display_queue.py`); `read_rows` mit und ohne Fund in `earthx_record_state`, ein ganzer Lauf wählt über den
+  Titel des Eintrags und zählt `type_by` und die Einzelheiten, Zusammenfassung und Zahlen ohne Titel oder Schlagwort
+  (`integration/test_display_run_vector_service.py`, echtes Postgres der Sitzung); Abschnitt in `anzeige.md`
+  (`test_cycle.py`).
+- **[M] Probelauf:** Schlüssel an die Probe, Zählung je Regel, ganzer Lauf ohne Adresse, Titel, Schlagwort oder
+  Kennung in Ausgabe und JSON (`test_vector_service_trial_probe.py`); Auswahl mit `--ambiguous-first` gegen das
+  echte Postgres der Sitzung; `paging` je Art und die Summe (`jobs/test_display_trial.py`).
+- **Nicht geprüft:** der Block `a24-regeln` unter PowerShell 5.1 (Vorprüfung: `test_local_check_script.py`) und jede
+  echte Antwort eines Dienstes (`adr/0002`).
 
 ## 10. A24b — alle Typen eines Dienstes als ein Block (F4, F7)
 
