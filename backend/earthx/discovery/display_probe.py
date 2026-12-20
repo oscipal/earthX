@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from earthx.catalog.display import DisplayKind, DisplayRules
@@ -57,6 +58,7 @@ __all__ = [
     "probe_table_file",
     "probe_vector_file",
     "probe_vector_service",
+    "table_version",
     "vector_version",
 ]
 
@@ -168,13 +170,26 @@ async def probe_vector_file(resource: Mapping[str, Any], profile: DisplayProfile
 _NOT_TABLE_TYPES = {"text/html": "html", "application/xhtml+xml": "html", "application/pdf": "pdf"}
 
 
+#: The headers that tell one version of a table from another (F32): with one of them a recheck imports only on a change.
+_TABLE_MARKS = ("etag", "last-modified", "content-length")
+
+
+def table_version(href: str, headers: Mapping[str, str], month: str) -> str:
+    """The version of a table (A21c, F32, F35): that of :func:`vector_version` where the ``HEAD`` names an ``ETag``, a
+    ``Last-Modified`` or a size; else a short hash of the address and ``month`` (``YYYY-MM``), so that a table without
+    such marks, or from a server without ``HEAD``, is imported anew about every 30 days and no more often."""
+    if any(str(headers.get(name, "")).strip() for name in _TABLE_MARKS):
+        return vector_version(href, headers)
+    return hashlib.sha256(f"{href}\nmonth:{month}".encode()).hexdigest()[:16]
+
+
 def judge_table_head(href: str, status: int, headers: Mapping[str, str], content_type: str | None,
-                     max_bytes: int) -> Draft | Note:
+                     max_bytes: int, month: str | None = None) -> Draft | Note:
     """The verdict on the ``HEAD`` of a table (A21c, F32): a block of kind ``table`` with the version of
-    :func:`vector_version`, waiting for its import, or a note: ``http_<status>``, a page or a document instead of a table
+    :func:`table_version`, waiting for its import, or a note: ``http_<status>``, a page or a document instead of a table
     (``not_a_table`` with ``html`` or ``pdf``), a size over ``max_bytes`` (``too_large``). A server that takes no
-    ``HEAD`` versions the table by its address alone, as one that names no ``ETag``, ``Last-Modified`` or size: such a
-    table is imported again at its recheck (Otto, 20.12.2026)."""
+    ``HEAD`` (``405``, ``501``) versions the table by its address and ``month`` (the current one in UTC by default), as
+    one that names no ``ETag``, ``Last-Modified`` or size (F35; no ``GET`` with a range)."""
     lowered = {name.lower(): value for name, value in headers.items()}
     if status in _NO_HEAD:
         lowered = {}
@@ -186,7 +201,8 @@ def judge_table_head(href: str, status: int, headers: Mapping[str, str], content
     size = _total(lowered, 200) if lowered else None
     if size is not None and size > max_bytes:
         return Note("too_large")
-    return Draft(BlockAddress(DisplayKind.TABLE, href, vector_version(href, lowered), legend="style"))
+    month = month or datetime.now(UTC).strftime("%Y-%m")
+    return Draft(BlockAddress(DisplayKind.TABLE, href, table_version(href, lowered, month), legend="style"))
 
 
 async def probe_table_file(resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch) -> Draft | Note:

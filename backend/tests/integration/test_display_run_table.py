@@ -234,6 +234,27 @@ def test_a_new_version_at_the_source_asks_for_a_new_import(conn, tmp_path, built
     assert _check(conn, "t-pub") == ("unchecked", "import_pending")
 
 
+def test_the_file_of_a_shown_table_is_confirmed_before_it_runs_out(conn, tmp_path, built) -> None:
+    """F32: a block whose check is fresh is due again once its file nears the end of its term; the same version at the
+    source (the HEAD names the same ETag) only confirms it, and nothing is imported anew."""
+    _entry(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    _done(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = '2026-12-20'"
+                 " WHERE dataset_id = 't-pub'")
+    later = datetime(2026, 12, 21, tzinfo=UTC)
+    assert not [b for b in due_blocks(conn, RULES, later) if b.dataset_id == "t-pub"], "fresh check, fresh file"
+    conn.execute("UPDATE public.earthx_table_import SET checked_at = now() - interval '25 days', confirmed_at = NULL")
+    assert [b.dataset_id for b in due_blocks(conn, RULES, datetime.now(UTC))] == ["t-pub"]
+    tables = _Tables()
+    run = _run(conn, tmp_path, tables)
+    assert tables.asked == ["t-pub.csv"] and run_numbers(run)["tables"] == {"confirmed": 1, "taken": 1}
+    status, confirmed = conn.execute("SELECT status, confirmed_at > checked_at FROM public.earthx_table_import"
+                                     " WHERE dataset_id = 't-pub'").fetchone()
+    assert (status, confirmed) == ("done", True), "the worker extends the file; no new import"
+
+
 def test_a_table_is_served_nowhere_before_its_route(conn) -> None:
     """F42: a visible, approved table block with its set is in neither rule of what may be served (A21d lifts it)."""
     insert_row(conn, "t-shown")
