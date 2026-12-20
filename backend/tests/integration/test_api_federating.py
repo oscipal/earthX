@@ -34,7 +34,8 @@ HOST = "earth-search.aws.element84.com"
 ZARR_HOST = "stac.example.invalid"
 # The catalogue of the entry read with a user's key (M5-47): searched without a key, so a search naming no collection
 # reaches it too.
-CDSE_HOST = httpx.URL(REGISTRY.get("sentinel-1-grd-cdse").source.endpoint).host
+CDSE_ID = "sentinel-1-grd-cdse"
+CDSE_HOST = httpx.URL(REGISTRY.get(CDSE_ID).source.endpoint).host
 POLICY = Policy(allowed_hosts=frozenset({HOST}))
 # M3-13: the two-federated-sources tests below now reach both collections at once
 # (a mixed search, no longer rejected), so their own policy allows both hosts.
@@ -513,6 +514,67 @@ def _answering_names(
         return httpx.Response(200, json={**page, "features": features, "numberMatched": len(features)})
 
     return handler, seen
+
+
+class TestAPacedSourceUnderLoad:
+    """M5-47 (Otto, 20.12.2026): a search never waits for CDSE. Its catalogue keeps one request a second over all
+    instances (S5, ``search_interval_s``); while that turn is taken a mixed search answers without CDSE and names it in
+    ``incomplete_collections`` as a source not reached, and a search of CDSE alone is a ``503`` with ``Retry-After``.
+    The clock stands still, so every turn after the first is taken; ``sleep`` records any wait there would be."""
+
+    PAGES = {
+        HOST: load_fixture("search_empty"),
+        ZARR_HOST: load_fixture("search_empty"),
+        CDSE_HOST: load_fixture("search_empty"),
+    }
+
+    @asynccontextmanager
+    async def _paced_client(self, seen: list[str], slept: list[float]) -> AsyncIterator[httpx.AsyncClient]:
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.headers["host"])
+            return httpx.Response(200, json=self.PAGES[request.headers["host"]])
+
+        async def sleep(seconds: float) -> None:
+            slept.append(seconds)
+
+        policy = Policy(allowed_hosts=MIXED_POLICY.allowed_hosts, host_intervals={CDSE_HOST: 1.0})
+        async with app.router.lifespan_context(app):
+            app.state.earthx_gateway = Gateway(
+                policy, transport=httpx.MockTransport(handler), resolve=_public, sleep=sleep, clock=lambda: 1000.0
+            )
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                yield client
+
+    async def test_a_mixed_search_goes_on_without_cdse_while_its_turn_is_taken(
+        self, require_catalog_loaded: None
+    ) -> None:
+        seen: list[str] = []
+        slept: list[float] = []
+        async with self._paced_client(seen, slept) as client:
+            first = await client.get("/stac/search", params={"bbox": "10,45,11,46"})
+            asked_first = list(seen)
+            second = await client.get("/stac/search", params={"bbox": "12,47,13,48"})
+        asked_second = seen[len(asked_first):]
+        assert first.status_code == 200 and "incomplete_collections" not in first.json()
+        assert second.status_code == 200
+        assert second.json()["incomplete_collections"] == [{"collection": CDSE_ID, "reason": "unreachable"}]
+        assert CDSE_HOST in asked_first and CDSE_HOST not in asked_second
+        assert sorted(asked_second) == sorted(host for host in asked_first if host != CDSE_HOST)
+        assert all(seconds <= 0 for seconds in slept)
+
+    async def test_a_search_of_cdse_alone_is_a_503_with_retry_after_instead_of_a_wait(
+        self, require_catalog_loaded: None
+    ) -> None:
+        seen: list[str] = []
+        slept: list[float] = []
+        async with self._paced_client(seen, slept) as client:
+            first = await client.post("/stac/search", json={"collections": [CDSE_ID], "bbox": [10, 45, 11, 46]})
+            second = await client.post("/stac/search", json={"collections": [CDSE_ID], "bbox": [12, 47, 13, 48]})
+        assert first.status_code == 200
+        assert second.status_code == 503
+        assert second.headers["retry-after"] == "1"
+        assert seen == [CDSE_HOST]
+        assert all(seconds <= 0 for seconds in slept)
 
 
 class TestSceneNameWithoutCollections:
