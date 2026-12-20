@@ -20,6 +20,7 @@ from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_profiles import format_token, read_display_profiles
 from earthx.discovery import vector_service_trial_probe as trial
 from earthx.discovery.display_probe import Draft, Note
+from earthx.discovery.feature_capabilities import entry_resource
 from earthx.gateway import Gateway, Policy
 
 RULES = DisplayRules(paid_offer=False)
@@ -85,8 +86,8 @@ def _opener(handler: Callable[[httpx.Request], httpx.Response], policies: list[P
     return open_gateway
 
 
-def _source(host: str) -> tuple[str, str, str]:
-    return host, "WFS", f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"
+def _source(host: str) -> trial.Source:
+    return trial.Source(host, "WFS", f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete")
 
 
 def _probe(  # type: ignore[no-untyped-def]
@@ -157,3 +158,60 @@ def test_the_drafts_file_is_readable_by_its_user_only(tmp_path: Path) -> None:
     path = tmp_path / "drafts.json"
     trial._write_private(path, "[]")
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def _keyed(host: str, title: str | None, ambiguous: bool = True) -> trial.Source:
+    """A service whose address names no type: only the keys of the entry can choose one (A24 §6.1)."""
+    resource = entry_resource({"title": "WFS"}, title, ["Umwelt"], "DE-EX-0000-0001")
+    return trial.Source(host, "WFS", f"https://{host}/wfs?SERVICE=WFS", resource, ambiguous)
+
+
+def test_the_trial_hands_the_keys_of_the_entry_to_the_probe_and_counts_the_rules() -> None:
+    asked: list[str] = []
+    sources = [_keyed("a.example.org", "Pegelstellen"), _keyed("b.example.org", "Alles"),
+               trial.Source("c.example.org", "WFS", "https://c.example.org/wfs?SERVICE=WFS&TYPENAMES=bsp:pegel")]
+    probed = asyncio.run(trial.probe_sources(sources, _opener(_server(asked), []), {}, RULES, 10))
+    found = {item.host: item for item, _ in probed}
+    assert isinstance(found["a.example.org"].found, Draft) and found["a.example.org"].found.type_by == "entry_title"
+    assert found["b.example.org"].found == Note("type_ambiguous", ("no_match", "keys:id+resource+title+keywords",
+                                                                   "types_le_10"))
+    counts = trial.type_counts([item for item, _ in probed])
+    assert counts["all"] == {"type_by": {"address": 1, "entry_title": 1},
+                             "type_ambiguous": {"keys:id+resource+title+keywords": 1, "no_match": 1, "types_le_10": 1}}
+    assert counts["ambiguous_before"]["type_by"] == {"entry_title": 1}
+    summary = found["a.example.org"].summary()
+    assert summary["type_by"] == "entry_title" and summary["ambiguous_before"] is True
+    text = json.dumps([item.summary() for item, _ in probed]) + json.dumps(counts)
+    assert "Pegelstellen" not in text and "Umwelt" not in text and "DE-EX" not in text and "pegel" not in text
+
+
+def test_a_whole_trial_prints_the_rules_and_names_no_key(monkeypatch: pytest.MonkeyPatch,
+                                                         capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    class _Connection:
+        def __enter__(self) -> _Connection:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, *_: object) -> None:
+            return None
+
+    monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/1.0 (+https://example.org/contact)")
+    monkeypatch.setattr(trial.psycopg, "connect", lambda *_a, **_k: _Connection())
+    monkeypatch.setattr(trial, "pick_sources", lambda *_a, **_k: (
+        [_keyed("a.example.org", "Pegelstellen"), _keyed("b.example.org", "Alles", ambiguous=False)], 0))
+    out = tmp_path / "probe.json"
+    drafts = tmp_path / "drafts.json"
+    argv = ["--max-probes", "2", "--ambiguous-first", "--drafts", str(drafts), "--json", str(out)]
+    assert trial.main(argv, _opener(_server([]), [])) == 0
+    printed = capsys.readouterr().out
+    assert "1 vorher type_ambiguous" in printed
+    assert "a.example.org wfs: Entwurf, 3 Seiten, Typ ueber entry_title (vorher type_ambiguous)" in printed
+    assert "Typ je Regel (alle Proben): entry_title 1; type_ambiguous je Einzelheit: keys:id+resource+title+keywords 1," \
+           " no_match 1, types_le_10 1" in printed
+    assert "Typ je Regel (vorher type_ambiguous): entry_title 1; type_ambiguous je Einzelheit: keine" in printed
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert document["types"]["all"]["type_by"] == {"entry_title": 1}
+    for text in (printed, out.read_text(encoding="utf-8")):
+        assert "://" not in text and "Pegelstellen" not in text and "Umwelt" not in text and "DE-EX" not in text

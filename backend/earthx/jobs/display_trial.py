@@ -10,7 +10,8 @@ Postgres.
 
 With ``--profile vector-service --drafts /tmp/service-drafts.json`` it imports feature services instead (A4b,
 a4b-a12c-vektoren.md §10): the drafts of :mod:`earthx.discovery.vector_service_trial_probe` (at most
-:data:`MAX_SERVICES`, one per host), each paged through by the child on the turns of its host, one page per turn.
+:data:`MAX_SERVICES`, one per host), each paged through by the child on the turns of its host, one page per turn; each
+service ends with whether its pages were whole (:func:`paging_of`, A24 §6.1) and the run with their sum.
 
 Its output names hosts, codes and numbers, never an address, a dataset id or a title.
 """
@@ -35,7 +36,8 @@ from earthx.jobs.display_import import SPACING_S, DisplayImporter, Failed, tools
 from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
 
-__all__ = ["LocalTurns", "MAX_FILES", "MAX_SERVICES", "SERVICE", "main", "pick_sources", "read_drafts"]
+__all__ = ["LocalTurns", "MAX_FILES", "MAX_SERVICES", "PAGING", "SERVICE", "main", "paging_line", "paging_of",
+           "pick_sources", "read_drafts"]
 
 #: The upper bound of a trial: a handful of files, never a run.
 MAX_FILES = 50
@@ -169,6 +171,42 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: s
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+#: What the import of a service tells of its pages (A4b PR 2, A24 §6.1), in the order of the sum.
+PAGING = ("complete", "complete_no_count", "gap", "duplicates", "truncated", "time_limit", "other")
+
+
+def _numbers(detail: list[str]) -> dict[str, int]:
+    pairs = (item.partition(":") for item in detail)
+    return {name: int(value) for name, _, value in pairs if value.isascii() and value.isdigit() and len(value) <= 12}
+
+
+def paging_of(outcome: dict[str, Any]) -> str:
+    """Whether the pages of a service were whole (:data:`PAGING`): ``complete`` with as many features as the service
+    named, ``complete_no_count`` where it named none, ``gap`` where they differ, ``duplicates`` for a feature that came
+    twice, ``truncated`` and ``time_limit`` by their codes, ``other`` for any other failure."""
+    code = str(outcome.get("code") or "")
+    numbers = _numbers([str(item) for item in outcome.get("detail") or []])
+    if code == "time_limit":
+        return "time_limit"
+    if numbers.get("dup"):
+        return "duplicates"
+    if code == "truncated":
+        return code
+    if code == "paging_unstable" or ("matched" in numbers and numbers.get("read") != numbers["matched"]):
+        return "gap"
+    if code == "passed" or code.startswith("check_"):
+        return "complete" if "matched" in numbers else "complete_no_count"
+    return "other"
+
+
+def paging_line(files: list[dict[str, Any]]) -> str:
+    """The sum of :func:`paging_of` over the services, with the objects dropped for want of a geometry (A4b F16)."""
+    kinds = Counter(item["paging"] for item in files)
+    dropped = [_numbers(item.get("detail") or []).get("dropped", 0) for item in files]
+    return ("Paging je Dienst: " + ", ".join(f"{kind} {kinds[kind]}" for kind in PAGING if kinds[kind])
+            + f"; verworfen (ohne Geometrie): {sum(dropped)} Objekte in {sum(n > 0 for n in dropped)} Diensten")
+
+
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m earthx.jobs.display_trial", description=__doc__.splitlines()[0])
     parser.add_argument("--profile", choices=("vector-file", SERVICE), default="vector-file",
@@ -219,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for index, (host, fmt, href) in enumerate(sources, start=1):
             outcome = {"host": host, "format": fmt, **_one(importer, root, host, href, args.profile)}
+            if args.profile == SERVICE:
+                outcome["paging"] = paging_of(outcome)
             files.append(outcome)
             numbers = ", ".join(
                 f"{key} {' '.join(value) if isinstance(value, list) else value}"
@@ -229,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(root, ignore_errors=True)
     codes = Counter(item["code"] for item in files)
     print("Ergebnis je Code: " + (", ".join(f"{code} {n}" for code, n in sorted(codes.items())) or "keine"), flush=True)
+    if args.profile == SERVICE and files:
+        print(paging_line(files), flush=True)
     if args.json is not None:
         args.json.write_text(json.dumps({"files": files, "codes": dict(sorted(codes.items()))}, indent=2),
                              encoding="utf-8")
