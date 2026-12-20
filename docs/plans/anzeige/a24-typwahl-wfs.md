@@ -1202,7 +1202,7 @@ Wie `a24b-block`, mit demselben Seed, damit dieselben Hosts wieder drankommen: h
 Hosts mit `type_ambiguous`; höchstens 10 Dienste gehen ans Kind, Blöcke zuerst. Ohne Upload. Nach `$out` gehen nur
 Zählungen ohne Adresse, Typname, Titel oder Kennung.
 
-Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a24b-mixed`
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 602 -Name a24b-mixed`
 
 <!-- local-check:a24b-mixed -->
 ```powershell
