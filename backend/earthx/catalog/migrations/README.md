@@ -225,6 +225,11 @@ Adresse, Host, Land der Quelle, Zustand mit Pacht wie 044, Ergebnis mit Format, 
 Speicher). Eine eigene Tabelle, weil `earthx_display_import` nur `dataset_id` als Schlüssel hat und ein Eintrag Vektor
 und Tabelle haben kann. Additiv; der Rückweg löscht die Tabellen-Blöcke, weil die alte Prüfung von `kind` sie nicht kennt.
 
+`062_display_import_types.sql` — die Spalte `earthx_display_import.types` (A24b, `docs/plans/anzeige/a24-typwahl-wfs.md`
+§10.7, F12 = 1): bei einem Block aus allen Typen eines WFS je Typname die Beschriftung für die Spalte `earthx_type`
+(Titel des Typs, sonst sein lokaler Name). Der Schritt schreibt sie mit dem Auftrag, der Worker liest sie beim Claim und
+loggt sie nie. Nur additiv.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

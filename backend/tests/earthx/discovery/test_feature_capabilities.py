@@ -134,9 +134,9 @@ def test_the_type_is_the_one_the_address_names_else_the_one_with_the_title(
 def test_several_types_without_a_rule_to_choose_are_ambiguous_and_the_note_names_no_type() -> None:
     refused = _wfs(href="https://example.org/wfs", title="Alles")
     assert refused == "type_ambiguous"
-    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:resource", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:resource", "types_le_10", "whole:shared")
     many = _wfs(href="https://example.org/wfs?TYPENAMES=bsp:pegel,bsp:schutzgebiete")
-    assert isinstance(many, Refusal) and many.detail == ("address_many", "types_le_10")
+    assert isinstance(many, Refusal) and many.detail == ("address_many", "types_le_10", "whole:shared")
     assert not any("pegel" in part or "schutz" in part for part in refused.detail + many.detail)
 
 

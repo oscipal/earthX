@@ -108,7 +108,7 @@ def test_the_drafts_give_at_most_ten_services_one_per_host(tmp_path: Path) -> No
     path.write_text(json.dumps(drafts))
     picked = display_trial.read_drafts(path)
     assert len(picked) == display_trial.MAX_SERVICES == 10
-    assert len({host for host, _, _ in picked}) == 10
+    assert len({host for host, *_ in picked}) == 10
 
 
 @pytest.mark.parametrize("text", ["{}", "[1]", '[{"host": "a.example.org", "format": "wfs"}]',
@@ -157,3 +157,32 @@ def test_the_sum_of_the_paging_counts_each_kind_and_the_dropped_objects() -> Non
              {"paging": "gap", "detail": ["dropped:2"]}, {"paging": "time_limit"}]
     assert display_trial.paging_line(files) == (
         "Paging je Dienst: complete 2, gap 1, time_limit 1; verworfen (ohne Geometrie): 7 Objekte in 2 Diensten")
+
+
+def test_a_draft_of_a_block_hands_its_labels_to_the_job_and_a_type_without_pages_counts_apart(tmp_path: Path) -> None:
+    drafts = [{"host": "a.example.org", "format": "wfs", "pages": 4, "href": "https://a.example.org/w",
+               "types": {"bsp:a": "A"}}, {"host": "b.example.org", "format": "wfs", "pages": 1,
+                                          "href": "https://b.example.org/w", "types": ["x"]}]
+    path = tmp_path / "d.json"
+    path.write_text(json.dumps(drafts))
+    assert [types for *_, types in display_trial.read_drafts(path)] == [{"bsp:a": "A"}, None]
+    seen: list[dict] = []
+
+    class _Importer:
+        def child(self, workdir: Path, beat: object, turns: object) -> dict:
+            seen.append(json.loads((workdir / "job.json").read_text()))
+            raise display_trial.Failed("types_mixed", ("pages:3", "read:3"))
+
+    outcome = display_trial._one(_Importer(), tmp_path, "a.example.org", "https://a.example.org/w",  # type: ignore[arg-type]
+                                 "vector-service", {"bsp:a": "A"})
+    assert seen[0]["types"] == {"bsp:a": "A"} and seen[0]["max_pages"] == display_trial.MAX_PAGES
+    assert outcome["code"] == "types_mixed" and display_trial.paging_of(outcome) == "other"
+    assert display_trial.paging_of({"code": "paging_missing", "detail": ["matched:9000"]}) == "paging_missing"
+
+
+def test_the_line_of_a_block_names_its_features_and_pages_per_type_by_place() -> None:
+    outcome = {"host": "a.example.org", "format": "wfs", "code": "passed", "seconds": 2.5, "types": 3,
+               "type_features": [10, 0, 2500], "type_pages": [1, 1, 2], "detail": [], "paging": "complete"}
+    assert display_trial.outcome_line(1, 4, outcome) == (
+        "  1/4 a.example.org wfs: passed (seconds 2.5, types 3, type_features 10 0 2500, type_pages 1 1 2, "
+        "paging complete)")

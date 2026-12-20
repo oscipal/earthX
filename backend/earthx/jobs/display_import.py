@@ -280,9 +280,9 @@ class DisplayImporter:
         try:
             if free_bytes(workdir) < DISK_BYTES:
                 raise Failed("disk_space")
-            (workdir / JOB_NAME).write_text(
-                json.dumps({"dataset_id": job.dataset_id, "source": job.source, "profile": job.profile}), encoding="utf-8"
-            )
+            (workdir / JOB_NAME).write_text(json.dumps(
+                {"dataset_id": job.dataset_id, "source": job.source, "profile": job.profile,
+                 **({"types": job.types} if job.types else {})}), encoding="utf-8")
             read_at = datetime.now(UTC)
             info = self.child(workdir, beat, self.turns(conn, job.host))
             result = json.loads((workdir / RESULT_NAME).read_text(encoding="utf-8"))

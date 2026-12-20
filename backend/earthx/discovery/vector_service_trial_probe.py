@@ -42,11 +42,14 @@ from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
 from earthx.discovery.display_fetch import Answer, Unanswered, labelled
 from earthx.discovery.display_probe import Draft, Note, probe_vector_service
+from earthx.discovery.display_queue import read_rows, service_counts
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
 from earthx.discovery.feature_capabilities import (
+    ENTRY_COUNT,
     TYPE_RULES,
     entry_resource,
     oapif_start,
+    service_key,
     service_kind,
     wfs_capabilities_url,
 )
@@ -58,7 +61,7 @@ if TYPE_CHECKING:
     from earthx.discovery.type_survey import Entry
 
 __all__ = ["FORMATS", "MAX_PAGES", "MAX_SERVICES", "PROFILE", "Probed", "Source", "capabilities_of", "entry_totals",
-           "main", "pick_sources", "probe_sources", "type_counts", "with_entries"]
+           "main", "pick_sources", "probe_sources", "services_entries", "type_counts", "with_counts", "with_entries"]
 
 #: The profile `vector-service` (backend/catalog/profiles/display/vector-service.yaml); the profiles are not in the
 #: image, a test holds the two together.
@@ -144,7 +147,8 @@ class Probed:
             head["entries"] = dict(self.entries)
         if isinstance(self.found, Note):
             return {**head, "code": self.found.reason, "detail": list(self.found.detail)}
-        return {**head, "code": "draft", "pages": self.found.pages, "type_by": self.found.type_by}
+        return {**head, "code": "draft", "pages": self.found.pages, "type_by": self.found.type_by,
+                "types": len(self.found.types) or 1}
 
 
 def pick_sources(
@@ -173,6 +177,18 @@ def capabilities_of(href: str, fmt: str) -> str:
     """The address the probe reads first, as the count names a service: the capabilities of a WFS, the collection or
     list of OGC API Features."""
     return oapif_start(href)[1] if service_kind(href, fmt) == "oapif" else wfs_capabilities_url(href)
+
+
+def services_entries(conn: psycopg.Connection) -> Mapping[str, int]:
+    """Per service (:func:`~earthx.discovery.feature_capabilities.service_key`), the published entries whose first
+    feature service it is, as the queue counts them (A24b §10.1)."""
+    return service_counts(read_rows(conn), {PROFILE.name: PROFILE})[1]
+
+
+def with_counts(sources: Sequence[Source], counts: Mapping[str, int]) -> list[Source]:
+    """``sources``, each resource with the number of entries at its service, as the queue hands it to the probe."""
+    return [replace(source, resource={**source.resource, ENTRY_COUNT: counts.get(
+        service_key(source.href, service_kind(source.href, source.fmt) == "oapif"))}) for source in sources]
 
 
 def with_entries(sources: Sequence[Source], shared: Mapping[str, tuple[Entry, ...]]) -> list[Source]:
@@ -284,19 +300,21 @@ def _entries_line(counts: Mapping[str, Any]) -> str:
 
 
 def _fitting(probed: Sequence[tuple[Probed, str]], least: int, most: int) -> list[tuple[Probed, Draft]]:
+    # A block (A24b) reckons pages from the number of its types, not from a count (§10.3): it goes on whatever that
+    # sum, and the child stops it at its own budget of pages for all types together.
     return [(item, item.found) for item, _ in probed
-            if isinstance(item.found, Draft) and least <= (item.found.pages or 0) <= most]
+            if isinstance(item.found, Draft) and (bool(item.found.types) or least <= (item.found.pages or 0) <= most)]
 
 
 def _drafts(
     probed: Sequence[tuple[Probed, str]], want: int, max_pages: int = MAX_PAGES, min_pages: int = 1
 ) -> list[dict[str, Any]]:
-    """The drafts for the child: at most ``want`` of ``min_pages`` to ``max_pages``, fewest pages first; the address is
-    the one the import pages through (the ``endpoint`` of the block)."""
+    """The drafts for the child: at most ``want`` of ``min_pages`` to ``max_pages``, blocks of all types first, then
+    fewest pages first; the address is the one the import pages through (the ``endpoint`` of the block)."""
     drafts = _fitting(probed, min_pages, max_pages)
-    drafts.sort(key=lambda pair: pair[1].pages or 0)
-    return [{"host": item.host, "format": item.service, "pages": found.pages, "href": found.address.endpoint}
-            for item, found in drafts[:want]]
+    drafts.sort(key=lambda pair: (not pair[1].types, pair[1].pages or 0))
+    return [{"host": item.host, "format": item.service, "pages": found.pages, "href": found.address.endpoint,
+             **({"types": dict(found.types)} if found.types else {})} for item, found in drafts[:want]]
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -344,6 +362,7 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-service-trial") as conn:
             conn.execute("SET default_transaction_read_only = on")
             sources, refused = pick_sources(conn, args.max_probes, args.seed, terms, rules, args.ambiguous_first)
+            sources = with_counts(sources, services_entries(conn))
             if args.ambiguous_first:
                 from earthx.discovery.type_survey import ambiguous_entries  # here: it imports this module
 
@@ -361,7 +380,7 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         before = " (vorher type_ambiguous)" if item.ambiguous else ""
         if summary["code"] == "draft":
             print(f"  {index} {item.host} {item.service}: Entwurf, {summary['pages']} Seiten, Typ ueber"
-                  f" {summary['type_by']}{before}", flush=True)
+                  f" {summary['type_by']}, {summary['types']} Typen{before}", flush=True)
         else:
             detail = f" {' '.join(summary['detail'])}" if summary["detail"] else ""
             print(f"  {index} {item.host} {item.service}: {summary['code']}{detail}{before}", flush=True)
@@ -390,8 +409,10 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
               f" {on_services['entries_judged']}; Probe waehlt "
               + (", ".join(f"{k} {v}" for k, v in on_services["chosen"].items()) or "keine") + "; eindeutig "
               + (", ".join(f"{k} {v}" for k, v in on_services["uuid_one"].items()) or "keine"), flush=True)
-    larger = sum(isinstance(item.found, Draft) and (item.found.pages or 0) > args.max_pages for item, _ in probed)
-    smaller = sum(isinstance(item.found, Draft) and (item.found.pages or 0) < args.min_pages for item, _ in probed)
+    larger = sum(isinstance(item.found, Draft) and not item.found.types and (item.found.pages or 0) > args.max_pages
+                 for item, _ in probed)
+    smaller = sum(isinstance(item.found, Draft) and not item.found.types and (item.found.pages or 0) < args.min_pages
+                  for item, _ in probed)
     print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben; {larger} ueber {args.max_pages} und {smaller} unter"
           f" {args.min_pages} Seiten nur geprobt", flush=True)
     if args.json is not None:
