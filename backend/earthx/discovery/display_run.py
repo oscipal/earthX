@@ -239,7 +239,7 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
                 raise Unanswered("misdirected") from None
             return Answer(error.status_code, None, b"")
         except GatewayError as error:
-            raise Unanswered(_reason(error)) from None
+            raise Unanswered(_reason(error), type(error).__name__) from None
         return Answer(response.status_code, response.headers.get("content-type"), response.content,
                       dict(response.headers))
 
