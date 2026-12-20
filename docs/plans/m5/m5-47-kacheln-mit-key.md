@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 1: Plan mit Fragen H1–H18, kein Bau**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 2: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 im Bau**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -300,6 +300,35 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
 - **S6 Prüfobjekt (H4):** Größe des gewählten `manifest.safe`; `206` mit frischem Key, Code mit unbekanntem Key.
 - **M-abgelaufen (H11):** Code eines abgelaufenen Keys bei `GET` mit `Range: bytes=0-0` (Ottos Messung zu G4).
 
+**Ergebnisse (Otto, 20.12.2026, lokal, anonym bzw. mit eigenem Key):**
+
+- **S1:** `GET /v1/collections/sentinel-1-grd` und `POST /v1/search` ohne Token: beide `200`.
+- **S2:** Die Items von `sentinel-1-grd` sind COG-Produkte (ID endet auf `_COG`, `product:type` `IW_GRDH_1S`).
+  - Asset-Keys: `vv`, `vh` (bei HH-Produkten `hh`, `hv`), `safe_manifest`, `schema-calibration-<pol>`,
+    `schema-noise-<pol>`, `schema-product-<pol>`, `thumbnail`, `Product`.
+  - hrefs: `s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/<JJJJ>/<MM>/<TT>/<Id>.SAFE/measurement/<klein>-cog.tiff` bzw.
+    `annotation/…-cog.xml`; Medientyp `image/tiff; application=geotiff; profile=cloud-optimized`.
+  - Jedes Asset hat dazu `alternate.https` auf den Download-Host von OData (nur OIDC, für uns nicht nutzbar); `Product`
+    ist ein ZIP nur mit OIDC; `thumbnail` hat als href `https` auf einen Host von CREODIAS, als Alternative S3.
+  - Je Asset: `file:size`, `file:checksum`, `proj:shape` [Zeilen, Spalten], `proj:code` `null` (nur GCPs), `nodata` 0,
+    `data_type` `uint16`.
+  - Felder: `datetime`, `start_datetime`, `end_datetime`, `platform`, `sat:orbit_state`, `sat:relative_orbit`,
+    `sat:absolute_orbit`, `sat:orbit_cycle`, `sar:instrument_mode`, `sar:polarizations`, `sar:pixel_spacing_range`,
+    `sar:pixel_spacing_azimuth`, `view:incidence_angle`, `view:azimuth`, `eopf:datatake_id`,
+    `product:timeliness_category` (z. B. `NRT-3h`), `processing:version`.
+  - `properties._private` mit `product_uuid`: **nicht übernehmen**.
+  - Link `rel=enclosure`: `s3://…/<Id>.SAFE/`.
+- **S3:** Konformität mit Item Search samt Filter (CQL2 JSON und Text), Query, Sort, Fields; **keine** Aggregation.
+  Seiten: Link `rel=next` mit `method: POST` und `body` samt `token` („next:<collection>:<Id>“). Nur `numberReturned`,
+  kein `numberMatched`.
+- **S4:** keine Aggregation → Coverage nach H3 Option 2 als dokumentierte Ausnahme.
+- **S5:** Die 7. Anfrage binnen weniger Sekunden ergab `429` mit `{"error":"WAF","message":"Rate limit exceeded"}`, ohne
+  `Retry-After` und ohne Kopfzeilen zur Grenze.
+- **S6:** Prüfobjekt `eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2014/10/03/S1A_IW_GRDH_1SDV_20141003T165234_20141003T165259_002668_002F8B_76FC_COG.SAFE/manifest.safe`:
+  22 250 Bytes, `GET bytes=0-0` → `206`, LastModified 2026-01-19, StorageClass `STANDARD_IA`. Unbekannter Key:
+  `InvalidAccessKeyId` (aus M1). Der Pfad steht nach H4 (Ausnahme, Otto 20.12.2026) in `providers.yaml`.
+- **M-abgelaufen:** reicht Otto nach; bis dahin gilt die Tabelle aus M5-46 §4.2 (H11).
+
 ### 4.2 Messblock mit PR 1 (Entwurf; Marker, Name und PR-Nummer mit PR 1)
 
 - **Werkzeug:** `backend/tests_live/measure_cdse_keyed.py`, kein Test, Aufruf als Modul aus `backend/`. Es liest Key und
@@ -512,6 +541,56 @@ bei Dateien unter `deploy/` immer auch `backend/tests/test_deploy_setup.py` (daz
 Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
 Kacheln/Jobs (M5-48); Zuschnitt und Download mit Key (H13); Umgestaltung zu „Unlocked“ (UI-14); SLC und weitere
 CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP am Proxy (M6-12 Teil B).
+
+## 9a. Antworten (Otto, 20.12.2026)
+
+**H1–H18 = 1** (Empfehlung), mit diesen Ergänzungen:
+
+- **H4:** Ausnahme freigegeben (Otto 20.12.2026): Der Pfad des Prüfobjekts (öffentlicher Produktname, kein Nutzer, keine
+  AOI) steht in `providers.yaml`. Eingetragen auch in `adr/0034` §8.2.
+- **H5:** `results_shareable: true` gilt bis zur Rechtsklärung. Vor dem öffentlichen Betrieb bestätigt der Anwalt die
+  Weitergabe: `docs/go-live.md` V12, Anwaltsagenda R28 in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5.
+- **H6:** `/keyed/` in `api` bekommt eine eigene Obergrenze gleichzeitiger Anfragen, damit Kacheln mit Key die Suche
+  nicht verdrängen. **Wert:** höchstens **8** Anfragen unter `/keyed/` zugleich je `api`-Prozess, gelesen in einem eigenen
+  Pool von 8 Fäden (nicht im gemeinsamen Pool der übrigen Routen); eine weitere wartet höchstens 2 s auf einen Platz,
+  sonst `503` mit `Retry-After: 2` und `no-store`. Grund [A]: `api` hat 4 CPU; eine Kachel mit TPS braucht rund 0,1–0,3 s
+  CPU (DS-04 §11), 8 gleichzeitige lassen der Suche mindestens die Hälfte; mehr als 8 bringen bei 4 Verbindungen je Key
+  (§3.7) einem Nutzer ohnehin nichts. Konstante im Code (`KEYED_CONCURRENT`), Tests in PR 2: die 9. Anfrage wartet, nach
+  2 s `503`; eine Suche läuft währenddessen ohne Wartezeit.
+- **H11:** Den Code eines abgelaufenen Keys reicht Otto nach; bis dahin gilt die Tabelle aus M5-46 §4.2.
+- **S5, Auflage:** Der Dialekt `cdse-stac-v1` hält einen festen Takt von höchstens **1 Anfrage je Sekunde über alle
+  Instanzen** (Zeile in `hosts.yaml`), wertet `429` als Pause ohne sofortigen zweiten Versuch und lädt Seiten nicht
+  parallel.
+
+**Folgen für PR 1 aus den Messpunkten:**
+
+- Assets: Daten `vv`, `vh`, `hh`, `hv`; Hilfs-Assets `safe_manifest`, `schema-*`, `thumbnail`. `Product` und die
+  `alternate.https` (nur OIDC) liest die Plattform nie; `thumbnail` liegt auf einem fremden Host und wird ebenfalls nicht
+  gelesen (kein Host außerhalb der Key-Hosts, `adr/0034` §8.1).
+- `asset_href_rewrites`: `s3://eodata/` → `https://eodata.dataspace.copernicus.eu/eodata/` (Pfad-Stil).
+- `properties._private` entfernt der Dialekt beim Lesen jedes Items, bevor jemand es sieht (Test).
+- Paging: `rel=next` mit `POST` und `token` im Body, nacheinander, ohne `numberMatched`.
+- Suchfilter wie beim anonymen Eintrag (`sat:orbit_state`, `sat:relative_orbit`, `sar:instrument_mode`,
+  `sar:polarizations`), geschrieben in CQL2 JSON.
+- Coverage nach H3 Option 2: die des anonymen Eintrags `sentinel-1-grd`, mit Satz in `limitations`.
+- Gruppierung je Überflug über `eopf:datatake_id` statt `s1:datatake_id`.
+
+**NRT gegen `adr/0038` (Auftrag Otto, 20.12.2026):** `adr/0038` regelt Einträge mit zwei Ständen
+(`updates.states: [provisional, final]`), deren Items die Quelle unter **derselben** ID durch endgültige Werte ersetzt, und
+setzt Materialisieren voraus (`detect: units` nur mit `item_holding: materialized`; §3.1, §3.2). Der CDSE-Eintrag ist
+föderiert wie der anonyme, der dieselben Produkte als `states: [final]` führt. `product:timeliness_category` sagt, wie
+schnell ein Produkt erzeugt wurde, nicht, dass seine Werte vorläufig sind [A]; ob CDSE ein NRT-Produkt später durch ein
+anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessierung), ist nicht belegt. Darum **H19**
+(unten). PR 1 setzt bis zur Antwort `states: [final]` wie der anonyme Eintrag; das ändert nur eine Zeile.
+
+**H19 — NRT-Produkte (`product:timeliness_category` `NRT-3h`)?**
+1. Wie endgültige Produkte behandeln (`states: [final]`, keine Anzeige), wie beim anonymen Eintrag; `adr/0038` greift
+   nicht, weil nichts unter derselben ID ersetzt wird. Messpunkt für dich: Gibt es zu einer Aufnahme (gleiches
+   `eopf:datatake_id`, gleiche Zeit) zwei Items mit verschiedener `product:timeliness_category`? Wenn ja, wählt die Suche
+   das spätere, und H19 kommt neu auf **(Empfehlung)**
+2. Satz in `limitations` („recent scenes are near-real-time products“) und das Warndreieck aus `adr/0038` §3.7 bei Items
+   mit `NRT-3h`, ohne Ersetzungsregel
+3. Als vorläufig nach `adr/0038` führen (verlangt Materialisieren; scheidet bei rund 950 Produkten am Tag aus, §3.2)
 
 ## 9. Messergebnisse
 

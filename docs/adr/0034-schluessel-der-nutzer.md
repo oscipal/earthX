@@ -410,6 +410,8 @@ providers:
     results_shareable: true           # Lizenz erlaubt Weitergabe (F6); setzt Otto je Anbieter
 ```
 
+- *Nachtrag M5-47 (Otto 20.12.2026, Plan `docs/plans/m5/m5-47-kacheln-mit-key.md` H4):* **Ausnahme von „keine Item-IDs im Repo“:** Der Pfad des Prüfobjekts (`check_object`) steht in `providers.yaml`, weil er ein öffentlicher Produktname ist, keinen Nutzer berührt und keine AOI ist. Für CDSE das `manifest.safe` eines IW-GRD-COG-Produkts von 2014 (Messpunkt S6 des Plans).
+- *Nachtrag M5-47 (Otto 20.12.2026, H5):* `results_shareable: true` für CDSE gilt bis zur Rechtsklärung; vor dem öffentlichen Betrieb bestätigt der Anwalt die Weitergabe (`docs/go-live.md` V12, R28 in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5).
 - `results_shareable` (Pflicht, ohne Vorgabe, B10): `true`, wenn die Lizenz der Daten des Anbieters Weitergabe erlaubt und der Key nur den Zugang regelt; dann wirkt ein weitergegebener Ergebnis-Link ohne Key (§7.2, F6). `false`: Der Link verlangt einen gültigen Key desselben Anbieters.
 - Keine Adresse eines Token-Endpunkts im Datensatz (`adr/0027` §6.1); sie gehört, wenn je nötig, zum Prüfweg in `providers.yaml`.
 - `hosts.yaml` bekommt je Key-Host `credential: cdse`. Weiter genau eine Zeile je Host (M5-36 G1); die Grenzen gelten für alle Instanzen zusammen. Neu ist die Grenze **je Key** (`connections_per_key`), weil CDSE Verbindungen je Konto zählt (§7.3).
