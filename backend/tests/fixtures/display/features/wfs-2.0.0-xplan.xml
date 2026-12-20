@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wfs:WFS_Capabilities version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:ows="http://www.opengis.net/ows/1.1"
+    xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:fes="http://www.opengis.net/fes/2.0"
+    xmlns:inspire_common="http://inspire.ec.europa.eu/schemas/common/1.0"
+    xmlns:inspire_dls="http://inspire.ec.europa.eu/schemas/inspire_dls/1.0"
+    xmlns:xplan="http://www.xplanung.de/xplangml/5/4">
+  <ows:ServiceIdentification>
+    <ows:Title>Beispielgemeinde Bauleitplanung</ows:Title>
+    <ows:ServiceType>WFS</ows:ServiceType>
+    <ows:ServiceTypeVersion>2.0.0</ows:ServiceTypeVersion>
+  </ows:ServiceIdentification>
+  <ows:OperationsMetadata>
+    <ows:Operation name="GetFeature">
+      <ows:DCP><ows:HTTP><ows:Get xlink:href="https://example.org/xplan/wfs?"/></ows:HTTP></ows:DCP>
+    </ows:Operation>
+    <ows:Constraint name="ImplementsResultPaging">
+      <ows:NoValues/><ows:DefaultValue>TRUE</ows:DefaultValue>
+    </ows:Constraint>
+    <ows:ExtendedCapabilities>
+      <inspire_dls:ExtendedCapabilities>
+        <inspire_common:MetadataUrl>
+          <inspire_common:URL>https://example.org/csw?REQUEST=GetRecordById&amp;ID=00000000-0000-4000-8000-0000000a2400</inspire_common:URL>
+        </inspire_common:MetadataUrl>
+        <inspire_dls:SpatialDataSetIdentifier>
+          <inspire_common:Code>00000000-0000-4000-8000-0000000a2401</inspire_common:Code>
+          <inspire_common:Namespace>https://registry.example.org/id/</inspire_common:Namespace>
+        </inspire_dls:SpatialDataSetIdentifier>
+      </inspire_dls:ExtendedCapabilities>
+    </ows:ExtendedCapabilities>
+  </ows:OperationsMetadata>
+  <wfs:FeatureTypeList>
+    <wfs:FeatureType>
+      <wfs:Name>xplan:BP_Plan</wfs:Name>
+      <wfs:Title>Bebauungspläne</wfs:Title>
+      <ows:Keywords><ows:Keyword>Bauleitplanung</ows:Keyword></ows:Keywords>
+      <wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25833</wfs:DefaultCRS>
+      <wfs:MetadataURL xlink:href="https://example.org/csw?REQUEST=GetRecordById&amp;ID=00000000-0000-4000-8000-0000000a2402"/>
+    </wfs:FeatureType>
+    <wfs:FeatureType>
+      <wfs:Name>xplan:BP_Bereich</wfs:Name>
+      <wfs:Title>Bereiche</wfs:Title>
+      <wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25833</wfs:DefaultCRS>
+      <wfs:MetadataURL xlink:href="https://example.org/csw?REQUEST=GetRecordById&amp;ID=00000000-0000-4000-8000-0000000a2402"/>
+    </wfs:FeatureType>
+    <wfs:FeatureType>
+      <wfs:Name>xplan:BP_BaugebietsTeilFlaeche</wfs:Name>
+      <wfs:Title>Baugebiete</wfs:Title>
+      <wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25833</wfs:DefaultCRS>
+    </wfs:FeatureType>
+    <wfs:FeatureType>
+      <wfs:Name>xplan:FP_Plan</wfs:Name>
+      <wfs:Title>Flächennutzungsplan</wfs:Title>
+      <wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25833</wfs:DefaultCRS>
+    </wfs:FeatureType>
+  </wfs:FeatureTypeList>
+  <fes:Filter_Capabilities>
+    <fes:Conformance>
+      <fes:Constraint name="ImplementsMinStandardFilter"><ows:NoValues/><ows:DefaultValue>TRUE</ows:DefaultValue></fes:Constraint>
+      <fes:Constraint name="ImplementsResourceId"><ows:NoValues/><ows:DefaultValue>TRUE</ows:DefaultValue></fes:Constraint>
+    </fes:Conformance>
+    <fes:Scalar_Capabilities>
+      <fes:ComparisonOperators>
+        <fes:ComparisonOperator name="PropertyIsEqualTo"/>
+      </fes:ComparisonOperators>
+    </fes:Scalar_Capabilities>
+  </fes:Filter_Capabilities>
+</wfs:WFS_Capabilities>
