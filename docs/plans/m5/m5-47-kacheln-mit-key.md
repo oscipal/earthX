@@ -431,7 +431,7 @@ seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
 | `backend/earthx/readers/keyed.py`, `cog.py`, neu `readers/head_cache.py`, `readers/key_limits.py` | `KeyedAsset`, TPS über dem Opener, Kopfcache, Grenze je Key | 1 |
 | `backend/earthx/access/tiles.py`, `mosaic_tiles.py` | `credential` und `account` durchreichen (G9); `resolve.py` bleibt | 1 |
 | `backend/earthx/api/key_lock.py` (neu), `tiler.py`, `area_statistics.py`, `intake.py` | Sperre für `W3`; Auftrag `409` bis M5-48 | 1 |
-| `backend/earthx/api/measure_keyed.py` (neu) | Messwerkzeug (§4.2) | 1 |
+| `backend/earthx/api/measure_keyed.py`, `readers/keyed_probe.py` (neu) | Messwerkzeug (§4.2); die signierten Anfragen bleiben in `readers` | 1 |
 | `backend/earthx/api/keyed_tiles.py` (neu), `main.py`, `identity/keys.py` | Routen `/keyed/`, Prüfung vor Cache, 60-s-Cache, `recheck` | 2 |
 | `deploy/proxy/Caddyfile`, `compose.prod.yaml`, `docker-compose.yml` | Route `/keyed/*`, `EARTHX_KEYED_INSTANCES` | 2 |
 | `frontend/src/catalogue.ts`, `components/DataCatalogue.tsx`, `LayerManager.tsx`, `store.ts`, Tests, `e2e/data-catalogue.cjs` | §3.9 | 2 |
@@ -485,6 +485,11 @@ Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
 - **Kette:** Der Eintrag läuft nicht in der synthetischen Kette über `/vsicurl/`, sondern in
   `tests/catalog/test_keyed_entry_chain.py` (Suche, Prüfung des Keys, Kachel mit TPS über den Opener). Das trägt
   `path_checked_at: 2026-12-20` von `cdse`.
+- **Werte des Keys nur in `readers`:** Das Messwerkzeug signiert nicht selbst; `readers/keyed_probe.py` stellt die
+  signierte Bereichsanfrage und die Kopfzeilen für `/vsicurl/` (Test `test_only_readers_read_the_values`).
+- **Suche ohne Collections** fragt jetzt auch den Katalog von CDSE (ohne Key, §3.2); die Tests der föderierten Suche
+  zählen ihn mit. Der Vektor des Eintrags für die Suchbewertung ist mit dem festen Modell des Images berechnet, das
+  Prozess-Fixture mit `scripts/write-process-fixtures.py` erzeugt.
 - **Live-Smoke:** `tests_live/test_registry_smoke.py` fragt den Katalog von CDSE ohne Key (Collection und eine Suche),
   wie bei jeder Quelle; Speicher und Key nie.
 - **Umfang:** Code rund 1 600 Zeilen (davon Eintrag rund 200, Messwerkzeug rund 470), Tests rund 1 600; deutlich über dem
