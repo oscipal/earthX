@@ -2243,8 +2243,8 @@ selben Container, wie `a14-probe` (§10a von A14):
    - **`HEAD` je Tabelle** wie im Schritt, über `gateway`: eine Verbindung je Host, mindestens 1 s und der Abstand aus
      `hosts.yaml`, `robots.txt` gilt; je Host Status, Medientyp und welche von `ETag`, `Last-Modified`,
      `Content-Length` kommen (F32), Größe in KB. Die erste Tabelle jedes Hosts geht zuerst: Ruht ein Host, nennt die
-     Ausgabe den Grund (`robots_503`, `robots_unreadable_…`, `robots_crawl_delay`, `connect_failed`, `paused`,
-     `crowded`), seine übrigen Tabellen fallen weg, und andere derselben Schicht treten an ihre Stelle. Die Ruhe
+     Ausgabe den Grund (seit PR 2 mit Wert, F39: `robots-503`, `robots-unreadable`, `crawl-delay-45`,
+     `connect-failed`, `paused`, `crowded`, `address-busy`), seine übrigen Tabellen fallen weg, und andere derselben Schicht treten an ihre Stelle. Die Ruhe
      selbst bleibt. Antwortet ein Host zuerst mit einer Notiz (Seite, Umleitung), bleiben ihm höchstens 2 Tabellen.
      Höchstens 5 min und 90 `HEAD`.
 2. **Lesen** (`earthx.jobs.table_harvest_trial`): jede Tabelle, die der `HEAD` durchließ, in einem eigenen Kind
@@ -2508,3 +2508,82 @@ setzt; ohne Route (A21d) darf er nirgends als zeigbar gelten.
 Größe über dem Richtwert angenommen, weil es nur zwei PRs gibt; Commits thematisch getrennt (Kern, Worker und Kind,
 Upload, Prüfung §8.4, Nachprüfung, Geo-Signal, Regeln F36/F38, Prüfblöcke). Migration nur, wenn nötig: `063`, falls
 A24b mit `062` vorher gemergt wird, sonst die nächste freie Nummer auf `main`.
+
+### 17.10 Umsetzung PR 2 bis zum Prüflauf (20.12.2026)
+
+Stand des Branches `claude/a21c-pr2-1797786074` (#601), thematisch getrennte Commits; keine Migration (auf `main` ist
+`061` die letzte Nummer, nichts braucht eine Spalte):
+
+1. **F37, F40** (`table_layout.py`, `table_keys.py`): Jede Wiederholung eines Schlüssels bekommt eine Ursache
+   (`periods`, `breakdown`, `copy`); eine unterscheidende Spalte wird zur Dimension mit „insgesamt“ als Voreinstellung,
+   ohne „insgesamt“ wird nicht summiert, sondern abgelehnt (`key_breakdown`). Zeilen ruhender Ebenen
+   (Regierungsbezirk, Gemeindeverband) zählen getrennt und nicht als Nicht-Treffer.
+2. **Kern** `processing/table_import.py`: Lesen, Zuordnung, Messgrößen mit mindestens `MIN_AREAS` Gebieten, Klassen und
+   Dichte, Prüfung §8.4 (`values_sparse`, `values_constant`, `no_extent`, Stichprobe von 3 Gebieten gegen die
+   geschriebene Datei: `sample_differs`), `values.json.gz` höchstens 5 MB (letzte Messgrößen fallen, `truncated`),
+   `result.json` nur mit Codes und Zahlen.
+3. **Upload** (`objectstore/display.py`): `values.json.gz` neben den anderen Dateien der Anzeige; Löschen nur dieser
+   Datei, wenn ein Block aufgegeben wird.
+4. **Worker und Kind** (`jobs/table_imports.py`, `table_import.py`, `table_child.py`): eigener Faden für
+   `earthx_table_import` wie beim Vektor-Import, Deckel vor jedem Auftrag, Takt des Hosts, `Crawl-delay` bis 30 s
+   abgewartet; das Kind kennt weder Datenbank noch Speicher (B9) und bekommt die Schlüssel der gebauten Sätze des
+   Landes als Datei (Name, km², Rahmen). Upload mit vollständigem Zurücklesen; Logs ohne Adresse, ID und Schlüssel.
+5. **Prüfung §8.4 und Übernahme** (`discovery/display_table.py`, `catalog/table_imports.py`): Ein bestandener Import
+   geht mit Satz, Stand, Rahmen und Legende in den Block; abgelehnt werden `boundary_gone`, `no_extent`,
+   `outside_extent` und die Gründe des Imports. Tabellen-Blöcke von `not_geodata` werden geprüft (F41), gestapelt und
+   gezeigt wird nur `published`. `table` ist in `servable_sql` bis A21d ausgeschlossen (F42), mit Test.
+6. **Nachprüfung (F32, F35):** Die Fassung einer Tabelle ohne `ETag`, `Last-Modified` und Größe, oder ohne `HEAD`
+   (405, 501), ist Adresse und Monat (`table_version`); sie wechselt also monatlich, und die Nachprüfung importiert neu.
+   Mit Merkmalen importiert sie nur bei Änderung. Eine gezeigte Datei wird vor Ablauf der Frist bestätigt.
+7. **Geo-Signal (F41)** (`discovery/geodata.py`, `report.py`, `geodata.yaml`): Ein bestandener Tabellen-Block ist ein
+   starkes Signal `display:table` für R-G. Er hebt die Verbergung auf und veröffentlicht nichts; der Eintrag geht durch
+   Lizenz-Einstufung und Freigabe nach `adr/0033`, W2 „Statistik“ schließt ihn in bestehenden Freigabedateien weiter
+   aus. Ein Test sichert das ab; Nachtrag in `adr/0033` §5 und §8.5, Befund `H-2026-12-20-01` in
+   `docs/harvest/befunde.md`.
+8. **F39** (`gateway/errors.py`, `readers/vector_source.py`): Der Grund einer Ruhe geht als Detail `rest:<grund>` mit
+   dem Fehler, aus dem `gateway` selbst und ohne zusätzliche Anfrage: `robots-<status>`, `robots-unreadable`,
+   `crawl-delay-<sekunden>`, `connect-failed`, `paused`, `crowded`, `address-busy`. Ein Verbot bleibt der Code
+   `robots` mit seiner Regel. Imports speichern das Detail, die Probe zählt es je Host.
+9. **Prüfblock `a21-probe` erweitert** (F36–F40, F43; schreibt nichts in Postgres oder den Objektspeicher):
+   - **Form einer abgelehnten Datei** (F36, F38), nur Zahlen: bei Text Trennzeichen, Zeilen mit Anführung, Zeilen,
+     die häufigste Breite und ihr Anteil, Kopf (Zeilen vor der ersten Zeile dieser Breite) und Fuß (danach), leere
+     Zeilen, Zeilen mit einer Zelle, Linien (`___`, `===`), je Spalte der ersten 12 die Art der Zellen (`k` Schlüssel,
+     `kn` Schlüssel und Name in einer Zelle, `n` Zahl, `s` Zeichen, `t` Text, `b` leer) sowie die Spalte mit den
+     meisten Schlüsseln und die mit den meisten Schlüsseln samt Name; bei XLSX dasselbe je sichtbarem Blatt. Als
+     Schlüssel zählt eine Ziffernfolge der Länge 2, 3, 5, 8, 9 oder 12.
+   - **Wiederholte Schlüssel** (F37): Ursache je Tabelle und Zahl der doppelten.
+   - **Import-Prüfung im Kind** (F43): Für jede gelesene Tabelle läuft die Prüfung des Imports (§8.4) in einem
+     temporären Ordner, der gleich wieder gelöscht wird: Grund, behaltene Messgrößen, Größe von `values.json.gz`,
+     Sekunden. Die Sätze bekommt das Kind wie beim Import, je Land eine Datei.
+   - **Ruhe** (F39): Grund mit Wert je Tabelle und summiert; Hosts mit `Crawl-delay` über 30 s stehen in einer eigenen
+     Zeile „Otto entscheidet“. Ein Verbot gilt immer.
+   - **`level_resting`** (F40) bleibt getrennt genannt.
+
+**Abweichungen vom Entwurf §17.9:**
+- Die Datei heißt `values.json.gz`, nicht `values.json`: Sie liegt gepackt im Speicher, die Route von A21d liefert sie
+  aus.
+- Die Ursache aus F37 steht als Detail (`repeats:…`, `resting:N`) in `earthx_table_import.detail`, nicht in einer neuen
+  Spalte; deshalb keine Migration.
+- `a21-import` ist noch nicht gebaut: Nach F36, F38 und F43 kommen erst die Formen aus dem Lauf unten, dann die Regeln
+  mit synthetischen Fixtures, dann der Block `a21-import` mit höchstens 20 Tabellen auf Ottos lokaler Instanz.
+
+#### 17.10.1 Prüflauf `a21-probe` für PR 2
+
+Derselbe Block wie in §17.7 (`<!-- local-check:a21-probe -->`), jetzt mit PR 601. Höchstens 60 Tabellen, 8 je Host,
+Abstand nach `hosts.yaml` (mindestens 1 s) und `Crawl-delay` bis 30 s, Abbruch nach 20 min; `robots.txt` gilt. Die
+Ausgaben gehen an Otto, nicht ins Repo; keine Adresse, ID, kein Titel, Schlüssel oder Gebietsname.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-probe
+```
+
+Erwartet zusätzlich zu §17.7: „Grenzen DE: …“ mit den drei Sätzen 2025-12-31; unter einer abgelehnten CSV eine Zeile
+„Form: Trennzeichen …“, unter einer abgelehnten XLSX je Blatt „Blatt <n>: …“; bei gelesenen Tabellen „doppelte
+Schluessel <n>, Wiederholung <ursache>“ und, wo die Zuordnung trifft, „Import: Pruefung <grund>, <n> Messgroessen,
+Werte <kb> KB, <s> s“; bei einem ruhenden Host `host_resting rest:<grund>`. Am Ende die Zeilen „Wiederholte
+Schluessel“, „Import-Pruefung“ und „Ruhe der Hosts … Crawl-delay ueber 30 s (Otto entscheidet)“.
+
+**Was ich danach brauche:** `a21-probe.txt`, `a21-probe-1.json`, `a21-probe-2.json`. Daraus folgen die Regeln für
+GENESIS-CSV (F36) und Blatt und Kopf der XLSX (F38), mit synthetischen Fixtures derselben Form; danach `a21-import`.
+Über Hosts mit `Crawl-delay` über 30 s entscheidet Otto nach dem Lauf.
+
