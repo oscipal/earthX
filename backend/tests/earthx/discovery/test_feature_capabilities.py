@@ -22,6 +22,7 @@ from earthx.discovery.feature_capabilities import (
     MAX_FEATURES,
     UNKNOWN_PAGES,
     FeatureService,
+    TypeKeys,
     estimated_pages,
     first_page_kind,
     oapif_start,
@@ -49,7 +50,7 @@ PROFILE = read_display_profiles()["vector-service"]
 
 
 def _wfs(text: str = WFS_20, href: str = HREF, title: str | None = None) -> FeatureService | Refusal:
-    return read_wfs(text.encode("utf-8"), href, title)
+    return read_wfs(text.encode("utf-8"), href, TypeKeys(resource_title=title))
 
 
 def _found(result: FeatureService | Refusal) -> FeatureService:
@@ -133,7 +134,7 @@ def test_the_type_is_the_one_the_address_names_else_the_one_with_the_title(
 def test_several_types_without_a_rule_to_choose_are_ambiguous_and_the_note_names_no_type() -> None:
     refused = _wfs(href="https://example.org/wfs", title="Alles")
     assert refused == "type_ambiguous"
-    assert isinstance(refused, Refusal) and refused.detail == ("no_title_match", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:resource", "types_le_10")
     many = _wfs(href="https://example.org/wfs?TYPENAMES=bsp:pegel,bsp:schutzgebiete")
     assert isinstance(many, Refusal) and many.detail == ("address_many", "types_le_10")
     assert not any("pegel" in part or "schutz" in part for part in refused.detail + many.detail)
@@ -261,8 +262,8 @@ def test_a_list_without_one_collection_of_features_is_a_note(body: bytes, code: 
 
 def test_two_collections_of_features_without_a_matching_title_are_ambiguous() -> None:
     listed = {"collections": [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}]}
-    assert read_oapif(json.dumps(listed).encode(), OAPIF, "list", "C") == "type_ambiguous"
-    chosen = read_oapif(json.dumps(listed).encode(), OAPIF, "list", "B")
+    assert read_oapif(json.dumps(listed).encode(), OAPIF, "list", TypeKeys(resource_title="C")) == "type_ambiguous"
+    chosen = read_oapif(json.dumps(listed).encode(), OAPIF, "list", TypeKeys(resource_title="B"))
     assert isinstance(chosen, FeatureService) and "/collections/b/items" in chosen.pages
 
 

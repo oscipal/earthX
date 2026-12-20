@@ -39,8 +39,10 @@ from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fe
 from earthx.discovery.feature_capabilities import (
     JSON_ACCEPT,
     _size,
+    loose,
     oapif_start,
     service_kind,
+    uuids,
     wfs_capabilities_url,
 )
 from earthx.discovery.map_capabilities import _href, _key, _kid, _kids, _local, _parse, _text
@@ -65,7 +67,6 @@ _THEMES = frozenset(
     "tn-ra tn-ro tn-w us-emf us-govserv us-net-common".split()
 )
 _XMLNS = re.compile(rb"""xmlns:([A-Za-z_][\w.\-]{0,40})\s*=\s*["']([^"'<>]{1,300})["']""")
-_UUID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
 #: Words of a resource title that only name the kind of access, not the data (``generic``).
 _GENERIC = frozenset(
     "wfs web feature features service services dienst dienste download downloaddienst downloadservice ogc inspire api "
@@ -208,33 +209,25 @@ def type_pattern(offer: Offer) -> dict[str, Any]:
             "prefixes": len(prefixes)}
 
 
-def _loose(text: str | None) -> str:
-    return re.sub(r"[\W_]+", "", (text or "").casefold())
-
-
-def _uuids(texts: Iterable[str | None]) -> set[str]:
-    return {found.group(0).replace("-", "").lower() for text in texts if text for found in _UUID.finditer(text)}
-
-
 def _names(item: TypeInfo) -> set[str]:
     return {key for key in (_key(_local_name(item.name)), _key(item.title)) if key}
 
 
 def _part(entry: Entry, item: TypeInfo) -> bool:
-    title = _loose(entry.title)
-    names = [name for name in (_loose(_local_name(item.name)), _loose(item.title)) if len(name) >= 5]
+    title = loose(entry.title)
+    names = [name for name in (loose(_local_name(item.name)), loose(item.title)) if len(name) >= 5]
     return len(title) >= 5 and any(name in title or title in name for name in names)
 
 
 def _identifier(entry: Entry, item: TypeInfo) -> bool:
-    wanted = _loose(entry.identifier)
-    return len(wanted) >= 8 and any(wanted in _loose(text) for text in (*item.metadata, item.name, item.title))
+    wanted = loose(entry.identifier)
+    return len(wanted) >= 8 and any(wanted in loose(text) for text in (*item.metadata, item.name, item.title))
 
 
 #: The keys of an entry that may name its type, in the order a rule would try them; each says whether ``item`` matches.
 #: ``resource_title`` is the rule of the probe today (the title of the resource equals a type's title or name).
 RULES: dict[str, Callable[[Entry, TypeInfo], bool]] = {
-    "uuid": lambda e, t: bool(_uuids((e.identifier, *e.links)) & _uuids((*t.metadata, t.name, t.title, *t.keywords))),
+    "uuid": lambda e, t: bool(uuids((e.identifier, *e.links)) & uuids((*t.metadata, t.name, t.title, *t.keywords))),
     "identifier": _identifier,
     "resource_title": lambda e, t: bool(_key(e.resource_title)) and _key(e.resource_title) in _names(t),
     "entry_title": lambda e, t: _key(e.title) in _names(t),
@@ -270,8 +263,8 @@ def describe(service: Service, offer: Offer | str) -> dict[str, Any]:
         return {**row, "code": offer}
     metadata = {link for item in offer.types for link in item.metadata}
     matches = [match_entry(entry, offer) for entry in service.entries]
-    ids = (_uuids(offer.datasets) | {_loose(code) for code in offer.datasets}) - {""}
-    listed = sum(bool(ids & (_uuids((entry.identifier, *entry.links)) | {_loose(entry.identifier)})) for entry in
+    ids = (uuids(offer.datasets) | {loose(code) for code in offer.datasets}) - {""}
+    listed = sum(bool(ids & (uuids((entry.identifier, *entry.links)) | {loose(entry.identifier)})) for entry in
                  service.entries)
     return {
         **row, "code": "ok", "version": offer.version, "types": len(offer.types), "size": _size(len(offer.types)),
