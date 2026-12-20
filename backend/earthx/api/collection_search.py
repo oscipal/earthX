@@ -110,7 +110,7 @@ _CATEGORY_DESCRIPTION = "Only datasets of this category of the Data catalogue (t
 _ENTRY_DESCRIPTION = "Only full entries (with display) or only listed ones (a catalogue entry with a link)."
 _DISPLAY_DESCRIPTION = (
     "Only listed entries with a display block that may be shown, of these kinds: "
-    f"{', '.join(DISPLAY_GROUPS)} (`map` every map image, `wms` the WMS alone). Ranked by how well the extent of the block fits the area (by title above the number "
+    f"{', '.join(DISPLAY_GROUPS)} (`map` every map image, `wms` the WMS alone, `raster` the raster files). Ranked by how well the extent of the block fits the area (by title above the number "
     "of hits that rule names), the order of the next page in its `token`. Without `q`; not with `entry=full`."
 )
 _IDS_DESCRIPTION = f"With `display` only: these entries, at most {MAX_IDS} of them, under the same filters."

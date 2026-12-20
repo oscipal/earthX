@@ -167,6 +167,14 @@ def gdal_path(url: str) -> str:
     return f"/vsicurl/{url}"
 
 
+def stored_path(url: str, *, dataset_id: str, asset: str) -> AssetPath:
+    """The path of a file in the platform's own store, from a URL that `objectstore` signed for the internal endpoint:
+    a job result's mask here, and the copy of a listed raster (A14b, ``api.listed_raster_route``). The one place outside
+    ``readers.cog`` that builds a path, as adr/0015 §14c agreed for the store, which is no source and does not pass
+    `gateway`; the URL never leaves the process."""
+    return AssetPath(gdal_path(url), dataset_id=dataset_id, item_id="", asset=asset, georeferencing=AS_WRITTEN)
+
+
 class ResultPath(AssetPath):
     """The path of ``result.tif``, with the path of the ``mask.tif`` beside it."""
 
@@ -257,7 +265,7 @@ async def result_path(
     except ObjectStoreError:
         LOGGER.warning("the result store could not be read")
         raise HTTPException(status_code=503, detail="the result store is not available; try again") from None
-    mask = AssetPath(gdal_path(mask_url), dataset_id=_NO_DATASET, item_id="", asset=MASK_FILE, georeferencing=AS_WRITTEN)
+    mask = stored_path(mask_url, dataset_id=_NO_DATASET, asset=MASK_FILE)
     return ResultPath(gdal_path(result_url), mask=mask)
 
 

@@ -55,6 +55,8 @@ export default defineConfig({
       '/results': { target: tilerTarget, changeOrigin: true },
       // The colormaps the tiles take, for the field "Colormap" and its list (UI-03d).
       '/colormaps': { target: tilerTarget, changeOrigin: true },
+      // A14b: the tiles and TileJSON of a listed entry's raster file, read by the tiler.
+      '/rasters': { target: tilerTarget, changeOrigin: true },
     },
   },
   test: {

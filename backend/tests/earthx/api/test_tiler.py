@@ -28,6 +28,7 @@ from rio_tiler.errors import InvalidBandName, TileOutsideBounds
 from earthx.adapters.errors import UnknownCollection
 from earthx.api.area_statistics import AREA_STATISTICS_ROUTE
 from earthx.api.dependencies import policy_from_registry
+from earthx.api.listed_raster_route import ROUTE as LISTED_RASTERS
 from earthx.api.result_tiles import ROUTER_PREFIX as RESULT_ROUTER_PREFIX
 from earthx.api.tiler import (
     BANDS_ROUTE,
@@ -161,7 +162,9 @@ class TestNoFreeAddress:
         selection in the path, and each item they read is fetched through the same source. The tiles of a job
         result (M4-13c-5) name a result, which the object store holds, and no
         source at all. ``/colormaps`` (UI-03d) renders nothing and reads no source: it lists the names the tiles take. The pixel of a
-        point AOI (M5-69) is the download's case: the point and the item ids travel in the body.
+        point AOI (M5-69) is the download's case: the point and the item ids travel in the body. The raster files of listed
+        entries (A14b) name a listed entry, whose block the catalogue holds: a copy in the object store, or a file whose
+        address passes the policy of the blocks that may be served.
         """
         rendering = [
             path
@@ -171,7 +174,7 @@ class TestNoFreeAddress:
                 "/health", "/colormaps", DOWNLOAD_ROUTE, AREA_STATISTICS_ROUTE, SCENE_ORDER_ROUTE, BANDS_ROUTE, PIXEL_ROUTE,
                 MOSAIC_SELECTION_ROUTE,
             )
-            and not path.startswith((RESULT_ROUTER_PREFIX, MOSAIC_ROUTER_PREFIX, OVERVIEW_ROUTER_PREFIX))
+            and not path.startswith((RESULT_ROUTER_PREFIX, MOSAIC_ROUTER_PREFIX, OVERVIEW_ROUTER_PREFIX, LISTED_RASTERS + "/"))
         ]
         assert rendering
         assert all(path.startswith(ROUTER_PREFIX) for path in rendering)

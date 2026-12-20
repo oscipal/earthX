@@ -63,6 +63,11 @@ class ConvertRow:
     deep_outcome: str | None = None
     deep_reason: str | None = None
     format: str = ""
+    #: The profile of the entry, and what the worker spent on the job: seconds and peak memory in MB (F7 of A14a, counted
+    #: by the run at the first take of a version).
+    profile: str = ""
+    seconds: float | None = None
+    peak_mb: float | None = None
 
 
 _RESET = """
@@ -125,7 +130,7 @@ def read_converts(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dic
     """The raster job of each of these entries that has one."""
     rows = conn.execute(
         "SELECT dataset_id, version, mode, status, reason, outcome, check_reason, detail, west, south, east, north,"
-        " min_zoom, max_zoom, look, deep_outcome, deep_reason, format"
+        " min_zoom, max_zoom, look, deep_outcome, deep_reason, format, profile, seconds, peak_mb"
         " FROM public.earthx_display_convert WHERE dataset_id = ANY(%s)",
         (list(dataset_ids),),
     ).fetchall()
@@ -134,7 +139,7 @@ def read_converts(conn: psycopg.Connection, dataset_ids: Collection[str]) -> dic
         box = row[8:12]
         bounds = None if any(value is None for value in box) else (box[0], box[1], box[2], box[3])
         found[row[0]] = ConvertRow(row[1], row[2], row[3], row[4], row[5], row[6], tuple(row[7] or ()), bounds, row[12],
-                                   row[13], row[14], row[15], row[16], row[17])
+                                   row[13], row[14], row[15], row[16], row[17], row[18], row[19], row[20])
     return found
 
 

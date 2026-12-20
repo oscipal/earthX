@@ -4,6 +4,7 @@
 
 import type { BandClass } from './bandClasses';
 import type { DisplayLook } from './displayLook';
+import type { RasterLegend } from './listedRaster';
 import type { Coords4 } from './geoUtils';
 import type { RGB } from './processingBands';
 import type { Percent } from './percentRange';
@@ -115,7 +116,7 @@ export interface MapLayer {
   // Set for a layer that shows a derived picture, not scenes of a dataset: a
   // preview of the processing panel, or the result of a job. It cannot be
   // processed or downloaded as scenes (the buttons of the layer manager skip it).
-  derived?: 'preview' | 'result' | 'map_image' | 'vector';
+  derived?: 'preview' | 'result' | 'map_image' | 'vector' | 'listed_raster';
   // The acquisition day of the scenes the layer shows (UTC, YYYY-MM-DD), or the span "first – last" of several; absent for
   // data without a time axis such as the elevation model (NM4-65 part 3). Set where the layer is made: it does not follow
   // the search, which moves on.
@@ -134,6 +135,8 @@ export interface MapLayer {
   mapImage?: { entryId: string; legendUrl: string | null; kind?: string; info?: boolean; source?: string | null };
   // Of a `vector` layer (A4): the listed entry it shows, and whether its block asks for a legend from the style.
   vector?: { entryId: string; legend: boolean; source?: string | null };
+  // Of a `listed_raster` layer (A14b): the listed entry it shows, the mark of its format, and its legend once the TileJSON came.
+  listedRaster?: { entryId: string; source?: string | null; mark: string; legend: RasterLegend | null };
 }
 
 // What a layer made of a job's result knows about it. Not the tile URL (that is
@@ -198,7 +201,13 @@ export interface ResultLayerInfo {
 // The page at the provider of a layer made of a listed entry (the link "Source" of the entry): `undefined` for a layer of another kind, `null`
 // where the entry has no page to link to.
 export const providerPageOf = (layer: MapLayer): string | null | undefined =>
-  layer.derived === 'map_image' ? (layer.mapImage?.source ?? null) : layer.derived === 'vector' ? (layer.vector?.source ?? null) : undefined;
+  layer.derived === 'map_image'
+    ? (layer.mapImage?.source ?? null)
+    : layer.derived === 'vector'
+      ? (layer.vector?.source ?? null)
+      : layer.derived === 'listed_raster'
+        ? (layer.listedRaster?.source ?? null)
+        : undefined;
 
 export const PROVIDER_DOWNLOAD_TIP = 'Download at the provider';
 export const NO_PROVIDER_PAGE_TIP = 'No page at the provider to download from';

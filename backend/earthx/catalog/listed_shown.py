@@ -4,7 +4,7 @@
 listed entry belongs to the Data catalogue, the search, ``numberMatched`` and the entry route only while it has a block
 that a tile, legend or vector route may serve now: the rule of :func:`~earthx.catalog.display_checks.servable_sql`, so
 that a kind that comes later (a table, A21; a vector service, A4b) needs no change here. A kind the map cannot show yet
-(:data:`NOT_YET_SHOWN`: raster until A14b) does not count. Nothing is deleted: the entry
+(:data:`NOT_YET_SHOWN`; none since A14b brought the raster route) does not count. Nothing is deleted: the entry
 stays in Postgres, harvest, checks and imports run for it as before, and it is named again once its display passes.
 
 Full entries of the registry are not touched.
@@ -26,10 +26,9 @@ from earthx.catalog.sources import read_sources
 __all__ = ["NOT_YET_SHOWN", "ListedShown", "listed_shown", "shown_listed"]
 
 #: The kinds of block whose entries do not count yet, because the map has no route that shows them (Otto, 17.12.2026:
-#: "anzeigbar" means the map shows it). A raster block (A14a) is made, checked and approved, but only A14b brings the
-#: tile route: A14b empties this tuple, and the entries with such a block are named from then on. ``servable_sql`` and
-#: the routes are untouched.
-NOT_YET_SHOWN = (DisplayKind.RASTER,)
+#: "anzeigbar" means the map shows it). Empty since A14b: the tiler serves raster blocks, and an entry with a raster
+#: block counts once that block passed (``servable_sql``, a direct one only in the version that was checked).
+NOT_YET_SHOWN: tuple[DisplayKind, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

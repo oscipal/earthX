@@ -27,6 +27,8 @@
 		request>uri regexp `(/listed/)/*[^/]+(/map)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}`
 		request>uri regexp `(/listed/)/*[^/]+(/style)` `${1}{listedID}${2}`
 		request>uri regexp `(/listed/)/*[^/]+(/vector)(?:/[^/]*){0,3}` `${1}{listedID}${2}/{z}/{x}/{y}.mvt`
+		request>uri regexp `(/rasters/)/*[^/]+/[0-9]+(?:/[^/]*){0,2}` `${1}{listedID}/{z}/{x}/{y}.png`
+		request>uri regexp `(/rasters/)/*[^/{][^/]*` `${1}{listedID}`
 		request>uri regexp `(/boundaries/+[^/]+/+[^/]+)(?:/[^/]*){0,3}` `${1}/{z}/{x}/{y}.mvt`
 		request>uri regexp `(/processing/permalinks/)/*[^/]+` `${1}{permalinkID}`
 		request>uri regexp `(/processing/bundles/)/*[^/]+` `${1}{bundleID}`
@@ -199,7 +201,7 @@
 	}
 
 	# Cache headers of the tiles pass through as the tiler sets them.
-	@tiler path /collections /collections/* /results /results/* /colormaps /colormaps/*
+	@tiler path /collections /collections/* /results /results/* /colormaps /colormaps/* /rasters /rasters/*
 	handle @tiler {
 		reverse_proxy tiler:8000
 	}
