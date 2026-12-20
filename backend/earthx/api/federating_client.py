@@ -997,9 +997,18 @@ class FederatingCoreCrudClient(CoreCrudClient):
         return holding
 
     async def _all_collection_ids(self, request: Request) -> list[str]:
-        """The full entries pgstac holds: a search without ``collections`` searches them, never the listed ones."""
+        """The full entries pgstac holds: a search without ``collections`` searches them, never the listed ones.
+
+        Nor an entry with ``coverage.same_as`` (M5-47 H20 = 1, Otto 20.12.2026): it holds the scenes of the entry it
+        names, which the search asks anyway, from a source with a tight turn. It is asked only when a search names it.
+        """
         collections = await super().all_collections(request, limit=MAX_PAGE, offset=0)
-        return [c["id"] for c in collections.get("collections", [])]
+        registry = _registry_of(request)
+        return [
+            c["id"]
+            for c in collections.get("collections", [])
+            if c["id"] not in registry or registry.get(c["id"]).coverage.same_as is None
+        ]
 
     async def _dispatch_search(
         self,
