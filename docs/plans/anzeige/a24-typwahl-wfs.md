@@ -32,6 +32,10 @@
 - **Stand 20.12.2026, A24b PR 1 gebaut:** Otto hat F10–F12 mit 1 beantwortet, F10 mit zwei Bedingungen (§10.8). Gebaut
   sind Typwahl `whole`, Probe, Nachprüfung mit Zahl der Einträge, Migration 062 und der Import je Typ mit `earthx_type`
   (§10.9); Prüfblock `a24b-block` in §10.10. PR 2 (Darstellung) folgt nach dem Merge auf einem zweiten Branch.
+- **Stand 20.12.2026, A24b PR 2 gebaut:** #600 ist gemergt; Otto hat F13–F16 mit 1 beantwortet, F16 mit Zusatz zur
+  stabilen Zuordnung (§10.12). Gebaut sind gemischte Geometrien in Import, Stil und Karte (Migration 063), leere Typen
+  als `types_empty`, die Art einer JSON-Antwort bei `format_error` und die Farben eines Blocks mit „Other types (n)“;
+  Prüfblock `a24b-mixed` und Liste für die Browser-Prüfung in §10.12.
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -1134,3 +1138,124 @@ zweiten Branch nach dem Merge von #600, nächste freie Migration **063**. Die Fr
 | **F14** Typen ohne Objekte (bei beeskow 6 von 11): Wie erscheinen sie? | 1 nicht in Legende und Palette, sie verbrauchen keine Farbe. Das Ergebnis des Imports zählt sie getrennt (`types_empty`), der Bericht auch, ohne Namen · 2 in der Legende ausgegraut mit „no features“ · 3 ein leerer Typ beendet den Block | **1**: So hat Otto es beschrieben. Eine Legende soll zeigen, was die Karte zeigt, und 3 nähme Blöcke wie beeskow ganz weg |
 | **F15** `format_error` `head:json` bei www.geodatenportal.sachsen-anhalt.de: Was liefert der Dienst? | 1 Der Prüfblock von PR 2 gibt die **Art** der Antwort aus, nie ihren Inhalt: Medientyp, Größe und eine von `json_invalid`, `json_no_object`, `json_feature`, `json_geometry`, `json_exception` (Schlüssel wie `exception`, `exceptions`, `error`), `json_other_type`. Danach entscheidet Otto, ob der Import diese Form als GeoJSON liest · 2 gleich auf GML zurückfallen, wenn JSON scheitert (eine Anfrage mehr je Seite und Dienst) · 3 nichts tun, der Dienst bleibt `format_error` | **1**: Ohne die Art bleibt offen, ob es eine Fehlermeldung oder GeoJSON in anderer Form ist; 2 umginge die Frage und verdoppelte im schlimmsten Fall die Anfragen beim Anbieter |
 | **F16** Palette bei mehr als 12 Typen mit Objekten: Was gilt? | 1 bis 12 Typen je eine Farbe. Ab 13 behalten die 11 häufigsten Typen ihre Farbe, der Rest teilt eine zwölfte, neutrale Farbe mit einer Legendenzeile „Other types (n)“. Der Inspector nennt den Typ weiter. Regel in `docs/ui/leitfaden.md` §7 und im Entscheidungslog · 2 die Palette auf 25 Farben erweitern · 3 ab 13 eine Farbe für die ganze Ebene (heute so in `vectorStyle.ts::parseClasses`), die Legende listet die Typen ohne Farbe | **1**: Die 12 Farben nach Okabe-Ito sind hell und dunkel unterscheidbar, 25 Farben wären es nicht. 3 verlöre die Farbe gerade dort, wo viele Typen sie brauchen. Da leere Typen keine Farbe verbrauchen (F14), betrifft es nur Blöcke mit mehr als 12 Typen mit Objekten |
+
+### 10.12 A24b PR 2 (20.12.2026)
+
+**Antworten Otto (20.12.2026), alle wie empfohlen:**
+
+- **F13 = 1:** gemischte Geometrien in Backend und Anzeige, für Blöcke (`types_mixed`) und einzelne Dienste und Dateien
+  (`geometry_mixed`). Eine Kachelebene mit `geometry` = `mixed` (Migration 063), der Stil zeichnet Kreis, Linie und
+  Fläche je mit einem Filter. Die Grenzen bleiben.
+- **F14 = 1:** leere Typen nicht in Legende und Palette, gezählt als `types_empty`, ohne Namen.
+- **F15 = 1:** Der Prüfblock gibt nur die Art der Antwort aus (Medientyp, Größe, Art des JSON), nie den Inhalt. Danach
+  entscheidet Otto, ob der Import diese Form als GeoJSON liest.
+- **F16 = 1, mit Zusatz:** Ab 13 Typen mit Objekten behalten die 11 häufigsten ihre Farbe, der Rest teilt die zwölfte
+  als „Other types (n)“. Die Zuordnung ist stabil: Gleichstand entscheidet der Typname, und eine Nachprüfung ändert die
+  Farben nur, wenn sich die Reihenfolge der elf wirklich ändert. Regel in `docs/ui/leitfaden.md` §7 und im Log.
+- Festgelegt: Ein Block nimmt die Farbe immer aus `earthx_type`.
+
+**Gebaut:**
+
+- **Migration 063** `display_import_mixed`: Der CHECK von `earthx_display_import.geometry` kennt `mixed`. Der Rückweg
+  löscht die Importe der Art `mixed`, weil die alte Prüfung sie nicht kennt; der Schritt stellt sie neu.
+- **Import, gemischte Geometrien (F13):**
+  - Die Prüfung auf `types_mixed` ist weg, ebenso das Mitlesen der Geometrieart je Seite.
+  - Die Seiten eines Dienstes kommen in eine GeoPackage-Ebene beliebiger Geometrie (`-nlt GEOMETRY`), denn eine Seite
+    mit Punkten und eine mit Flächen dürfen aufeinander folgen.
+  - Nennt eine Ebene keine Geometrieart, liest der Import die Arten ihrer Objekte (`SELECT DISTINCT OGR_GEOMETRY`).
+    Hat sie genau eine, schreibt er `data.fgb` in dieser Art. Hat sie mehrere, schreibt er `data.fgb` ohne festen Typ
+    und gibt tippecanoe eine FlatGeobuf-Datei je Art in dieselbe Ebene, denn tippecanoe liest eine FlatGeobuf-Datei nur
+    mit einer Art. Ergebnis und Stil sagen dann `mixed`.
+  - Eine `GeometryCollection` in einem Objekt bleibt `geometry_mixed`.
+- **Leere Typen (F14):** Das Ergebnis eines Blocks zählt `types_empty:<n>` in seinen Einzelheiten; der Worker lässt die
+  Einzelheit zu. Ein Typ ohne Objekte hat keinen Wert in `earthx_type`, also weder Klasse noch Farbe.
+- **Art einer JSON-Antwort (F15):** Eine Seite, die keine Sammlung von Objekten ist, endet weiter als `format_error`
+  mit `head:json`. Dazu kommen:
+  - `json:<art>`, eine von `invalid`, `no-object`, `feature`, `geometry`, `exception`, `no-features` oder `other-type`
+    (Bindestriche, weil die Einzelheiten des Workers keinen Unterstrich zulassen);
+  - `ctype:<Medientyp>`, mit `other` für einen Medientyp aus anderen Zeichen und `none` ohne Angabe;
+  - `size:<Bytes>`.
+  Das gilt für jede Seite, die keine Seite ist, auch bei GML.
+- **Stil (F16):** Ein Block färbt nach `earthx_type`, alle bis zu 25 Typen gezählt. Ab 13 Typen stehen die 11 häufigsten
+  in `classes.values` und der Rest in `classes.other` (Farbe und Zahl der Typen). Reihenfolge nach Zahl der Objekte,
+  Gleichstand nach dem Wert von `earthx_type`. Den Wert vergibt der Import nach festen Regeln, also bleibt die
+  Reihenfolge bei gleichen Zahlen gleich. Hat ein Block nur einen Typ mit Objekten, bekommt die Ebene eine Farbe.
+- **Frontend:**
+  - `vectorStyle.ts` liest `mixed` und `classes.other`. Eine Ebene der Art `mixed` hat vier Teile: Fläche, Umriss,
+    Linie und Punkt, je mit dem Filter `['in', ['geometry-type'], …]` auf ihre Art. Werte außerhalb der elf bekommen
+    die geteilte Farbe.
+  - Die Legende endet mit „Other types (n)“; das Farbfeld einer Ebene der Art `mixed` ist ein Quadrat.
+  - Ein Klick sucht Punkte und Linien mit dem weiten Radius, Flächen und Umrisse mit dem engen, wie bisher je
+    Geometrieart.
+
+**Abweichungen und Grenzen:**
+
+- „Typname“ für den Gleichstand ist der Wert von `earthx_type`, also der Titel des Typs oder sein lokaler Name, denn
+  nur er steht in den Daten. Haben zwei Typen denselben Titel, teilen sie Klasse und Farbe.
+- Die Art einer Antwort steht bei jedem `format_error` einer Seite, nicht nur bei `head:json`.
+- Eine Datei, die keine Geometrieart nennt, wird einmal mehr gelesen (`SELECT DISTINCT OGR_GEOMETRY`). Das trifft
+  Dienste immer und Dateien nur, wenn GDAL die Art nicht kennt (gemischtes GeoJSON, GeoPackage mit `GEOMETRY`).
+
+#### Prüfblock `a24b-mixed`
+
+Wie `a24b-block`, mit demselben Seed, damit dieselben Hosts wieder drankommen: höchstens 40 Proben, je Host eine, zuerst
+Hosts mit `type_ambiguous`; höchstens 10 Dienste gehen ans Kind, Blöcke zuerst. Ohne Upload. Nach `$out` gehen nur
+Zählungen ohne Adresse, Typname, Titel oder Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a24b-mixed`
+
+<!-- local-check:a24b-mixed -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('mixed.txt', 'mixed-probe.json', 'mixed-seiten.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Gemischte Geometrien und leere Typen: hoechstens 40 Proben, je Host eine, zuerst Hosts mit type_ambiguous; bis 10 Dienste durch das Kind, Bloecke zuerst ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'mixed.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 1 --max-pages 100 --ambiguous-first --seed a24b-block --drafts /tmp/service-drafts-a24b.json --json /run/mixed-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-a24b.json --json /run/mixed-seiten.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'mixed.txt fehlt oder ist leer' }
+foreach ($name in @('mixed-probe.json', 'mixed-seiten.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- **Proben:** wie im Lauf von 18:11, sofern der Harvest dieselben Einträge nennt: `whole` rund 9-mal.
+- **Kind, je Dienst eine Zeile mit `geometry`:**
+  - **Die drei Dienste mit `types_mixed` bzw. `geometry_mixed`:** jetzt `passed` mit `geometry mixed`. Endet einer mit
+    `geometry_mixed`, hat ein Objekt eine `GeometryCollection`; bitte melden.
+  - **beeskow:** `passed`, in `detail` `types_empty:6`.
+  - **sachsen-anhalt:** weiter `format_error`, in `detail` `head:json`, `json:<art>`, `ctype:<Medientyp>` und
+    `size:<Bytes>`. Danach entscheidest du F15 (GeoJSON lesen oder nicht).
+  - brandenburg `paging_missing` und sg.ch `paging_unstable` wie vorher.
+- **Dauer:** wie `a24b-block`, rund 7 min.
+- Bitte `mixed.txt`, `mixed-probe.json` und `mixed-seiten.json` anhängen.
+
+#### Browser-Prüfung (nach dem Merge und einem Harvest mit Importen)
+
+Für jeden Punkt hell und dunkel, in 1440 × 900 und unter 900 px Breite (Leitfaden §9):
+
+1. **Block mit mehreren Typen, eine Geometrieart** (etwa govconnect oder nuthetal): „Show on map“. Jeder Typ hat eine
+   eigene Farbe, die Legende über der Karte und im Layer-Manager nennt die Titel der Typen. Ein Klick auf ein Objekt zeigt
+   unter „Attributes“ die Zeile `earthx_type`.
+2. **beeskow** (11 Typen, davon 6 leer): Die Legende hat 5 Zeilen, keine für einen leeren Typ.
+3. **Dienst mit gemischter Geometrie:** Punkte als Kreise mit hellem Rand, Linien in 1.5 px, Flächen gefüllt mit
+   Umriss, alle in den Farben ihres Typs. Das Farbfeld der Legende ist ein Quadrat. Klick: Ein Punkt oder eine Linie
+   wird knapp daneben noch getroffen, eine Fläche nur auf ihr.
+4. **Block mit mehr als 12 Typen mit Objekten,** falls einer dabei ist: 11 Farben und am Ende „Other types (n)“ in der
+   zwölften. Eine lange Liste nimmt über der Karte zwei Spalten, im Layer-Manager eine, nichts scrollt.
+5. **Deckkraft und Auge:** Der Schieber ändert alle vier Teile einer Ebene der Art `mixed`, das Auge blendet alle aus.
+6. **Themawechsel:** Die Farben einer Ebene der Art `mixed` folgen dem Thema.
