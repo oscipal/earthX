@@ -10,7 +10,7 @@ import pytest
 
 from earthx.processing.table_trial import JOB_NAME, SOURCE_NAME, describe, read_sets, run_trial_file
 from earthx.processing.vector_import import ImportFailed
-from tests.earthx.processing.tables import FIXTURES, districts
+from tests.earthx.processing.tables import FIXTURES, NAMES, districts, states
 
 #: Twelve districts in three years; ``99012`` has values only in the first year, the set of 2025 lacks it.
 SERIES = "Kreis;Jahr;Merkmal;Einheit;Wert\r\n" + "".join(
@@ -92,3 +92,98 @@ def test_a_broken_sets_file_is_refused(tmp_path: Path, document: object) -> None
     path.write_text(json.dumps(document))
     with pytest.raises((ValueError, AttributeError)):
         read_sets(path)
+
+
+def test_the_rows_of_a_keyed_table_are_counted_by_hit_or_class_of_miss() -> None:
+    # Twelve districts, the set lacks the last; a state row and a Regierungsbezirk (three digits, A21f) beside them.
+    text = "Kreis;Wert\r\n99;1\r\n991;7\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
+    found = describe(text.encode(), "DE", [districts("2025-12-31", drop=1)], "district")
+    assert found["misses"] == {"title_level": "district", "rows": 14, "hit": 11,
+                               "top": [["level_mismatch", 1], ["level_resting", 1], ["not_in_set", 1]]}
+    assert "99001" not in json.dumps(found)
+
+
+def test_a_key_of_the_level_the_set_lacks_is_not_in_set_and_a_level_without_a_set_is_unbuilt() -> None:
+    text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
+    lacking = describe(text.encode(), "DE", [districts("2025-12-31", drop=2)], "district")["misses"]
+    assert lacking["hit"] == 10 and dict(lacking["top"]) == {"not_in_set": 2}
+    unbuilt = describe(text.encode(), "DE", [states()], None)["misses"]
+    assert unbuilt["hit"] == 0 and dict(unbuilt["top"]) == {"level_unbuilt": 12}
+
+
+def test_the_names_of_a_table_are_counted_by_hit_suffix_umlaut_or_absent() -> None:
+    names = [f"{name}kreis" for name in NAMES]
+    rows = names[:8] + [f"Landkreis {names[8]}", names[9].replace("u", "ue", 1) if "u" in names[9] else names[9],
+                        "Nirgendwo", names[11]]
+    text = "Gebiet;Wert\r\n" + "".join(f"{name};{i}\r\n" for i, name in enumerate(rows, start=1))
+    misses = describe(text.encode("utf-8"), "DE", [districts()], "district")["misses"]
+    top = dict(misses["top"])
+    assert misses["rows"] == 12 and top.get("suffix") == 1 and top.get("absent") == 1
+    assert misses["hit"] + sum(top.values()) == 12
+
+
+def test_misses_name_no_class_without_a_set_of_the_country() -> None:
+    text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
+    misses = misses_of(text, [])
+    assert misses == {"title_level": None, "rows": 12, "hit": 0, "top": [["no_boundaries", 12]]}
+
+
+def misses_of(text: str, sets: list) -> dict:
+    from earthx.processing.table_formats import read_table
+    from earthx.processing.table_trial import misses
+
+    return misses(read_table(text.encode(), country="DE"), sets, None)
+
+
+@pytest.mark.parametrize(
+    ("data", "kind"),
+    [(b"", "empty"), (b"<!DOCTYPE html><html>", "html"), (b"\xef\xbb\xbf<?xml version='1.0'?>", "xml"),
+     (b'{"error": 1}', "json"), (b"PK\x03\x04", "zip"), (b"%PDF-1.7", "pdf"), (b"Kein Zugriff", "text"),
+     (b"\x00\x01\x02", "binary")],
+)
+def test_what_a_refused_file_looks_like_is_a_kind_and_never_its_content(data: bytes, kind: str) -> None:
+    from earthx.processing.table_trial import looks
+
+    assert looks(data) == kind
+
+
+def test_an_empty_answer_is_its_own_code_and_a_page_says_it_looks_like_html() -> None:
+    assert describe(b"", "DE", None) == {"bytes": 0, "format": "-", "outcome": "failed", "code": "empty_file",
+                                         "looks": "empty"}
+    page = describe(b"<html><body>Fehler</body></html>", "DE", None)
+    assert page["outcome"] == "failed" and page["looks"] == "html" and "Fehler" not in json.dumps(page)
+
+
+def test_only_the_head_of_a_px_is_read_for_its_signs() -> None:
+    from earthx.processing.table_trial import describe_head
+
+    head = describe_head((FIXTURES / "px_bfs_gemeinden.px").read_bytes())
+    # The main language only, as the reader keeps them (the fixture names a third sign in French).
+    assert head["outcome"] == "head" and head["format"] == "px" and [k for k, _ in head["symbols"]] == [
+        "DATASYMBOL2", "DATASYMBOLNIL"]
+    assert describe_head(b"Kreis;Wert\r\n")["code"] == "not_a_table"
+    assert describe_head(b"")["code"] == "empty_file"
+
+
+def test_the_child_reads_only_the_head_where_the_job_says_so(tmp_path: Path) -> None:
+    (tmp_path / JOB_NAME).write_text(json.dumps({"source": "https://bfs.example.org/t.px", "country": "CH",
+                                                 "max_bytes": 10**6, "sets": None, "mode": "head"}))
+    data = (FIXTURES / "px_bfs_gemeinden.px").read_bytes()
+
+    def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
+        target.write_bytes(data)
+        return len(data), "text/x-pc-axis"
+
+    result = run_trial_file(tmp_path, fetch=fetch)
+    assert result["outcome"] == "head" and "match" not in result
+
+
+def test_a_name_with_ue_for_an_umlaut_is_its_own_class() -> None:
+    from earthx.processing.table_keys import BoundaryKeys
+
+    official = {f"99{i:03d}0000000": f"Mühl{chr(96 + i)}feld" for i in range(1, 13)}
+    written = [f"Muehl{chr(96 + i)}feld" for i in range(1, 7)] + [f"Mühl{chr(96 + i)}feld" for i in range(7, 13)]
+    text = "Gebiet;Wert\r\n" + "".join(f"{name};{i}\r\n" for i, name in enumerate(written, start=1))
+    misses = describe(text.encode("utf-8"), "DE", [BoundaryKeys("de-district", "DE", "district", "2025-12-31",
+                                                                official)], "district")["misses"]
+    assert misses["hit"] == 6 and misses["top"] == [["umlaut", 6]]

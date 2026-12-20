@@ -35,7 +35,7 @@ from earthx.processing.table_cube import Cube, Dimension, cube_table
 from earthx.processing.table_layout import DEFAULT_LIMITS, Table, TableLimits
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["is_px", "read_px"]
+__all__ = ["is_px", "px_symbols", "read_px"]
 
 _CODEPAGES = {
     "utf-8": "utf-8",
@@ -201,6 +201,15 @@ def _symbols(header: dict[Key, list[str]]) -> tuple[tuple[str, str], ...]:
     """The meanings of the signs the head states (``DATASYMBOL…``), in the order of the file."""
     found = [(name, " ".join(values)[:_SYMBOL_TEXT]) for (name, _), values in header.items() if name.startswith("DATASYMBOL")]
     return tuple(found[:_SYMBOLS])
+
+
+def px_symbols(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> tuple[tuple[str, str], ...]:
+    """Only the head of a PX file: the meanings of its signs (``DATASYMBOL…``), the data block left unread. Failures:
+    ``not_a_table``, ``encoding``, ``too_large``, ``px_invalid``."""
+    if not is_px(data):
+        raise ImportFailed("not_a_table")
+    header, _ = _header(_decode(data, limits), limits)
+    return _symbols(header)
 
 
 def read_px(data: bytes, *, country: str, title: str | None = None, limits: TableLimits = DEFAULT_LIMITS) -> Table:
