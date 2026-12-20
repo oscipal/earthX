@@ -988,7 +988,9 @@ Draft-PR [#600](https://github.com/oscipal/earthX/pull/600), derselbe Branch wie
 - **Typwahl** (`feature_capabilities._chosen`): Finden die Regeln aus A24 keinen Typ, wird der Dienst zum Block aus
   allen Typen (Regel `whole`), wenn er höchstens 25 Typen hat (`MAX_WHOLE_TYPES`) und entweder genau ein Eintrag an ihm
   hängt oder alle Typen denselben Metadaten-Link haben. Sonst bleibt er `type_ambiguous`. Die neue Einzelheit steht
-  **zuletzt**: `whole:types_gt_25`, `whole:shared` (mehrere Einträge, kein gemeinsamer Link) oder `whole:oapif` (F11).
+  **zuletzt**: `whole:types_gt_25`, `whole:shared` (mehrere Einträge, kein gemeinsamer Link), `whole:oapif` (F11),
+  `whole:crs` (die Typen haben nicht alle dasselbe `DefaultCRS`; jeder Typ antwortet in seinem eigenen, und alle Seiten
+  kommen in eine Ebene) oder `whole:labels` (Namen und Titel passen als JSON nicht in die 32 KB der Spalte `types`).
   Eine Adresse, die mehrere Typen nennt (aus dem Katalog oder die Kennung eines Blocks), fällt unter dieselbe
   Bedingung (F10 b). Erfüllt sie die Bedingung nicht, bleibt sie `address_many`; ein Name, den es nicht gibt, gibt
   `type_missing`.
@@ -996,8 +998,11 @@ Draft-PR [#600](https://github.com/oscipal/earthX/pull/600), derselbe Branch wie
   Typs; keine Zahl. Die Schätzung der Seiten ist 50 je Typ mit Paging, sonst 1 je Typ, höchstens 500. Der Entwurf
   trägt die Titel der Typen (`Draft.types`, höchstens 200 druckbare Zeichen, sonst der lokale Name). Der Schritt zählt
   den Block unter `whole_service`.
-- **Nachprüfung:** Die Warteschlange zählt je Datensatz die Einträge an seinem Dienst (`service_entries`, über dieselbe
-  Capabilities-Adresse wie die Probe). Die Nachprüfung gibt diese Zahl mit (`earthx:entries`). Hängt inzwischen ein
+- **Nachprüfung:** Die Warteschlange zählt je Datensatz die Einträge an seinem Dienst (`service_entries`). Den Dienst
+  erkennt sie am Host in Kleinbuchstaben ohne Schema und Benutzer, am Pfad ohne `/` am Ende und an den übrigen
+  Parametern ohne die einer WFS-Anfrage (`service_key`). Es zählt jeder Eintrag mit einem Vektordienst, auch einer, den
+  die Warteschlange nicht nimmt (Lizenz, gesperrter Host, `http`): Auch zu ihm können die Typen gehören. Die Nachprüfung
+  gibt diese Zahl mit (`earthx:entries`). Hängt inzwischen ein
   zweiter Eintrag ohne gemeinsamen Link am Dienst, endet der Block bei der Nachprüfung als `type_ambiguous`
   `whole:shared`.
 - **Auftrag:** Migration **062** `display_import_types`, Spalte `types` (JSON-Objekt Name → Titel, höchstens 32 KB).
@@ -1012,8 +1017,12 @@ Draft-PR [#600](https://github.com/oscipal/earthX/pull/600), derselbe Branch wie
     Objekte als die Zahl, ebenfalls `paging_missing`.
   - **Geometrieart:** wird je Seite gelesen. Ein Typ einer anderen Art endet als `types_mixed`, bevor seine weiteren
     Seiten geholt werden.
-  - **`earthx_type`:** Nach dem Anhängen eines Typs setzt der Import die Spalte über die `fid` der neuen Zeilen auf den
-    Titel. Eine gleichnamige Spalte der Quelle wird überschrieben.
+  - **`earthx_type`:** Nach dem Anhängen eines Typs setzt der Import die Spalte über die FID der neuen Zeilen auf den
+    Titel. Eine gleichnamige Spalte der Quelle wird überschrieben. Die FID-Spalte des GeoPackage heißt beim Block
+    `earthx_fid`, denn ein GeoPackage nimmt ein ganzzahliges Feld `fid` der Quelle als FID, und zwei Typen, die beide ab 1
+    zählen, stießen zusammen. `earthx_type` fällt nie der Grenze von 100 Spalten zum Opfer.
+  - **Leerer Typ:** Er ist erlaubt, wenn der Dienst keine Zahl oder `0` nennt. Nennt er mehr, endet der Import als
+    `paging_unstable`.
   - **Ergebnis:** `types` mit Seiten, Objekten und Zahl je Typ, nach Platz, ohne Namen.
 - **Probelauf** (`vector_service_trial_probe`, `display_trial`): Der Probelauf zählt die Einträge je Dienst wie die
   Warteschlange. Ein Block geht unabhängig von seiner Schätzung ans Kind, und Blöcke kommen zuerst; das Kind hält ihn
@@ -1029,6 +1038,14 @@ Draft-PR [#600](https://github.com/oscipal/earthX/pull/600), derselbe Branch wie
 - Die Einzelheiten von `type_ambiguous` haben ein Element mehr (`whole:*` zuletzt); `keys:…` und die Größe stehen
   davor, Auswertungen, die das letzte Element lasen, lesen jetzt das vorletzte.
 - Eine Katalogadresse mit mehreren Namen, von denen einer fehlt, gibt jetzt `type_missing` statt `address_many`.
+- Neu nach dem Review: `whole:crs`, `whole:labels`, der Schlüssel des Dienstes in der Zählung und die FID-Spalte
+  `earthx_fid`. Ein Typ ohne bekanntes KBS ergibt in einem Block `whole:crs`, nicht `crs_unknown`.
+
+**Bekannte Grenzen:**
+
+- Die Titel am Auftrag schreibt der Schritt nur, wenn er einen Auftrag neu stellt oder zurücksetzt. Ändert ein Anbieter
+  nur einen Titel, bleibt die alte Beschriftung bis zur nächsten Fassung des Dienstes.
+- Zwei Adressen eines Dienstes mit verschiedenen Pfaden (etwa `/wfs` und `/ows`) zählen als zwei Dienste.
 
 **Nicht in PR 1:** Farbe je Typ, Legende und gemischte Geometriearten (PR 2, §10.2). Dienste mit gemischten
 Geometriearten enden bis dahin als `types_mixed` und werden gezählt.
