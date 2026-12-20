@@ -219,14 +219,19 @@ async def test_an_entry_listed_as_a_collection_by_the_catalogue_page_is_not_chan
     assert "earthx:order" not in response.json() and "city" in _ids(response)
 
 
+async def test_the_group_raster_is_asked_for_and_finds_only_raster_blocks(client):
+    """A14b: the raster files are a group of their own; the rows here have none that a tile can be drawn of."""
+    assert _ids(await client.post("/stac/collections", json={"display": ["raster"], "intersects": MUNICH})) == []
+    assert _ids(await client.get("/stac/collections", params={"display": "raster"})) == []
+
+
 # --- what is refused -------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        {"display": ["raster"]},  # A12c
-        {"display": ["vector"]},
+        {"display": ["vector"]},  # A12c
         {"display": ["unknown"]},
         {"display": []},
         {"display": "map"},
@@ -262,7 +267,7 @@ async def test_a_token_of_a_search_with_display_is_none_for_the_catalogue(client
 
 
 async def test_get_refuses_what_post_refuses(client):
-    for params in ({"display": "raster"}, {"display": "map", "entry": "full"}, {"ids": "city"}, {"display": "map", "q": "x"}):
+    for params in ({"display": "vector"}, {"display": "map", "entry": "full"}, {"ids": "city"}, {"display": "map", "q": "x"}):
         assert (await client.get("/stac/collections", params=params)).status_code == 400, params
 
 

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from earthx.objectstore.errors import ObjectStoreError, ResultNotFound
 from earthx.objectstore.overviews import CHECKED_AT
-from earthx.objectstore.results import MULTIPART_THRESHOLD, PART_SIZE, Store, is_expiry_rule
+from earthx.objectstore.results import MULTIPART_THRESHOLD, PART_SIZE, SIGNED_URL_TTL, Store, is_expiry_rule
 
 __all__ = [
     "DISPLAY_FILES",
@@ -38,6 +38,7 @@ __all__ = [
     "put_file",
     "read_key_range",
     "read_range",
+    "signed_raster_read",
     "upload_artifact",
 ]
 
@@ -145,6 +146,17 @@ def read_range(store: Store, dataset_id: str, version: str, name: str, offset: i
     if name not in DISPLAY_FILES and name not in RASTER_FILES:
         raise ValueError("not a file of the display way")
     return read_key_range(store, artifact_prefix(dataset_id, version) + name, offset, length)
+
+
+def signed_raster_read(store: Store, dataset_id: str, version: str) -> str:
+    """A GET URL of the ``data.tif`` of a raster copy, signed for the *internal* endpoint and good for 15 minutes, for the
+    GDAL of the tiler (A14b; adr/0015 §14c, like :func:`~earthx.objectstore.results.signed_read`).
+
+    It names the internal host and is not for a browser: the tiler hands it to GDAL and nothing else. Whether the copy is
+    there is not asked; a missing one is a failed read.
+    """
+    key = artifact_prefix(dataset_id, version) + "data.tif"
+    return store.s3.presign_read(key, int(SIGNED_URL_TTL.total_seconds()))
 
 
 def read_key_range(store: Store, key: str, offset: int, length: int) -> bytes:

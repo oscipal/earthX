@@ -14,6 +14,7 @@ import psycopg
 import pytest
 
 from earthx.catalog import listed_shown as listed_shown_module
+from earthx.catalog.display import DisplayKind
 from earthx.catalog.listed import HAND_SOURCE, BlockReason, BlockRule, BlockScope
 from earthx.catalog.listed_search import (
     Gone,
@@ -27,7 +28,7 @@ from earthx.catalog.listed_shown import ListedShown, listed_shown
 from earthx.catalog.listed_store import apply_blocklist
 from earthx.catalog.search import Kept, search_datasets
 from earthx.catalog.search_index import write_listed_search_index
-from tests.integration.display_rows import OFF, TERMS, area_of, block, entry, shown
+from tests.integration.display_rows import OFF, TERMS, area_of, block, entry, raster_ready, shown
 from tests.integration.listed_rows import AsyncFace, insert_row
 
 RULES = replace(OFF, listed_visible="displayable", show_wms=False)
@@ -211,8 +212,15 @@ def test_a_condition_made_by_hand_reads_the_rules_it_is_given(value):
     assert (found is None) is (value == "all")
 
 
-def test_a_raster_block_does_not_count_until_a14b_brings_the_route(conn, monkeypatch):
+def test_a_raster_block_counts_once_a_tile_can_be_drawn_of_it(conn):
+    """A14b: the tiler serves raster blocks; one counts with its values in its version (and the files of a copy)."""
     shown(conn, "raster-only", kind="raster", host="files.example.org")
-    assert _page(conn, _shown()) == []
-    monkeypatch.setattr(listed_shown_module, "NOT_YET_SHOWN", ())
+    assert _page(conn, _shown()) == [] and _count(conn, _shown()) == 0
+    raster_ready(conn, "raster-only")
     assert _page(conn, _shown()) == ["raster-only"] and _count(conn, _shown()) == 1
+
+
+def test_a_kind_the_map_cannot_show_yet_does_not_count(conn, monkeypatch):
+    shown(conn, "vector-only", kind="vector", bounds=None)
+    monkeypatch.setattr(listed_shown_module, "NOT_YET_SHOWN", (DisplayKind.VECTOR,))
+    assert _page(conn, _shown()) == []

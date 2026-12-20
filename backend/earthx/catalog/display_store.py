@@ -20,6 +20,7 @@ from earthx.catalog.licences import LicenceTerm
 __all__ = [
     "LISTED_DISPLAY",
     "PREFERENCE",
+    "RASTER_READY",
     "DisplayChanges",
     "SearchAreas",
     "apply_display_licences",
@@ -28,8 +29,21 @@ __all__ = [
     "listed_display",
 ]
 
+#: A raster block shows only what its values describe (migration 050, same version) and only where the file it reads is
+#: the one checked (A14a F8, Otto 05.12.2026): a copy is ours and stays; a direct block whose source the run found in a
+#: new version (the job of the entry names another one) is hidden until that version passed. As a condition over the
+#: block ``{d}``; true for every other kind.
+RASTER_READY = """({d}.kind <> 'raster' OR EXISTS (
+        SELECT 1 FROM public.earthx_display_raster r
+        WHERE r.dataset_id = {d}.dataset_id AND r.version = {d}.version
+          AND ((r.mode = 'convert' AND {d}.artifact IS NOT NULL)
+               OR (r.mode = 'direct' AND EXISTS (SELECT 1 FROM public.earthx_display_convert c
+                                                 WHERE c.dataset_id = {d}.dataset_id AND c.version = {d}.version)))))"""
+
 #: ``earthx:display`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: what a map needs to
-#: name and place the layer, only for a visible block. The address, the layer and the files stay with the server (B8).
+#: name and place the layer, only for a visible block, and of a raster block the format of its file by the first bytes
+#: (``cog``, ``geotiff`` …, migration 050), which the badge of the row names (A14 F9); a raster block only where a tile
+#: can be drawn (:data:`RASTER_READY`). The address, the layer and the files stay with the server (B8).
 #: ``{wms}`` is empty, or leaves out the WMS block while ``show_wms`` is off (A20). An entry with visible blocks of more
 #: than one art names one (A23): ``{wanted}`` puts the kinds a search asked for first, then the data before the image
 #: (:data:`PREFERENCE`).
@@ -44,9 +58,12 @@ _LISTED_DISPLAY = """
                   'bounds', CASE WHEN d.bounds IS NOT NULL THEN jsonb_build_array(
                       ST_XMin(d.bounds), ST_YMin(d.bounds), ST_XMax(d.bounds), ST_YMax(d.bounds)) END,
                   'min_zoom', d.min_zoom,
-                  'max_zoom', d.max_zoom)))
+                  'max_zoom', d.max_zoom,
+                  'format', CASE WHEN d.kind = 'raster' THEN (
+                      SELECT r.format FROM public.earthx_display_raster r
+                      WHERE r.dataset_id = d.dataset_id AND r.version = d.version) END)))
               FROM public.earthx_listed_display d
-              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible'{wms}{servable}
+              WHERE d.dataset_id = e.dataset_id AND d.state = 'display_visible' AND """ + RASTER_READY.format(d="d") + """{wms}{servable}
               ORDER BY {wanted}array_position(ARRAY[{preference}]::text[], d.kind) LIMIT 1), jsonb_build_object())
 """
 

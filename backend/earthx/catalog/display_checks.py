@@ -30,7 +30,7 @@ import psycopg
 from earthx.catalog.display import DisplayKind, DisplayRules, DisplayTier, art_of_profile
 from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
 from earthx.catalog.display_imports import CONFIRM_AFTER_DAYS, artifact_of
-from earthx.catalog.display_store import grant_of_ref
+from earthx.catalog.display_store import RASTER_READY, grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, Bounds, check_bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.gateway import GatewayError, host_of
@@ -617,7 +617,7 @@ _SERVABLE = """
     WHERE d.state = 'display_visible' AND d.tier IS NOT NULL AND d.approved_on IS NOT NULL
       AND e.state = 'published' AND e.license_ref IS NOT NULL
       AND (%(id)s::text IS NULL OR d.dataset_id = %(id)s) AND (%(art)s::text IS NULL OR d.art = %(art)s)
-"""
+      AND """ + RASTER_READY.format(d="d")
 
 
 def _servable(
@@ -667,7 +667,8 @@ def servable_sql(
     ``normalize_host`` (``straße`` to ``strasse``) and a name in capitals outside ASCII depends on the collation of
     ``lower()``: a block on such a host that is blocked by the other spelling can show up as a hit whose tile is a ``404``.
     ``tests/integration/test_display_search.py`` holds both rules to each other for every combination of licence classes
-    and for the hosts above."""
+    and for the hosts above. A raster block also needs its values and, read in place, the file checked in its version
+    (``RASTER_READY``, A14a F8): the same condition in both."""
     tiers = {ref: grant_of_ref(ref, terms, rules).tier for ref in terms}
     host = _ENDPOINT_HOST.format(d=block)
     blocked = set(blocked_hosts)
@@ -683,7 +684,8 @@ def servable_sql(
                                                      THEN %(tier_any)s::text[] ELSE %(tier_full)s::text[] END)), false)
              FROM unnest(string_to_array({entry}.license_ref, '+')) AS part)
         AND {host} ~ '[.]' AND {host} !~ '^[0-9.]+$'
-        AND NOT ({host} = ANY(%(blocked_hosts)s::text[]))"""
+        AND NOT ({host} = ANY(%(blocked_hosts)s::text[]))
+        AND {RASTER_READY.format(d=block)}"""
     if not rules.show_wms:
         condition += f"\n        AND {block}.kind <> 'map_wms'"
     return condition, {
@@ -731,11 +733,13 @@ async def servable_block(
 
 
 async def servable_hosts(
-    conn: Any, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str]
+    conn: Any, terms: Mapping[str, LicenceTerm], rules: DisplayRules, blocked_hosts: Collection[str],
+    *, art: str | None = None,
 ) -> frozenset[str]:
-    """:func:`display_hosts` on an async connection of ``api``: the allowlist of the display routes."""
+    """:func:`display_hosts` on an async connection of ``api``: the allowlist of the display routes; with ``art`` that of
+    the blocks of one art (the raster files the tiler reads in place, A14b)."""
     async with conn.cursor() as cur:
-        await cur.execute(_SERVABLE, {"id": None, "art": None})
+        await cur.execute(_SERVABLE, {"id": None, "art": art})
         rows = await cur.fetchall()
     return _hosts(_servable(rows, terms, rules, blocked_hosts).values(), blocked_hosts)
 

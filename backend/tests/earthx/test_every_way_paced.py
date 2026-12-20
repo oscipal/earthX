@@ -43,6 +43,7 @@ WAYS = {
     "discovery.materialize:_policy_for": "materialize",
     "discovery.propose:file_policy": "file",
     "discovery.registers:root_policy": "register",
+    "readers.cog:listed_raster_policy": "listed_raster",
     "readers.mapimage:map_image_policy": "map_image",
 }
 #: Ways that need no ``address_separate``, with the reason.
@@ -272,7 +273,12 @@ FLOOR = HostLimits({
 EVERY = frozenset({*FLOOR, "free.example.org"})
 #: The ways that serve no run of the harvest: the user's place search, the jobs of the worker and the tiles keep their
 #: lines (F21: 0.25 s for the jobs, M6-26 F9).
-NOT_HARVEST = {"api.dependencies:build_geocoder", "api.dependencies:policy_from_registry", "readers.mapimage:map_image_policy"}
+NOT_HARVEST = {
+    "api.dependencies:build_geocoder",
+    "api.dependencies:policy_from_registry",
+    "readers.cog:listed_raster_policy",
+    "readers.mapimage:map_image_policy",
+}
 
 
 def _health(monkeypatch: pytest.MonkeyPatch) -> list[Policy]:

@@ -1130,6 +1130,145 @@ etwas zu laden. `head:binary` ist vermutlich ein ZIP (A14g), das der Kern nicht 
 `direct cog` von ge.ch, 3 × `convert`). Alle 6 als Kopie durch das Kind: **6 × `passed`**. Mehr als 6 gibt der Bestand
 in der Auswahl nicht her (alle 44 Adressen der Auswahl von 19 Hosts, je Host höchstens 3). Messwerte in §4.3.
 
+### 10b. Stand A14b (19.12.2026)
+
+**Schnitt (Auftrag Otto, 19.12.2026):** PR 1 Backend (Route, TileJSON, Regel „Kachel möglich“, F7, Prüfblock), PR 2
+Frontend (Ebene „Raster“, Data catalogue, „Show on map“, „Source“, Download zur Seite des Anbieters). Kein Processing
+auf gelisteten Rastern (Otto, 19.12.2026: Anzeige hat Vorrang). Zuschnitt und Download K1/K2 aus der Zeile A14b oben
+entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
+
+**Umgesetzt in PR 1:**
+
+- Route im `tiler`: `GET /rasters/{dataset_id}/{z}/{x}/{y}.png` und `GET /rasters/{dataset_id}/tilejson.json`
+  (`api/listed_raster_route.py`); Antworten `404` ohne Block, der gezeigt werden darf, `410` bei Grabstein, `204` ohne
+  Daten, außerhalb der Ausdehnung oder über der letzten Stufe (F6 aus A14a: Stufe 0 bis zur Pixelgröße, die der Block
+  trägt), `400` für einen Look, den der Block nicht nimmt, `502` für eine Datei, die nicht lesbar ist, oder eine Adresse,
+  die `check_url` ablehnt, `503` ohne Datenbank oder Objektspeicher. Logs nennen nur die Klasse eines Fehlers.
+- Kopie (`convert`): `display/{id}/{version}/data.tif` über eine signierte URL des Leseschlüssels `earthx-tiler`
+  (adr/0015 §14c, KLAERUNGEN B8 Nachtrag), 10 Minuten wiederverwendet. Den Pfad baut `stored_path` in
+  `api/result_tiles.py`, der zweiten erlaubten Stelle für `AssetPath` (Test `test_only_two_places_build_an_asset_path`
+  bleibt unverändert).
+- Datei an der Quelle (`direct`): nur über `readers.cog.asset_path` mit der Policy `listed_raster`
+  (`readers.cog.listed_raster_policy`): Allowlist aus den Hosts der Raster-Blöcke, die gezeigt werden dürfen (eine
+  Minute gemerkt, bei einem fehlenden Host sofort neu gelesen), Takt je Adresse (`group_by_address`), Plätze je Host
+  nach `hosts.yaml` mit dem Anteil der Instanz, Lesezeit aus `hosts.yaml`. Jeder Leser hält einen Platz seines Hosts
+  und seiner Adresse (`ReadSlots`); ist der Host auch Quelle eines vollen Eintrags, gilt der Zähler des Prozesses
+  (`readers.limits`). Wie bei Kacheln voller Einträge gibt es keinen Abstand zwischen zwei Kacheln, nur die Plätze.
+  Eintrag in `test_every_way_paced.py`.
+- Look aus den Werten des Blocks (migration 050, §7.1): Farbtabelle, RGB, Klassen, Grau mit Streckung des Blocks in
+  physikalischen Werten; „Apply“ darf Band, Streckung und Farbskala nennen, nur für Grau oder ein Band eines RGB-Bilds.
+  TileJSON mit Stufen, Ausdehnung, Format, Bändern und Legende.
+- **F8 aus A14a** sitzt in der einen Regel „Kachel möglich“ (`catalog.display_store.RASTER_READY`), die Route,
+  Allowlist, Suche, A22 und `earthx:display` teilen: ein Raster-Block nur mit seinen Werten in der Fassung des Blocks,
+  eine Kopie nur mit ihren Dateien, ein direkter Block nur, solange der Auftrag des Eintrags dieselbe Fassung trägt.
+- A22: `NOT_YET_SHOWN` ist leer; ein Raster-Eintrag zählt, sobald sein Block besteht. Suche `display: ["raster"]`
+  (Gruppe `raster`) und `earthx:display.format` (Marke, F9).
+- **F7 aus A14a:** `anzeige.md` nennt je Profil und Weg die Aufträge, die der Schritt zum ersten Mal übernimmt, mit
+  Median und Maximum von Sekunden und MB. Merkmal der ersten Übernahme ist die Werte-Zeile der Fassung, nicht die
+  Fassung des Blocks: Die Probe schreibt die neue Fassung schon vor dem Auftrag in den Block.
+- Proxy und Entwicklungsserver geben `/rasters` an den `tiler` (Caddyfile, `vite.config.ts`), die Logs ersetzen die
+  Kennung durch `{listedID}` (`PATH_RULES`, Caddyfile, `log-paths.txt`).
+
+**Auslegungen (bitte bestätigen oder ändern):**
+
+- **A1 Pfad:** `/rasters/…` statt `/listed/{id}/raster/…` aus §7.3: Proxy und Entwicklungsserver geben `/listed` als
+  Präfix an `api`; ein Pfad darunter für den `tiler` bräuchte in beiden eine eigene Regel und im Test des Proxys eine
+  Ausnahme. Siehe F-A14b-1.
+- **A2 Klassenfarben:** Klassen ohne eigene Farbtabelle in den 20 Farben von `tab20` (rio-tiler), in der Reihenfolge der
+  Werte; der Leitfaden nennt keine Palette dafür.
+- **A3 Lücke bei F8:** Meldet `request_convert` `kept` (neue Fassung innerhalb von 7 Tagen nach der letzten), behält der
+  Auftrag die alte Fassung; der direkte Block bleibt dann sichtbar, obwohl die Quelle sich geändert hat, bis zum
+  nächsten Auftrag. Siehe F-A14b-3.
+- **A4 robots.txt:** Die Policy hat `obey_robots`, GDAL fragt robots.txt aber nicht je Kachel; die Prüfung des Blocks
+  hat sie gelesen, der Schritt liest sie bei jeder Nachprüfung.
+
+**Fragen an Otto** (beantwortet von Otto, 19.12.2026: alle mit 1):
+
+**F-A14b-1 — Pfad der Route?**
+1. `/rasters/{id}/…` im `tiler`, wie gebaut **(Empfehlung)**: ein Präfix mehr in Proxy und Entwicklungsserver
+2. `/listed/{id}/raster/…` wie §7.3: Ausnahme im Proxy vor `@api`, Schlüssel als Muster in `vite.config.ts` und
+   Erweiterung von `test_proxy.py`
+
+→ **Antwort: 1.** Die Route bleibt unter `/rasters/…`.
+
+**F-A14b-2 — „Add“ für Raster?** Bei Vektoren gibt es im Data catalogue „Show on map“ und „Source“, kein „Add“; „Add“
+für gelistete Einträge kennt nur der WMS (A12e: Kachel und Abschnitt in „Search and area“). Ein „Add“ für Raster ist
+nach §8 und §10 die Kachel „Raster“ in „Search and area“ mit Grenze 1.000 (A14d). Das verallgemeinert die WMS-Maschine
+je Art (A12c §7) und passt nicht mehr in zwei PRs.
+1. PR 2 baut Data catalogue (Einträge in der Gruppe ihres Themas, Filter über AOI und Zeitraum des Suchpanels),
+   „Show on map“, „Source“, Download zur Seite des Anbieters, Ebene mit Legende; „Add“ in „Search and area“ und die
+   eigene Gruppe „Raster“ bleiben A14d **(Empfehlung, so gebaut)**
+2. PR 2 baut zusätzlich „Add“ in „Search and area“; PR 2 wird deutlich größer als 400 Zeilen
+3. Ein dritter PR in A14b nur für „Add“
+
+→ **Antwort: 1.** „Add“ und die Gruppe „Raster“ gehören zu A14d.
+
+**F-A14b-3 — F8 bei einer neuen Fassung innerhalb von 7 Tagen?**
+1. Der direkte Block wird auch dann verborgen; der Auftrag merkt sich die neue Fassung ohne neuen Lauf des Kerns
+   **(Empfehlung)**: eigene kleine Aufgabe nach A14b
+2. Bleibt so: höchstens 7 Tage lang liest GDAL eine Fassung, die noch nicht geprüft ist
+
+→ **Antwort: 1**, als eigene kleine Aufgabe nach A14b. **Offen, noch nicht gebaut:** Bis dahin gilt die Lücke A3.
+
+**Anfragen je Kachel einer Datei an der Quelle (Schätzung, 19.12.2026).** Gemessen lokal, nicht an echten Daten: eine
+synthetische COG (8192 × 8192 `uint16`, Blöcke 512, DEFLATE, Übersichten, 109 MB) auf einem Range-Server über die
+Loopback-Adresse mit fester Verzögerung je Anfrage, gelesen wie im `tiler` (`tile_gdal_options`, `render_tile`). Ein
+Lauf, keine Statistik.
+
+- Erste Kachel einer Datei im Prozess: **3–4 Anfragen** (Größe, Kopf der Datei, ein bis zwei Bereiche der Blöcke),
+  0,3–1,3 MB. Die Nachbarkachel derselben Datei: 0 Anfragen, solange ihre Blöcke im Cache von GDAL liegen (16 MB je
+  Prozess, `TILER_CURL_CACHE_BYTES`).
+- Ansicht mit 12 Kacheln (4 × 3) auf einer Stufe: **10–12 Anfragen** mit 1–2 Plätzen, 16–19 mit 6, weil parallele Leser
+  dieselben Blöcke doppelt holen.
+- Der Takt je Adresse begrenzt die Plätze (2 je Host ohne Zeile in `hosts.yaml`, Hosts auf einer Adresse teilen sie);
+  zwischen zwei Anfragen liegt kein Abstand. Die Ladezeit der Ansicht folgt damit grob „Anfragen ÷ Plätze × Antwortzeit
+  der Quelle“: bei 100 ms je Anfrage 1,7 s mit einem Platz, 1,3 s mit 2, 0,9 s mit 6; bei 300 ms 3,7–4,0 s, 2,6–3,2 s
+  und 1,9–2,2 s. Mit 2 Plätzen dauert eine kalte Ansicht also etwa 1,4-mal so lange wie mit 6. Danach kommen die
+  Kacheln aus dem Cache.
+- Eine Datei mit kleinen Blöcken oder ohne Übersichten braucht mehr. A14a lässt ohne interne Übersichten keinen
+  direkten Weg zu. Wie viele Anfragen echte Quellen brauchen, misst der Prüfblock unten.
+
+**Prüflauf bei Otto** nach dem Merge oder nach dem nächsten Harvest. Der Block liest nur: Er zählt die Raster-Blöcke je
+Zustand und Weg und die Einträge, die für A22 zählen. Für eine Stichprobe von höchstens 2 Einträgen je Weg fragt er zuerst
+eine Ansicht ab, 12 Kacheln (4 × 3) um die Mitte der Ausdehnung auf einer mittleren Stufe, zugleich wie ein Browser, mit
+Sekunden bis zur letzten, KB, Status und Anfragen von GDAL. Danach zeichnet er die Kachel in der Mitte auf der ersten,
+einer mittleren und der letzten Stufe, kalt und warm, mit Status, Sekunden, KB und Anfragen. Zum Schluss stehen die
+Anfragen je Host mit Zahl der Adressen und erlaubten Plätzen da. Kacheln einer Datei an der Quelle gehen über die Route
+mit Policy und Plätzen des `tiler` (höchstens 18 Kacheln je Eintrag). So misst der Block an echten Daten, was oben
+geschätzt ist: Anfragen je Kachel und die Ladezeit einer Ansicht unter dem Takt je Adresse. Keine Kennung, Adresse, AOI
+oder URL in der Ausgabe.
+
+**Aufruf** aus dem Wurzelverzeichnis (PR [#593](https://github.com/oscipal/earthX/pull/593)):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 593 -Name a14b-raster
+```
+
+<!-- local-check:a14b-raster -->
+```powershell
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'raster-kacheln.txt'
+Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+$start = Get-Date
+docker compose run --rm --no-deps -T --build tiler python -m earthx.api.listed_raster_check --sample 2 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway|VSICURL|CPLE_' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Prüfung der Raster-Kacheln endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'raster-kacheln.txt fehlt oder ist leer' }
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: `Raster-Blöcke je Zustand` wie im Harvest (19.12.: 6 `display_visible`, 4 `display_review`), `Kacheln möglich`
+mit den Einträgen, die für A22 zählen, je Weg, Format und Look; je Stichprobe Status `200` oder `204` mit Zeit und Größe,
+warm schneller als kalt; je Host höchstens so viele Anfragen je Kachel, wie eine Kachel braucht (COG mit Übersichten:
+wenige). Bitte `raster-kacheln.txt` anhängen.
+
 ---
 
 ## 11. Risiken und Grenzen

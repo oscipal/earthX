@@ -53,6 +53,8 @@
 /listed/fangwert-listed/legend	/listed/{listedID}/legend
 /listed/fangwert-listed/vector/12/1/2.mvt	/listed/{listedID}/vector/{z}/{x}/{y}.mvt
 /listed/fangwert-listed/style	/listed/{listedID}/style
+/rasters/fangwert-listed/12/1/2.png	/rasters/{listedID}/{z}/{x}/{y}.png
+/rasters/fangwert-listed/tilejson.json	/rasters/{listedID}/tilejson.json
 /boundaries/de-district/2025-12-31/12/1/2.mvt	/boundaries/de-district/2025-12-31/{z}/{x}/{y}.mvt
 /datasets/ds-1	/datasets/ds-1
 /coverage/ds-1	/coverage/ds-1
