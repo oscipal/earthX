@@ -60,7 +60,6 @@ from earthx.gateway import (
     Gateway,
     Policy,
     Resolver,
-    UpstreamError,
     check_url,
     host_of,
     resolve_host,
@@ -69,11 +68,12 @@ from earthx.gateway import (
 from earthx.gateway.gdal import counting_gdal_lines, tile_gdal_options
 from earthx.logging import configure_logging
 from earthx.readers.cog import CogReader, asset_path, keyed_asset
-from earthx.readers.credential import Credential, in_use, s3_signing
+from earthx.readers.credential import Credential
 from earthx.readers.head_cache import HeadCache
 from earthx.readers.key_check import check_key
 from earthx.readers.key_limits import KeyLimits
 from earthx.readers.keyed import KeyedReadFailed, KeyedVia
+from earthx.readers.keyed_probe import range_outcome, signed_gdal_headers
 
 DATASET = "sentinel-1-grd-cdse"
 ZOOMS = (5, 8, 10, 12, 14)
@@ -208,11 +208,7 @@ class Measurement:
         self.results: dict[str, Any] = {}
 
     def run(self) -> dict[str, Any]:
-        with (
-            gateway_lines() as lines,
-            gateway_on_loop(self.policy, self.build_gateway) as (gateway, loop),
-            in_use(self.credential),
-        ):
+        with gateway_lines() as lines, gateway_on_loop(self.policy, self.build_gateway) as (gateway, loop):
             self.lines, self.gateway, self.loop = lines, gateway, loop
             for name, step in (
                 ("check", self.check),
@@ -283,18 +279,13 @@ class Measurement:
         cached = heads.get(self.urls[0])
         if cached is None:
             return {"failed": "no head cached"}
-        signing = s3_signing(self.credential, self.provider.s3_region)
-        out: dict[str, int | str] = {}
-        for name, value in (("right", cached.etag), ("wrong", '"00000000000000000000000000000000"')):
-            try:
-                response = self._wait(self.gateway.get(
-                    self.urls[0], headers={"Range": "bytes=0-0", "If-Match": value}, signing=signing, retry=False,
-                    kind="keyed", first_bytes=1,
-                ))
-                out[name] = response.status_code
-            except UpstreamError as error:
-                out[name] = error.status_code
-        return out
+        return {
+            name: self._wait(range_outcome(
+                self.credential, self.urls[0], region=self.provider.s3_region, gateway=self.gateway,
+                headers={"Range": "bytes=0-0", "If-Match": value}, first_bytes=1,
+            ))
+            for name, value in (("right", cached.etag), ("wrong", '"00000000000000000000000000000000"'))
+        }
 
     def _middle(self, index: int) -> tuple[float, float]:
         with self._keyed(index) as reader:
@@ -306,11 +297,11 @@ class Measurement:
         path = asset_path(url, self.policy, dataset_id=DATASET, item_id=f"file-{index}", asset="vv",
                           georeferencing=self.entry.georeferencing.value, resolve=self.resolve)
         checked = check_url(url, self.policy, resolve=self.resolve)
-        signing = s3_signing(self.credential, self.provider.s3_region)
         # The path of the cleared address: no query (check_url refuses none here, the signer signs none).
-        _, headers = signing.headers("GET", checked.host, "/" + checked.url.split("://", 1)[1].partition("/")[2])
-        options = {**tile_gdal_options(self.policy), "CPL_DEBUG": "ON",
-                   "GDAL_HTTP_HEADERS": "\r\n".join(f"{name}: {value}" for name, value in headers.items())}
+        signed = signed_gdal_headers(
+            self.credential, self.provider.s3_region, checked.host, "/" + checked.url.split("://", 1)[1].partition("/")[2]
+        )
+        options = {**tile_gdal_options(self.policy), "CPL_DEBUG": "ON", "GDAL_HTTP_HEADERS": signed}
         return path, options
 
     def _one_tile(self, way: str, index: int, tile: morecantile.Tile, heads: HeadCache) -> tuple[int, int, float]:
@@ -413,23 +404,16 @@ class Measurement:
 
     def parallel(self) -> list[dict[str, Any]]:
         open_policy = replace(self.policy, host_connections={**self.policy.host_connections, self.store: max(PARALLEL)})
-        signing = s3_signing(self.credential, self.provider.s3_region)
         rows = []
-        with gateway_on_loop(open_policy, self.build_gateway) as (gateway, loop), in_use(self.credential):
+        with gateway_on_loop(open_policy, self.build_gateway) as (gateway, loop):
 
             async def one(offset: int) -> tuple[str, float]:
                 started = time.monotonic()
                 start = offset * PARALLEL_BYTES
-                try:
-                    response = await gateway.get(
-                        self.urls[0], headers={"Range": f"bytes={start}-{start + PARALLEL_BYTES - 1}"}, signing=signing,
-                        retry=False, kind="keyed", first_bytes=PARALLEL_BYTES,
-                    )
-                    outcome = str(response.status_code)
-                except UpstreamError as error:
-                    outcome = str(error.status_code)
-                except Exception as error:  # noqa: BLE001 - the kind only
-                    outcome = type(error).__name__
+                outcome = await range_outcome(
+                    self.credential, self.urls[0], region=self.provider.s3_region, gateway=gateway,
+                    headers={"Range": f"bytes={start}-{start + PARALLEL_BYTES - 1}"}, first_bytes=PARALLEL_BYTES,
+                )
                 return outcome, (time.monotonic() - started) * 1000
 
             async def together(count: int) -> list[tuple[str, float]]:

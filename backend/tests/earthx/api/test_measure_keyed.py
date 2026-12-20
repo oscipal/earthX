@@ -83,7 +83,7 @@ def test_every_step_runs_and_the_output_names_nothing_but_numbers(
     assert set(results) == {"check", "head", "etag", "tiles", "tps", "redirects", "filter", "stretch", "parallel"}
     assert not [(name, value) for name, value in results.items() if isinstance(value, dict) and "failed" in value]
     assert results["check"]["state"] == "valid"
-    assert results["etag"] == {"right": 206, "wrong": 412}
+    assert results["etag"] == {"right": "206", "wrong": "412"}
     assert all(row["head_bytes"] and row["gcps"] == len(mini_gcp.gcps()) for row in results["head"])
     assert {row["way"] for row in results["tiles"]} == {"opener_cold", "opener_head"}
     assert len(results["tiles"]) == len(FILES) * 2 * (1 + 5)
