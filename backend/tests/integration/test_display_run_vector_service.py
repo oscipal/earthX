@@ -447,3 +447,27 @@ def test_a_renewal_the_budget_holds_still_confirms_the_files_of_the_block(
     held = conn.execute("SELECT dataset_id, version, confirmed_at IS NOT NULL FROM public.earthx_display_import"
                         " WHERE version NOT LIKE '%%r1'").fetchall()
     assert len(held) == 1 and held[0][2], "the held import is confirmed, not renewed"
+
+
+def test_the_trial_probes_the_address_most_ambiguous_entries_share_and_reads_them_as_the_count(
+        conn: psycopg.Connection) -> None:
+    from earthx.discovery.type_survey import ambiguous_entries
+    from earthx.discovery.vector_service_trial_probe import with_entries
+
+    shared, alone = "https://b.example.org/wfs?SERVICE=WFS", "https://b.example.org/other/wfs?SERVICE=WFS"
+    for name, href in (("s-1", shared), ("s-2", shared), ("s-3", shared), ("lone", alone), ("plain", alone)):
+        _entry(conn, name, host="b.example.org", href=href)
+    for name in ("s-1", "s-2", "s-3", "lone"):
+        conn.execute("INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, outcome, reason,"
+                     " checked_at) VALUES (%s, 'vector', 'vector-service', 'b.example.org', 'noted', 'type_ambiguous',"
+                     " now())", (name,))
+    _find(conn, "s-2", "DE-EX-0002", "https://geocat.example.org/md/s2")
+    for seed in ("a4b", "x", "y", "z"):
+        picked, _ = pick_sources(conn, 10, seed, TERMS, RULES, ambiguous_first=True)
+        assert [(s.host, s.href, s.ambiguous) for s in picked] == [("b.example.org", shared, True)], seed
+    found = ambiguous_entries(conn, ["b.example.org", "elsewhere.example.org"])
+    assert sorted(len(entries) for entries in found.values()) == [1, 3]
+    judged = with_entries(picked, found)[0].entries
+    assert len(judged) == 3 and any(e.identifier == "DE-EX-0002" and e.links == ("https://geocat.example.org/md/s2",)
+                                    for e in judged)
+    assert ambiguous_entries(conn, []) == {} and ambiguous_entries(conn, ["elsewhere.example.org"]) == {}

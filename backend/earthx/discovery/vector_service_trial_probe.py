@@ -8,8 +8,9 @@ licence allows a vector (never K5), one per host, and runs the probe of the step
 ``gateway`` with robots.txt, one connection per host 1 s apart and the limits of ``hosts.yaml``. The probe gets the
 title of the resource and the title, keywords and identifier of the entry, as in the step (A24 §6.1), and the output
 counts per rule how the type was chosen; ``--ambiguous-first`` asks first the hosts of entries whose last probe ended in
-``type_ambiguous``. Each address is probed with the keys of **one** of its entries: of a service many entries share, the
-trial sees one; what the rules do for all of them the count ``a24-typen`` shows (:mod:`earthx.discovery.type_survey`).
+``type_ambiguous``, on each host the address that most of them share. Each address is probed with the keys of **one** of
+its entries; the capabilities it read then judge every entry with ``type_ambiguous`` on that service, read as the count
+``a24-typen`` reads them (:func:`~earthx.discovery.type_survey.ambiguous_entries`, A24 §6.4), without another request.
 
 It **writes nothing** to Postgres: the connection is read-only. The drafts file holds addresses: it belongs inside the
 container (``/tmp``), never in the folder of the output. The output names hosts, codes and numbers, never an address, a
@@ -27,7 +28,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 
@@ -39,16 +40,25 @@ from earthx.catalog.hosts import HostLimit
 from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
-from earthx.discovery.display_fetch import Unanswered, labelled
+from earthx.discovery.display_fetch import Answer, Unanswered, labelled
 from earthx.discovery.display_probe import Draft, Note, probe_vector_service
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
-from earthx.discovery.feature_capabilities import TYPE_RULES, entry_resource, service_kind
+from earthx.discovery.feature_capabilities import (
+    TYPE_RULES,
+    entry_resource,
+    oapif_start,
+    service_kind,
+    wfs_capabilities_url,
+)
 from earthx.discovery.raster_trial_probe import _crawl_delay, _write_private
 from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["FORMATS", "MAX_PAGES", "MAX_SERVICES", "PROFILE", "Probed", "Source", "main", "pick_sources",
-           "probe_sources", "type_counts"]
+if TYPE_CHECKING:
+    from earthx.discovery.type_survey import Entry
+
+__all__ = ["FORMATS", "MAX_PAGES", "MAX_SERVICES", "PROFILE", "Probed", "Source", "capabilities_of", "entry_totals",
+           "main", "pick_sources", "probe_sources", "type_counts", "with_entries"]
 
 #: The profile `vector-service` (backend/catalog/profiles/display/vector-service.yaml); the profiles are not in the
 #: image, a test holds the two together.
@@ -68,7 +78,8 @@ BATCH = 5
 
 # Plain `https` only; each address once; one per host (the trial asks no host twice), spread by a hash. A WFS by its format, by `SERVICE=WFS`, or OGC
 # API Features by its format; the licence is judged in Python as the step does (`grant_of_ref`). With each address the
-# keys of one of its entries (A24 §6.1); `%(ambiguous)s` puts the entries whose vector service was `type_ambiguous` first.
+# keys of one of its entries (A24 §6.1); `%(ambiguous)s` puts the entries whose vector service was `type_ambiguous` first,
+# and on a host the address most of them share (`shared`), as the count `a24-typen` takes its service (A24 §6.4).
 _SOURCES = """
 WITH r AS (
   SELECT e.dataset_id, coalesce(e.license_ref, '') AS licence,
@@ -86,14 +97,14 @@ WITH r AS (
   WHERE e.state = 'published'
 ), f AS (
   SELECT DISTINCT ON (href) href, fmt, licence, resource_title, title, keywords, identifier, landing, source_page,
-         ambiguous,
+         ambiguous, count(*) FILTER (WHERE ambiguous) OVER (PARTITION BY href) AS shared,
          lower(substring(href from '^https://([^/:?#@]+)')) AS host, md5(dataset_id || %(seed)s) AS spread
   FROM r
   WHERE href ~ '^https://[^/?#\\s@]+([/?#]|$)'
     AND (fmt = ANY(%(formats)s) OR href ~* '[?&]service=wfs(&|$)')
   ORDER BY href, NOT ambiguous, md5(dataset_id || %(seed)s)
 ), ranked AS (
-  SELECT f.*, row_number() OVER (PARTITION BY host ORDER BY NOT ambiguous, spread) AS nth
+  SELECT f.*, row_number() OVER (PARTITION BY host ORDER BY NOT ambiguous, shared DESC, spread) AS nth
   FROM f WHERE host IS NOT NULL
 )
 SELECT host, fmt, licence, href, resource_title, title, keywords, identifier, landing, source_page, ambiguous
@@ -104,13 +115,15 @@ FROM ranked WHERE nth = 1 ORDER BY NOT ambiguous, spread LIMIT %(limit)s
 @dataclass(frozen=True, slots=True)
 class Source:
     """A service to probe: host, format and address, the resource as the step hands it to the probe (its title and the
-    keys of its entry, A24 §6.1) and whether the last probe of the entry ended in ``type_ambiguous``."""
+    keys of its entry, A24 §6.1), whether the last probe of the entry ended in ``type_ambiguous`` and the entries with
+    ``type_ambiguous`` on its service, which the capabilities judge as well (A24 §6.4)."""
 
     host: str
     fmt: str
     href: str
     resource: Mapping[str, Any] = field(default_factory=dict)
     ambiguous: bool = False
+    entries: tuple[Entry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,10 +134,14 @@ class Probed:
     service: str
     found: Draft | Note
     ambiguous: bool = False
+    #: What the rules choose for each entry with ``type_ambiguous`` on the service (``entry_counts``), if it had any.
+    entries: Mapping[str, Any] | None = None
 
     def summary(self) -> dict[str, Any]:
         """Host, kind of service, code and numbers, nothing that names the service or its type."""
-        head = {"host": self.host, "service": self.service, "ambiguous_before": self.ambiguous}
+        head: dict[str, Any] = {"host": self.host, "service": self.service, "ambiguous_before": self.ambiguous}
+        if self.entries is not None:
+            head["entries"] = dict(self.entries)
         if isinstance(self.found, Note):
             return {**head, "code": self.found.reason, "detail": list(self.found.detail)}
         return {**head, "code": "draft", "pages": self.found.pages, "type_by": self.found.type_by}
@@ -150,6 +167,27 @@ def pick_sources(
             resource = entry_resource({"title": resource_title}, title, keywords, identifier, [landing, source_page])
             picked.append(Source(host, fmt, href, resource, bool(ambiguous)))
     return picked, refused
+
+
+def capabilities_of(href: str, fmt: str) -> str:
+    """The address the probe reads first, as the count names a service: the capabilities of a WFS, the collection or
+    list of OGC API Features."""
+    return oapif_start(href)[1] if service_kind(href, fmt) == "oapif" else wfs_capabilities_url(href)
+
+
+def with_entries(sources: Sequence[Source], shared: Mapping[str, tuple[Entry, ...]]) -> list[Source]:
+    """``sources``, each with the entries ``shared`` lists for its capabilities address."""
+    return [replace(source, entries=shared.get(capabilities_of(source.href, source.fmt), ())) for source in sources]
+
+
+def _judged(body: bytes, kind: str, entries: Sequence[Entry]) -> dict[str, Any]:
+    # Here, not at the top: `type_survey` imports this module for the profile.
+    from earthx.discovery.type_survey import entry_counts
+
+    try:
+        return entry_counts(body, kind, entries)
+    except Exception:  # a broken document must not end the trial; only a code is kept
+        return {"entries": len(entries), "code": "count_error"}
 
 
 async def probe_sources(
@@ -178,16 +216,32 @@ async def probe_sources(
         async def one(source: Source) -> tuple[Probed, str]:
             host, href = source.host, source.href
             kind = service_kind(href, source.fmt)
+            read: list[Answer] = []
+
+            async def keep(url: str, **options: Any) -> Answer:
+                answer = await fetch(url, **options)
+                if not read:
+                    read.append(answer)
+                return answer
+
             try:
                 found: Draft | Note = await probe_vector_service({**source.resource, "href": href, "format": source.fmt},
-                                                                 PROFILE, fetch)
+                                                                 PROFILE, keep)
             except Unanswered as error:
-                found = Note(error.reason)
+                # The class behind `gateway` tells a source that answered too much from one that redirected (A24 §6.4).
+                found = Note(error.reason, (error.cause,) if error.reason == "gateway" and error.cause else ())
             except Exception:  # one broken answer must not end the trial; only a code is kept
                 found = Note("probe_error")
             if isinstance(found, Draft) and _crawl_delay(gateway, host) > rules.max_crawl_delay:
                 found = Note("crawl_delay")
-            return Probed(host, kind, found, source.ambiguous), href
+            entries: dict[str, Any] | None = None
+            if source.entries:
+                capabilities = read[0] if read else None
+                entries = (await asyncio.to_thread(_judged, capabilities.body, kind, source.entries)
+                           if capabilities is not None and capabilities.status == 200
+                           and len(capabilities.body) <= PROFILE.max_bytes
+                           else {"entries": len(source.entries), "code": "not_read"})
+            return Probed(host, kind, found, source.ambiguous, entries), href
 
         for start in range(0, len(checked), BATCH):
             for result in await asyncio.gather(*(one(source) for source in checked[start:start + BATCH])):
@@ -209,6 +263,24 @@ def type_counts(probed: Sequence[Probed]) -> dict[str, dict[str, dict[str, int]]
         return {"type_by": {rule: by[rule] for rule in TYPE_RULES if by[rule]}, "type_ambiguous": dict(sorted(left.items()))}
 
     return {"all": count(probed), "ambiguous_before": count([item for item in probed if item.ambiguous])}
+
+
+def entry_totals(probed: Sequence[Probed]) -> dict[str, Any]:
+    """The entries with ``type_ambiguous`` on the services probed: how many, what the probe chooses for them and how many
+    each way of ``uuid`` names exactly one type; over the services whose capabilities were read."""
+    judged = [item.entries for item in probed if item.entries is not None]
+    read = [counts for counts in judged if counts.get("code") == "ok"]
+    return {"entries": sum(counts["entries"] for counts in judged), "entries_judged": sum(c["entries"] for c in read),
+            "chosen": dict(sorted(sum((Counter(c["chosen"]) for c in read), Counter()).items())),
+            "uuid_one": {name: sum(c["uuid_one"][name] for c in read) for name in (read[0]["uuid_one"] if read else ())}}
+
+
+def _entries_line(counts: Mapping[str, Any]) -> str:
+    if counts.get("code") != "ok":
+        return f"{counts['entries']} Eintraege mit type_ambiguous am Dienst, {counts.get('code')}"
+    chosen = " ".join(f"{k}:{v}" for k, v in counts["chosen"].items()) or "-"
+    ways = " ".join(f"{k}:{v}" for k, v in counts["uuid_one"].items())
+    return f"{counts['entries']} Eintraege mit type_ambiguous am Dienst, Probe waehlt {chosen}, eindeutig {ways}"
 
 
 def _fitting(probed: Sequence[tuple[Probed, str]], least: int, most: int) -> list[tuple[Probed, Draft]]:
@@ -272,6 +344,10 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-service-trial") as conn:
             conn.execute("SET default_transaction_read_only = on")
             sources, refused = pick_sources(conn, args.max_probes, args.seed, terms, rules, args.ambiguous_first)
+            if args.ambiguous_first:
+                from earthx.discovery.type_survey import ambiguous_entries  # here: it imports this module
+
+                sources = with_entries(sources, ambiguous_entries(conn, [source.host for source in sources]))
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
@@ -289,6 +365,8 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         else:
             detail = f" {' '.join(summary['detail'])}" if summary["detail"] else ""
             print(f"  {index} {item.host} {item.service}: {summary['code']}{detail}{before}", flush=True)
+        if item.entries is not None:
+            print(f"     {_entries_line(item.entries)}", flush=True)
 
     try:
         probed = asyncio.run(probe_sources(sources, open_gateway, hosts, rules, args.max_services, report,
@@ -306,6 +384,12 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         print(f"Typ je Regel ({label}): " + (", ".join(f"{r} {n}" for r, n in counted["type_by"].items()) or "keine")
               + "; type_ambiguous je Einzelheit: "
               + (", ".join(f"{d} {n}" for d, n in counted["type_ambiguous"].items()) or "keine"), flush=True)
+    on_services = entry_totals([item for item, _ in probed])
+    if args.ambiguous_first:
+        print(f"Eintraege mit type_ambiguous an den geprobten Diensten: {on_services['entries']}, beurteilt"
+              f" {on_services['entries_judged']}; Probe waehlt "
+              + (", ".join(f"{k} {v}" for k, v in on_services["chosen"].items()) or "keine") + "; eindeutig "
+              + (", ".join(f"{k} {v}" for k, v in on_services["uuid_one"].items()) or "keine"), flush=True)
     larger = sum(isinstance(item.found, Draft) and (item.found.pages or 0) > args.max_pages for item, _ in probed)
     smaller = sum(isinstance(item.found, Draft) and (item.found.pages or 0) < args.min_pages for item, _ in probed)
     print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben; {larger} ueber {args.max_pages} und {smaller} unter"
@@ -313,7 +397,7 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     if args.json is not None:
         document = {"probed": len(probed), "drafts": len(drafts), "refused_licence": refused, "over_pages": larger,
                     "under_pages": smaller,
-                    "codes": dict(sorted(codes.items())), "types": rules_found,
+                    "codes": dict(sorted(codes.items())), "types": rules_found, "entries_on_services": on_services,
                     "services": [item.summary() for item, _ in probed]}
         args.json.write_text(json.dumps(document, indent=2), encoding="utf-8")
     return 0

@@ -53,8 +53,9 @@ from earthx.discovery.vector_service_trial_probe import PROFILE
 from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["RULES", "Entry", "Offer", "Service", "TypeInfo", "chosen_by", "describe", "main", "match_entry", "pick_services",
-           "read_offer", "resource_title_kind", "service_of", "shared", "survey", "totals", "type_pattern"]
+__all__ = ["RULES", "UUID_WAYS", "Entry", "Offer", "Service", "TypeInfo", "ambiguous_entries", "chosen_by", "describe",
+           "entry_counts", "main", "match_entry", "pick_services", "read_offer", "resource_title_kind", "service_of",
+           "shared", "survey", "totals", "type_pattern"]
 
 MAX_SERVICES = 60
 #: Capabilities asked at the same time, each of another host; the gateway keeps the turn of each host and address.
@@ -255,6 +256,8 @@ RULES: dict[str, Callable[[Entry, TypeInfo], bool]] = {
 }
 #: The rules that may be ``first_one``: those a probe would try, not the comparisons for F8.
 _FIRST = ("uuid", "identifier", "resource_title", "entry_title", "keyword", "title_part")
+#: The ways of ``uuid`` counted apart for F8 (A24 §6.4).
+UUID_WAYS = ("uuid", "uuid_1912", "uuid_metadata", "uuid_identifier")
 
 
 def chosen_by(entry: Entry, offer: Offer) -> str:
@@ -322,6 +325,16 @@ LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source
 WHERE c.art = 'vector' AND c.profile = 'vector-service' AND c.reason = 'type_ambiguous'
 ORDER BY e.dataset_id
 """
+#: The same entries on some hosts only (the trial of A24, :func:`ambiguous_entries`).
+_AMBIGUOUS_ON = """
+SELECT c.host, e.content -> 'earthx:distributions', e.content ->> 'title', e.content -> 'keywords',
+       e.content -> 'earthx:listing' ->> 'source_url', s.extracted ->> 'identifier', s.extracted ->> 'landing_url'
+FROM public.earthx_display_check c
+JOIN public.earthx_listed_entry e ON e.dataset_id = c.dataset_id AND e.state = 'published'
+LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source_key = e.source_key
+WHERE c.art = 'vector' AND c.profile = 'vector-service' AND c.reason = 'type_ambiguous' AND c.host = ANY(%(hosts)s)
+ORDER BY e.dataset_id
+"""
 # Every published entry that may have a feature service; `recognise` decides in Python, as the queue does.
 _SERVICES = """
 SELECT e.dataset_id, e.source_id, e.content -> 'earthx:distributions'
@@ -362,23 +375,54 @@ def pick_services(
 ) -> tuple[list[Service], int]:
     """At most ``count`` services of the ``type_ambiguous`` entries, one per host (the one with the most entries), the
     hosts with the most entries first; and how many entries there were."""
-    services: dict[str, Service] = {}
-    total = 0
-    for probed, distributions, title, keywords, source_url, identifier, landing in rows:
-        found = service_of(distributions, blocked, probed)
-        if found is None:
-            continue
-        host, kind, url, resource = found
-        total += 1
-        service = services.setdefault(url, Service(host, kind, url, shared_by=shared_by.get(url, 0)))
-        links = tuple(link for link in (source_url, landing) if isinstance(link, str))
-        resource_title = resource.get("title") if isinstance(resource.get("title"), str) else None
-        service.entries.append(Entry(str(title or ""), _texts(keywords), resource_title, identifier, links))
+    services = _by_service(rows, shared_by, blocked)
+    total = sum(len(service.entries) for service in services.values())
     best: dict[str, Service] = {}
     for service in sorted(services.values(), key=lambda s: (-len(s.entries), s.url)):
         best.setdefault(service.host, service)
     ordered = sorted(best.values(), key=lambda s: (-len(s.entries), s.host))
     return ordered[:count], total
+
+
+def _by_service(
+    rows: Iterable[Sequence[Any]], shared_by: Mapping[str, int], blocked: frozenset[str]
+) -> dict[str, Service]:
+    """The ``type_ambiguous`` entries by the capabilities address of their service, with identifier, source page and
+    landing page."""
+    services: dict[str, Service] = {}
+    for probed, distributions, title, keywords, source_url, identifier, landing in rows:
+        found = service_of(distributions, blocked, probed)
+        if found is None:
+            continue
+        host, kind, url, resource = found
+        service = services.setdefault(url, Service(host, kind, url, shared_by=shared_by.get(url, 0)))
+        links = tuple(link for link in (source_url, landing) if isinstance(link, str))
+        resource_title = resource.get("title") if isinstance(resource.get("title"), str) else None
+        service.entries.append(Entry(str(title or ""), _texts(keywords), resource_title, identifier, links))
+    return services
+
+
+def ambiguous_entries(conn: psycopg.Connection, hosts: Iterable[str]) -> dict[str, tuple[Entry, ...]]:
+    """Per capabilities address on ``hosts`` the entries whose vector service was ``type_ambiguous``, read as the count
+    reads them (A24 §6.4): the trial judges the same entries with the same keys."""
+    wanted = sorted(set(hosts))
+    if not wanted:
+        return {}
+    rows = conn.execute(_AMBIGUOUS_ON, {"hosts": wanted}).fetchall()
+    return {url: tuple(service.entries) for url, service in _by_service(rows, {}, frozenset()).items()}
+
+
+def entry_counts(body: bytes, kind: str, entries: Sequence[Entry]) -> dict[str, Any]:
+    """For the capabilities ``body`` of a service and its ``entries``: per entry what the probe chooses (``chosen``,
+    :func:`chosen_by`) and how many entries each way of :data:`UUID_WAYS` names exactly one type; or the code of the
+    capabilities. Numbers only."""
+    offer = read_offer(body, kind)
+    if isinstance(offer, str):
+        return {"entries": len(entries), "code": offer}
+    matches = [match_entry(entry, offer) for entry in entries]
+    return {"entries": len(entries), "code": "ok",
+            "chosen": dict(sorted(Counter(m["chosen"] for m in matches).items())),
+            "uuid_one": {name: sum(m[name] == "one" for m in matches) for name in UUID_WAYS}}
 
 
 def _bucket(size: int) -> str:
@@ -476,8 +520,7 @@ def _line(row: dict[str, Any]) -> str:
         return f"{head}, {row['code']}"
     first = " ".join(f"{k}:{v}" for k, v in row["first_one"].items())
     chosen = " ".join(f"{k}:{v}" for k, v in row["chosen"].items())
-    uuid = " ".join(f"{name}:{row['rules'][name].get('one', 0)}" for name in ("uuid", "uuid_1912", "uuid_metadata",
-                                                                               "uuid_identifier"))
+    uuid = " ".join(f"{name}:{row['rules'][name].get('one', 0)}" for name in UUID_WAYS)
     return (f"{head}, {row['types']} Typen {row['pattern']}, Metadaten {row['types_with_metadata']}"
             f" ({row['metadata_links']}), Filter {_FILTER[row['filter_equal']]}, erste Regel {first},"
             f" Probe waehlt {chosen}, eindeutig {uuid}")
