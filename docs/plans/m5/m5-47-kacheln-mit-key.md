@@ -1,0 +1,528 @@
+# M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
+
+**Stand:** 20.12.2026, **Fassung 1: Plan mit Fragen H1–H18, kein Bau.**
+**Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
+zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
+
+**Grundlage (Rang beachten):** `adr/0034` §5.3, §5.4 (mit den Nachträgen vom 19.12. und 20.12.), §5.5, §6.3 (mit
+Nachtrag), §7.1 (C1a), §7.2, §7.3, §7.4, §8, §9 (T2, T7, T8, T13), §10 (Zeile M5-47), §13 (F6, F7), §14; `adr/0032` §6
+(Szenen bei jedem Zoom, Budget je Kachel), §9 (`min_zoom`, `overview`); `adr/0018` F1 (TPS über die GCPs);
+`adr/0040` §5, §7 (Dialekte); `docs/plans/m5/m5-44-registry-schloss.md` (R2, R4); `docs/plans/m5/m5-45-keys-am-konto.md`
+(§9b, S29); `docs/plans/m5/m5-46-gateway-nachweis.md` (§3.3 Opener, §4 Prüfweg `s3_range`, §4.2 Wertung, G4, G5, G9,
+§10.3, §10.4 mit Ottos Entscheidung vom 20.12.); `KLAERUNGEN` B8 (Nachtrag M5-46), B9, B11; `docs/lokale-pruefung.md`.
+
+**Ottos Messungen vom 19.12.2026 (CDSE, eigenes Konto, lokal), aus dem Auftrag:**
+
+- Endpunkt `eodata.dataspace.copernicus.eu`, Bucket `eodata`, Region `default`, Pfad-Stil.
+- Ordner `Sentinel-1/SAR/IW_GRDH_1S-COG/<Jahr>/<Monat>/<Tag>/<Produkt>_COG.SAFE/` mit `annotation/` (auch
+  `calibration/`, Noise, RFI, Namen mit `-cog`), `manifest.safe` und `measurement/*-cog.tiff`; rund 950 Produkte je Tag;
+  alles entpackt.
+- GRD-COG je Polarisation: 25145 × 23673 UInt16, Blöcke 1024 × 1024, ZSTD, NoData 0, 6 Übersichten bis 392 × 369, rund
+  0,5–0,8 GB. Das rohe GRD (`IW_GRDH_1S`) hat Zeilenblöcke ohne Übersichten. Alle nur über GCPs verortet.
+- Bereichsanfragen liefern `206`.
+
+**Grenzen:** Modulgrenzen nach `architekturplan.md` 3.1; die einzige Importkante, über die dieser Plan spricht, ist
+keine neue (`api → identity`, `api → readers` gibt es). Keine Anfrage an eine echte Quelle aus der Sitzung
+(`adr/0002`). Keine Secrets, Keys, Adressen, Konto- oder Item-IDs, Pfade von Produkten im Repo oder PR; öffentliche
+Hostnamen der Quelle in der Registry wie bei anderen Quellen (Ausnahme Prüfobjekt: H4). Ausgehend nur über `gateway`.
+Nichts unter `.github/` (§8.4).
+
+**Belegstufen:** **P** im Repo gelesen (Stand `main` 66029ab), **P\*** Doku über einen Hilfsagenten gelesen (Quelltext
+der CDSE-Doku auf GitHub, Branch `publish`; Meldungen auf `dataspace.copernicus.eu/node/…`), **S** Suchtreffer
+(Forum, Wortlaut nicht geprüft), **A** eigene Ableitung. Gemessen wurde in dieser Sitzung nichts.
+
+---
+
+## 0. Kurzfassung
+
+1. **Datensatz (§3.1, H1, H5):** neuer Eintrag `sentinel-1-grd-cdse` neben dem anonymen `sentinel-1-grd` aus Earth
+   Search, kein Ersatz unter `min_zoom`: Die Dateien haben 6 innere Übersichten, also gilt F7 (Übersichten der Szene bei
+   jedem Zoom, `min_zoom` 0, `overview: scenes`). Lizenz wie beim anonymen Eintrag, `results_shareable: true`.
+2. **Katalog (§3.2, H2, H3):** Items aus dem STAC von CDSE (Collection `sentinel-1-grd`, nur COG-Produkte [P\*, S]) über
+   einen neuen handgeschriebenen Dialekt, föderiert wie Earth Search. Asset-Keys, hrefs, Paging, Filter und
+   Aggregation sind nicht dokumentiert: **Messpunkte S1–S6 für Otto** vor PR 1 (§4.1).
+3. **Registry (§3.3, H4):** Zeile `cdse` in `providers.yaml`, `credential: cdse` für den Key-Host in `hosts.yaml`, eine
+   Zeile ohne `credential` für den Katalog-Host. Prüfobjekt: das `manifest.safe` eines festen frühen COG-Produkts, von
+   Otto gewählt.
+4. **Kacheln mit Key (§3.4, H6, H12–H14):** über `api` unter dem Präfix `/keyed/`, weil nur `api` S29, Sitzung und
+   `identity` hat; der `tiler` bleibt ohne Secret und antwortet für Einträge mit `W3` immer `403` mit
+   `X-EarthX-Locked`. Die Prüfung „gültiger Key dieses Anbieters“ steht vor jedem Cache; jede Antwort
+   `private, no-store`; ohne Key `403` mit `X-EarthX-Locked: cdse`.
+5. **Lesen (§3.5, H9):** Opener aus M5-46, darüber ein `WarpedVRT` mit TPS durch die GCPs wie heute bei Sentinel-1
+   (`adr/0018` F1), Übersichten der Szene bei jedem Zoom.
+6. **Kopfcache (§3.6, H8):** im Prozess hinter der Key-Prüfung, Schlüssel Datei plus ETag, 5 min, nur der Kopf; jede
+   spätere Bereichsanfrage trägt `If-Match`, ein `412` verwirft den Eintrag.
+7. **Grenze je Key (§3.7, H7):** feste Teilung von `connections_per_key` über alle Prozesse, die mit Key lesen, gezählt
+   je Konto und Anbieter, nie aus dem Key.
+8. **Ablehnung bei einer Kachel (§3.8, H10, H11):** `InvalidAccessKeyId`/`SignatureDoesNotMatch` an einer Kachel startet
+   die Prüfung nach §6.3 (mit der Sperre aus G5): ungültig löscht, nicht erreichbar behält. Abgelaufen hängt an Ottos
+   Messung.
+9. **Messung (§4, H15):** Messwerkzeug und Block mit PR 1: Opener (ohne und mit Kopfcache) gegen `/vsicurl/` je
+   Kachel, TPS-Kosten, `If-Match`, M4 (Weiterleitungen, 5. Verbindung). Ergebnis in diesen Plan, bevor über einen
+   Ausweg entschieden wird.
+10. **Oberfläche (§3.9, H16):** „Add“ für Einträge mit `W3`, Kacheln nur mit gültigem Key, Schloss in der Layer-Zeile
+    wie im Data catalogue. Nichts von UI-14.
+11. **Schnitt (§6, H17):** PR 1 Registry, Katalog, Lesen, Kopfcache, Grenze je Key, Sperre im `tiler`, Messblock; PR 2
+    Kacheln in `api`, Proxy, Oberfläche, Gesamtprobe. Keine neue Abhängigkeit, nichts unter `.github/`.
+
+---
+
+## 1. Befund am Code [P]
+
+| Thema | heute | Folge für M5-47 |
+|---|---|---|
+| `sentinel-1-grd.yaml` | Earth Search, `georeferencing: gcp_tps`, `min_zoom` 0, `overview: scenes`, Lizenz Sentinel Data Legal Notice, Stufe `processing`, `account: none` | Vorlage für den neuen Eintrag (§3.1) |
+| `providers.yaml` | `providers: {}`; Felder seit M5-46: `s3_range`, `s3_region`, `check_object`, `path_checked_at` (Pflicht über `catalog`) | erste echte Zeile (§3.3) |
+| `DatasetRegistry` (`registry.py`) | prüft `W3` ↔ Anbieter ↔ Key-Hosts ↔ `credential`; Asset-Hosts nur Key-Hosts, Katalog-Host nie | greift mit dem Eintrag zum ersten Mal an echten Zeilen |
+| Raster-Routen (`api/tiler.py`, `api/area_statistics.py`, Zuschnitt, Punktwert) | **kein** Blick auf `W3`; ein Eintrag mit `W3` liefe über `/vsicurl/` ohne Key an den Key-Host | Sperre vor jedem Lesen, schon in PR 1 (§3.4) |
+| `readers/keyed.py` | Opener über `gateway`, ein Fenster je Datei, kein Cache, Fehler nur als `KeyedReadFailed(kind)`; ein Datensatz wird im Faden gelesen, der ihn öffnet | Grundlage (§3.5); Kopfcache (§3.6) |
+| `readers/cog.py` | `AssetPath` ist ein `/vsicurl/`-Pfad; GCP-Dateien als `WarpedVRT` mit `SRC_METHOD=GCP_TPS` | neuer Typ für ein Asset mit Key (§3.5) |
+| `access` | reicht keinen `Credential` durch (M5-46 G9 = 1: kommt mit M5-47) | Parameter `credential` in `access.tiles`, `access.mosaic_tiles` |
+| `readers/limits.py` | Plätze je Host (M5-36), geteilt durch `EARTHX_SOURCE_INSTANCES` (Produktion: 2, `api` und `tiler`) | Vorbild für die Grenze je Key (§3.7) |
+| Sitzung und Keys | nur `api` hat S29 (`compose.prod.yaml`, Secret `identity-user-keys`), `identity-pgpass` und die Sitzung (`identity/sessions.py`, 60 s im Prozess) | H6 |
+| `Keys` (`identity/keys.py`) | `put`, `statuses`, `_recheck` mit Sperre `check_tried_at` (Migration 060), Löschen bei `invalid` mit Audit | Prüfung nach einer Ablehnung an der Kachel (§3.8) |
+| Statistik-Cache | `PostgresStatsCache` je Datensatz, Item, Asset | für Daten mit Key nicht dauerhaft (C1a, H14) |
+| Adapter | `stac_api` mit Dialekten `earth-search-v1` und `fsdi-stac-v1`; der allgemeine Dialekt aus `adr/0040` ist nicht gebaut (S1–S4 nach M5) | neuer Dialekt für CDSE (H2) |
+| Proxy (`deploy/proxy/Caddyfile`) | `/collections/*`, `/results/*` … an den `tiler`, der Rest an `api`; CSP `connect-src` ohne CDSE | Route `/keyed/*` an `api` (H6); CSP bleibt, der Browser spricht CDSE nie |
+| Frontend | Schloss und Formular mit Speichern und Status (M5-44, M5-45, M5-46); bei `W3` „Source“ statt „Add“ (R2 = 1, bis M5-47) | §3.9 |
+
+## 2. Was die Doku von CDSE sagt [P\*, S]
+
+Gelesen von einem Hilfsagenten am 20.12.2026, nur Doku (Quellen §10); kein API- oder Datenhost.
+
+- **STAC:** `https://stac.dataspace.copernicus.eu/v1/`, Collection `sentinel-1-grd` [P\*]. Sie enthält nach einem
+  Forenbeitrag nur die COG-Produkte; die Item-IDs enden auf `_COG` [S]. Asset-Keys, die Form der hrefs (`s3://eodata/…`
+  oder `https://…`), ob die Suche ohne Token geht und Grenzen der API nennt die Doku **nicht**; ein Forenbeitrag nennt
+  5 Anfragen je Sekunde, darüber `429` [S]. Der alte Endpunkt `catalogue.dataspace.copernicus.eu/stac` war zur
+  Abschaltung ab 17.11.2025 angekündigt [P\*].
+- **OData:** Filter `productType eq 'IW_GRDH_1S-COG'` dokumentiert [P\*]; anonyme Suche nicht geklärt.
+- **Das Produkt:** „SAFE with COG“ seit 06.06.2023; Metadaten, Format und Werte wie das Original, nur `measurement/` als
+  COG (ZSTD verlustfrei, NoData 0, 6 Übersichten, Blöcke 1024, kein BigTIFF); Produktname mit `_COG` und neuer CRC; das
+  Archiv wurde bis 2014 zurück umgesetzt [P\*, Vollzug S]. Passt zu Ottos Messung. Eine eigene Lizenzaussage zur COG-Fassung
+  fehlt; die Sentinel-Daten stehen unter der Legal Notice [P\*, S].
+- **S3:** Kontingente je Konto 4 Verbindungen, 20 MB/s je Verbindung, 12 TB in 30 Tagen, 2000 Anfragen je Minute [P\*].
+  Was ab der 5. Verbindung geschieht, ist nicht dokumentiert. Keine HTTP-Weiterleitungen dokumentiert, nur DNS-Verteilung
+  auf zwei Betreiber [P\*]. Seit 17.09.2025 keine doppelten Schrägstriche in Pfaden [P\*].
+- **Abgelaufener Key:** kein Code in der Doku; Forenbeiträge nennen `InvalidAccessKeyId` bzw. „403 forbidden“, auch bei
+  Störungen auf Seiten von CDSE [S]. Darum bleibt Ottos eigene Messung maßgeblich (H11).
+- **Prüfobjekt:** Die Doku nennt kein kleines, stabiles Objekt für jedes Konto [P\*].
+
+---
+
+## 3. Entwurf
+
+### 3.1 Datensatz (H1, H5)
+
+- **ID und Titel:** `sentinel-1-grd-cdse`, „Sentinel-1 GRD (CDSE)“. Der anonyme Eintrag bleibt unverändert.
+- **Gleich wie beim anonymen Eintrag** (je Feld mit Herkunft im Kommentar, B10): `format: cog`,
+  `georeferencing: gcp_tps`, `line_times`, Fähigkeiten, `default_render` (VV oder HH, dieselbe Streckung, weil dieselben
+  DN; zu prüfen im Messblock an zwei Szenen), `band_units`, `sar_quantity`, `notices`, `limitations` (ohne den Satz zum
+  Bucket-Betreiber, dafür „converted to cloud-optimized GeoTIFF by the provider, values unchanged“), `search_filters` nur
+  so weit S3 sie trägt.
+- **Viewer:** `min_zoom` 0, `overview: scenes`, `overview_substitute: null` (F7: innere Übersichten vorhanden), `max_zoom`
+  19, `group_by` wie beim anonymen Eintrag.
+- **Zugang:** `account: free_account`, `account_provider: cdse`, `account_paths: [W3]`, `token_free_checked_at: null`,
+  `method` „S3 with the user's own key, signed per request through gateway“, `cors: false`.
+- **Quelle:** `adapter` nach H2, `asset_hosts: [eodata.dataspace.copernicus.eu]`, `asset_href_rewrites` von der Form der
+  hrefs auf `https://eodata.dataspace.copernicus.eu/eodata/` (Pfad-Stil; nach S2), `item_holding: federated`.
+- **Hilfs-Assets** (Annotation, Kalibrierung, Noise, Manifest) nach S2 in `auxiliary_assets`; gelesen werden sie in
+  M5-47 nicht, sie sind der Grund für CDSE (M5-31, M5-48).
+- **Lizenz (H5):** Block wie `sentinel-1-grd` (Legal Notice, Stufe `processing`), Attribution gleich. `results_shareable:
+  true` in `providers.yaml`. Jobs mit Key kommen mit M5-48: Bis dahin lehnt `api` einen Auftrag auf einem Eintrag mit
+  `W3` mit `409` „Processing with a key comes later“ ab, und das Processing-Panel zeigt ihn gesperrt (§3.9).
+
+### 3.2 Katalog (H2, H3)
+
+- **Empfehlung:** neuer Dialekt `cdse-stac-v1` in `adapters/stac_api.py` (wie `fsdi-stac-v1`: Art, Seitenmarke,
+  Filterfähigkeit, Schreibweise, Normalisierung), föderiert, anonym, Katalog-Host `stac.dataspace.copernicus.eu` mit
+  eigener Zeile in `hosts.yaml` ohne `credential` (`adr/0034` §8.1: der Katalog ist kein Key-Host). Grenze nach S5:
+  vorläufig 2 Verbindungen und 0,25 s Abstand (unter den 5 je Sekunde aus dem Forum [S]).
+- Die Werte des Dialekts kommen aus Ottos Messpunkten S1–S6 (§4.1), nicht aus der Doku, die sie nicht nennt.
+- **Coverage (H3):** Kann der STAC von CDSE aggregieren (S4), wie Earth Search über `upstream-aggregation`. Sonst gibt es
+  keinen Weg ohne Materialisieren, und Materialisieren scheidet aus (rund 950 Produkte am Tag seit 2014, weit über der
+  Grenze von 250 000 Items aus `adr/0040` P4 [A]); dann H3 Option 2.
+
+### 3.3 Registry: `providers.yaml`, `hosts.yaml`, Prüfobjekt (H4)
+
+```yaml
+providers:
+  cdse:
+    title: Copernicus Data Space Ecosystem
+    credential: s3
+    fields: [access_key_id, secret_access_key, expires_on]
+    check: s3_range
+    s3_region: default                       # Ottos Messung 19.12.2026
+    check_object: eodata/<nach H4>
+    key_hosts: [eodata.dataspace.copernicus.eu]
+    connections_per_key: 4                   # Quotas der CDSE-Doku, 4 Verbindungen je Konto
+    create_key_url: <öffentliche Seite des S3-Keys-Managers in der CDSE-Doku>
+    terms_url: <Bedingungen von CDSE>
+    results_shareable: true                  # H5, setzt Otto
+    path_checked_at: <Tag des grünen Laufs gegen den Fixture-Server in PR 1>
+```
+
+- `hosts.yaml`: `eodata.dataspace.copernicus.eu` mit `credential: cdse`, `connections: 4` und `reason` (Kontingent je
+  Konto; die Grenze je Key ist enger, §3.7); `stac.dataspace.copernicus.eu` nach §3.2.
+- **Prüfobjekt (H4):** klein (nur ein Byte wird gelesen, die Größe zählt also kaum), für jedes Konto lesbar, langfristig
+  stabil. Vorschlag: das `manifest.safe` eines frühen IW-GRD-COG-Produkts (Archiv bis 2014 umgesetzt [S]); ein Produkt
+  von 2015 wird weder neu erzeugt noch verschoben, solange CDSE das Archiv hält [A]. Otto wählt es lokal und prüft: `206`
+  mit einem frischen Key, `InvalidAccessKeyId` mit einem unbekannten. Die Doku nennt kein besseres Objekt (§2).
+- Der Pfad ist öffentlich (Produktnamen sind öffentlich) und berührt keinen Nutzer, aber er ist eine Item-ID im Repo.
+  Darum H4.
+
+### 3.4 Kacheln mit Key (H6, H12, H13, H14)
+
+**Wo (Empfehlung H6 = 1):** `api` bekommt dieselben Kachelrouten wie der `tiler` unter `/keyed/collections/…` (Szene,
+Mosaik, Übersicht, TileJSON, Statistik je Szene, Punktwert; nach H13), gebaut aus derselben Fabrik in `api/tiler.py`, aber
+nur für Einträge mit `W3`. Der Proxy leitet `/keyed/*` an `api`. Gründe [A]:
+
+- S29, Sitzung und `identity` liegen schon nur in `api`; der `tiler` bliebe ohne Secret (`architekturplan.md` 11 gilt
+  dort weiter) und ohne Zugang zum Schema `identity`. Mit H6 = 2 hielten zwei Dienste S29 (T13 doppelt).
+- `api` liest schon Raster (`area_statistics.py`, `listed_raster_route.py`); neu ist nur die Menge.
+- Preis: Kacheln mit Key teilen CPU und Speicher mit der Suche (`api`: 4 CPU, 4 GB, davon 0,7 GB Modell). Für die
+  ersten Nutzer mit Key reicht das [A]; getrennte Pools sind die Maßnahme aus `adr/0034` §9 T2 für M6.
+
+**Ablauf je Anfrage unter `/keyed/`** (Reihenfolge fest, Test je Schritt):
+
+1. Eintrag hat `W3`, sonst `404`.
+2. Sitzung aus dem Cookie (wie `/keys`); ohne Sitzung `403` mit `X-EarthX-Locked: cdse`.
+3. **Key-Prüfung vor jedem Cache:** Zeile des Kontos für den Anbieter mit Status `valid`, nicht abgelaufen; sonst `403`
+   mit `X-EarthX-Locked: cdse`. Geöffnet mit S29 zu einem `Credential`; der geöffnete Key lebt höchstens 60 s im Speicher
+   des Prozesses (`adr/0034` §5.3, H12), geleert bei `PUT`, `DELETE`, Löschen nach Ablehnung und Löschen des Kontos in
+   diesem Prozess. Erst danach Item-Cache, Kopfcache, Statistik.
+4. Zoom, Budget je Kachel, Operatoren wie im `tiler`.
+5. Lesen über §3.5 mit dem `Credential`, gezählt nach §3.7.
+6. Jede Antwort, auch Fehler: `Cache-Control: private, no-store` (wie `adr/0024` R7), `Vary: Cookie`.
+
+**Im `tiler` (schon PR 1):** Jede Raster-Route (Kachel, TileJSON, Statistik, Zuschnitt, Punktwert, Übersicht) antwortet
+für einen Eintrag mit `W3` vor jedem Lesen `403` mit `X-EarthX-Locked: cdse` und `no-store`. Dieselbe Sperre in den
+Raster-Routen von `api` außerhalb `/keyed/`, die Einträge der Registry lesen (Flächenstatistik). So läuft nie ein Lesevorgang ohne Key an den
+Key-Host, auch nicht zwischen PR 1 und PR 2.
+
+**Was nicht dauerhaft gespeichert wird (C1a, H14):** Statistik je Szene und Fläche für Einträge mit `W3` nicht in
+Postgres, nur flüchtig im Prozess hinter Schritt 3 (eine LRU wie der Kopfcache, 5 min). Item-Cache und Auswahl-IDs
+bleiben, wie sie sind: Metadaten, anonym gelesen (`adr/0034` §7.2).
+
+**Umfang (H13):** Kachel, TileJSON, Statistik je Szene (der Stretch des Viewers braucht sie) und Punktwert. Zuschnitt,
+Download, Jobs und Ergebnis-Links mit Key kommen mit M5-48; bis dahin `409` mit eigenem Text, das Frontend sperrt die
+Knöpfe mit Tooltip.
+
+### 3.5 Lesen: Opener, TPS, Übersichten (H9)
+
+- Neuer Typ `KeyedAsset` in `readers` (URL nach `check_url`, Datensatz, Item, Asset, `georeferencing`, Anbieter); kein
+  `/vsicurl/`-Pfad. `access.open_asset` und `access.open_mosaic` nehmen ihn mit einem `Credential` (G9 = 1).
+- `CogReader` öffnet ihn über `keyed_dataset` und legt den `WarpedVRT` mit `SRC_METHOD=GCP_TPS` darüber wie heute
+  (H9 = 1). Damit liegen beide Sentinel-1-Einträge an denselben Stellen der Karte.
+- **Ein Faden je Datensatz** (M5-46 §10.3): Eine Kachel öffnet, liest und schließt im selben Faden des Pools; das Mosaik
+  öffnet jede Szene in dem Faden, der sie liest (heute `uncounted` + `read_slots`, dasselbe Muster).
+- **Übersichten:** GDAL wählt die Stufe selbst; bei z0–z6 liest eine Kachel einen Block der gröbsten Übersicht (392 × 369,
+  ein Block), darüber 1–4 Blöcke der passenden Stufe [A]. Blöcke von 1024 × 1024 UInt16 sind roh 2 MB; mit ZSTD auf
+  Radar-Rauschen grob 1–1,5 MB [A, Messblock]. Bei 20 MB/s je Verbindung sind das 50–75 ms je Block, eine Kachel über
+  vier Blöcke mit 4 Verbindungen also rund 0,1–0,3 s plus Umlaufzeiten [A]. Das Budget je Kachel (4 s, `adr/0032` §6.2)
+  bleibt.
+- **TPS-Kosten:** heute bei Sentinel-1 rund 0,1–0,3 s je Kachel von z7 bis z13 (DS-04 §11 [M]). Neu misst der Block den
+  Bau des `WarpedVRT` je Öffnen und die Abweichung eines GCP-Polynoms zum TPS (für H9 Option 2).
+
+### 3.6 Kopfcache (H8)
+
+- **Was:** je Datei der Kopf: die Bytes von 0 bis vor den ersten Datenblock (aus den kleinsten `TileOffsets`, die GDAL
+  liest; höchstens 512 KiB), dazu Größe und ETag. Nichts von Datenblöcken (Ottos Entscheidung vom 20.12.: nur der Kopf).
+- **Schlüssel:** URL nach `check_url`; der Eintrag trägt den ETag. Nichts aus Key, Konto oder Sitzung.
+- **Gefüllt** nur aus einem `206` mit `ETag` und passendem `Content-Range`, in einem Lesevorgang, der Schritt 3 aus §3.4
+  bestanden hat. **Gelesen** nur hinter Schritt 3, also nur für Konten mit gültigem Key desselben Anbieters (C1a, F6).
+- **ETag sichern:** Nach einem Treffer trägt jede Bereichsanfrage dieser Öffnung `If-Match: <ETag>`. `412` heißt: Datei
+  geändert; der Eintrag fällt weg, das Öffnen beginnt einmal neu. Ob CDSE `If-Match` mit `Range` achtet, misst der Block;
+  wenn nicht, gilt H8 Option 2.
+- **Lebensdauer 5 min, gesamt 64 MB**, LRU, je Prozess; kein Teilen über Prozesse, nichts auf Platte.
+- **Kontingent:** Ein Treffer verbraucht nichts beim Anbieter; jede Lücke liest mit dem Key des Fragenden (`adr/0034`
+  §7.3, T7). Test mit zwei Fangwert-Keys: der zweite Nutzer bekommt den Kopf aus dem Cache, jede Bereichsanfrage trägt
+  seine eigene Signatur.
+
+### 3.7 Grenze je Key über alle Instanzen (H7)
+
+- **Gezählt** wird je (Konto, Anbieter): eine Zahl gleichzeitiger Anfragen an Key-Hosts, nie aus dem Key abgeleitet
+  (`adr/0034` §5.5). Jede Bereichsanfrage des Openers wartet auf einen Platz (wartet, lehnt nicht ab, M5-36 §5.3); die
+  Wartezeit zählt ins Budget der Kachel.
+- **Über alle Instanzen (H7 = 1):** feste Teilung wie M5-36. Je Prozess `floor(Anteil / EARTHX_KEYED_INSTANCES)`, neue
+  Variable mit Vorgabe 1 (Zahl der `api`-Prozesse, die Kacheln mit Key liefern). `Anteil` ist bis M5-48 das ganze
+  `connections_per_key`, ab M5-48 nach der Teilung Kacheln/Jobs, die M5-48 festlegt (`adr/0034` §7.3: Vorschlag 2/2).
+  Ergibt die Teilung 0, startet `api` nicht (Startfehler mit Namen der Variablen). So bleibt die Summe aller Prozesse
+  ≤ 4.
+- Was CDSE als „Verbindung“ zählt (offene TCP-Verbindungen oder laufende Anfragen), misst der Block (M4). Zählt CDSE
+  offene Verbindungen, begrenzt `gateway` dazu den Pool je Host für Anfragen mit Signatur auf dieselbe Zahl.
+
+### 3.8 Ablehnung an einer Kachel (H10, H11)
+
+- Ein Lesevorgang endet mit `KeyedReadFailed("credential_rejected")` (`InvalidAccessKeyId`, `SignatureDoesNotMatch`).
+- `api` ruft dann die Prüfung nach `adr/0034` §6.3 für diesen Key (`Keys` bekommt `recheck(account, provider)`, derselbe
+  Weg wie `GET /keys` mit Sperre `check_tried_at`, G5): Bei 20 gleichzeitigen Kacheln prüft nur eine, die anderen warten
+  auf deren Ergebnis im Prozess bzw. sehen die Sperre.
+  - **ungültig:** Zeile gelöscht, Audit `key_rejected`, geöffneter Key aus dem Speicher; die Kachel antwortet `403` mit
+    `X-EarthX-Locked: cdse`.
+  - **gültig** (die Kachel scheiterte aus anderem Grund) oder **nicht erreichbar:** Key bleibt; die Kachel antwortet `502`
+    „the source refused the read“ ohne Auszug.
+- **Abgelaufen (H11):** hängt an Ottos Messung. Liefert ein abgelaufener Key `InvalidAccessKeyId` (Forum [S]), ist er nach
+  G4 ungültig und wird gelöscht. Liefert er einen eigenen, eindeutigen Code, wird er ebenso gelöscht (ein abgelaufener
+  S3-Key kommt nicht zurück); Audit `key_expired`. Liefert er nur `AccessDenied`, bleibt er nach G4, und nur
+  `expires_on` fängt ihn.
+- `429` und `5xx` sind keine Ablehnung des Keys (Fehlerarten aus `readers/failures.py`, Unterbrecher je Host).
+
+### 3.9 Oberfläche (H16)
+
+Nur das Nötige, UI-14 bleibt außen vor:
+
+- Data catalogue: bei `W3` „Add“ statt „Source“ (R2 = 1 galt bis M5-47); Schloss wie bisher.
+- Karte: Eine Ebene eines Eintrags mit `W3` zeigt Coverage und Footprints immer; Kacheln fordert das Frontend nur an,
+  wenn `/keys` den Anbieter als `valid` meldet, und dann unter `/keyed/` (Basis aus `earthx:access`, keine Änderung der
+  Kachel-URL sonst).
+- Layer-Zeile: dasselbe Schloss wie im Data catalogue (zu oder offen, Tooltip wie dort).
+- Antwortet eine Kachel `403` mit `X-EarthX-Locked`, holt das Frontend `/keys` einmal neu; die Schlösser des Anbieters
+  gehen gemeinsam zu.
+- Processing-Panel, Zuschnitt, Download: für Einträge mit `W3` gesperrt mit Tooltip bis M5-48.
+
+---
+
+## 4. Messung bei Otto
+
+### 4.1 Messpunkte vor PR 1 (von Hand, wie M1–M4)
+
+Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-Kommentare sind öffentlich).
+
+- **S1 Anonym:** `GET /v1/collections/sentinel-1-grd` und eine Suche `POST /v1/search` mit `collections`, `bbox`,
+  `datetime`, ohne Token: Status?
+- **S2 Item:** Asset-Keys eines IW-Items; Form der hrefs (Schema und Präfix mit Platzhaltern, z. B.
+  `s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/<…>`); Medientypen; Felder für Orbit, relativen Orbit, Modus, Polarisation,
+  Datatake, Start und Ende; `proj:*` vorhanden?
+- **S3 Suche:** Konformitätsklassen (Filter/CQL2, Query, Sort, Fields); Seitenmarke (Link mit `GET` oder `POST`,
+  `token` im Body?); `numberMatched`.
+- **S4 Aggregation:** Konformität `aggregation`? Eine Aggregation nach Geohash bzw. Raster möglich?
+- **S5 Grenze:** Ab wie vielen Anfragen je Sekunde kommt `429`, mit `Retry-After`?
+- **S6 Prüfobjekt (H4):** Größe des gewählten `manifest.safe`; `206` mit frischem Key, Code mit unbekanntem Key.
+- **M-abgelaufen (H11):** Code eines abgelaufenen Keys bei `GET` mit `Range: bytes=0-0` (Ottos Messung zu G4).
+
+### 4.2 Messblock mit PR 1 (Entwurf; Marker, Name und PR-Nummer mit PR 1)
+
+- **Werkzeug:** `backend/tests_live/measure_cdse_keyed.py`, kein Test, Aufruf als Modul aus `backend/`. Es liest Key und
+  2–3 Messdateien (URLs) aus einer Datei **außerhalb des Repos** (Pfad aus `EARTHX_MEASURE_KEY_FILE`, Vorgabe unter
+  `%USERPROFILE%\.earthx\`); es bricht ab, wenn die Datei im Repo liegt. Key, URLs, Hostnamen, ETags und Item-IDs gehen
+  nie in Argumente, Log oder Ausgabe; die Ausgabe sind Zahlen und feste Namen der Messung. Alle Anfragen über `gateway`
+  mit der Registry des Branches.
+- **Je Kachel** (z5, z8, z10, z12, z14 über zwei Dateien, kalt und warm, Median aus fünf): Anfragen, Bytes, ms für
+  (a) Opener ohne Kopfcache, (b) Opener mit Kopfcache, (c) `/vsicurl/` mit Signatur (H15).
+- **Kopf:** Bytes bis zum ersten Datenblock je Datei.
+- **TPS:** Zeit für den Bau des `WarpedVRT` je Öffnen, Warp je Kachel; Abweichung GCP-Polynom 1., 2., 3. Ordnung zum TPS
+  in Metern (Median, Maximum) auf einem Gitter.
+- **ETag:** `If-Match` mit dem richtigen ETag → `206`? Mit einem falschen → `412`?
+- **M4:** Weiterleitungen (Zahl; gleicher oder anderer Host, ohne Namen); 1 bis 8 gleichzeitige Bereichsanfragen mit
+  einem Key: Status und Wartezeit je Anfrage (warten, `429`, `503`, Abbruch).
+- Ergebnis: Otto gibt die Ausgabe zurück, ich trage sie in diesen Plan ein (§9). Liegt der Opener mit Kopfcache warm um
+  mehr als das Doppelte über `/vsicurl/`, entscheidet Otto über den Ausweg (M5-46 G1 Option 2), bevor PR 2 Kacheln
+  baut.
+
+### 4.3 Gesamtprobe mit PR 2 (Entwurf)
+
+Overlay `keys` mit Silo (M5-46): `setup-keys` legt zusätzlich eine **synthetische** COG mit GCPs und Übersichten (aus dem
+Testcode erzeugt) in Silo und einen Eintrag `probe-keyed` mit `W3` in `prepare.py` an. Browser-Schritte: ohne Key Coverage
+ohne Kacheln, Schloss zu; Key gespeichert → Kacheln bei z2 und z12, Schloss offen; Key in Silo entfernt → nächste Kachel
+`403`, Schloss zu, Zeile gelöscht; Endblock zählt Kacheln, Prüfungen, Fangwerte. Mit echten Daten prüft Otto danach in
+seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
+
+---
+
+## 5. Fangwerte und Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
+
+- **Sperre:** jede Raster-Route des `tiler` und von `api` mit einem Eintrag mit `W3`: `403` mit `X-EarthX-Locked`,
+  keine Anfrage am Fixture-Server.
+- **`/keyed/`:** ohne Sitzung, ohne Key, Key `invalid`, `expired`, Key eines anderen Anbieters, Eintrag ohne `W3`
+  (`404`); `private, no-store` auf jeder Antwort samt Fehlern; Reihenfolge: Ohne gültigen Key wird kein Cache gelesen
+  (Spion auf Item-, Kopf- und Statistik-Cache).
+- **Kopfcache:** Treffer nur hinter der Prüfung; `412` verwirft; Antwort ohne ETag füllt nicht; `200` statt `206`;
+  falsches `Content-Range`; Kopf über 512 KiB; Ablauf nach 5 min; LRU über 64 MB; zwei Nutzer, zwei Fangwerte: jede
+  Signatur gehört dem Fragenden.
+- **Grenze je Key:** 10 gleichzeitige Kacheln eines Kontos → nie mehr als die Zahl je Prozess am Fixture-Server; zwei
+  Konten zählen getrennt; Teilung 0 ist ein Startfehler.
+- **Ablehnung:** 20 gleichzeitige Kacheln mit `SignatureDoesNotMatch` → genau eine Prüfung; ungültig löscht und gibt
+  `403`; nicht erreichbar behält und gibt `502`; `429`/`5xx` starten keine Prüfung.
+- **Katalog:** Dialekt gegen synthetische Antworten nach S1–S5 (Paging, leere Seite, fehlende Assets, href außerhalb des
+  Präfixes, fremder Host im href, Item ohne GCPs).
+- **Registry:** echte Zeilen laden (`test_registry_smoke_offline.py`); `check_object` mit `..`, Query, doppeltem `/`.
+- **Fangwerte** (`backend/tests/canaries.py`): Kachel, Statistik, Ablehnung, Abbruch mitten im Lesen; danach kein Fangwert
+  in Logs, Antworten, Datenbank, Statistik-Cache, Kopfcache-Schlüsseln.
+- **Datenbankabfragen je Kachel** (`adr/0034` §14): gezählt im Integrationstest, mit und ohne den 60-s-Cache (H12).
+
+---
+
+## 6. Dateien, Schnitt, Abhängigkeiten
+
+### 6.1 Dateien
+
+| Datei | Änderung | PR |
+|---|---|---|
+| `backend/catalog/datasets/sentinel-1-grd-cdse.yaml` (neu), `providers.yaml`, `hosts.yaml` | Eintrag, Zeile `cdse`, Hosts | 1 |
+| `backend/earthx/catalog/registry.py` | `AdapterKind` `cdse-stac-v1` | 1 |
+| `backend/earthx/adapters/stac_api.py`, `spec.py` | Dialekt nach S1–S5 | 1 |
+| `backend/earthx/readers/keyed.py`, `cog.py`, neu `readers/head_cache.py`, `readers/key_limits.py` | `KeyedAsset`, TPS über dem Opener, Kopfcache, Grenze je Key | 1 |
+| `backend/earthx/access/tiles.py`, `mosaic_tiles.py`, `resolve.py` | `credential` durchreichen (G9) | 1 |
+| `backend/earthx/api/tiler.py`, `area_statistics.py` | Sperre für `W3` | 1 |
+| `backend/tests_live/measure_cdse_keyed.py` (neu) | Messwerkzeug (§4.2) | 1 |
+| `backend/earthx/api/keyed_tiles.py` (neu), `main.py`, `identity/keys.py` | Routen `/keyed/`, Prüfung vor Cache, 60-s-Cache, `recheck` | 2 |
+| `deploy/proxy/Caddyfile`, `compose.prod.yaml`, `docker-compose.yml` | Route `/keyed/*`, `EARTHX_KEYED_INSTANCES` | 2 |
+| `frontend/src/catalogue.ts`, `components/DataCatalogue.tsx`, `LayerManager.tsx`, `store.ts`, Tests, `e2e/data-catalogue.cjs` | §3.9 | 2 |
+| `deploy/probe/keys/*`, `scripts/stack-probe.ps1`, `docs/lokale-pruefung.md` | Gesamtprobe §4.3 | 2 |
+| `backend/tests/…` | §5 | 1, 2 |
+| `docs/…` | `adr/0034` Nachtrag (§5.4: Kacheln über `api`; §7.3: Teilung), `architekturplan.md` 12.3, Leitfaden, Log, dieser Plan | 1, 2 |
+
+### 6.2 Schnitt (H17)
+
+| PR | Inhalt | Richtwert [A] |
+|---|---|---|
+| **PR 1** (dieser Branch, im selben Draft-PR wie der Plan) | Eintrag, `providers.yaml`, `hosts.yaml`, Dialekt; `KeyedAsset`, TPS, Kopfcache, Grenze je Key, `access` mit `credential`; Sperre für `W3` in `tiler` und `api`; Messwerkzeug und Block | Code ~500, Tests ~600 |
+| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
+
+Beide über dem Richtwert 400; die Tests machen den Großteil aus. Mit PR 1 erscheint der Eintrag mit Schloss und „Source“;
+ein gespeicherter Key wird am echten Prüfobjekt geprüft, Kacheln gibt es erst mit PR 2.
+
+### 6.3 Läufe in der Sitzung
+
+Nacheinander, Pfade sortiert, nie zwei Läufe gleichzeitig: die neuen und geänderten Tests unter
+`backend/tests/catalog/`, `backend/tests/earthx/adapters/`, `backend/tests/earthx/readers/`, `backend/tests/earthx/access/`,
+`backend/tests/earthx/api/`, `backend/tests/integration/` (Keys, Kacheln, Fangwerte), `test_registry_smoke_offline.py`,
+`test_no_outbound_outside_gateway.py`, `test_module_boundaries.py`, `test_plans_layout.py`, `test_decision_log_format.py`;
+bei Dateien unter `deploy/` immer auch `backend/tests/test_deploy_setup.py` (dazu `test_deploy_probe.py`,
+`compose/test_compose_prod.py`, `compose/test_proxy.py`); `ruff check backend`; `PYTHONPATH=backend lint-imports --config
+.importlinter`; im Frontend `npx tsc -b --pretty false`, `npm run lint`, Vitest der geänderten Dateien,
+`e2e/data-catalogue.cjs`. Die volle Suite prüft die CI.
+
+### 6.4 Abhängigkeiten und `.github/`
+
+- **Keine neue Abhängigkeit.** TPS und Polynom macht GDAL; Kopfcache und Grenze mit der Standardbibliothek.
+- **Nichts unter `.github/`:** Fixtures laufen in `pytest` ohne Netz; `tests_live/` sammelt die CI nicht ein; die
+  Probe läuft nur bei Otto. `compose.prod.yaml` bekommt kein neues Secret (H6 = 1), also keinen Platzhalter in `ci.yml`.
+
+---
+
+## 7. Fragen an Otto
+
+**H1 — Verhältnis zum anonymen Sentinel-1 GRD aus Earth Search?**
+1. Eigener Eintrag `sentinel-1-grd-cdse` daneben; kein Ersatz unter `min_zoom`, weil die COGs 6 innere Übersichten
+   haben (F7: Szene selbst bei jedem Zoom); der anonyme Eintrag bleibt für alle ohne Key **(Empfehlung)**
+2. Der CDSE-Eintrag ersetzt den anonymen (der geht nach `retired.yaml`); ohne Key gibt es dann kein Sentinel-1-Bild
+3. Beides: eigener Eintrag und der anonyme als Ersatz unter `min_zoom` (widerspricht F7 „Ersatz nur ohne innere
+   Übersichten“, bräuchte deine Änderung von F7)
+
+**H2 — Woher kommen die Items?**
+1. Aus dem STAC von CDSE (`sentinel-1-grd`, nur COG) über einen neuen handgeschriebenen Dialekt `cdse-stac-v1`,
+   föderiert, anonym; Werte aus deinen Messpunkten S1–S5 **(Empfehlung)**
+2. OData-Katalog von CDSE mit eigenem Adapter (kein STAC; mehr Code)
+3. Items aus Earth Search, Pfad bei CDSE abgeleitet (Earth Search kennt die CRC des COG-Produkts nicht; ohne Auflisten,
+   die `gateway` für signierte Anfragen nicht erlaubt, nicht ableitbar)
+
+**H3 — Coverage, falls der STAC von CDSE nicht aggregiert (S4)?**
+1. Coverage aus dem STAC von CDSE, wenn S4 eine Aggregation zeigt; sonst H3 Option 2 als dokumentierte Ausnahme
+   **(Empfehlung)**
+2. Coverage des anonymen Earth-Search-Eintrags (dieselben GRD-Produkte, Archiv bei CDSE seit 2014 umgesetzt [S]), mit
+   Satz in `limitations`
+3. Coverage aus den Footprints der Suche (nur Footprints, keine Dichte über die Zeit)
+
+**H4 — Prüfobjekt?**
+1. Das `manifest.safe` eines frühen IW-GRD-COG-Produkts, von dir lokal gewählt und gemessen (S6); der Pfad steht in
+   `providers.yaml` als ausdrückliche Ausnahme von „keine Item-IDs im Repo“ (öffentlicher Produktname, kein Nutzer, keine
+   AOI) **(Empfehlung)**
+2. Wie 1, aber der Pfad kommt aus der Konfiguration des Servers (neue Variable), `check_object` wird optional; ohne Wert
+   antwortet `PUT /keys/cdse` `503`
+3. Eine Datei unter `auxdata/` (die Doku nennt keine; nur wenn du dort eine kleine, stabile findest)
+
+**H5 — Lizenz und `results_shareable` (F6)?**
+1. Lizenzblock wie `sentinel-1-grd` (Sentinel Data Legal Notice, K2, Stufe `processing`), `results_shareable: true`;
+   Jobs mit Key bis M5-48 mit `409` gesperrt **(Empfehlung)**
+2. Wie 1, aber `results_shareable: false` (ein weitergegebener Ergebnis-Link verlangt einen Key)
+3. Stufe `catalog` bis M5-48 (dann keine Kacheln in M5-47)
+
+**H6 — Wo laufen Kacheln mit Key (`adr/0034` §5.4, Nachtrag 19.12.)?**
+1. In `api` unter `/keyed/…`, gebaut aus der Fabrik des `tiler`; nur `api` hält S29; der `tiler` bleibt ohne Secret und
+   sperrt `W3` mit `403` **(Empfehlung)**
+2. Der `tiler` bekommt S29, `identity-pgpass` und die Sitzung (zwei Dienste mit S29, T13; Platzhalter in `ci.yml` nötig)
+3. Eigener Dienst `tiler-keys` mit S29 (trennt Key-Daten, kostet einen Container mit 1–2 GB)
+
+**H7 — Grenze je Key über alle Instanzen?**
+1. Feste Teilung je Prozess: `floor(Anteil / EARTHX_KEYED_INSTANCES)`, gezählt je Konto und Anbieter; Anteil bis M5-48 =
+   4, danach die Teilung aus M5-48; Teilung 0 ist ein Startfehler **(Empfehlung)**
+2. Zähler in Postgres je Konto und Anbieter (exakt, auch mit dem Worker; eine Datenbankrunde je Bereichsanfrage)
+3. Nur je Prozess (erfüllt „über alle Instanzen“ nur mit einer `api`)
+
+**H8 — Kopfcache?**
+1. Wie §3.6: Kopf bis zum ersten Datenblock, höchstens 512 KiB, 5 min, 64 MB je Prozess, Schlüssel URL mit ETag im
+   Eintrag, `If-Match` auf jeder späteren Anfrage, `412` verwirft **(Empfehlung)**
+2. Ohne `If-Match` (falls CDSE es nicht achtet), Lebensdauer 60 s
+3. Je Konto getrennt (C1 statt C1a; jeder Nutzer liest den Kopf selbst)
+
+**H9 — Entzerrung über die GCPs?**
+1. TPS wie `adr/0018` F1 und der anonyme Eintrag; Kosten im Messblock **(Empfehlung)**
+2. GCP-Polynom (Ordnung nach dem Messblock), wenn TPS je Kachel deutlich teurer ist und die Abweichung unter 10 m bleibt
+3. Eigenes Gitter aus dem `geolocationGrid` der Annotation (dieselben Punkte wie die GCPs, mehr Code, kein Gewinn [A])
+
+**H10 — Ablehnung `InvalidAccessKeyId`/`SignatureDoesNotMatch` an einer Kachel?**
+1. Startet die Prüfung nach §6.3 mit der Sperre aus G5 (höchstens eine je Key und 10 min); ungültig löscht und gibt
+   `403` mit `X-EarthX-Locked`, sonst bleibt der Key und die Kachel gibt `502` **(Empfehlung)**
+2. Der Code der Kachel gilt selbst als Urteil (löscht ohne Prüfung)
+
+**H11 — Abgelaufener Key (nach deiner Messung)?**
+1. Gilt als ungültig und wird gelöscht, wenn der Code `InvalidAccessKeyId`, `SignatureDoesNotMatch` oder ein eigener,
+   eindeutiger Code ist (Audit `key_expired` bei eigenem Code); bei `AccessDenied` bleibt er nach G4 **(Empfehlung)**
+2. Zeile bleibt mit Status `expired`, bis der Nutzer ihn entfernt
+
+**H12 — Geöffneter Key im Speicher?**
+1. Höchstens 60 s je Prozess (`adr/0034` §5.3), geleert bei `PUT`, `DELETE`, Löschen nach Ablehnung und Löschen des Kontos
+   im selben Prozess **(Empfehlung)**
+2. Kein Cache: jede Kachel liest und öffnet die Zeile
+
+**H13 — Was schaltet der Key in M5-47 frei?**
+1. Kachel, TileJSON, Statistik je Szene (für den Stretch) und Punktwert; Zuschnitt, Download, Jobs und Ergebnis-Links mit
+   M5-48 **(Empfehlung)**
+2. Dazu schon Zuschnitt und Download
+
+**H14 — Statistik von Daten mit Key?**
+1. Nicht in Postgres, nur flüchtig im Prozess hinter der Prüfung (C1a) **(Empfehlung)**
+2. In Postgres je Konto
+
+**H15 — Vergleichsweg im Messblock?**
+1. `/vsicurl/` mit einer Signatur je Pfad in `GDAL_HTTP_HEADERS`, nur im Messwerkzeug; GDAL sieht das Secret nie
+   (M5-46 §2) **(Empfehlung)**
+2. `/vsis3/` mit deinem Key in einer `rasterio.Session`, nur im Messwerkzeug
+
+**H16 — Oberfläche?**
+1. Wie §3.9: „Add“, Kacheln nur mit gültigem Key unter `/keyed/`, Schloss in der Layer-Zeile, `403` holt `/keys` neu,
+   Processing und Zuschnitt gesperrt mit Tooltip **(Empfehlung)**
+2. Ohne gültigen Key nicht hinzufügbar
+
+**H17 — Schnitt?**
+1. Wie §6.2: PR 1 auf diesem Branch im selben Draft-PR wie der Plan, PR 2 auf einem zweiten `claude/`-Branch
+   **(Empfehlung)**
+2. Plan-PR allein, PR 1 und PR 2 je auf einem neuen `claude/`-Branch
+
+**H18 — Reihenfolge Messung und Bau?**
+1. PR 1 baut alles aus §6.2 und liefert den Messblock; PR 2 beginnt erst nach deiner Messung und deiner Entscheidung zum
+   Ausweg **(Empfehlung)**
+2. Messwerkzeug als erster Commit von PR 1 mit eigenem Block, damit du früher misst; der Rest von PR 1 danach
+
+---
+
+## 8. Nicht in M5-47
+
+Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
+Kacheln/Jobs (M5-48); Zuschnitt und Download mit Key (H13); Umgestaltung zu „Unlocked“ (UI-14); SLC und weitere
+CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP am Proxy (M6-12 Teil B).
+
+## 9. Messergebnisse
+
+Leer bis zu Ottos Messpunkten (§4.1) und dem Messblock (§4.2).
+
+## 10. Quellen der Recherche
+
+P\* (Quelltext der CDSE-Doku und Meldungen, gelesen 20.12.2026):
+`https://raw.githubusercontent.com/eu-cdse/documentation/publish/APIs/STAC.qmd`, `…/APIs/S3.qmd`, `…/Quotas.qmd`,
+`…/Data/Others/Sentinel1_COG.qmd`, `…/Data/SentinelMissions/Sentinel1.qmd`; `https://dataspace.copernicus.eu/node/517`
+(COG_SAFE, 06.06.2023), `…/node/3126` (ein Bucket `eodata`, 02.04.2026), `…/node/2580` (keine doppelten Schrägstriche).
+
+S (Suchtreffer): Forum von CDSE zu „collection sentinel1 grd no cog“ (4411), Umsetzung des Archivs (3471),
+`InvalidAccessKeyId` (5287, 4747), „returns forbidden suddenly“ (200), `429` bei ListObjectsV2 (5393), WAF-Grenze (4857).
