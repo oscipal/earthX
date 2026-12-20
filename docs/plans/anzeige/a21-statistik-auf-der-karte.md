@@ -12,6 +12,7 @@
   - Die Bauaufgaben in §11 sind Stufe B.
 - **Status:** fest (Otto, 16.12.2026). Antworten auf F1–F12 in §13; Zählung `a21-bestand` vom 16.12.2026 in §2.5, ein
   Fehler des Blocks und seine Korrektur in §2.6. Draft-PR [#553](https://github.com/oscipal/earthX/pull/553).
+  **A21c (20.12.2026):** Befund, Schnitt und Fragen F29–F34 in §17, offen; gebaut wird nach den Antworten.
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2, §4, §5; `KLAERUNGEN.md` B8, B9, B10, B11 (Nachträge 27.11. und 29.11.2026),
     B13 (Nachträge 15.11., 29.11.2026).
@@ -2022,3 +2023,121 @@ Offen gelassen:
   (`no_boundaries`); NUTS 0 bis 3 stehen in einer Tabelle nebeneinander. Mitnahme in A21f.
 - **H11:** Die Probe liest `.json` als DE. Eine österreichische JSON-stat mit fünfstelliger GKZ hätte die Form deutscher
   Kreisschlüssel; es schützt nur die Schwelle von 90 %. In A21c kommt das Land aus der Quelle.
+
+## 17. A21c: Harvest (Stand 20.12.2026, Entwurf, Fragen offen)
+
+- **Auftrag (Otto, 20.12.2026):** Tabellen von Statistikämtern ernten. Welche Einträge des Harvest Tabellen mit
+  Gebietsschlüsseln sind (Format, Größe, Herausgeber); Abruf über `gateway` mit Takt je Adresse und den bestehenden
+  Grenzen; Lesen mit den Lesern aus A21b im Worker unter dem gemeinsamen Deckel `EARTHX_DISPLAY_STORE_CAP_GB`; je
+  Tabelle ein Block der Art `table` mit Zuordnung zu einem gebauten Grenzsatz oder einem Grund, warum nicht; Prüfblock
+  für Ottos `local-check`, der an echten Tabellen aus dem Bestand zählt. Höchstens zwei Draft-PRs. Österreich und NUTS
+  sind A21f (Otto, 19.12.2026), nicht Teil von A21c.
+- **Stufe B**, Opus, high. **Dieser Stand ist nur der Plan**: kein Code, keine Migration. Gebaut wird nach den Antworten
+  auf F29–F34; der Code von PR 1 kommt in denselben Draft-PR (wie M5-46).
+- **Keine Quelle abgerufen** (`adr/0002`). Alles unten ist im Repo gelesen [P] oder abgeleitet [A].
+
+### 17.1 Befund am Code seit dem Plan [P, `main` e286eb7]
+
+| Thema | Stand | Folge für A21c |
+|---|---|---|
+| Block je Art (A23, Migrationen 057, 058) | Schlüssel `(dataset_id, art)` für Block und Prüfung; `art` ist der erste Teil von `kind`. Die Prüfungen von `art` kennen `table` schon (057), die von `kind` (042) nicht | Migration `060`: `kind` um `table`; dazu Grenzsatz und Stand am Block (§17.4). M5-46 PR 2 plant ebenfalls `060` (`check_tried_at`); wer später gemergt wird, nummeriert um |
+| Nur Anzeigbares (A22) | `listed_visible: displayable`: ein Eintrag erscheint nur mit einem Block, den eine Route ausliefern kann (`listed_shown.py`) | Ein Tabellen-Block macht einen Eintrag erst mit A21d sichtbar (Route); bis dahin bleibt er unsichtbar, auch `published` |
+| Warteschlange | liest nur `published` (`display_queue._ROWS`); ein Lauf nimmt je Eintrag einen Block, die Art, die am längsten nicht geprüft ist | Für F1 kommen Einträge in `not_geodata` dazu, gefiltert (§17.3, F30) |
+| Probe einer Datei | `probe_vector_file`: ein `HEAD`, Fassung aus Adresse, `ETag`, `Last-Modified`, Größe (`vector_version`); Seite statt Datei `landing_page` | Vorlage für `table-file`; GENESIS siehe F32 |
+| Auftrag | `earthx_display_import` (044): `done` verlangt Geometrieart, Zahl, Rahmen und Zoom; ein Faden (`DisplayImporter`) für alle Vektor-Importe, Kind `display_child` | Tabelle: `polygon`, Zahl der Gebiete mit Wert, Rahmen der getroffenen Gebiete, Zoom des Grenzsatzes [A]. Eigener Faden für `table-file` (§17.4) |
+| Grenzen | gebaut nur DE 31.12.2025: Länder, Kreise, Gemeinden (§15.6). Schweiz ruht bis A21e (F17) | Jede Tabelle aus der Schweiz endet heute `no_boundaries` (F31) |
+| Land der Quelle | `country` in `backend/catalog/sources/*.yaml` (`govdata` DE, `opendata-swiss` CH, `data-gv-at` AT) | `job.json` trägt das Land; der Leser bekommt es statt `--country` (vorgemerkt aus A21b: CSV in Art des BFS als CH; H11: JSON-stat aus AT nie als DE) |
+| Leser | `table_formats.read_table(data, country=…)`, `table_keys.match_regions`, `table_classes` (A21b, reine Funktionen, keine neue Abhängigkeit) | Kern `processing/table_import.py` nimmt sie unverändert |
+| Formeln in Namen von Messgrößen (§16.5) | bleiben Text | `values.json` ist JSON und wird als Text gezeigt; es gibt keinen Export (F12). Zu escapen erst mit einem Export |
+
+### 17.2 Was der Prüfblock zählen soll (Auftrag) und was er nicht kann
+
+Der Block `a21-probe` liest bei Otto die lokale Datenbank nur lesend, holt eine Stichprobe echter Tabellen über
+`gateway` und liest jede mit den Lesern aus A21b in einem eigenen Prozess (Zeit, Spitze des Speichers). Er schreibt nichts
+in Datenbank oder Objektspeicher und braucht keine Migration (wie `a21-grenzen`, `a14-probe`). Ausgabe nur mit Nummern,
+Codes und Zahlen; keine Adresse, keine ID, kein Titel, kein Schlüssel, kein Gebietsname.
+
+| Zahl | Zweck |
+|---|---|
+| Formate nach den Bytes, Größe, Herausgeber (nur Organisationen), Form der Adresse | Auftrag Punkt 1; §8.8 |
+| `HEAD` je GENESIS-Host: Status, Medientyp, ob Größe, `ETag` oder `Last-Modified` kommen | F32 |
+| Layout, Schlüsselform und Schema, Gebietsstand (genannt, Art) | Auftrag |
+| Zuordnung gegen VG250 31.12.2025: Satz, Treffer, Zeilen anderer Ebene, Notiz (`no_region_key`, `keys_unmatched`, `stand_missing` …) | Auftrag; §3.2 |
+| **„jeweiliger Gebietsstand“ und „Gebietsstand 31.12.“ ohne Jahr:** im ganzen Bestand nach Titel gezählt (je Ebene, jüngstes Jahr, ohne Download); in der Stichprobe je Tabelle und Zeitpunkt der Anteil der Schlüssel, die im Satz 2025 fehlen | vorgemerkt aus A21b (F26): wie oft der Stand „mit den meisten Treffern“ gewählt wird und wie oft er für ältere Zeitpunkte nicht passt |
+| **„GS“ als Grundschule** (§16.5): Titel mit „(GS)“ oder „Grundschul“ neben „GS“ | ob die Abkürzung Tabellen verliert |
+| **Zeichen im Kopf von PX** (`DATASYMBOL…`, F28) an Dateien des BFS: Schlüsselwort und Text, gezählt | Regel als Frage für A21e |
+| Zeit und Spitze des Speichers je Tabelle, größte und Summe | §5.5 (5 min, 2 GB) |
+
+**Grenze der Zählung [A]:** Was „falsch läge“, misst der Block nur an Schlüsseln, die im Satz 2025 fehlen (aufgelöste
+Gemeinden). Eine Gemeinde, die eine andere aufgenommen hat, behält ihren Schlüssel und trifft, obwohl ihre Fläche für
+ältere Zeitpunkte nicht stimmt. Das zeigt erst ein älterer Stand (A21e).
+
+### 17.3 Schnitt (Vorschlag) und Fragen
+
+| PR | Inhalt |
+|---|---|
+| **PR 1** (dieser Draft-PR) | Plan (dieser Abschnitt); nach den Antworten: Profil `table-file` (CSV, XLSX, PX, JSON-stat; nicht XLS, ODS, SDMX nach F7), Warteschlange mit `not_geodata` (F1, F30, F31, F33), Probe (F32), Migration `060` (§17.4), Auftrag in `earthx_display_import`, Zählung in `anzeige.md`, Notizen in `docs/harvest/befunde.md`, Nachtrag `adr/0033` §5/§8.5 und `geo_display_kinds: [table]` in `geodata.yaml` (Otto prüft mit `-Classify`), **Prüfblock `a21-probe`** (F29, F34) |
+| **PR 2** (zweiter Branch nach dem Merge von PR 1) | Faden und Kind im Worker, Kern `processing/table_import.py` (Lesen, Schlüssel, Stand, Klassen, Dichte, `values.json`, `result.json`), Upload unter dem Deckel, Prüfung §8.4, Übernahme als Block, Geo-Signal (F1) im Lauf und im Bericht, Nachprüfung §8.7; Messung des Kinds im Prüflauf. Abweichungen der echten Dateien aus `a21-probe` (§5.6) behebt PR 2 |
+
+**F29 — Wann läuft der Prüfblock?**
+1. In PR 1, ohne die Hülle: dieselben Leser in einem Prozess je Tabelle mit Zeit und Speicher. Die Zahlen liegen vor dem
+   Bau der Hülle vor; Abweichungen der echten Dateien und die Frage zu den Zeichen in PX kommen so früh **(Empfehlung)**.
+2. Wie §11: in PR 2 mit Hülle und Kind; die Zahlen kommen erst mit dem letzten PR von A21c.
+
+**F30 — Welche `published`-Einträge kommen in die Warteschlange?** §8.1 filtert nur `not_geodata` (Statistikamt und
+Ebene im Titel). `published` mit Tabelle sind 20 299 (govdata) und 1 824 (opendata.swiss), davon mit Ebene im Titel 557
+und 130 (§2.5).
+1. Beide Zustände nur mit Ebene im Titel, für die ein Satz gebaut ist (Gemeinden, Kreise, Länder); `not_geodata`
+   zusätzlich nur Statistikämter (F1). Umfang in DE unter 4 800 Einträge (§2.5). Der Prüfblock zählt an 10 `published` ohne
+   Ebene, ob Option 2 sich lohnt **(Empfehlung)**.
+2. Alle `published` mit Tabelle, `not_geodata` wie F1: rund 20 000 Abrufe mehr, die meisten vermutlich
+   `no_region_key` [A].
+3. Nur Statistikämter, in beiden Zuständen, mit Ebene im Titel.
+
+**F31 — Länder ohne gebauten Grenzsatz (heute die Schweiz):**
+1. Die Warteschlange nimmt nur Einträge aus Ländern mit einem gebauten Satz (`earthx_boundary_set`, `built`); die Schweiz
+   kommt mit A21e von selbst dazu. Der Prüfblock liest trotzdem einige PX des BFS für die Zeichen im Kopf
+   **(Empfehlung)**.
+2. Auch die Schweiz; jede Tabelle endet `no_boundaries`: rund 380 Abrufe ohne Karte mit F30 = 1, rund 1 400 mit den PX
+   ohne Ebene.
+
+**F32 — Abruf von GENESIS-Oberflächen** (Form `genesis`; sie erzeugen die Tabelle beim Abruf). §8.2 lässt die Probe die
+Datei laden (Fassung = Hash des Inhalts), §8.8 rechnet mit einem Download je Eintrag; beides zusammen ergäbe zwei, weil der
+Worker die Datei selbst noch einmal holt (B9: kein Weg von `discovery` zum Kind).
+1. Probe wie bei jeder Datei mit einem `HEAD`; der Import lädt einmal. Weil eine erzeugte Tabelle keine Fassung ohne
+   Inhalt hat, macht die Nachprüfung alle 30 Tage einen neuen Import (§8.7). Der Prüfblock zählt, was `HEAD` an den fünf
+   Hosts liefert **(Empfehlung)**.
+2. Wie §8.2: Die Probe lädt die Datei, der Import lädt sie noch einmal; zwei Downloads je neue Fassung, keiner bei
+   gleicher.
+3. Keine Probe für `genesis`; Fassung aus Adresse und Monat, der Import lädt einmal.
+
+**F33 — PX und JSON-stat ohne Ebene im Titel** (§8.1 lässt das Otto in A21c prüfen): Nach F31 = 1 betrifft das nur JSON
+aus DE (Regionalstatistik 357, ob JSON-stat, misst erst der Leser).
+1. Dieselbe Regel wie CSV (Ebene im Titel); der Prüfblock zählt an JSON der Statistikämter, ob sie JSON-stat mit Gebiet
+   sind **(Empfehlung)**.
+2. PX und JSON der Statistikämter immer, auch ohne Ebene.
+
+**F34 — Stichprobe des Prüfblocks** (§11 nannte `--max-files 20`):
+1. Höchstens 60 Tabellen, geschichtet: je GENESIS-Host (Destatis, Regionalstatistik, Bayern, Sachsen, IT.NRW) 4, je
+   Kreise und Gemeinden; 10 Titel mit „jeweiliger Gebietsstand“ oder „Gebietsstand 31.12.“ ohne Jahr; 10 `published`
+   ohne Ebene (F30); 6 XLSX bzw. JSON der Statistikämter (F33); 6 PX des BFS (Zeichen, F31). Höchstens 8 je Host, eine
+   Verbindung, Abstand nach `hosts.yaml`, mindestens 1 s (QS-4 F21), `robots.txt` gilt; Abbruch nach 20 min. Die Auswahl
+   ist zufällig mit festem Startwert, damit ein zweiter Lauf dieselben Einträge nimmt **(Empfehlung)**.
+2. 20 Tabellen wie §11, mindestens eine je GENESIS-Host.
+3. 150 Tabellen: genauere Anteile, gut doppelte Last an den GENESIS-Hosts.
+
+### 17.4 Entwurf für den Bau (gilt mit den Antworten, Einwände im PR)
+
+- **Migration `060`:** `earthx_listed_display.kind` um `table`; Spalten `boundary_set` und `boundary_stand` (Pflicht für
+  `table`, sonst leer), damit A21d die Kacheln und `catalog-load` die Suchfläche (§9) ohne die Wertedatei findet;
+  dieselben zwei Spalten in `earthx_display_import` als Ergebnis. Additiv, mit Rückweg.
+- **Faden:** ein eigener Faden im Worker für Aufträge mit Profil `table-file` (der Vektor-Faden nimmt sie nicht), damit
+  eine Tabelle von Sekunden nicht hinter einem Vektor-Import von 30 Minuten wartet. Gleiche Regeln wie A4: Takt des Hosts
+  aus Postgres, Deckel vor jedem Auftrag (`store_full`), Kind ohne Datenbank und Speicher; die Schlüssel der gebauten
+  Sätze legt die Hülle als Datei ins Arbeitsverzeichnis (§8.3).
+- **Geo-Signal (F1):** `classify` bleibt rein; der Lauf gibt ihm die Einträge mit bestandenem Tabellen-Block mit
+  (`geo_display_kinds`). „Bestanden“ heißt Prüfung §8.4 bestanden und Block nicht verborgen, nicht schon freigegeben.
+- **Ebene im Titel:** die Wörter aus `a21-bestand` (§2.2) an einer Stelle im Code, nur `municipality`, `district`,
+  `state`; die übrigen Ebenen haben keinen Satz (A21f).
+- **Statistikämter:** Liste `statistics_publishers` in `display_rules.yaml` mit den Namen aus §8.1, genau verglichen
+  (klein, ohne Akzente); der Prüfblock zählt, welche Namen im Bestand treffen.
