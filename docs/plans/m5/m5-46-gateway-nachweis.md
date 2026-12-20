@@ -1,6 +1,6 @@
 # M5-46 — gateway mit Nachweis des Nutzers, Prüfweg und Prüfung der Keys: Plan
 
-**Stand:** 19.12.2026, **Fassung 3: PR 1 gebaut (§10), Messung zu G1 über dem Doppelten bei einem Wert, Entscheidung bei Otto**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
+**Stand:** 20.12.2026, **Fassung 4: PR 1 gebaut (§10); G1 bleibt beim Opener (Otto 20.12.2026, §10.4), Folgen für M5-47 festgehalten**, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595). Gebaut wird erst nach den Antworten Ottos.
 **Aufgabe:** M5-46 aus `adr/0034` §10 (Zeile M5-46) mit den Nachträgen Ottos vom 19.12.2026 (Keys am Konto ohne
 Gerätecookie; „ungültig heißt löschen“); Auftrag Otto 19.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der zweite auf
 einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht.
@@ -561,6 +561,13 @@ Entscheidung brauchen: (a) ein Kopfcache je Nutzer und Datei für die Dauer eine
 Cache, aber ein Cache); (b) eine kleinere erste Anfrage (etwa 4 KiB) bei Übersichtskacheln. Empfehlung [A]: bei G1 = 1
 bleiben und die Kosten mit dem ersten echten Datensatz in M5-47 messen (Kacheln am echten Netz), dann über (a)
 entscheiden.
+
+**Entscheidung Otto (20.12.2026):** Wir bleiben beim Opener (G1 = 1), kein Wechsel auf Option 2. Folgen für M5-47:
+
+1. **Kopfcache für Key-Lesevorgänge** im Prozess, hinter der Key-Prüfung (C1a, `adr/0034` §7.1): Schlüssel ist die
+   Datei plus ihr ETag, die Lebensdauer ist kurz, und der Cache hält nichts außer dem Kopf.
+2. **Messung mit echten Daten:** Otto misst Opener gegen `/vsicurl/` lokal mit echten Daten, bevor über einen Ausweg
+   entschieden wird.
 
 ### 10.5 Läufe in der Sitzung
 
