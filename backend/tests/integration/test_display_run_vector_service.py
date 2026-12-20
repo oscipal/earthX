@@ -31,6 +31,8 @@ from tests.integration.listed_rows import insert_row
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "display" / "features"
 WFS_20 = (FIXTURES / "wfs-2.0.0.xml").read_text(encoding="utf-8")
+#: The fixture with both types in one CRS, as a block of all types needs it (A24b).
+ONE_CRS = WFS_20.replace("urn:ogc:def:crs:EPSG::4326", "urn:ogc:def:crs:EPSG::25832")
 HITS = (FIXTURES / "hits-2.0.xml").read_bytes()
 PAGE = (FIXTURES / "page.gml").read_bytes()
 RULES = DisplayRules(paid_offer=False)
@@ -58,6 +60,7 @@ class _Services:
 
     hits: bytes = HITS
     address: dict[str, str] = field(default_factory=dict)
+    capabilities: str = WFS_20
     asked: list[tuple[str, str, str | None]] = field(default_factory=list)
 
     def get(self, url: str, headers: dict[str, str] | None) -> GatewayResponse:
@@ -66,7 +69,7 @@ class _Services:
         request = query.get("REQUEST", "")
         self.asked.append((host, request + query.get("RESULTTYPE", ""), (headers or {}).get("Accept")))
         if request == "getcapabilities":
-            body = WFS_20.replace("https://example.org/", f"https://{host}/").encode("utf-8")
+            body = self.capabilities.replace("https://example.org/", f"https://{host}/").encode("utf-8")
         elif query.get("RESULTTYPE") == "hits":
             body = self.hits
         else:
@@ -486,7 +489,7 @@ def _types(conn: psycopg.Connection, dataset_id: str) -> object:
 def test_a_service_with_one_entry_and_no_rule_is_one_block_of_all_its_types(conn: psycopg.Connection,
                                                                            tmp_path: Path) -> None:
     _entry(conn, "alles", href="https://wfs.example.org/wfs?SERVICE=WFS")
-    services = _Services()
+    services = _Services(capabilities=ONE_CRS)
     run = _run(conn, tmp_path, services)
     assert _query(_imports(conn)["alles"][3])["TYPENAMES"] == "bsp:schutzgebiete,bsp:pegel"
     assert _types(conn, "alles") == {"bsp:schutzgebiete": "Schutzgebiete", "bsp:pegel": "Pegelstellen"}
@@ -497,11 +500,18 @@ def test_a_service_with_one_entry_and_no_rule_is_one_block_of_all_its_types(conn
         assert "Pegelstellen" not in text and "bsp:" not in text
 
 
+def test_types_of_two_crs_are_no_block(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """The types of the fixture answer in EPSG:25832 and EPSG:4326: one layer would mix them (review B1)."""
+    _entry(conn, "alles", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    run = _run(conn, tmp_path, _Services())
+    assert "alles" not in _imports(conn) and run.notes[("vector-service", "type_ambiguous")] == 1
+
+
 def test_the_recheck_of_a_block_of_all_types_counts_the_entries_at_its_service(conn: psycopg.Connection,
                                                                               tmp_path: Path) -> None:
     """F10 = 1: the rule of §10.1 holds on the recheck too; a second entry at the service ends the block."""
     _entry(conn, "alles", href="https://wfs.example.org/wfs?SERVICE=WFS")
-    services = _Services()
+    services = _Services(capabilities=ONE_CRS)
     _run(conn, tmp_path, services)
     _worker_done(conn, "alles")
     _run(conn, tmp_path, services)

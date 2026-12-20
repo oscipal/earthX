@@ -69,6 +69,7 @@ __all__ = [
     "read_oapif",
     "read_oapif_matched",
     "read_wfs",
+    "service_key",
     "service_kind",
     "service_version",
     "type_keys",
@@ -91,6 +92,8 @@ MAX_WHOLE_TYPES = 25
 MAX_WHOLE_PAGES = 500
 #: The label of a type in the column ``earthx_type`` is its title up to this many characters, else its local name.
 MAX_LABEL_CHARS = 200
+#: The labels of a block, as JSON, fit the column ``types`` of ``earthx_display_import`` (migration 062).
+MAX_TYPES_BYTES = 32768
 #: What a probe asks a JSON service for (OGC API Features answers HTML to a browser).
 JSON_ACCEPT = "application/geo+json, application/json;q=0.9"
 
@@ -161,6 +164,20 @@ def wfs_capabilities_url(href: str) -> str:
     return with_query(base, keep, {"SERVICE": "WFS", "REQUEST": "GetCapabilities", **asked})
 
 
+def service_key(href: str, oapif: bool) -> str:
+    """Which service an address belongs to, to count the entries at it (A24b §10.1): the host in lower case, without
+    the scheme and a user, the path without a closing ``/`` (for OGC API Features up to ``/collections``), the parameters that are
+    no part of a request sorted. Two addresses of one service seldom differ beyond that; where they do, they count
+    apart."""
+    base, keep = _base(href)
+    if oapif:
+        start = oapif_start(href)[1]
+        base = start[: start.lower().rfind("/collections")]
+    host, _, path = base.rstrip("/").partition("://")[2].partition("/")
+    query = "&".join(sorted(f"{key.lower()}={value}" for key, value in keep))
+    return f"{host.rpartition('@')[2].lower()}/{path}" + (f"?{query}" if query else "")
+
+
 def _same_host(url: str, href: str) -> bool:
     try:
         return host_of(url) == host_of(href)
@@ -221,6 +238,8 @@ class _Type:
     name: str
     title: str | None
     metadata: tuple[str, ...] = ()
+    #: The default CRS of a type of a WFS, as ``AUTHORITY:CODE`` or ``CRS84``; ``None`` where unknown (and for OAPIF).
+    crs: str | None = None
 
 
 def _short(value: object, most: int = MAX_KEY_CHARS) -> str | None:
@@ -296,15 +315,33 @@ def _shared_link(types: Sequence[_Type]) -> bool:
     return bool(links) and all(links) and bool(set.intersection(*links))
 
 
+def _default_crs(feature: Element) -> str | None:
+    """The default CRS of a feature type of a WFS: ``AUTHORITY:CODE``, ``CRS84``, or ``None`` for one not known."""
+    text = _text(feature, "DefaultCRS") or _text(feature, "DefaultSRS") or ""
+    return _crs(text) or ("CRS84" if _CRS84.search(text) else None)
+
+
 def _as_block(types: Sequence[_Type], keys: TypeKeys, allowed: bool) -> str | None:
     """Why ``types`` may not be one block (A24b §10.1): ``whole:types_gt_25`` above :data:`MAX_WHOLE_TYPES`,
     ``whole:shared`` where the service has not exactly one entry and the types share no ``MetadataURL``, ``whole:oapif``
-    for OGC API Features (F11); ``None`` where they may."""
+    for OGC API Features (F11), ``whole:crs`` for types of different default CRS, ``whole:labels`` for labels beyond
+    :data:`MAX_TYPES_BYTES`; ``None`` where they may."""
     if len(types) > MAX_WHOLE_TYPES:
         return "whole:types_gt_25"
     if keys.entries != 1 and not _shared_link(types):
         return "whole:shared"
-    return None if allowed else "whole:oapif"
+    if not allowed:
+        return "whole:oapif"
+    # Each type answers in its own default CRS and the pages of all go into one layer: one CRS, or no block.
+    if len({item.crs for item in types}) > 1:
+        return "whole:crs"
+    return "whole:labels" if len(json.dumps(dict(_labels(types)), ensure_ascii=False).encode()) > MAX_TYPES_BYTES \
+        else None
+
+
+def _labels(types: Sequence[_Type]) -> tuple[tuple[str, str], ...]:
+    """Name and label of each type of a block: its title up to :data:`MAX_LABEL_CHARS`, else its local name."""
+    return tuple((item.name, _short(item.title, MAX_LABEL_CHARS) or item.name.split(":")[-1]) for item in types)
 
 
 def _named_types(types: Sequence[_Type], wanted: str, keys: TypeKeys, allowed: bool) -> tuple[tuple[int, ...], str] | Refusal:
@@ -424,16 +461,15 @@ def read_wfs(body: bytes, href: str, keys: TypeKeys = NO_KEYS) -> FeatureService
     wanted = unquote_value(asked).strip() if asked is not None else None
     if wanted is not None and not wanted.isprintable():
         return Refusal("address")
-    chosen = _chosen([_Type(name, title, _metadata(item)) for (name, title), item in zip(names, types, strict=True)],
-                     wanted, keys)
+    typed = [_Type(name, title, _metadata(item), _default_crs(item))
+             for (name, title), item in zip(names, types, strict=True)]
+    chosen = _chosen(typed, wanted, keys)
     if isinstance(chosen, Refusal):
         return chosen
     indices, type_by = chosen
     features, type_names = [types[i] for i in indices], [names[i][0] for i in indices]
-    for feature in features:
-        crs_text = _text(feature, "DefaultCRS") or _text(feature, "DefaultSRS") or ""
-        if not (_crs(crs_text) or _CRS84.search(crs_text)):
-            return Refusal("crs_unknown")
+    if any(_default_crs(feature) is None for feature in features):
+        return Refusal("crs_unknown")
     metadata = _kid(root, "OperationsMetadata")
     operation = _named(metadata, "Operation", "GetFeature")
     online = _href(_kid(operation, "DCP", "HTTP", "Get")) or href
@@ -459,8 +495,7 @@ def read_wfs(body: bytes, href: str, keys: TypeKeys = NO_KEYS) -> FeatureService
     if any(_unsafe(url) is not None for url in (pages, first, hits) if url is not None):
         return Refusal("address")
     description = "".join(tostring(feature, encoding="unicode") for feature in features)
-    labels = tuple((names[i][0], _short(names[i][1], MAX_LABEL_CHARS) or names[i][0].split(":")[-1])
-                   for i in indices) if len(features) > 1 else ()
+    labels = _labels([typed[i] for i in indices]) if len(features) > 1 else ()
     return FeatureService("wfs", pages, first, hits, page, paged, "json" if json_format else "gml",
                           _union([_wgs84(_kid(feature, "WGS84BoundingBox")) for feature in features]), description,
                           type_by, labels)

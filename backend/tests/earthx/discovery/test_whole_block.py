@@ -6,6 +6,7 @@ The capabilities are built here, with invented names under ``example.org``; noth
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,8 @@ from earthx.discovery.display_fetch import Answer
 from earthx.discovery.display_probe import PROBES, Draft, Note
 from earthx.discovery.feature_capabilities import (
     ENTRY_COUNT,
+    MAX_LABEL_CHARS,
+    MAX_TYPES_BYTES,
     MAX_WHOLE_PAGES,
     MAX_WHOLE_TYPES,
     PAGE_MAX,
@@ -120,8 +123,33 @@ def test_the_label_is_the_title_else_the_local_name_and_never_a_long_or_unprinta
     assert found.types == (("bsp:t0", "t0"), ("bsp:t1", "t1"), ("bsp:t2", "Gewässer"))
 
 
-def test_a_type_of_the_block_without_a_known_crs_is_no_block() -> None:
-    assert read_wfs(_capabilities(2, last_crs="Lokal"), HREF, TypeKeys(entries=1)) == "crs_unknown"
+@pytest.mark.parametrize("last_crs", ["Lokal", "urn:ogc:def:crs:EPSG::25833", "urn:ogc:def:crs:OGC:1.3:CRS84"])
+def test_types_of_another_or_no_known_crs_are_no_block(last_crs: str) -> None:
+    # Each type answers in its own default CRS, and the import puts all pages into one layer (review B1).
+    found = read_wfs(_capabilities(2, last_crs=last_crs), HREF, TypeKeys(entries=1))
+    assert isinstance(found, Refusal) and found == "type_ambiguous" and found.detail[-1] == "whole:crs"
+
+
+def test_one_crs_in_two_spellings_is_one_crs() -> None:
+    assert _block(read_wfs(_capabilities(2, last_crs="EPSG:25832"), HREF, TypeKeys(entries=1)))
+
+
+def test_labels_beyond_the_column_of_the_request_are_no_block() -> None:
+    # The labels go to earthx_display_import.types, at most 32 KB (migration 062, review H1). Titles are cut to 200
+    # characters, so 25 types of four-byte titles fit; type names have no limit of their own.
+    from earthx.discovery.feature_capabilities import _as_block, _Type
+
+    one = TypeKeys(entries=1)
+    titled = [_Type(f"bsp:t{i}", "\U0001F30D" * (MAX_LABEL_CHARS + 50)) for i in range(MAX_WHOLE_TYPES)]
+    assert _as_block(titled, one, True) is None
+    named = [_Type(f"bsp:{'n' * 700}{i}", None) for i in range(MAX_WHOLE_TYPES)]
+    assert _as_block(named, one, True) == "whole:labels"
+    assert _as_block(named[:20], one, True) is None
+
+
+def test_the_limit_of_the_labels_is_the_check_of_migration_062() -> None:
+    sql = (Path(__file__).parents[3] / "earthx/catalog/migrations/062_display_import_types.sql").read_text()
+    assert f"octet_length(types::text) <= {MAX_TYPES_BYTES}" in sql
 
 
 def test_a_block_without_pages_reckons_one_page_a_type() -> None:
