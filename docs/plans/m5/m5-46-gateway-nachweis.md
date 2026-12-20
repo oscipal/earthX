@@ -1,6 +1,6 @@
 # M5-46 — gateway mit Nachweis des Nutzers, Prüfweg und Prüfung der Keys: Plan
 
-**Stand:** 20.12.2026, **Fassung 5: PR 1 gemergt (§10, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595)); PR 2 gebaut (§11), Draft-PR [#PRNR](https://github.com/oscipal/earthX/pull/PRNR), Prüfblöcke in §11.3**.
+**Stand:** 20.12.2026, **Fassung 5: PR 1 gemergt (§10, Draft-PR [#595](https://github.com/oscipal/earthX/pull/595)); PR 2 gebaut (§11), Draft-PR [#598](https://github.com/oscipal/earthX/pull/598), Prüfblöcke in §11.3**.
 **Aufgabe:** M5-46 aus `adr/0034` §10 (Zeile M5-46) mit den Nachträgen Ottos vom 19.12.2026 (Keys am Konto ohne
 Gerätecookie; „ungültig heißt löschen“); Auftrag Otto 19.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der zweite auf
 einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht.
@@ -589,7 +589,7 @@ bleibt leer, `api` prüft noch nicht). Die Blöcke `m5-46-keys-*` und die Browse
 ## 11. Bericht PR 2 (20.12.2026)
 
 PR 2 liegt auf dem zweiten Branch `claude/m5-46-key-check-1797772412`, abgezweigt von `main` nach dem Merge von PR 1
-(#595), im Draft-PR [#PRNR](https://github.com/oscipal/earthX/pull/PRNR).
+(#595), im Draft-PR [#598](https://github.com/oscipal/earthX/pull/598).
 
 ### 11.1 Gebaut
 
@@ -638,7 +638,7 @@ Eintippen, erkennbar unecht:
 **Start** (wie `m5-45-keys-start`, dazu Silo mit Zertifikat, Bucket, Prüfobjekt und den beiden Nutzern):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-start
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 598 -Name m5-46-keys-start
 ```
 
 <!-- local-check:m5-46-keys-start -->
@@ -675,7 +675,7 @@ Eine zusätzliche Eingabe ergibt nach der fünften „Too many tries“ (11.2); 
 **Schritte während N5–N7** (laufendes Projekt; je ein Block):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-revoke
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 598 -Name m5-46-keys-revoke
 ```
 
 <!-- local-check:m5-46-keys-revoke -->
@@ -691,7 +691,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- /local-check -->
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-outage
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 598 -Name m5-46-keys-outage
 ```
 
 <!-- local-check:m5-46-keys-outage -->
@@ -706,7 +706,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- /local-check -->
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-restore
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 598 -Name m5-46-keys-restore
 ```
 
 <!-- local-check:m5-46-keys-restore -->
@@ -726,7 +726,7 @@ in den Logs von `api`, `auth`, `proxy` und in der Datenbank, zählt die Prüfung
 `identity.user_key: 0 Zeilen`. Danach entfernt das Ende auch das Image von Silo.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-46-keys-end
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 598 -Name m5-46-keys-end
 ```
 
 <!-- local-check:m5-46-keys-end -->
