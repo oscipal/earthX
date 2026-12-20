@@ -229,19 +229,20 @@ def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_fo
     assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
 
 
-def _find(conn: psycopg.Connection, dataset_id: str, identifier: str) -> None:
-    """The find of an entry in ``earthx_record_state`` with its DCAT identifier (A24 F2)."""
+def _find(conn: psycopg.Connection, dataset_id: str, identifier: str, landing: str | None = None) -> None:
+    """The find of an entry in ``earthx_record_state`` with its DCAT identifier and landing page (A24 F2, F8)."""
     run = conn.execute("INSERT INTO public.earthx_harvest_run (source_id, kind, status, lease_until, finished_at)"
                        " VALUES ('src-1', 'full', 'done', now(), clock_timestamp()) RETURNING run_id").fetchone()
     conn.execute(
         "INSERT INTO public.earthx_record_state (source_id, source_key, state, extracted, extracted_sha256, extent_known,"
         " last_seen_run) VALUES ('src-1', %s, 'extracted', %s::jsonb, %s, true, %s)",
-        (dataset_id, json.dumps({"identifier": identifier}), "0" * 64, run[0]))
+        (dataset_id, json.dumps({"identifier": identifier, "landing_url": landing}), "0" * 64, run[0]))
 
 
-def _keys(conn: psycopg.Connection, dataset_id: str, title: str, keywords: list[str]) -> None:
+def _keys(conn: psycopg.Connection, dataset_id: str, title: str, keywords: list[str], source: str | None = None) -> None:
+    values = {"title": title, "keywords": keywords, **({"earthx:listing": {"source_url": source}} if source else {})}
     conn.execute("UPDATE public.earthx_listed_entry SET content = content || %s::jsonb WHERE dataset_id = %s",
-                 (json.dumps({"title": title, "keywords": keywords}), dataset_id))
+                 (json.dumps(values), dataset_id))
 
 
 def test_the_queue_reads_title_keywords_and_the_identifier_of_the_find(conn: psycopg.Connection) -> None:
@@ -249,12 +250,14 @@ def test_the_queue_reads_title_keywords_and_the_identifier_of_the_find(conn: psy
 
     _entry(conn, "with-find")
     _entry(conn, "without-find")
-    _keys(conn, "with-find", "Pegelstellen", ["Wasser", "Pegel"])
-    _find(conn, "with-find", "DE-EX-PEGEL-0001")
+    _keys(conn, "with-find", "Pegelstellen", ["Wasser", "Pegel"], "https://catalogue.example.org/record/p")
+    _find(conn, "with-find", "DE-EX-PEGEL-0001", "https://geocat.example.org/md/p")
     rows = {row.dataset_id: row for row in read_rows(conn)}
     assert (rows["with-find"].title, rows["with-find"].keywords, rows["with-find"].identifier) == (
         "Pegelstellen", ("Wasser", "Pegel"), "DE-EX-PEGEL-0001")
+    assert rows["with-find"].links == ("https://geocat.example.org/md/p", "https://catalogue.example.org/record/p")
     assert rows["without-find"].identifier is None and rows["without-find"].keywords == ()
+    assert rows["without-find"].links == ()
 
 
 def test_the_step_chooses_the_type_by_the_title_of_the_entry_and_counts_the_rule(conn: psycopg.Connection,
@@ -279,13 +282,14 @@ def test_the_trial_takes_the_keys_of_an_entry_and_first_the_hosts_that_were_ambi
         conn: psycopg.Connection) -> None:
     for name, host in (("plain", "a.example.org"), ("other", "b.example.org"), ("unclear", "b.example.org")):
         _entry(conn, name, host=host, href=f"https://{host}/wfs?SERVICE=WFS")
-    _keys(conn, "unclear", "Pegelstellen", ["Pegel"])
-    _find(conn, "unclear", "DE-EX-PEGEL-0001")
+    _keys(conn, "unclear", "Pegelstellen", ["Pegel"], "https://catalogue.example.org/record/p")
+    _find(conn, "unclear", "DE-EX-PEGEL-0001", "https://geocat.example.org/md/p")
     conn.execute("INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, outcome, reason, checked_at)"
                  " VALUES ('unclear', 'vector', 'vector-service', 'b.example.org', 'noted', 'type_ambiguous', now())")
     picked, _ = pick_sources(conn, 10, "a4b", TERMS, RULES, ambiguous_first=True)
     assert [(s.host, s.ambiguous) for s in picked] == [("b.example.org", True), ("a.example.org", False)]
-    assert type_keys(picked[0].resource) == TypeKeys(None, "Pegelstellen", ("Pegel",), "DE-EX-PEGEL-0001")
+    assert type_keys(picked[0].resource) == TypeKeys(None, "Pegelstellen", ("Pegel",), "DE-EX-PEGEL-0001", (
+        "https://geocat.example.org/md/p", "https://catalogue.example.org/record/p"))
     assert not any(s.ambiguous for s in pick_sources(conn, 10, "a4b", TERMS, RULES)[0]), "only when asked"
 
 

@@ -164,13 +164,17 @@ def _endpoint(url: str, href: str) -> str | None:
 
 #: The rules that choose a type, in the order :func:`_chosen` tries them (A24 §6.1); what the report counts per rule.
 TYPE_RULES = ("address", "only", "uuid", "identifier", "resource_title", "entry_title", "keyword")
-#: Where the queue hands the title, keywords and identifier of the entry to the probe, with its resource; never logged.
+#: Where the queue hands the title, keywords, identifier and links (landing page, source page) of the entry to the probe,
+#: with its resource; never logged.
 ENTRY_TITLE = "earthx:entry_title"
 ENTRY_KEYWORDS = "earthx:entry_keywords"
 ENTRY_IDENTIFIER = "earthx:entry_identifier"
-#: A longer key is taken for none; an entry offers at most this many keywords.
+ENTRY_LINKS = "earthx:entry_links"
+#: A longer key is taken for none; an entry offers at most this many keywords. A link may be longer, and there are two.
 MAX_KEY_CHARS = 500
 MAX_KEYWORDS = 100
+MAX_LINK_CHARS = 2000
+MAX_LINKS = 2
 #: An identifier without a UUID names a type only with at least this many letters and digits (A24 §3.3).
 MIN_IDENTIFIER = 8
 #: A UUID with all its hyphens or none, not a piece of a longer run of hex digits (a hash).
@@ -180,13 +184,15 @@ _UUID = re.compile(r"(?<![0-9a-f])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 @dataclass(frozen=True, slots=True)
 class TypeKeys:
-    """What names the type of a service whose address names none (A24 F1, F2): the title of the resource, the title,
-    keywords and identifier (DCAT ``identifier`` of the find) of the entry. Never logged, never in a note."""
+    """What names the type of a service whose address names none (A24 F1, F2, F8): the title of the resource, the title,
+    keywords and identifier (DCAT ``identifier`` of the find) of the entry, and its links (landing page and source page)
+    whose UUIDs count as its identifier too. Never logged, never in a note."""
 
     resource_title: str | None = None
     entry_title: str | None = None
     keywords: tuple[str, ...] = ()
     identifier: str | None = None
+    links: tuple[str, ...] = ()
 
 
 NO_KEYS = TypeKeys()
@@ -199,9 +205,9 @@ class _Type:
     metadata: tuple[str, ...] = ()
 
 
-def _short(value: object) -> str | None:
+def _short(value: object, most: int = MAX_KEY_CHARS) -> str | None:
     text = " ".join(value.split()) if isinstance(value, str) else ""
-    return text if 0 < len(text) <= MAX_KEY_CHARS and text.isprintable() else None
+    return text if 0 < len(text) <= most and text.isprintable() else None
 
 
 def type_keys(resource: Mapping[str, Any]) -> TypeKeys:
@@ -209,16 +215,24 @@ def type_keys(resource: Mapping[str, Any]) -> TypeKeys:
     text, empty, longer than :data:`MAX_KEY_CHARS` or not printable counts as none."""
     words = resource.get(ENTRY_KEYWORDS)
     keywords = tuple(word for item in words[:MAX_KEYWORDS] if (word := _short(item))) if isinstance(words, (list, tuple)) else ()
+    found = resource.get(ENTRY_LINKS)
+    links = tuple(link for item in found[:MAX_LINKS] if (link := _short(item, MAX_LINK_CHARS))) if isinstance(
+        found, (list, tuple)) else ()
     return TypeKeys(_short(resource.get("title")), _short(resource.get(ENTRY_TITLE)), keywords,
-                    _short(resource.get(ENTRY_IDENTIFIER)))
+                    _short(resource.get(ENTRY_IDENTIFIER)), links)
+
+
+def _list(value: object) -> list[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else []
 
 
 def entry_resource(
-    resource: Mapping[str, Any], title: object, keywords: object, identifier: object
+    resource: Mapping[str, Any], title: object, keywords: object, identifier: object, links: object = ()
 ) -> dict[str, Any]:
-    """``resource`` with the title, keywords and identifier of its entry, for the probe (A24 §6.1)."""
-    return {**resource, ENTRY_TITLE: title, ENTRY_KEYWORDS: list(keywords) if isinstance(keywords, (list, tuple)) else [],
-            ENTRY_IDENTIFIER: identifier}
+    """``resource`` with the title, keywords, identifier and links (landing page, source page) of its entry, for the
+    probe (A24 §6.1, F8)."""
+    return {**resource, ENTRY_TITLE: title, ENTRY_KEYWORDS: _list(keywords), ENTRY_IDENTIFIER: identifier,
+            ENTRY_LINKS: [link for link in _list(links) if isinstance(link, str)]}
 
 
 def loose(text: str | None) -> str:
@@ -231,19 +245,22 @@ def uuids(texts: Iterable[str | None]) -> set[str]:
     return {found.group(0).replace("-", "").lower() for text in texts if text for found in _UUID.finditer(text)}
 
 
-def _by_id(identifier: str | None, types: Sequence[_Type]) -> tuple[str, list[int]]:
-    """The types whose ``MetadataURL`` holds the identifier of the entry: its UUID where it has one (``uuid``), else the
-    identifier itself as a whole, separators aside (``identifier``)."""
-    wanted = uuids([identifier])
-    if wanted:
-        return "uuid", [i for i, item in enumerate(types) if wanted & uuids(item.metadata)]
-    if len(loose(identifier)) < MIN_IDENTIFIER:
-        return "identifier", []
+def _by_uuid(keys: TypeKeys, types: Sequence[_Type]) -> list[int]:
+    """The types whose ``MetadataURL`` holds a UUID of the identifier, the landing page or the source page of the entry
+    (F8 = 2, the way of the count ``a24-typen``, but only in ``MetadataURL``)."""
+    wanted = uuids([keys.identifier, *keys.links])
+    return [i for i, item in enumerate(types) if wanted & uuids(item.metadata)] if wanted else []
+
+
+def _by_identifier(identifier: str | None, types: Sequence[_Type]) -> list[int]:
+    """The types whose ``MetadataURL`` holds an identifier without a UUID as a whole, separators aside."""
+    if uuids([identifier]) or len(loose(identifier)) < MIN_IDENTIFIER:
+        return []
     # Its letters and digits in order, any separators between them, and no letter or digit before or after: a shorter
     # identifier never names a type by the start of a longer one.
     parts = re.findall(r"[^\W_]+", identifier or "")
     whole = re.compile(r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, parts)) + r"(?![^\W_])", re.IGNORECASE)
-    return "identifier", [i for i, item in enumerate(types) if any(whole.search(link) for link in item.metadata)]
+    return [i for i, item in enumerate(types) if any(whole.search(link) for link in item.metadata)]
 
 
 def _by_name(texts: Iterable[str | None], types: Sequence[_Type]) -> list[int]:
@@ -254,11 +271,12 @@ def _by_name(texts: Iterable[str | None], types: Sequence[_Type]) -> list[int]:
 
 def _chosen(types: Sequence[_Type], wanted: str | None, keys: TypeKeys) -> tuple[int, str] | Refusal:
     """The index of the type and the rule of :data:`TYPE_RULES` that chose it: the one the address names (with or
-    without its prefix), else the only one, else the one whose ``MetadataURL`` holds the identifier of the entry, whose
-    title or name is the title of the resource, the title of the entry or one of its keywords, in this order; a rule
-    counts only where it names exactly one type. Else ``type_missing`` or ``type_ambiguous`` with what the entry offered
-    (``keys:id+resource+title+keywords`` or ``keys:none``), ``many`` where a rule named more than one type and else
-    ``no_match``, and the number of types; never a name."""
+    without its prefix), else the only one, else the one whose ``MetadataURL`` holds a UUID of the identifier, landing
+    page or source page of the entry, or its identifier without a UUID, whose title or name is the title of the
+    resource, the title of the entry or one of its keywords, in this order; a rule counts only where it names exactly
+    one type. Else ``type_missing`` or ``type_ambiguous`` with what the entry offered
+    (``keys:id+links+resource+title+keywords`` or ``keys:none``; ``links`` where a link holds a UUID), ``many`` where a
+    rule named more than one type and else ``no_match``, and the number of types; never a name."""
     if wanted:
         if "," in wanted:
             return Refusal("type_ambiguous", ("address_many", _size(len(types))))
@@ -270,14 +288,15 @@ def _chosen(types: Sequence[_Type], wanted: str | None, keys: TypeKeys) -> tuple
         return (found[0], "address") if found else Refusal("type_missing")
     if len(types) == 1:
         return 0, "only"
-    rule, by_id = _by_id(keys.identifier, types)
-    tries = [(rule, by_id), ("resource_title", _by_name([keys.resource_title], types)),
+    tries = [("uuid", _by_uuid(keys, types)), ("identifier", _by_identifier(keys.identifier, types)),
+             ("resource_title", _by_name([keys.resource_title], types)),
              ("entry_title", _by_name([keys.entry_title], types)), ("keyword", _by_name(keys.keywords, types))]
     for name, hits in tries:
         if len(hits) == 1:
             return hits[0], name
-    offered = [name for name, value in (("id", keys.identifier), ("resource", _key(keys.resource_title)),
-                                        ("title", _key(keys.entry_title)), ("keywords", keys.keywords)) if value]
+    offered = [name for name, value in (("id", keys.identifier), ("links", uuids(keys.links)),
+                                        ("resource", _key(keys.resource_title)), ("title", _key(keys.entry_title)),
+                                        ("keywords", keys.keywords)) if value]
     many = any(len(hits) > 1 for _, hits in tries)
     return Refusal("type_ambiguous", ("many" if many else "no_match", f"keys:{'+'.join(offered) or 'none'}",
                                       _size(len(types))))

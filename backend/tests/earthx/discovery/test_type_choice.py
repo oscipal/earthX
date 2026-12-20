@@ -21,6 +21,7 @@ from earthx.discovery.display_probe import PROBES, Draft, Note
 from earthx.discovery.feature_capabilities import (
     ENTRY_IDENTIFIER,
     ENTRY_KEYWORDS,
+    ENTRY_LINKS,
     ENTRY_TITLE,
     MAX_KEY_CHARS,
     TYPE_RULES,
@@ -231,3 +232,44 @@ def test_the_probe_chooses_with_the_keys_of_the_resource_and_hands_on_the_rule()
     assert isinstance(found, Draft) and found.type_by == "keyword" and "TYPENAMES=bsp:flurstuecke" in found.address.endpoint
     bare = asyncio.run(PROBES["vector-service"]({"href": HREF, "format": "WFS"}, profile, fetch))
     assert isinstance(bare, Note) and bare.detail == ("no_match", "keys:none", "types_le_10")
+
+
+# --- F8 = 2: the UUIDs of the landing page and the source page count as the identifier --------------------------------
+
+
+@pytest.mark.parametrize("links", [
+    (f"https://geocat.example.org/geonetwork/srv/ger/catalog.search#/metadata/{UUID_A}",),
+    (None, f"https://catalogue.example.org/record/{UUID_A.replace('-', '').upper()}"),
+])
+def test_a_uuid_of_the_landing_page_or_the_source_page_names_the_type(links: tuple[str | None, ...]) -> None:
+    resource = entry_resource({"href": HREF}, "Anderes", [], "DE-EX-ANDERS-0001", list(links))
+    assert _type(read_wfs(KEYS_WFS, HREF, type_keys(resource))) == ("bsp:bebauung", "uuid")
+
+
+def test_a_link_and_the_identifier_that_name_two_types_hand_on_to_the_next_rule() -> None:
+    keys = TypeKeys(entry_title="Flurstücke", identifier=UUID_A,
+                    links=("https://example.org/md/0000000000004000800000000000a242",))
+    assert _type(read_wfs(KEYS_WFS, HREF, keys)) == ("bsp:flurstuecke", "entry_title")
+    refused = read_wfs(KEYS_WFS, HREF, TypeKeys(identifier=UUID_A, links=(f"https://example.org/md/{UUID_TWICE}",)))
+    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:id+links", "types_le_10")
+
+
+def test_links_without_a_uuid_name_no_type_and_are_no_key_of_the_note() -> None:
+    keys = TypeKeys(links=("https://example.org/metadata/DE-EX-FLUR-0815", "https://opendata.example.org/dataset/x"))
+    refused = read_wfs(KEYS_WFS, HREF, keys)
+    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:none", "types_le_10")
+
+
+def test_a_uuid_in_a_link_is_never_a_piece_of_a_longer_run_of_hex_digits() -> None:
+    keys = TypeKeys(links=("https://example.org/md/" + UUID_A.replace("-", "") + "beef",))
+    assert read_wfs(KEYS_WFS, HREF, keys) == "type_ambiguous"
+
+
+def test_the_links_are_two_short_printable_texts_at_most() -> None:
+    long = "https://example.org/" + "x" * 2000 + UUID_A
+    keys = type_keys({ENTRY_LINKS: ["https://example.org/a", "https://example.org/b", f"https://example.org/{UUID_A}"]})
+    assert keys.links == ("https://example.org/a", "https://example.org/b")
+    assert type_keys({ENTRY_LINKS: [long, 7, None, "a\x00b"]}).links == ()
+    assert type_keys({ENTRY_LINKS: "https://example.org/x"}).links == ()
+    assert entry_resource({}, None, None, None, ["https://example.org/a", 3, None])[ENTRY_LINKS] == [
+        "https://example.org/a"]

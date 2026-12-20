@@ -8,7 +8,8 @@ licence allows a vector (never K5), one per host, and runs the probe of the step
 ``gateway`` with robots.txt, one connection per host 1 s apart and the limits of ``hosts.yaml``. The probe gets the
 title of the resource and the title, keywords and identifier of the entry, as in the step (A24 §6.1), and the output
 counts per rule how the type was chosen; ``--ambiguous-first`` asks first the hosts of entries whose last probe ended in
-``type_ambiguous``.
+``type_ambiguous``. Each address is probed with the keys of **one** of its entries: of a service many entries share, the
+trial sees one; what the rules do for all of them the count ``a24-typen`` shows (:mod:`earthx.discovery.type_survey`).
 
 It **writes nothing** to Postgres: the connection is read-only. The drafts file holds addresses: it belongs inside the
 container (``/tmp``), never in the folder of the output. The output names hosts, codes and numbers, never an address, a
@@ -74,6 +75,7 @@ WITH r AS (
          upper(regexp_replace(coalesce(d->>'format', ''), '[^A-Za-z0-9]', '', 'g')) AS fmt,
          d->>'href' AS href, d->>'title' AS resource_title, e.content ->> 'title' AS title,
          e.content -> 'keywords' AS keywords, s.extracted ->> 'identifier' AS identifier,
+         s.extracted ->> 'landing_url' AS landing, e.content -> 'earthx:listing' ->> 'source_url' AS source_page,
          %(ambiguous)s AND EXISTS (SELECT 1 FROM public.earthx_display_check c WHERE c.dataset_id = e.dataset_id
                                     AND c.art = 'vector' AND c.profile = 'vector-service'
                                     AND c.reason = 'type_ambiguous') AS ambiguous
@@ -83,7 +85,8 @@ WITH r AS (
                                                THEN e.content -> 'earthx:distributions' ELSE '[]'::jsonb END) d
   WHERE e.state = 'published'
 ), f AS (
-  SELECT DISTINCT ON (href) href, fmt, licence, resource_title, title, keywords, identifier, ambiguous,
+  SELECT DISTINCT ON (href) href, fmt, licence, resource_title, title, keywords, identifier, landing, source_page,
+         ambiguous,
          lower(substring(href from '^https://([^/:?#@]+)')) AS host, md5(dataset_id || %(seed)s) AS spread
   FROM r
   WHERE href ~ '^https://[^/?#\\s@]+([/?#]|$)'
@@ -93,7 +96,7 @@ WITH r AS (
   SELECT f.*, row_number() OVER (PARTITION BY host ORDER BY NOT ambiguous, spread) AS nth
   FROM f WHERE host IS NOT NULL
 )
-SELECT host, fmt, licence, href, resource_title, title, keywords, identifier, ambiguous
+SELECT host, fmt, licence, href, resource_title, title, keywords, identifier, landing, source_page, ambiguous
 FROM ranked WHERE nth = 1 ORDER BY NOT ambiguous, spread LIMIT %(limit)s
 """
 
@@ -138,13 +141,13 @@ def pick_sources(
                                    "ambiguous": ambiguous_first}).fetchall()
     picked: list[Source] = []
     refused = 0
-    for host, fmt, licence, href, resource_title, title, keywords, identifier, ambiguous in rows:
+    for host, fmt, licence, href, resource_title, title, keywords, identifier, landing, source_page, ambiguous in rows:
         tier = grant_of_ref(licence, terms, rules).tier
         if tier is None or not tier.allows(DisplayKind.VECTOR):
             refused += 1
             continue
         if len(picked) < count:
-            resource = entry_resource({"title": resource_title}, title, keywords, identifier)
+            resource = entry_resource({"title": resource_title}, title, keywords, identifier, [landing, source_page])
             picked.append(Source(host, fmt, href, resource, bool(ambiguous)))
     return picked, refused
 

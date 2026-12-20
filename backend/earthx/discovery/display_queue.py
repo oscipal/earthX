@@ -114,11 +114,13 @@ class ListedRow:
     #: the art a candidate is made for. :func:`read_rows` always sets it. ``None`` is a row made by hand without a state
     #: per art (unit tests): the fields are those of the entry, whatever its resources are.
     arts: Mapping[str, ArtState] | None = None
-    #: What may name the type of a feature service (A24 §6.1): the title and keywords of the entry and the identifier of
-    #: its find (``earthx_record_state``); handed to the probe with the resource, never logged.
+    #: What may name the type of a feature service (A24 §6.1, F8): the title and keywords of the entry, the identifier
+    #: and the landing page of its find (``earthx_record_state``) and its source page; handed to the probe with the
+    #: resource, never logged.
     title: str | None = None
     keywords: tuple[str, ...] = ()
     identifier: str | None = None
+    links: tuple[str, ...] = ()
 
     def has_block_of(self, art: str | None) -> bool:
         """Whether the entry has a block of ``art`` (any block where the row carries no state per art)."""
@@ -164,7 +166,7 @@ _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
            e.content -> 'earthx:distributions', ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint),
            ST_YMax(e.footprint), e.extent_basis, e.content ->> 'title', e.content -> 'keywords',
-           s.extracted ->> 'identifier'
+           s.extracted ->> 'identifier', s.extracted ->> 'landing_url', e.content -> 'earthx:listing' ->> 'source_url'
     FROM public.earthx_listed_entry e
     LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source_key = e.source_key
     WHERE e.state = 'published' AND jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
@@ -183,8 +185,8 @@ _ARTS = """
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
     """Every published entry with at least one resource, with the last display check and the block of each art
-    (``arts``; an entry without either has none, ``{}``), its title, keywords and the identifier of its find (A24 F2:
-    joined from ``earthx_record_state``, no migration)."""
+    (``arts``; an entry without either has none, ``{}``), its title, keywords, the identifier and landing page of its
+    find (A24 F2, F8: joined from ``earthx_record_state``, no migration) and its source page."""
     with conn.cursor() as cur:
         cur.execute(_ARTS)
         states: dict[str, dict[str, ArtState]] = defaultdict(dict)
@@ -202,6 +204,7 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             has_block=any(state.has_block for state in own.values()),
             footprint=None if None in row[9:13] else (row[9], row[10], row[11], row[12]), extent_basis=row[13],
             arts=own, title=row[14], identifier=row[16],
+            links=tuple(link for link in (row[17], row[18]) if isinstance(link, str)),
             keywords=tuple(word for word in row[15] if isinstance(word, str)) if isinstance(row[15], list) else (),
         ))
     return listed
@@ -331,7 +334,7 @@ def _decide(
         return stop("robots_known", profile)
     if profile.name == SERVICE:
         # The keys of the entry that may name the type of the service (A24 §6.1).
-        resource = entry_resource(resource, row.title, row.keywords, row.identifier)
+        resource = entry_resource(resource, row.title, row.keywords, row.identifier, row.links)
     return DisplayCandidate(row, profile, licence_class, resource=resource)
 
 

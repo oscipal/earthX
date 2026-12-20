@@ -365,10 +365,11 @@ def test_the_hosts_to_plan_are_those_of_a_resource_without_a_block_of_its_art() 
 def test_only_the_resource_of_a_feature_service_gets_the_keys_of_its_entry() -> None:
     from earthx.discovery.feature_capabilities import TypeKeys, type_keys
 
-    keys = {"title": "Gewässer", "keywords": ("Wasser",), "identifier": "00000000-0000-4000-8000-00000000a241"}
+    keys = {"title": "Gewässer", "keywords": ("Wasser",), "identifier": "00000000-0000-4000-8000-00000000a241",
+            "links": ("https://geocat.example.org/md/x",)}
     queue = _queue([_row("src.wfs", {**WFS, "title": "WFS"}, **keys), _row("src.wms", WMS, **keys)])
     by_id = {c.row.dataset_id: c.resource for c in queue.due}
-    assert type_keys(by_id["src.wfs"]) == TypeKeys("WFS", "Gewässer", ("Wasser",), keys["identifier"])
+    assert type_keys(by_id["src.wfs"]) == TypeKeys("WFS", "Gewässer", ("Wasser",), keys["identifier"], keys["links"])
     assert by_id["src.wfs"]["href"] == WFS["href"]
     assert by_id["src.wms"] == WMS, "a map service is chosen by the title of its resource alone, as before"
     bare = _queue([_row("src.wfs", WFS)]).due[0].resource
