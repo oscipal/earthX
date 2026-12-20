@@ -189,6 +189,14 @@ def test_an_empty_type_is_part_of_a_block_but_a_block_without_features_is_none(t
     assert len(empty.asked) == 4
 
 
+def test_a_type_that_names_features_but_sends_none_is_a_gap(tmp_path: Path) -> None:
+    session = _Types({("bsp:roads", "0"): _points(0, 0), ("bsp:rivers", "0"): _points(0, 1)},
+                     {"bsp:roads": 2, "bsp:rivers": 1})
+    with pytest.raises(ImportFailed) as failed:
+        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert failed.value.code == "paging_unstable" and "matched:2" in failed.value.detail
+
+
 @pytest.mark.parametrize("kind", ["Polygon", "LineString"])
 def test_a_type_of_another_kind_of_geometry_ends_the_block_at_its_first_page(tmp_path: Path, kind: str) -> None:
     session = _two_types(rivers=kind)
@@ -265,3 +273,37 @@ def test_a_column_of_that_name_in_the_source_is_overwritten(tmp_path: Path) -> N
                      {"bsp:roads": 1, "bsp:rivers": 1})
     run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
     assert sorted(_types_of(tmp_path)) == [("0", "roads"), ("5", "rivers")]
+
+
+def _with(start: int, count: int, **properties: object) -> bytes:
+    document = json.loads(_points(start, count))
+    for index, feature in enumerate(document["features"]):
+        feature["properties"].update({key: (value + index if isinstance(value, int) else value)
+                                      for key, value in properties.items()})
+    return json.dumps(document).encode()
+
+
+@needs_tools
+def test_an_integer_fid_of_each_type_stays_a_field_and_takes_no_part_in_the_labels(tmp_path: Path) -> None:
+    # A GeoPackage takes an integer field fid as its FID: from 1 in each type, the second would collide (review S1).
+    session = _Types({("bsp:roads", "0"): _with(0, 2, fid=1), ("bsp:rivers", "0"): _with(10, 3, fid=1)},
+                     {"bsp:roads": 2, "bsp:rivers": 3})
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert result["outcome"] == "passed" and result["features"] == 5
+    assert sorted(_types_of(tmp_path)) == [("0", "roads"), ("1", "roads"), ("10", "rivers"), ("11", "rivers"),
+                                           ("12", "rivers")]
+
+
+@needs_tools
+def test_the_type_of_each_feature_never_falls_to_the_limit_of_columns(tmp_path: Path) -> None:
+    session = _Types({("bsp:roads", "0"): _with(0, 1, a="x", b="y", c="z"), ("bsp:rivers", "0"): _points(5, 1)},
+                     {"bsp:roads": 1, "bsp:rivers": 1})
+    job = _job(tmp_path)
+    result = run_import(job, fetch=_no_file, pages=lambda url: session,
+                        limits=replace(ImportLimits(), max_columns=2))
+    assert result["columns_dropped"] >= 3, "n, a, b, c and earthx_type, besides a field of the ids"
+    out = tmp_path / "check.csv"
+    subprocess.run(["ogr2ogr", "-f", "CSV", str(out), str(tmp_path / "data.fgb")], check=True, capture_output=True)
+    with out.open(encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    assert sorted(row[TYPE_COLUMN] for row in rows) == ["rivers", "roads"] and len(rows[0]) == 2

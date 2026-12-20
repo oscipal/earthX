@@ -747,6 +747,8 @@ SERVICE = "vector-service"
 _ACCEPT = "application/geo+json, application/json;q=0.9, application/gml+xml;q=0.8, */*;q=0.5"
 _GML_IDS = ("{http://www.opengis.net/gml/3.2}id", "{http://www.opengis.net/gml}id", "fid")
 _PAGES_NAME = "pages.gpkg"
+#: The FID column of the GeoPackage of a block (:func:`_merge_block`).
+_BLOCK_FID = "earthx_fid"
 #: The largest answer to ``RESULTTYPE=hits`` (a collection without members).
 MAX_HITS_BYTES = 1024**2
 #: The parameters that name the types of a WFS request (2.0, 1.1).
@@ -1023,11 +1025,13 @@ def _complete(matched: int | None, features: int, cut: bool, pages: int = 0, *, 
     a full page without a next one is taken for a limit of the server that cut the rest off silently (``truncated``). A
     full page followed by an empty one shows that the service pages. A failure names the pages and the features read
     and, where the service named it, the number (:func:`_counts`): the gap or the surplus is their difference.
-    ``empty``: one type of a block, which may have no features where the service names none or ``0``."""
+    ``empty``: one type of a block, which may have no features where the service names none or ``0``; one that names
+    more is a gap like any other."""
     if features <= 0:
         if empty and not cut and not matched:
             return
-        raise ImportFailed("no_features")
+        if not empty or not matched:
+            raise ImportFailed("no_features")
     if matched is not None:
         if features != matched:
             raise ImportFailed("paging_unstable", _counts(pages=pages, read=features, matched=matched))
@@ -1035,15 +1039,20 @@ def _complete(matched: int | None, features: int, cut: bool, pages: int = 0, *, 
         raise ImportFailed("truncated", _counts(pages=pages, read=features))
 
 
-def _merge(runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path], *, append: bool = False) -> Path:
+def _merge(
+    runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path], *, append: bool = False, fid: str | None = None
+) -> Path:
     """The pages into one GeoPackage, appended in order with every field any page has; read with their one driver.
-    ``append``: the GeoPackage holds pages already (an earlier type of a block)."""
+    ``append``: the GeoPackage holds pages already (an earlier type of a block); ``fid``: the name of its FID column
+    where it is created."""
     target = workdir / _PAGES_NAME
     for index, page in enumerate(pages):
         driver = ("-if", "GeoJSON") if page.suffix == ".json" else ("-if", "GML", "-oo", "DOWNLOAD_SCHEMA=NO")
         arguments = [tools.ogr2ogr, "-f", "GPKG", *driver, "-nln", LAYER, "-nlt", "PROMOTE_TO_MULTI"]
         if index or append:
             arguments += ["-append", "-addfields"]
+        elif fid:
+            arguments += ["-lco", f"FID={fid}"]
         runner.run([*arguments, _PAGES_NAME, str(page.relative_to(workdir))], cwd=workdir, step="merge")
         page.unlink()
     return target
@@ -1084,22 +1093,25 @@ def _merge_block(
     runner: _Runner, tools: Tools, workdir: Path, groups: Sequence[tuple[str, Sequence[Path]]]
 ) -> Path:
     """The pages of each type of a block into one GeoPackage, in order, and the label of each type into
-    :data:`TYPE_COLUMN` of the features it added (by their ``fid``; a column of that name in the source is overwritten)."""
+    :data:`TYPE_COLUMN` of the features it added (by their FID; a column of that name in the source is overwritten).
+
+    The FID column is :data:`_BLOCK_FID`: a GeoPackage takes an integer field ``fid`` of the source as its FID, so two
+    types each counting their ``fid`` from 1 would collide; under another name it stays a field like any other."""
     target = workdir / _PAGES_NAME
     column = False
     for label, pages in groups:
         if not pages:
             continue
-        before = int(_query(runner, tools, workdir, f"SELECT coalesce(max(fid), 0) AS m FROM {LAYER}",
+        before = int(_query(runner, tools, workdir, f"SELECT coalesce(max({_BLOCK_FID}), 0) AS m FROM {LAYER}",
                             source=_PAGES_NAME)[0]["m"]) if column else 0
-        _merge(runner, tools, workdir, pages, append=column)
+        _merge(runner, tools, workdir, pages, append=column, fid=_BLOCK_FID)
         if not column:
             fields = _the_layer(_info(runner, tools, target, workdir)).get("fields") or []
             if not any(isinstance(f, dict) and str(f.get("name")).lower() == TYPE_COLUMN for f in fields):
                 _gpkg_sql(runner, tools, workdir, f"ALTER TABLE {LAYER} ADD COLUMN {TYPE_COLUMN} TEXT")
             column = True
         literal = "'" + label.replace("'", "''") + "'"
-        _gpkg_sql(runner, tools, workdir, f"UPDATE {LAYER} SET {TYPE_COLUMN} = {literal} WHERE fid > {before}")
+        _gpkg_sql(runner, tools, workdir, f"UPDATE {LAYER} SET {TYPE_COLUMN} = {literal} WHERE {_BLOCK_FID} > {before}")
     return target
 
 
@@ -1246,6 +1258,9 @@ def run_import(
         # The name is a positional argument of `ogr2ogr`; one that looks like an option is never handed on.
         raise ImportFailed("layer_name")
     fields = [str(field.get("name")) for field in layer.get("fields") or [] if isinstance(field, dict)]
+    if names:
+        # The type of each feature is the point of a block (A24b): it never falls to the limit of columns.
+        fields.sort(key=lambda field: field != TYPE_COLUMN)
     # `-select` takes a list with commas; a name with a comma in it cannot be named and stays out.
     selected = [name for name in fields if "," not in name][: limits.max_columns]
     columns_dropped = len(fields) - len(selected)
