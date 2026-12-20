@@ -69,9 +69,12 @@ def test_without_a_scope_no_table_goes() -> None:
     assert TableScope().country("src-de") is None
 
 
-def test_the_checkout_names_the_german_offices_and_no_library() -> None:
+def test_the_checkout_names_the_german_offices_as_the_harvest_spells_them_and_no_library() -> None:
     names = {publisher_name(p) for p in read_display_rules().statistics_publishers}
-    assert "statistisches bundesamt" in names and "information und technik nrw" in names
+    assert "statistisches bundesamt" in names
+    # Statistikamt Nord under its full name, as 159 hidden entries carry it (a21-probe, 20.12.2026).
+    assert "statistisches amt fur hamburg und schleswig-holstein a.o.r. (statistikamt nord)" in names
+    assert "statistikamt nord" not in names
     assert not any("bibliothek" in name for name in names)
 
 
