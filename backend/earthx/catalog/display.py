@@ -16,6 +16,7 @@ from pathlib import Path
 
 from earthx.catalog.datasets import CATALOG_DIR
 from earthx.catalog.entry_files import EntryFileError, read_yaml
+from earthx.catalog.table_scope import publisher_name
 
 __all__ = [
     "DISPLAY_RULES_FILE",
@@ -45,6 +46,8 @@ class DisplayKind(Enum):
     MAP_OGCAPI = "map_ogcapi"
     VECTOR = "vector"
     RASTER = "raster"
+    #: A table of a statistics office coloured onto built boundaries (A21; migration ``061``).
+    TABLE = "table"
 
     @property
     def is_map_image(self) -> bool:
@@ -57,8 +60,8 @@ class DisplayKind(Enum):
         return self.value.split("_", 1)[0]
 
 
-#: The arts of a block (migration ``058`` lets an entry hold one block of each). A table (A21) comes as a fourth.
-ARTS = ("map", "vector", "raster")
+#: The arts of a block (migration ``058`` lets an entry hold one block of each; ``061`` brings the table of A21).
+ARTS = ("map", "vector", "raster", "table")
 
 
 def art_of_profile(profile: str) -> str:
@@ -147,6 +150,9 @@ class DisplayRules:
     #: or ``all``, as before A22. The file says ``displayable``; a ``DisplayRules`` made by hand says ``all``, so that
     #: callers that never name the switch behave as before.
     listed_visible: str = "all"
+    #: The statistics offices whose tables the queue takes also from entries hidden as ``not_geodata`` (A21c, F30), as
+    #: written in the file; :class:`~earthx.catalog.table_scope.TableScope` compares them in a plain form.
+    statistics_publishers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,7 +244,7 @@ _NUMBER = {
 def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
     """The rules of the display way, read strictly: exactly the keys of :class:`DisplayRules`, each of its kind."""
     data = read_yaml(path)
-    keys = {"paid_offer", "show_wms", "listed_visible", "tile_size", *_WHOLE, *_NUMBER}
+    keys = {"paid_offer", "show_wms", "listed_visible", "tile_size", "statistics_publishers", *_WHOLE, *_NUMBER}
     if not isinstance(data, dict) or set(data) != keys:
         raise EntryFileError(f"{path.name}: holds exactly {', '.join(sorted(keys))}")
     for key in ("paid_offer", "show_wms"):
@@ -256,7 +262,14 @@ def read_display_rules(path: Path = DISPLAY_RULES_FILE) -> DisplayRules:
         value = data[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low < value <= high:
             raise EntryFileError(f"{path.name}: {key} lies above {low:g} and at most {high:g}")
-    return DisplayRules(**{key: float(v) if key in _NUMBER else v for key, v in data.items()})
+    publishers = data["statistics_publishers"]
+    if not isinstance(publishers, list) or not all(isinstance(p, str) and 0 < len(p.strip()) <= 200 for p in publishers):
+        raise EntryFileError(f"{path.name}: statistics_publishers is a list of names")
+    if len({publisher_name(p) for p in publishers}) != len(publishers):
+        raise EntryFileError(f"{path.name}: statistics_publishers names each office once")
+    values = {key: float(v) if key in _NUMBER else v for key, v in data.items()}
+    values["statistics_publishers"] = tuple(p.strip() for p in publishers)
+    return DisplayRules(**values)
 
 
 @cache

@@ -69,7 +69,7 @@ __all__ = [
 #: The profile of a block without a check yet, by its kind.
 _PROFILE_OF_KIND = {
     DisplayKind.MAP_WMS: "map-wms", DisplayKind.MAP_WMTS: "map-wmts", DisplayKind.MAP_OGCAPI: "map-ogcapi",
-    DisplayKind.VECTOR: "vector-file", DisplayKind.RASTER: "raster-file",
+    DisplayKind.VECTOR: "vector-file", DisplayKind.RASTER: "raster-file", DisplayKind.TABLE: "table-file",
 }
 
 
@@ -271,6 +271,9 @@ _DUE = """
     LEFT JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id AND c.art = d.art
     WHERE e.state = 'published' AND d.tier IS NOT NULL
       AND (%(wms)s OR d.kind <> 'map_wms')
+      -- A table block waits for its import job (A21c PR 2) and has no check of its own yet: due, it would hold the
+      -- turn of the other blocks of its entry for good (A23, one block per entry and run).
+      AND d.kind <> 'table'
       AND (
         -- Rotation of what is shown, or hidden by a failed recheck (about once a month).
         ((d.state = 'display_visible' OR (d.state = 'display_hidden' AND d.hidden_reason = 'check_failed'))
@@ -413,10 +416,11 @@ def write_block(
     conn: psycopg.Connection, dataset_id: str, address: BlockAddress, attribution: str | None, tier: str,
     checked_at: datetime,
 ) -> None:
-    """A new block from a probe, waiting for its check and approval (``display_review``). A vector block names the
-    files its import will write (``artifact``, A4)."""
+    """A new block from a probe, waiting for its check and approval (``display_review``). A vector or table block names
+    the files its import will write (``artifact``, A4, A21c)."""
     bounds = address.bounds
-    artifact = artifact_of(dataset_id, address.version) if address.kind is DisplayKind.VECTOR else None
+    artifact = (artifact_of(dataset_id, address.version) if address.kind in (DisplayKind.VECTOR, DisplayKind.TABLE)
+                else None)
     conn.execute(
         """
         INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, layer, style, format, tile_matrix_set,

@@ -1,0 +1,19 @@
+# A table of a statistics office with a key per area (A21; plan docs/plans/anzeige/a21-statistik-auf-der-karte.md §8.1,
+# §17): the probe asks HEAD for size and version, the import job (A21c PR 2) reads the file with the readers of A21b and
+# matches its keys to a built boundary set. CSV, XLSX, PX and JSON-stat; XLS, ODS and SDMX rest (F7). The queue takes an
+# entry only with a level in its title and from a country with a built set (F30, F31), a hidden one (not_geodata) only
+# of a statistics office (F1).
+profile: table-file
+way: display
+kind: table
+cost: 1
+per_run: 200
+probe_from: A21
+recognizes:
+  formats: [CSV, TSV, XLSX, PX, PCAXIS, JSONSTAT, JSON]
+  media_types: [text/csv, application/csv, text/tab-separated-values,
+                application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, text/x-pc-axis,
+                application/x-pc-axis, application/json]
+  extensions: [.csv, .tsv, .xlsx, .px, .json]
+probe:
+  max_bytes: 52428800

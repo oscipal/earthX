@@ -53,6 +53,10 @@ def test_the_turns_of_a_host_are_kept_in_the_process() -> None:
     assert not turns.step(), "the next request waits for the spacing"
     time.sleep(0.45)
     assert turns.step()
+    turns.account("one.example.org", 1, False, None, crawl_delay=0.6)
+    turns.ask("one.example.org")
+    time.sleep(0.45)
+    assert not turns.step(), "a Crawl-delay holds over the spacing"
     turns = display_trial.LocalTurns("one.example.org")
     turns.ask("xn--mnchen-3ya.example.org")
     assert turns.step(), "the host as the child spells it"

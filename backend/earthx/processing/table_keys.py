@@ -41,6 +41,9 @@ __all__ = [
     "Match",
     "StatedStand",
     "key_cell",
+    "key_index",
+    "key_level",
+    "key_lookup",
     "match_regions",
     "normal_name",
     "stated_stands",
@@ -229,6 +232,24 @@ def _row(digits: str, repaired: bool) -> tuple[str | None, str] | None:
     if len(digits) == 12:
         return _ars_level(digits), digits
     return None
+
+
+def key_level(digits: str, repaired: bool = False) -> str | None:
+    """The level a German key names by its length (``state``, ``district``, ``municipality``; a 12-digit ARS by its
+    parts), ``None`` for another length."""
+    found = _row(digits, repaired)
+    return found[0] if found else None
+
+
+def key_lookup(digits: str, repaired: bool = False) -> tuple[str | None, str] | None:
+    """Level and lookup form of a German key, as the match looks it up in :func:`key_index`; ``None`` for a length
+    that is no key."""
+    return _row(digits, repaired)
+
+
+def key_index(boundary: BoundaryKeys) -> dict[str, str]:
+    """Lookup form to boundary key of one set, as the match uses it."""
+    return _index(boundary)
 
 
 def _index(boundary: BoundaryKeys) -> dict[str, str]:

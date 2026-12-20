@@ -102,6 +102,8 @@ from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
+from earthx.catalog.table_imports import built_levels, request_table_import
+from earthx.catalog.table_scope import TableScope
 from earthx.discovery.display_addresses import AddressPlans, places_of
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
 from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered, labelled
@@ -323,6 +325,8 @@ class DisplayRun:
     convert_costs: dict[tuple[str, str], list[tuple[float | None, float | None]]] = field(default_factory=dict)
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``.
+    tables: Counter[str] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
     #: Pauses of the guard the run met, and of them during this step (M6-30 §2.10); ``None`` where not counted.
@@ -405,8 +409,9 @@ def decide_stack(
 
 
 def _from_job(block: DueBlock) -> bool:
-    """A vector or raster block: the worker checked it where it read the file (A4 F3, A14 F4); no tile is fetched."""
-    return block.address.kind in (DisplayKind.VECTOR, DisplayKind.RASTER)
+    """A vector, raster or table block: the worker checks it where it reads the file (A4 F3, A14 F4, A21c); no tile is
+    fetched."""
+    return block.address.kind in (DisplayKind.VECTOR, DisplayKind.RASTER, DisplayKind.TABLE)
 
 
 def _host(url: object) -> str:
@@ -424,7 +429,10 @@ async def _probe_all(
     if not due:
         return []
     allowed = frozenset(_host(c.resource.get("href")) for c in due if c.resource is not None)
-    biggest = max(c.profile.max_bytes for c in due)
+    # A table is asked by HEAD alone, which the gateway reads no body of: its 50 MB bound weighs Content-Length in
+    # judge_table_head and must not raise the bound of every other probe of the run.
+    read = [c.profile.max_bytes for c in due if c.profile.kind is not DisplayKind.TABLE]
+    biggest = max(read) if read else min(c.profile.max_bytes for c in due)
     results: list[tuple[DisplayCandidate, Draft | Note]] = []
     policy = display_policy(allowed, hosts, probe=True, max_bytes=biggest)
     async with open_gateway(policy) as gateway:
@@ -443,6 +451,11 @@ async def _probe_all(
                         found = await probe(candidate.resource, candidate.profile, labelled("file", fetch), rules=rules)
                     else:
                         found = await probe(candidate.resource, candidate.profile, fetch)
+                    for resource in candidate.more:
+                        # The next table of the entry on the same host where this one got a note (A21 §8.1, F11).
+                        if not isinstance(found, Note) or clock() >= deadline:
+                            break
+                        found = await probe(resource, candidate.profile, fetch)
                 except Unanswered as error:
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept
@@ -699,9 +712,11 @@ def run_display(
     info_only: bool = False,
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
+    countries: Mapping[str, str | None] | None = None,
 ) -> DisplayRun:
     """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
-    the step ``info`` alone."""
+    the step ``info`` alone. ``countries`` names the country of each source (``sources/*.yaml``): a table goes only where
+    a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes."""
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
     open_gateway = _counted(open_gateway, run.load)
@@ -733,9 +748,10 @@ def run_display(
         refused: dict[str, str] = {}
         listed = read_rows(conn)
         asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
+        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers)
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
-                                    robots_known=known, address_of=plans.groups())
+                                    robots_known=known, address_of=plans.groups(), tables=tables)
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
@@ -787,6 +803,15 @@ def run_display(
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
                                            version=found.address.version, source=found.address.endpoint,
                                            host=host, types=dict(found.types) or None)] += 1
+            if found.address.kind is DisplayKind.TABLE:
+                # The block waits for its import (A21c): the worker reads the table once, in the scheme of the country
+                # of the entry's source.
+                run.tables[request_table_import(conn, candidate.row.dataset_id, version=found.address.version,
+                                                source=found.address.endpoint, host=host,
+                                                country=tables.country(candidate.row.source_id) or "",
+                                                retry_days=rules.retry_days)] += 1
+                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host,
+                                           found.address.version, IMPORT_PENDING.outcome, IMPORT_PENDING.reason))
             if found.raster is not None:
                 rasters.append(((candidate, found.address, host), found.raster))
         for (candidate, address, host), raster in by_size(rasters):
@@ -983,6 +1008,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
                           for (p, m), values in sorted(run.convert_costs.items())
                           for n, sec, mb in [cost_summary(values)]],
         "sham_links": [[p, r, h, n] for (p, r, h), n in sorted(run.sham_links.items())],
+        "tables": dict(sorted(run.tables.items())),
         "info_only": run.info_only,
         "info": [[s, p, k, r, n] for (s, p, k, r), n in sorted(run.info.items())],
         "info_offered": [[s, p, k, c, n] for (s, p, k, c), n in sorted(run.info_offered.items())],
@@ -1043,6 +1069,8 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {s} {p}: {n}" for s, p, n in run.queue.get("stops", [])] or ["    keine"]
     lines.append(f"  dran je Profil: {run.queue.get('due') or 'keine'}; im nächsten Lauf: {run.queue.get('later') or 'keine'};"
                  f" mit Block: {run.queue.get('with_block', 0)}")
+    lines.append(f"  Tabellen verborgener Einträge (not_geodata) nicht genommen je Grund:"
+                 f" {run.queue.get('tables_outside') or 'keine'}")
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
     lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
@@ -1054,6 +1082,7 @@ def summary_text(run: DisplayRun) -> str:
                  " Einzelheiten):")
     lines += [f"    {p} type_by:{r}: {n}" for (p, r), n in sorted(run.type_by.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
+    lines.append(f"  Tabellen-Importe: {dict(sorted(run.tables.items())) or 'keine'}")
     lines += service_host_lines(run)
     lines.append(f"  Raster-Aufträge je Weg: {', '.join(f'{m} {a} {n}' for (m, a), n in sorted(run.converts.items())) or 'keine'};"
                  f" je Größe: {', '.join(f'{m} {c} {n}' for (m, c), n in sorted(run.raster_sizes.items())) or 'keine'}")
@@ -1120,7 +1149,9 @@ def main(argv: list[str] | None = None) -> int:
         user_agent_from_env()
         rules = read_display_rules()
         profiles = read_display_profiles()
-        licences = load_licences(read_sources())
+        sources = read_sources()
+        licences = load_licences(sources)
+        countries = {source_id: source.country for source_id, source in sources.items()}
         blocked = load_blocked()
         steering = load_steering(CATALOG_DIR / "onboarding.yaml", today=day)
         hosts = registry().host_limits
@@ -1133,7 +1164,7 @@ def main(argv: list[str] | None = None) -> int:
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
-                              info_only=args.info_only)
+                              info_only=args.info_only, countries=countries)
             after = guard_pauses(conn)
             run.guard = (after, after - before)
     except psycopg.Error as error:
