@@ -1169,6 +1169,24 @@ entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
 - Proxy und Entwicklungsserver geben `/rasters` an den `tiler` (Caddyfile, `vite.config.ts`), die Logs ersetzen die
   Kennung durch `{listedID}` (`PATH_RULES`, Caddyfile, `log-paths.txt`).
 
+**Umgesetzt in PR 2** ([#594](https://github.com/oscipal/earthX/pull/594), gestapelt auf PR 1):
+
+- Ebene „Raster“ (`frontend/src/listedRaster.ts`): Kacheln der Route mit Ausdehnung und Stufen des Blocks, darüber
+  zeichnet die Karte die letzte Stufe größer (F6); Zuordnung des Blocks und Name der Ebene aus dem Titel. Die Zeile im
+  Layer-Manager trägt die Marke des Formats, hat kein Processing, „Zoom to layer“ und „Download at the provider“ (Link
+  von „Source“). Die Legende kommt einmal aus der TileJSON: Klassen mit ihrer Farbe (nur der Wert, die Datei nennt
+  keinen Namen) oder der graue Balken mit den Enden der Streckung; ein Farbbild hat keine. Ein zweites „Show on map“
+  zeigt die Ebene wieder, ohne die TileJSON neu zu lesen.
+- Data catalogue: ein gelisteter Eintrag mit Raster-Block zeigt „Show on map“ neben „Source“ und als einziger
+  gelisteter Eintrag eine Marke, das Format nach F9 („GeoTIFF“ für COG und GeoTIFF, „JPEG2000“, „ASCII Grid“,
+  „ERDAS IMG“, „NetCDF“, „HDF5“, sonst „Raster“). Die Suche über die AOI ist der vorhandene Filter „Filter by search
+  panel“ mit `search_extent` der API.
+- Leitfaden §2 (Begriff „Raster (Marke)“, „Download at the provider“, `Badge`) und Stand.
+- Browser-Check `frontend/e2e/raster-layer.cjs` mit nachgestellter Route und TileJSON (hell, dunkel; 1280×800,
+  1280×360, 360×740).
+- **Nicht in A14b:** „Apply“ für den Look (die Route nimmt ihn an, die Oberfläche bietet ihn noch nicht an; die Zeile
+  A14b oben nannte ihn), „Add“ und Gruppe „Raster“ (A14d, F-A14b-2), ein Klick auf ein Pixel.
+
 **Auslegungen (bitte bestätigen oder ändern):**
 
 - **A1 Pfad:** `/rasters/…` statt `/listed/{id}/raster/…` aus §7.3: Proxy und Entwicklungsserver geben `/listed` als
@@ -1209,6 +1227,16 @@ je Art (A12c §7) und passt nicht mehr in zwei PRs.
 2. Bleibt so: höchstens 7 Tage lang liest GDAL eine Fassung, die noch nicht geprüft ist
 
 → **Antwort: 1**, als eigene kleine Aufgabe nach A14b. **Offen, noch nicht gebaut:** Bis dahin gilt die Lücke A3.
+
+**F-A14b-4 — „Apply“ für die Raster-Ebene?** Die Zeile A14b in §10 nennt „Apply“ (Band, Streckung, Farbskala); der
+Auftrag vom 19.12. nennt es nicht, und eine gelistete Ebene hat bisher nichts einzustellen außer der Deckkraft. Die Route
+nimmt die Parameter schon an.
+1. Später, als eigener kleiner PR nach A14d, mit Leitfaden §7 zuerst **(Empfehlung)**
+2. Als Nachtrag in PR 2 von A14b (rund 250 Zeilen mehr)
+3. Gar nicht: der Standard-Look bleibt, die Parameter der Route fallen weg
+
+→ **Antwort: 1.** „Apply“ kommt später als eigener PR nach A14d, Leitfaden §7 zuerst; bis dahin zeigt die Ebene
+den Standard-Look.
 
 **Anfragen je Kachel einer Datei an der Quelle (Schätzung, 19.12.2026).** Gemessen lokal, nicht an echten Daten: eine
 synthetische COG (8192 × 8192 `uint16`, Blöcke 512, DEFLATE, Übersichten, 109 MB) auf einem Range-Server über die

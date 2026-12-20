@@ -74,6 +74,8 @@ export interface EarthxDisplay {
   max_zoom?: number | null;
   // Whether a click on the picture shows the attributes at that place (A13); the address, layers and format of the question stay at the server.
   info?: boolean | null;
+  // The format of a raster file by its first bytes (`cog`, `geotiff`, …; A14 F9), for the mark of its row and layer.
+  format?: string | null;
 }
 
 export interface EarthxHealth {

@@ -203,6 +203,7 @@ function LayerRow({
           {layerShownName(l)}
           {l.derived === 'map_image' && <Badge>{layerMarkOf(l)}</Badge>}
           {l.derived === 'vector' && <Badge>{VECTOR_MARK}</Badge>}
+          {l.derived === 'listed_raster' && l.listedRaster && <Badge>{l.listedRaster.mark}</Badge>}
         </button>
       )}
       {/* The name is renamed here as in the head of the settings (Otto, 3.11.2026). */}
@@ -228,7 +229,7 @@ function LayerRow({
       <button type="button" className="icon-btn sm" data-col="down" data-tip-level="advanced" data-tip={moveTip('down', last)} aria-label="Move down" disabled={last} onClick={() => move(l.id, 'down')}>
         <ArrowDownIcon size={14} />
       </button>
-      {(l.result && processBlock === NO_COPY_TEXT) || l.derived === 'map_image' || l.derived === 'vector' ? (
+      {(l.result && processBlock === NO_COPY_TEXT) || l.derived === 'map_image' || l.derived === 'vector' || l.derived === 'listed_raster' ? (
         // Without the order of its job a result cannot be processed further, and nothing the person does brings it back: the place
         // stays empty (Otto, 31.10.2026).
         <Slot col="process" />
