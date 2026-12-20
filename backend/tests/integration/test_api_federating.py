@@ -23,7 +23,7 @@ import pytest
 from earthx.api.main import build_app
 from earthx.catalog.pgstac import load_collection, use_pgstac_search_path
 from earthx.gateway import Gateway, Policy
-from tests.catalog.entries import SENTINEL_2_L2A
+from tests.catalog.entries import REGISTRY, SENTINEL_2_L2A
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR, registry_with_zarr
 from tests.conftest import format_without_timestamp
 
@@ -32,10 +32,13 @@ pytestmark = pytest.mark.anyio
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "earth_search"
 HOST = "earth-search.aws.element84.com"
 ZARR_HOST = "stac.example.invalid"
+# The catalogue of the entry read with a user's key (M5-47): searched without a key, so a search naming no collection
+# reaches it too.
+CDSE_HOST = httpx.URL(REGISTRY.get("sentinel-1-grd-cdse").source.endpoint).host
 POLICY = Policy(allowed_hosts=frozenset({HOST}))
 # M3-13: the two-federated-sources tests below now reach both collections at once
 # (a mixed search, no longer rejected), so their own policy allows both hosts.
-MIXED_POLICY = Policy(allowed_hosts=frozenset({HOST, ZARR_HOST}))
+MIXED_POLICY = Policy(allowed_hosts=frozenset({HOST, ZARR_HOST, CDSE_HOST}))
 DATASET_ID = SENTINEL_2_L2A.dataset_id
 ZARR_DATASET_ID = SYNTHETIC_ZARR.dataset_id
 
@@ -323,13 +326,14 @@ class TestFederatedSearch:
             {
                 HOST: httpx.Response(200, json=load_fixture("search_empty")),
                 ZARR_HOST: httpx.Response(200, json=load_fixture("search_empty")),
+                CDSE_HOST: httpx.Response(200, json=load_fixture("search_empty")),
             }
         )
         async with _client(handler, policy=MIXED_POLICY) as client:
             response = await client.get("/stac/search")
         assert response.status_code == 200
         assert response.json()["features"] == []
-        assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST}
+        assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST, CDSE_HOST}
 
     async def test_naming_both_federated_collections_answers_a_merged_page(
         self, require_catalog_loaded: None
@@ -516,14 +520,18 @@ class TestSceneNameWithoutCollections:
     and nothing else; every full dataset is asked, each federated source through the gateway."""
 
     NAME = "SYNTH_T00AAA_20240601T100000_L2A"
-    PAGES = {HOST: load_fixture("search_page_1"), ZARR_HOST: load_zarr_fixture("search_page_1")}
+    PAGES = {
+        HOST: load_fixture("search_page_1"),
+        ZARR_HOST: load_zarr_fixture("search_page_1"),
+        CDSE_HOST: load_fixture("search_empty"),
+    }
 
     async def test_the_name_alone_reaches_every_source(self, require_catalog_loaded: None) -> None:
         handler, seen = _answering_names(self.PAGES)
         async with _client(handler, policy=MIXED_POLICY) as client:
             response = await client.post("/stac/search", json={"ids": [self.NAME]})
         assert response.status_code == 200
-        assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST}
+        assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST, CDSE_HOST}
         for request in seen:
             body = body_of(request)
             assert body["ids"] == [self.NAME]
