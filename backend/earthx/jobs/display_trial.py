@@ -126,28 +126,35 @@ class LocalTurns:
         self._asked = self._given = False
 
 
-def read_drafts(path: Path) -> list[tuple[str, str, str]]:
-    """The drafts of the probe of services, at most :data:`MAX_SERVICES` and one per host: ``(host, kind, address)``. A
-    file that is no list of drafts raises ``ValueError``."""
+def read_drafts(path: Path) -> list[tuple[str, str, str, dict[str, str] | None]]:
+    """The drafts of the probe of services, at most :data:`MAX_SERVICES` and one per host: ``(host, kind, address,
+    types)``, ``types`` the labels of a block of all types of a WFS (A24b) or ``None``. A file that is no list of drafts
+    raises ``ValueError``."""
     drafts = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(drafts, list) or not all(
             isinstance(d, dict) and all(isinstance(d.get(key), str) and d[key] for key in ("host", "format", "href"))
             for d in drafts):
         raise ValueError("the drafts are no list of host, format and address")
-    picked: list[tuple[str, str, str]] = []
+    picked: list[tuple[str, str, str, dict[str, str] | None]] = []
     for draft in drafts:
-        if len(picked) < MAX_SERVICES and draft["host"] not in {host for host, _, _ in picked}:
-            picked.append((draft["host"], draft["format"], draft["href"]))
+        if len(picked) < MAX_SERVICES and draft["host"] not in {host for host, *_ in picked}:
+            types = draft.get("types")
+            picked.append((draft["host"], draft["format"], draft["href"], types if isinstance(types, dict) else None))
     return picked
 
 
-def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: str = "vector-file") -> dict[str, Any]:
+def _one(
+    importer: DisplayImporter, root: Path, host: str, href: str, profile: str = "vector-file",
+    types: dict[str, str] | None = None,
+) -> dict[str, Any]:
     workdir = Path(tempfile.mkdtemp(prefix="file-", dir=root))
     started = time.monotonic()
     try:
         job: dict[str, Any] = {"dataset_id": "trial", "source": href, "profile": profile}
         if profile == SERVICE:
-            job["max_pages"] = MAX_PAGES  # the estimate of the probe may be short (A4b §10a)
+            job["max_pages"] = MAX_PAGES  # the estimate of the probe may be short (A4b §10a); for a block their sum
+        if types:
+            job["types"] = types
         (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
         try:
             info = importer.child(workdir, lambda: None, LocalTurns(host))  # type: ignore[arg-type]
@@ -166,13 +173,17 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: s
             "tiles": result.get("tiles"),
             "columns_dropped": result["columns_dropped"],
             "detail": result.get("detail") or [],
+            # A block of all types (A24b): per type by its place, never its name, its features and pages.
+            **({"types": len(result["types"]), "type_features": [t.get("read") for t in result["types"]],
+                "type_pages": [t.get("pages") for t in result["types"]]} if result.get("types") else {}),
         }
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
 #: What the import of a service tells of its pages (A4b PR 2, A24 §6.1), in the order of the sum.
-PAGING = ("complete", "complete_no_count", "gap", "duplicates", "truncated", "time_limit", "too_many", "other")
+PAGING = ("complete", "complete_no_count", "gap", "duplicates", "truncated", "paging_missing", "time_limit", "too_many",
+          "other")
 
 
 def _numbers(detail: list[str]) -> dict[str, int]:
@@ -183,15 +194,16 @@ def _numbers(detail: list[str]) -> dict[str, int]:
 def paging_of(outcome: dict[str, Any]) -> str:
     """Whether the pages of a service were whole (:data:`PAGING`): ``complete`` with as many features as the service
     named, ``complete_no_count`` where it named none, ``gap`` where they differ, ``duplicates`` for a feature that came
-    twice, ``truncated``, ``time_limit`` and ``too_many`` (more pages than the trial reads) by their codes, ``other``
-    for any other failure."""
+    twice, ``truncated``, ``paging_missing`` (a type of a block without pages that does not fit one answer, A24b),
+    ``time_limit`` and ``too_many`` (more pages than the trial reads) by their codes, ``other`` for any other
+    failure."""
     code = str(outcome.get("code") or "")
     numbers = _numbers([str(item) for item in outcome.get("detail") or []])
     if code in ("time_limit", "too_many"):
         return code
     if numbers.get("dup"):
         return "duplicates"
-    if code == "truncated":
+    if code in ("truncated", "paging_missing"):
         return code
     if code == "paging_unstable" or ("matched" in numbers and numbers.get("read") != numbers["matched"]):
         return "gap"
@@ -206,6 +218,15 @@ def paging_line(files: list[dict[str, Any]]) -> str:
     dropped = [_numbers(item.get("detail") or []).get("dropped", 0) for item in files]
     return ("Paging je Dienst: " + ", ".join(f"{kind} {kinds[kind]}" for kind in PAGING if kinds[kind])
             + f"; verworfen (ohne Geometrie): {sum(dropped)} Objekte in {sum(n > 0 for n in dropped)} Diensten")
+
+
+def outcome_line(index: int, count: int, outcome: dict[str, Any]) -> str:
+    """One line per service or file: its host, format and code, then its numbers; lists of a block (A24b) by place."""
+    numbers = ", ".join(
+        f"{key} {' '.join(map(str, value)) if isinstance(value, list) else value}"
+        for key, value in outcome.items() if key not in ("host", "format", "code") and value != []
+    )
+    return f"  {index}/{count} {outcome['host']} {outcome['format']}: {outcome['code']} ({numbers})"
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -242,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with psycopg.connect(autocommit=True, connect_timeout=10, application_name="earthx-display-trial") as conn:
                 conn.execute("SET default_transaction_read_only = on")
-                sources = pick_sources(conn, args.max_files, args.seed)
+                sources = [(*source, None) for source in pick_sources(conn, args.max_files, args.seed)]
         except psycopg.Error as error:
             # The class only: the text of a database error names the host and address of the database.
             print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
@@ -256,16 +277,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     files: list[dict[str, Any]] = []
     try:
-        for index, (host, fmt, href) in enumerate(sources, start=1):
-            outcome = {"host": host, "format": fmt, **_one(importer, root, host, href, args.profile)}
+        for index, (host, fmt, href, types) in enumerate(sources, start=1):
+            outcome = {"host": host, "format": fmt, **_one(importer, root, host, href, args.profile, types)}
             if args.profile == SERVICE:
                 outcome["paging"] = paging_of(outcome)
             files.append(outcome)
-            numbers = ", ".join(
-                f"{key} {' '.join(value) if isinstance(value, list) else value}"
-                for key, value in outcome.items() if key not in ("host", "format", "code") and value != []
-            )
-            print(f"  {index}/{len(sources)} {host} {fmt}: {outcome['code']} ({numbers})", flush=True)
+            print(outcome_line(index, len(sources), outcome), flush=True)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     codes = Counter(item["code"] for item in files)

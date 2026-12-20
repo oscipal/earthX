@@ -176,10 +176,10 @@ def test_the_trial_hands_the_keys_of_the_entry_to_the_probe_and_counts_the_rules
     found = {item.host: item for item, _ in probed}
     assert isinstance(found["a.example.org"].found, Draft) and found["a.example.org"].found.type_by == "entry_title"
     assert found["b.example.org"].found == Note("type_ambiguous", ("no_match", "keys:id+resource+title+keywords",
-                                                                   "types_le_10"))
+                                                                   "types_le_10", "whole:shared"))
     counts = trial.type_counts([item for item, _ in probed])
     assert counts["all"] == {"type_by": {"address": 1, "entry_title": 1},
-                             "type_ambiguous": {"no_match keys:id+resource+title+keywords types_le_10": 1}}
+                             "type_ambiguous": {"no_match keys:id+resource+title+keywords types_le_10 whole:shared": 1}}
     assert counts["ambiguous_before"]["type_by"] == {"entry_title": 1}
     summary = found["a.example.org"].summary()
     assert summary["type_by"] == "entry_title" and summary["ambiguous_before"] is True
@@ -201,6 +201,7 @@ def test_a_whole_trial_prints_the_rules_and_names_no_key(monkeypatch: pytest.Mon
 
     monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/1.0 (+https://example.org/contact)")
     monkeypatch.setattr(trial.psycopg, "connect", lambda *_a, **_k: _Connection())
+    monkeypatch.setattr(trial, "services_entries", lambda _conn: {})
     monkeypatch.setattr(trial, "pick_sources", lambda *_a, **_k: (
         [_keyed("a.example.org", "Pegelstellen"), _keyed("b.example.org", "Alles", ambiguous=False)], 0))
     monkeypatch.setattr(survey, "ambiguous_entries", lambda _conn, hosts: {
@@ -212,9 +213,9 @@ def test_a_whole_trial_prints_the_rules_and_names_no_key(monkeypatch: pytest.Mon
     assert trial.main(argv, _opener(_server([]), [])) == 0
     printed = capsys.readouterr().out
     assert "1 vorher type_ambiguous" in printed
-    assert "a.example.org wfs: Entwurf, 3 Seiten, Typ ueber entry_title (vorher type_ambiguous)" in printed
+    assert "a.example.org wfs: Entwurf, 3 Seiten, Typ ueber entry_title, 1 Typen (vorher type_ambiguous)" in printed
     assert "Typ je Regel (alle Proben): entry_title 1; type_ambiguous je Einzelheit: no_match" \
-           " keys:id+resource+title+keywords types_le_10 1" in printed
+           " keys:id+resource+title+keywords types_le_10 whole:shared 1" in printed
     assert "Typ je Regel (vorher type_ambiguous): entry_title 1; type_ambiguous je Einzelheit: keine" in printed
     assert "     2 Eintraege mit type_ambiguous am Dienst, Probe waehlt entry_title:1 type_ambiguous:1, eindeutig" \
            " uuid:0 uuid_1912:0 uuid_metadata:0 uuid_identifier:0" in printed
@@ -264,7 +265,7 @@ def test_the_capabilities_of_a_probe_judge_every_ambiguous_entry_of_its_service_
                                              _opener(_keys_server(asked), []), {}, RULES, 10))
     found = {item.host: item for item, _ in probed}
     assert found["k.example.org"].found == Note("type_ambiguous", ("no_match", "keys:id+resource+title+keywords",
-                                                                   "types_le_10"))
+                                                                   "types_le_10", "whole:shared"))
     assert found["k.example.org"].entries == {
         "entries": 4, "code": "ok", "chosen": {"entry_title": 1, "type_ambiguous": 1, "uuid": 2},
         "uuid_one": {"uuid": 2, "uuid_1912": 2, "uuid_metadata": 2, "uuid_identifier": 1}}
@@ -313,3 +314,31 @@ def test_a_note_gateway_names_the_class_of_the_error_and_never_its_message() -> 
     assert found["loop.example.org"] == Note("gateway", ("TooManyRedirects",))
     assert found["down.example.org"] == Note("capabilities_http") and found["down.example.org"].detail == ()
     assert "/wfs" not in json.dumps([item.summary() for item, _ in probed])
+
+
+# --- A24b: a block of all types of a WFS --------------------------------------------------------------------------------
+
+
+def test_a_block_of_all_types_counts_its_types_and_hands_their_labels_only_to_the_drafts() -> None:
+    from earthx.catalog.display import DisplayKind
+    from earthx.catalog.display_tiles import BlockAddress
+    from earthx.discovery.feature_capabilities import ENTRY_COUNT
+
+    href = "https://a.example.org/wfs?SERVICE=WFS&REQUEST=GetFeature&TYPENAMES=bsp:pegel,bsp:schutzgebiete"
+    found = Draft(BlockAddress(DisplayKind.VECTOR, href, "0123456789abcdef", legend="style"), whole=True, pages=100,
+                  type_by="whole", types=(("bsp:pegel", "Pegelstellen"), ("bsp:schutzgebiete", "Schutzgebiete")))
+    item = trial.Probed("a.example.org", "wfs", found)
+    assert item.summary()["types"] == 2 and item.summary()["type_by"] == "whole"
+    assert "Pegel" not in json.dumps(item.summary()) and "bsp:" not in json.dumps(item.summary())
+    drafts = trial._drafts([(item, href)], 10)
+    assert drafts[0]["types"] == {"bsp:pegel": "Pegelstellen", "bsp:schutzgebiete": "Schutzgebiete"}
+    big = trial.Probed("b.example.org", "wfs", Draft(found.address, whole=True, pages=500, type_by="whole",
+                                                      types=found.types))
+    probed, _, _ = _probe(["c.example.org"])
+    picked = trial._drafts([*probed, (big, href), (item, href)], 2, max_pages=100, min_pages=3)
+    assert [draft["host"] for draft in picked] == ["a.example.org", "b.example.org"], \
+        "blocks first, whatever their estimate: the child stops them at its own pages"
+    source = trial.Source("a.example.org", "WFS", "https://a.example.org/wfs?SERVICE=WFS&REQUEST=GetCapabilities")
+    counted = trial.with_counts([source], {trial.capabilities_of("https://a.example.org/wfs", "WFS"): 1})
+    assert counted[0].resource[ENTRY_COUNT] == 1
+    assert trial.with_counts([source], {})[0].resource[ENTRY_COUNT] is None
