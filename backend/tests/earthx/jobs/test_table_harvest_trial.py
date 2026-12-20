@@ -19,7 +19,7 @@ from earthx.processing.vector_import import ImportFailed
 
 HREF = "https://stat.example.org/tables/secret-path.csv?id=7"
 DRAFT = {"number": 3, "stratum": "genesis", "host": "stat.example.org", "country": "DE", "spacing": 1.5, "size": 900,
-         "marks": ["etag"], "href": HREF}
+         "marks": ["etag"], "href": HREF, "level": "district", "queue": True}
 SERIES = "Kreis;Jahr;Wert\r\n" + "".join(f"99{i:03d};{year};{i}\r\n" for year in (2020, 2022) for i in range(1, 13))
 
 
@@ -38,7 +38,7 @@ def test_the_drafts_are_read_once_and_deleted(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [{"href": "http://stat.example.org/t.csv"}, {"country": "de"}, {"country": None}, {"spacing": 0.5}, {"spacing": True},
+    [{"href": "http://stat.example.org/t.csv"}, {"country": "de"}, {"country": None}, {"level": "Kreise!"}, {"queue": "yes"}, {"spacing": 0.5}, {"spacing": True},
      {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"}],
 )
 def test_a_broken_draft_is_refused_and_the_file_still_deleted(tmp_path: Path, change: dict) -> None:
@@ -88,8 +88,11 @@ def test_every_table_runs_in_a_child_with_the_country_and_the_sets(tmp_path: Pat
     drafts = [DRAFT, {**DRAFT, "number": 4}, {**DRAFT, "number": 5, "country": "CH", "host": "other.example.org"}]
     files = trial.run_drafts(drafts, importer, tmp_path, sets, time.monotonic() + 60,  # type: ignore[arg-type]
                              lambda draft, numbers: print(trial._line(draft, numbers)))
-    assert [job["country"] for job in importer.jobs] == ["DE", "DE", "CH"]
+    # The hosts in turn: the second table of stat.example.org waits its spacing while the other host is read.
+    assert [job["country"] for job in importer.jobs] == ["DE", "CH", "DE"]
+    assert [f["number"] for f in files] == [3, 5, 4]
     assert {job["sets"] for job in importer.jobs} == {str(sets)}
+    assert {job["level"] for job in importer.jobs} == {"district"} and {job["mode"] for job in importer.jobs} == {"table"}
     assert [f.get("code") for f in files] == [None, "http_404", "no_region_key"]
     shown = capsys.readouterr().out
     assert "Tabelle 3 (genesis, stat.example.org)" in shown and "fehlend je Zeitpunkt" in shown
@@ -137,7 +140,11 @@ class _Pipe:
 
 
 def test_the_child_sends_the_numbers_with_its_time_and_memory(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
-    def fake_fetch(_pacer):  # noqa: ANN001, ANN202
+    bounds: list[float] = []
+
+    def fake_fetch(_pacer, *, max_crawl_delay: float):  # noqa: ANN001, ANN202
+        bounds.append(max_crawl_delay)
+
         def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
             target.write_bytes(SERIES.encode())
             return target.stat().st_size, "text/csv"
@@ -150,10 +157,12 @@ def test_the_child_sends_the_numbers_with_its_time_and_memory(tmp_path: Path, mo
     ((kind, info),) = pipe.sent
     assert kind == "done" and info["outcome"] == "read" and info["seconds"] >= 0 and "peak_mb" in info
     assert "secret-path" not in json.dumps(info)
+    # A table waits a Crawl-delay up to the bound of the gateway instead of the 1 s of a map layer.
+    assert bounds == [30.0]
 
 
 def test_a_failed_fetch_is_sent_as_its_code(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
-    def fake_fetch(_pacer):  # noqa: ANN001, ANN202
+    def fake_fetch(_pacer, **_: object):  # noqa: ANN001, ANN202
         def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
             raise ImportFailed("robots", ("rule:root",))
         return fetch
@@ -170,3 +179,29 @@ def test_main_without_a_readable_drafts_file_says_so_without_an_address(tmp_path
     path.write_text(json.dumps({"started": 1.0, "drafts": [{**DRAFT, "country": "Germany"}]}))
     assert trial.main(["--drafts", str(path), "--no-boundaries"]) == 3
     assert "secret-path" not in capsys.readouterr().out and not path.exists()
+
+
+def test_the_hosts_take_turns_and_a_px_of_the_bfs_is_read_by_its_head(tmp_path: Path) -> None:
+    drafts = [{**DRAFT, "number": n, "host": host} for n, host in ((1, "a.example.org"), (2, "a.example.org"),
+                                                                    (3, "a.example.org"), (4, "b.example.org"))]
+    assert [d["number"] for d in trial.interleave(drafts)] == [1, 4, 2, 3]  # type: ignore[arg-type]
+    importer = _Importer([{"outcome": "head", "bytes": 2048, "format": "px", "symbols": [["DATASYMBOL1", "..."]]}])
+    head = {**DRAFT, "stratum": "bfs_px", "country": "CH", "level": None, "queue": False}
+    files = trial.run_drafts([head], importer, tmp_path, None, time.monotonic() + 60)  # type: ignore[arg-type]
+    assert importer.jobs[0]["mode"] == "head" and importer.jobs[0]["level"] is None
+    assert files[0]["queue"] is False
+    summary = trial.summarize(files)
+    assert summary["heads"] == {"read": 1, "symbols": {"DATASYMBOL1": 1}}
+    assert "nur Kopf" in trial._line(head, files[0])  # type: ignore[arg-type]
+
+
+def test_the_summary_counts_the_misses_of_what_the_queue_takes() -> None:
+    read = {"outcome": "read", "queue": True, "key_form": "strict", "scheme": "DE", "layout": "long", "stated": [],
+            "symbols": [], "match": {"note": "keys_unmatched", "set": None, "stand": None},
+            "misses": {"title_level": "district", "rows": 40, "hit": 30, "top": [["not_in_set", 6], ["key_length", 4]]}}
+    unlevelled = {**read, "queue": False, "misses": {"title_level": None, "rows": 5, "hit": 0, "top": [["absent", 5]]}}
+    failed = {"outcome": "failed", "code": "layout_unknown", "looks": "html", "queue": True}
+    summary = trial.summarize([read, unlevelled, failed])
+    assert summary["queue"] == {"read": 1, "read_with_level": 1, "rows": 40, "hits": 30,
+                                "misses": {"not_in_set": 6, "key_length": 4}}
+    assert summary["looks"] == {"html": 1}
