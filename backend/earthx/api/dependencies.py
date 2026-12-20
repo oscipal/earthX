@@ -228,6 +228,10 @@ def policy_from_registry(registry: DatasetRegistry, *, instances: int = 1) -> Po
         group_by_address=True,
         address_separate=address_separate_of(registry.host_limits),
         kind="read",
+        # The hosts a user's key may be signed for (M5-46 plan §3.2): the `credential` of their line in hosts.yaml.
+        key_hosts={
+            host: limit.credential for host, limit in registry.host_limits.items() if limit.credential and host in hosts
+        },
     )
 
 

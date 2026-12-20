@@ -165,10 +165,19 @@ class UpstreamError(GatewayError):
     and ``429`` apart (adr/0005 §3.5, §3.8).
     """
 
-    def __init__(self, status_code: int, excerpt: str = "", *, retry_after: str | None = None) -> None:
-        super().__init__(f"upstream answered {status_code}" + (f": {excerpt}" if excerpt else ""))
+    def __init__(
+        self, status_code: int, excerpt: str = "", *, retry_after: str | None = None, code: str | None = None
+    ) -> None:
+        if code is not None and excerpt:
+            raise ValueError("an error with an S3 code carries no excerpt")
+        super().__init__(
+            f"upstream answered {status_code}" + (f": {excerpt}" if excerpt else "") + (f" ({code})" if code else "")
+        )
         self.status_code = status_code
         self.excerpt = excerpt
+        #: The ``<Code>`` of an S3 error answer to a request with a user's key, and nothing else of that answer: such
+        #: an error has no excerpt (M5-46 plan §3.2, G6).
+        self.code = code
         #: The source's ``Retry-After`` as it sent it (seconds or an HTTP date), for a caller that waits on its own.
         self.retry_after = retry_after
 
