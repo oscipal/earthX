@@ -808,7 +808,18 @@ def test_the_steps_of_the_check_refuse_wrong_arguments(args: list[str]) -> None:
 POSTGRES_IMAGE = os.environ.get("EARTHX_TEST_POSTGRES_IMAGE", "earthx-postgres:ci")
 PITR = r"""
 set -euo pipefail
-pgbr() { pgbackrest --stanza=earthx "$@"; }
+# Errors on stderr, so a failure names its command. A command that does not get its lock (exit 50, lock-acquire) while
+# the async archiver of the start still holds it tries again; it failed CI once (M5-45 PR 1, 19.12.2026).
+pgbr() {
+  local code
+  for _ in $(seq 1 15); do
+    code=0
+    pgbackrest --stanza=earthx --log-level-stderr=warn "$@" || code=$?
+    [ "$code" -ne 50 ] && return "$code"
+    sleep 2
+  done
+  return 50
+}
 q() { psql -X -A -t -q -v ON_ERROR_STOP=1 -U t -d t -c "$1"; }
 pgbackrest version
 pgbr stanza-create >/dev/null

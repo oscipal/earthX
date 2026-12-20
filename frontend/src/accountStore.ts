@@ -21,6 +21,7 @@ import {
 import { onSessionEnded } from './api';
 import { ACCOUNT_SHELF_KEY, clearShelf } from './jobShelf';
 import { useAppStore } from './store';
+import { deleteKey, putKey, readKeys, type KeyAnswer, type UserKey } from './userKeys';
 
 // The page leaves for the IdP and comes back; tests replace the way out.
 export const navigation = { to: (href: string) => window.location.assign(href) };
@@ -62,6 +63,8 @@ interface AccountStore {
   // The question of the terms of use (plan §2.7): sent, and what went wrong.
   termsBusy: boolean;
   termsError: string | null;
+  // The status of the user's key per provider (M5-45 plan §6.3), never a value of a key; empty while signed out.
+  keys: Record<string, UserKey>;
 
   refresh: () => Promise<void>;
   refreshOnFocus: (now?: number) => void;
@@ -76,6 +79,9 @@ interface AccountStore {
   cancelDelete: () => void;
   confirmDelete: () => Promise<void>;
   acceptTerms: () => Promise<void>;
+  loadKeys: () => Promise<void>;
+  storeKey: (provider: string, title: string, values: Readonly<Record<string, string>>) => Promise<KeyAnswer>;
+  removeKey: (provider: string) => Promise<boolean>;
 }
 
 function openPanel() {
@@ -109,11 +115,12 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   askedAt: 0,
   termsBusy: false,
   termsError: null,
+  keys: {},
 
   refresh: async () => {
     set({ askedAt: Date.now() });
     const { state, profile } = await readAccount();
-    set({ state, profile, settled: true, ...(state === 'signedIn' ? { sessionEnded: false } : {}) });
+    set({ state, profile, settled: true, ...(state === 'signedIn' ? { sessionEnded: false } : { keys: {} }) });
   },
 
   refreshOnFocus: (now = Date.now()) => {
@@ -127,6 +134,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     const reason = takeReturnReason(window.location, window.history);
     await get().refresh();
     const { state, profile } = get();
+    if (state === 'signedIn') void get().loadKeys();
     if (!reason || state !== 'signedIn' || !profile) return;
     openPanel();
     if (reason === 'delete') set({ deleteStep: 'ask', deleteError: null, reauth: null });
@@ -152,7 +160,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     }
     // What this browser kept for the account goes with it (M6-14 E7, plan §2.5); the next sign-in fetches the list again.
     clearShelf(ACCOUNT_SHELF_KEY);
-    set({ state: 'signedOut', profile: null, line: null, sessionEnded: false });
+    set({ state: 'signedOut', profile: null, line: null, sessionEnded: false, keys: {} });
   },
 
   follow: (link, reason) => {
@@ -165,7 +173,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
 
   sessionLost: () => {
     if (get().state !== 'signedIn') return;
-    set({ state: 'signedOut', profile: null, sessionEnded: true, deleteStep: 'closed' });
+    set({ state: 'signedOut', profile: null, sessionEnded: true, deleteStep: 'closed', keys: {} });
   },
 
   dismissSessionEnded: () => set({ sessionEnded: false }),
@@ -184,7 +192,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     }
     if (res.status === 204 || res.ok) {
       clearShelf(ACCOUNT_SHELF_KEY);
-      set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false } });
+      set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false }, keys: {} });
       return;
     }
     let body: Record<string, unknown> = {};
@@ -231,6 +239,31 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       return;
     }
     set({ termsBusy: false, termsError: 'Your answer did not arrive. Try again.' });
+  },
+
+  loadKeys: async () => {
+    const { state, profile } = get();
+    if (state !== 'signedIn' || !profile?.keys) return;
+    const read = await readKeys();
+    if (read.state === 'on') set({ keys: read.keys });
+    else if (read.state === 'signedOut') get().sessionLost();
+  },
+
+  storeKey: async (provider, title, values) => {
+    const answer = await putKey(provider, title, values);
+    if (answer.ok) set({ keys: { ...get().keys, [provider]: answer.key } });
+    else if (answer.signedOut) get().sessionLost();
+    return answer;
+  },
+
+  removeKey: async (provider) => {
+    const { ok, signedOut } = await deleteKey(provider);
+    if (signedOut) get().sessionLost();
+    if (ok) {
+      const { [provider]: _gone, ...keys } = get().keys;
+      set({ keys });
+    }
+    return ok;
   },
 }));
 

@@ -1,7 +1,8 @@
 """What the routes under `/keys` do, without HTTP (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §2, §4, §5).
 
-A user stores one key per provider at their account; it is sealed for this browser (:mod:`earthx.identity.user_keys`)
-and answered with its status only. `identity` imports nothing of the platform: `api` hands over what
+A user stores one key per provider at their account; it is sealed under the instance key
+(:mod:`earthx.identity.user_keys`), every browser of the account sees the same status, and the answer is the status
+only. `identity` imports nothing of the platform: `api` hands over what
 ``providers.yaml`` says of a provider as :class:`KeySpec` and, from M5-46 on, the way to check a key as
 :class:`KeyCheck`. Until then no key is checked, read or sent anywhere: it is stored ``unchecked``. Every refusal is a
 :class:`KeyRefused` with a fixed text that names a field at most, never a value, a length or a character of it.
@@ -21,16 +22,16 @@ from psycopg_pool import AsyncConnectionPool
 
 from earthx.identity import store
 from earthx.identity.sessions import Session
-from earthx.identity.user_keys import InstanceKeys, Secret, device_key, new_device_key, seal, unseal
+from earthx.identity.user_keys import InstanceKeys, Secret, seal, unseal
 
-#: A key unused this long goes (adr/0034 §5.2); the device cookie lives as long.
-TERM = timedelta(days=30)
 #: Inputs per account and hour, and over all accounts (plan §5, F6 = 1).
 PER_ACCOUNT = 5
 PER_HOUR = 60
 #: The body of `PUT /keys/{provider}`; an S3 key needs far less, the rest is room for later kinds (M6-28 §7).
 MAX_BODY = 2048
 MAX_SEALED = 2048
+#: Rows sealed again per transaction when the instance key turns (plan §3.2).
+RESEAL_BATCH = 200
 
 _S3_KEY_ID = re.compile(r"[A-Za-z0-9]{16,128}")
 _S3_SECRET = re.compile(r"[\x21-\x7e]{16,256}")
@@ -92,7 +93,6 @@ class KeyStatus:
     provider: str
     title: str
     status: str
-    here: bool
     expires_on: str | None = None
     checked_at: str | None = None
     stored: str | None = None
@@ -102,17 +102,10 @@ class KeyStatus:
             "provider": self.provider,
             "title": self.title,
             "status": self.status,
-            "here": self.here,
             "expires_on": self.expires_on,
             "checked_at": self.checked_at,
             "stored": self.stored,
         }
-
-
-@dataclass(frozen=True)
-class Stored:
-    status: KeyStatus
-    device_key: str
 
 
 class Keys:
@@ -121,7 +114,7 @@ class Keys:
         self.pool = pool
         self.check = check
 
-    async def put(self, session: Session, spec: KeySpec, body: bytes, cookie: str | None) -> Stored:
+    async def put(self, session: Session, spec: KeySpec, body: bytes) -> KeyStatus:
         """Counts the input, reads the body, checks the key where a way is set, seals and stores it (plan §4)."""
         await self._count(session.account_id)
         values, expires_on = _read(spec, body)
@@ -135,13 +128,11 @@ class Keys:
                     await store.audit(conn, session.account_id, "key_rejected", spec.provider)
                 raise KeyRefused(422, f"Key rejected by {spec.title}")
             status, checked_at = "valid", datetime.now(UTC)
-        device_value = cookie if device_key(cookie) is not None else new_device_key()
         plaintext = json.dumps({name: secret.reveal() for name, secret in values.items()}).encode()
         if len(plaintext) > MAX_SEALED:
             raise KeyRefused(413, "the key is too long")
         sealed = seal(
-            self.instance, device_key(device_value), account_id=session.account_id, provider=spec.provider,
-            kind=spec.kind, plaintext=plaintext,
+            self.instance, account_id=session.account_id, provider=spec.provider, kind=spec.kind, plaintext=plaintext
         )
         expires_at = None if expires_on is None else _end_of(expires_on)
         async with self.pool.connection() as conn, conn.transaction():
@@ -150,40 +141,47 @@ class Keys:
                 expires_at=expires_at,
             )
             await store.audit(conn, session.account_id, "key_stored", spec.provider)
-        return Stored(_status(spec.title, row, here=True), device_value)
+        return _status(spec.title, row)
 
     async def remove(self, session: Session, provider: str) -> None:
         async with self.pool.connection() as conn, conn.transaction():
             if await store.drop_key(conn, session.account_id, provider):
                 await store.audit(conn, session.account_id, "key_removed", provider)
 
-    async def statuses(self, session: Session, specs: list[KeySpec], cookie: str | None) -> list[KeyStatus]:
-        """One status per provider; ``here`` says whether this browser opens the key. A key of an older version of the
-        instance key that opens here is sealed again under the current one (rotation, plan §3.2)."""
-        device = device_key(cookie)
+    async def statuses(self, session: Session, specs: list[KeySpec]) -> list[KeyStatus]:
+        """One status per provider, the same in every browser of the account; no key is opened for it."""
         async with self.pool.connection() as conn:
             rows = {row.provider: row for row in await store.key_rows(conn, session.account_id)}
-            answer = []
-            for spec in specs:
-                row = rows.get(spec.provider)
-                if row is None:
-                    answer.append(KeyStatus(spec.provider, spec.title, "none", here=False))
-                    continue
-                here = False
-                if device is not None:
+        return [
+            _status(spec.title, rows[spec.provider]) if spec.provider in rows
+            else KeyStatus(spec.provider, spec.title, "none")
+            for spec in specs
+        ]
+
+    async def reseal(self) -> dict[str, int]:
+        """Every row of an older version of the instance key that the file still has, sealed again under the current
+        one, :data:`RESEAL_BATCH` rows per transaction (rotation, plan §3.2); afterwards the old line may leave the
+        file. A row that does not open stays as it is and is counted; it goes once its version leaves the file."""
+        counts = {"keys_resealed": 0, "keys_unopened": 0}
+        current, after = self.instance.current, ("", "")
+        while True:
+            async with self.pool.connection() as conn, conn.transaction():
+                batch = await store.older_key_rows(conn, current, sorted(self.instance.keys), after, RESEAL_BATCH)
+                for account_id, row in batch:
                     opened = unseal(
-                        self.instance, device, account_id=session.account_id, provider=row.provider, kind=row.kind,
-                        row=row.sealed,
+                        self.instance, account_id=account_id, provider=row.provider, kind=row.kind, row=row.sealed
                     )
-                    here = opened is not None
-                    if here and row.sealed.version != self.instance.current:
-                        again = seal(
-                            self.instance, device, account_id=session.account_id, provider=row.provider,
-                            kind=row.kind, plaintext=opened,
-                        )
-                        await store.rewrap_key(conn, session.account_id, row.provider, row.sealed.version, again)
-                answer.append(_status(spec.title, row, here=here))
-        return answer
+                    if opened is None:
+                        counts["keys_unopened"] += 1
+                        continue
+                    again = seal(
+                        self.instance, account_id=account_id, provider=row.provider, kind=row.kind, plaintext=opened
+                    )
+                    await store.rewrap_key(conn, account_id, row.provider, row.sealed.version, again)
+                    counts["keys_resealed"] += 1
+            if len(batch) < RESEAL_BATCH:
+                return counts
+            after = (batch[-1][0], batch[-1][1].provider)
 
     async def _count(self, account_id: str) -> None:
         """Five inputs per account and hour, sixty over all (plan §5); every input counts, the refused ones too."""
@@ -261,12 +259,11 @@ def _expires_on(row: store.KeyRow) -> str | None:
     return None if row.expires_at is None else (row.expires_at - timedelta(days=1)).date().isoformat()
 
 
-def _status(title: str, row: store.KeyRow, *, here: bool) -> KeyStatus:
+def _status(title: str, row: store.KeyRow) -> KeyStatus:
     return KeyStatus(
         provider=row.provider,
         title=title,
         status=_effective(row),
-        here=here,
         expires_on=_expires_on(row),
         checked_at=_iso(row.checked_at),
         stored=_iso(row.stored_at),

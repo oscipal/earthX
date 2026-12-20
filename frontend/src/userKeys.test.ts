@@ -1,0 +1,95 @@
+// M5-45 (plan §6): the statuses of `GET /keys`, the requests that store and remove a key and the words of the form. The values of a key go
+// into the body of `PUT` only, and no text of a refusal carries one.
+
+import { describe, expect, it, vi } from 'vitest';
+
+import { keyDocument } from './fixtures/account';
+import { formatDayLong } from './numberFormat';
+import { deleteKey, expiresText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
+
+const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
+
+describe('the statuses of GET /keys', () => {
+  it('keeps a status per provider and leaves out what is none', () => {
+    const keys = keysOf({ keys: [keyDocument(), keyDocument({ provider: 'other', status: 'stolen' }), { provider: 1 }, null] });
+    expect(keys).toEqual({ example: { provider: 'example', title: 'Example Space Agency', status: 'unchecked', expires_on: '2027-03-31' } });
+    expect(keysOf(null)).toEqual({});
+    expect(keysOf({ keys: 'x' })).toEqual({});
+  });
+
+  it.each([
+    [answer(200, { keys: [keyDocument()] }), 'on'],
+    [answer(404, { detail: 'there is no such page' }), 'off'],
+    [answer(401, { detail: 'sign in first' }, { 'WWW-Authenticate': 'Session' }), 'signedOut'],
+    [answer(401, {}, { 'WWW-Authenticate': 'Basic' }), 'unknown'],
+    [answer(500), 'unknown'],
+    [new Response('not json', { status: 200 }), 'unknown'],
+  ])('reads %o as %s', async (res, state) => {
+    expect((await readKeys(vi.fn(async () => res))).state).toBe(state);
+  });
+
+  it('is unknown without an answer', async () => {
+    expect((await readKeys(vi.fn(async () => Promise.reject(new TypeError('offline'))))).state).toBe('unknown');
+  });
+});
+
+describe('storing and removing', () => {
+  it('sends the values as JSON in the body of PUT, same origin, nowhere in the address', async () => {
+    const fetcher = vi.fn(async () => answer(200, keyDocument()));
+    const result = await putKey('example', 'Example Space Agency', { access_key_id: 'AKIATESTCANARY000001' }, fetcher);
+    expect(result).toMatchObject({ ok: true, key: { status: 'unchecked' } });
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/keys/example');
+    expect(init).toMatchObject({ method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } });
+    expect(JSON.parse(String(init.body))).toEqual({ access_key_id: 'AKIATESTCANARY000001' });
+  });
+
+  it('writes the provider into the path as one segment', async () => {
+    const fetcher = vi.fn(async () => answer(204));
+    await deleteKey('a/b?c', fetcher);
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/keys/a%2Fb%3Fc');
+  });
+
+  it('says a session that ended, an answer without a status and no answer at all', async () => {
+    const ended = await putKey('example', 'E', {}, vi.fn(async () => answer(401, {}, { 'WWW-Authenticate': 'Session' })));
+    expect(ended).toEqual({ ok: false, signedOut: true, message: 'The key could not be stored. Try again later.' });
+    expect(await putKey('example', 'E', {}, vi.fn(async () => answer(200, { status: 'odd' })))).toMatchObject({ ok: false, signedOut: false });
+    expect(await putKey('example', 'E', {}, vi.fn(async () => Promise.reject(new TypeError('offline'))))).toMatchObject({ ok: false });
+    expect(await deleteKey('example', vi.fn(async () => Promise.reject(new TypeError('offline'))))).toEqual({ ok: false, signedOut: false });
+  });
+});
+
+describe('the words of the form (plan §6.2, §6.3)', () => {
+  it.each([
+    [422, 'access_key_id: want 16 to 128 letters and digits', null, "Access key ID doesn't look like a key from Example"],
+    [422, 'access_key_id: missing', null, "Access key ID doesn't look like a key from Example"],
+    [422, 'expires_on: the key has expired', null, 'This key has expired'],
+    [422, 'Key rejected by Example', null, 'Key rejected by Example'],
+    [422, 'unknown field', null, 'The key could not be stored. Try again later.'],
+    [429, 'Too many tries', '61', 'Too many tries. Try again in 2 min.'],
+    [429, 'Too many tries', null, 'Too many tries. Try again in 60 min.'],
+    [413, 'the key is too long', null, 'The key could not be stored. Try again later.'],
+    [503, "the key can't be checked at Example right now", null, 'The key could not be checked right now. Try again later.'],
+  ])('says %i %s as one sentence', (status, detail, retry, text) => {
+    expect(refusalText(status, detail, retry, 'Example')).toBe(text);
+  });
+
+  it.each([
+    [undefined, 'Needs a key from Example', false, false],
+    [keyDocument({ status: 'none' }), 'Needs a key from Example', false, false],
+    [keyDocument({ status: 'valid' }), 'Key for Example is valid', true, false],
+    [keyDocument({ status: 'unchecked' }), 'Key stored, not checked yet', false, false],
+    [keyDocument({ status: 'invalid' }), 'Key rejected – click to renew', false, true],
+    [keyDocument({ status: 'expired' }), 'Key expired – click to renew', false, true],
+  ])('says the status %o', (document, text, open, warn) => {
+    const key = document ? keysOf({ keys: [document] }).example : undefined;
+    expect(keyStatusText('Example', key)).toEqual({ text, open, warn });
+  });
+
+  it('writes the end of a key as a day in English', () => {
+    expect(expiresText('2027-03-31')).toBe('Expires 31 Mar 2027');
+    expect(formatDayLong('2027-01-05')).toBe('5 Jan 2027');
+    expect(formatDayLong('31.03.2027')).toBe('31.03.2027');
+  });
+});

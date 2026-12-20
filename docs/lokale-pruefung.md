@@ -97,3 +97,7 @@ Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie g
 - **Erweitern:** Eine spätere Aufgabe (etwa M5-45) legt `deploy/probe/compose.<name>.yaml` an und ruft
   `stack-probe.ps1 -Action start -Overlay <name>` auf. Sie braucht keine neue Frage, solange sie in diesen Grenzen
   bleibt; ein anderes Projekt, andere Ports oder Pfade außerhalb von `$out` und `probe-ca` fragen neu.
+- **Schritte eines Overlays** (M5-45, `docs/plans/m5/m5-45-keys-am-konto.md` §13.1): Liegt neben dem Overlay
+  `deploy/probe/<name>/prepare.py`, führt der Start den Dienst `prepare-<name>` des Overlays vor `catalog-load` aus; liegt
+  dort `check.py`, führt das Ende `check-<name>` mit den gesammelten Logs vor `down -v` aus. Beide Dienste tragen das
+  Profil `setup`, laufen nur über das Skript und schreiben nur unter `$out\probe`; ihre Ausgabe nennt nur Zahlen.

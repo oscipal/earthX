@@ -41,6 +41,8 @@ export interface AccountProfile {
   usage: Usage | null;
   // `null` while no terms are asked for.
   terms: AccountTerms | null;
+  // Whether keys of the user can be stored here (M5-45): the platform has an instance key.
+  keys: boolean;
 }
 
 function termsOf(value: unknown): AccountTerms | null {
@@ -82,6 +84,7 @@ export function profileOf(body: unknown): AccountProfile | null {
     links: { change_email, change_password, add_passkey, delete_account },
     usage: usageOf(b.usage),
     terms: termsOf(b.terms),
+    keys: b.keys === true,
   };
 }
 
