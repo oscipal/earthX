@@ -218,6 +218,11 @@ kein Hash eines Keys, keine IP, kein User-Agent, keine AOI. Nur additiv.
 die Prüfung nicht durchkam. Ein gespeicherter Key wird höchstens einmal in 10 min geprüft; `api` nimmt sich die Prüfung
 mit einem bedingten `UPDATE` dieser Spalte, sodass von mehreren Instanzen nur eine fragt. Nur additiv.
 
+`062_display_import_types.sql` — die Spalte `earthx_display_import.types` (A24b, `docs/plans/anzeige/a24-typwahl-wfs.md`
+§10.7, F12 = 1): bei einem Block aus allen Typen eines WFS je Typname die Beschriftung für die Spalte `earthx_type`
+(Titel des Typs, sonst sein lokaler Name). Der Schritt schreibt sie mit dem Auftrag, der Worker liest sie beim Claim und
+loggt sie nie. Nur additiv.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
