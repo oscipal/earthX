@@ -112,8 +112,8 @@ def result_row(result: Mapping[str, Any], *, seconds: float, peak_mb: float) -> 
     detail = []
     if result.get("rows_resting"):
         detail.append(f"resting:{int(result['rows_resting'])}")
-    if result.get("repeats"):
-        detail.append(f"repeats:{result['repeats']}")
+    if result.get("repeats") and table_imports.is_result_detail(cause := f"repeats:{result['repeats']}"):
+        detail.append(cause)  # a cause the table does not know yet is left out, not a failed import
     return {
         "outcome": result["outcome"], "check_reason": result["check_reason"], "format": result["format"],
         "boundary_set": result.get("boundary_set"), "boundary_stand": result.get("boundary_stand"),

@@ -45,7 +45,7 @@ class HostResting(GatewayError):
     def detail(self) -> str:
         """Why the host rests, as a detail that names no address (A21c F39): ``rest:robots-<status>``,
         ``rest:robots-unreadable``, ``rest:crawl-delay-<seconds>``, ``rest:connect-failed``, ``rest:paused``,
-        ``rest:crowded``, ``rest:address-busy``; ``rest:other`` for a reason not foreseen."""
+        ``rest:crowded``, ``rest:address-busy``, ``rest:guard-closed``; ``rest:other`` for a reason not foreseen."""
         return f"rest:{_rest_why(self.reason, paused=getattr(self, 'paused', False))}"
 
 
@@ -200,6 +200,8 @@ class UpstreamTimeout(UpstreamUnreachable):
 
 
 def _rest_why(reason: str, *, paused: bool) -> str:
+    if reason == GuardClosed.REASON:
+        return "guard-closed"
     if reason == AddressBusy.REASON:
         return "paused" if paused else "address-busy"
     if found := re.fullmatch(r"robots\.txt answered (\d{3})", reason):

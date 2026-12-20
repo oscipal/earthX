@@ -196,5 +196,26 @@ def test_a_table_file_goes_up_reads_back_and_is_deleted_alone(store: Store, tmp_
     )
 
 
+def test_each_owner_deletes_only_its_own_files_and_open_uploads(store: Store, tmp_path: Path) -> None:
+    (tmp_path / "values.json.gz").write_bytes(b"values")
+    _files(tmp_path)
+    upload_artifact(store, "entry", "v0001", tmp_path, checked_at=WHEN)
+    upload_artifact(store, "entry", "v0001", tmp_path, checked_at=WHEN, files=TABLE_FILES)
+    prefix = "display/entry/v0001/"
+    store.s3.create_multipart_upload(prefix + "values.json.gz", "application/gzip")
+    store.s3.create_multipart_upload(prefix + "data.fgb", "application/octet-stream")
+
+    def open_uploads() -> list[str]:
+        return sorted(key.rsplit("/", 1)[1] for key, _ in store.s3.list_multipart_uploads(prefix))
+
+    delete_artifact(store, "entry", "v0001")
+    assert [key.rsplit("/", 1)[1] for key in display_keys(store)] == ["values.json.gz"], (
+        "the vector side leaves the file of the table"
+    )
+    assert open_uploads() == ["values.json.gz"]
+    delete_artifact(store, "entry", "v0001", files=TABLE_FILES)
+    assert list(display_keys(store)) == [] and open_uploads() == []
+
+
 def test_the_table_file_is_no_vector_or_raster_file() -> None:
     assert not set(TABLE_FILES) & (set(RASTER_FILES) | set(DISPLAY_FILES))

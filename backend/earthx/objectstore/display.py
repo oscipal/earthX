@@ -219,12 +219,19 @@ def display_bytes(store: Store) -> int:
 
 
 def delete_artifact(store: Store, dataset_id: str, version: str, files: Mapping[str, str] | None = None) -> None:
-    """Delete every object of one version and abort its open uploads; with ``files``, only the objects of those names
-    (a table import, which may share the prefix with another file of the same entry)."""
+    """Delete the objects of one version and abort their open uploads: with ``files`` only those of these names (a table
+    import), else every one but the file of a table, which a vector or raster block of the same entry and version may
+    share the prefix with and which only the table import deletes."""
+
+    def owned(key: str) -> bool:
+        name = key.rsplit("/", 1)[-1]
+        return name in files if files is not None else name not in TABLE_FILES
+
     prefix = artifact_prefix(dataset_id, version)
-    keys = [key for key in store.s3.list_keys(prefix) if files is None or key.rsplit("/", 1)[-1] in files]
+    keys = [key for key in store.s3.list_keys(prefix) if owned(key)]
     for start in range(0, len(keys), 1000):
         store.s3.delete_objects(keys[start : start + 1000])
     for key, upload_id in store.s3.list_multipart_uploads(prefix):
-        with contextlib.suppress(ResultNotFound):
-            store.s3.abort_multipart_upload(key, upload_id)
+        if owned(key):
+            with contextlib.suppress(ResultNotFound):
+                store.s3.abort_multipart_upload(key, upload_id)

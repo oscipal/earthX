@@ -10,6 +10,7 @@ import pytest
 
 from earthx.gateway import HostResting, Policy, RobotsDisallowed, RobotsRules, UrlRejected
 from earthx.gateway.client import MAX_ATTEMPTS, Gateway
+from earthx.gateway.errors import AddressBusy, GuardClosed
 from earthx.gateway.robots import MAX_ROBOTS_BYTES, robots_fingerprint
 
 HOST = "catalog.example.org"
@@ -612,3 +613,15 @@ class TestFormerTokensInTheGateway:
         assert prints[1] == prints[2]
         assert len({prints[0], prints[1], prints[3]}) == 3
         assert prints[1] == robots_fingerprint(body.encode(), ("EarthX", "alt"))
+
+
+@pytest.mark.parametrize(
+    ("error", "detail"),
+    [(AddressBusy(host=HOST), "rest:address-busy"), (AddressBusy(host=HOST, paused=True), "rest:paused"),
+     (GuardClosed(host=HOST), "rest:guard-closed"),
+     (HostResting("robots.txt is not readable (UpstreamUnreachable)", host=HOST), "rest:robots-unreadable"),
+     (HostResting("its address rests for the run after a failed connection", host=HOST), "rest:connect-failed"),
+     (HostResting("something new", host=HOST), "rest:other")],
+)
+def test_why_a_host_rests_is_a_detail_without_its_name(error: HostResting, detail: str) -> None:
+    assert error.detail == detail and HOST not in error.detail

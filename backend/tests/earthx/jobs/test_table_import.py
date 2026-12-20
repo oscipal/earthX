@@ -186,6 +186,50 @@ def test_a_missing_file_of_values_fails_the_upload(
     assert _names(store) == []
 
 
+def test_a_file_that_reads_back_otherwise_is_deleted_and_fails_as_readback_failed(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(table_import, "read_range", lambda *_args: b"other bytes")
+    assert _run(db, store, tmp_path, "succeed") == "readback_failed"
+    row = _row(db)
+    assert row["reason"] == "readback_failed" and row["outcome"] is None
+    assert _names(store) == []
+
+
+def test_a_shutdown_during_the_upload_deletes_it_and_gives_the_table_back_without_an_attempt(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopping = threading.Event()
+
+    def upload(*args: object, beat, **kwargs: object) -> int:  # noqa: ANN001 - as upload_artifact
+        count = upload_artifact(*args, beat=beat, **kwargs)
+        stopping.set()
+        beat()
+        return count
+
+    monkeypatch.setattr(table_import, "upload_artifact", upload)
+    importer = _importer(store, tmp_path, "succeed", stopping)
+    assert importer.import_one(db, _claim(db)) == "released"
+    row = _row(db)
+    assert (row["status"], row["attempts"], row["outcome"]) == ("queued", 0, None)
+    assert _names(store) == []
+
+
+def test_a_cause_of_repeats_the_table_does_not_know_is_left_out_not_failed() -> None:
+    row = table_import.result_row({**table_targets.RESULT, "repeats": "regrouped"}, seconds=1.0, peak_mb=1.0)
+    assert row["detail"] == ["resting:2"]
+
+
+@pytest.mark.parametrize("cause", ["periods", "breakdown", "copy"])
+def test_every_cause_the_layout_gives_is_a_detail_the_table_takes(cause: str) -> None:
+    import inspect
+
+    from earthx.processing import table_layout
+
+    assert f'"{cause}"' in inspect.getsource(table_layout._repeats)
+    assert table_imports.is_result_detail(f"repeats:{cause}")
+
+
 def test_at_the_cap_of_the_store_the_table_goes_back_without_using_an_attempt(
     db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
 ) -> None:

@@ -385,6 +385,8 @@ def read_xlsx(
     for grid in _grids(data, limits):
         try:
             table = read_grid(grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style)
+        except (RuntimeError, EOFError, zlib.error):
+            raise ImportFailed("xlsx_invalid") from None
         except ImportFailed as failed:
             if failed.code == "too_large":
                 raise
