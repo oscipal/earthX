@@ -1,0 +1,172 @@
+"""Stage 2 of the check ``a21-probe`` and its child (A21c, plan §17.2, F34): drafts read once, each table in a child,
+time limits, and output without address, id, title or key. No source is asked: the child's fetch is replaced."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from earthx.jobs import table_harvest_trial as trial
+from earthx.jobs import table_trial_child
+from earthx.jobs.display_import import Failed
+from earthx.jobs.display_trial import LocalTurns
+from earthx.processing.table_trial import JOB_NAME
+from earthx.processing.vector_import import ImportFailed
+
+HREF = "https://stat.example.org/tables/secret-path.csv?id=7"
+DRAFT = {"number": 3, "stratum": "genesis", "host": "stat.example.org", "country": "DE", "spacing": 1.5, "size": 900,
+         "marks": ["etag"], "href": HREF}
+SERIES = "Kreis;Jahr;Wert\r\n" + "".join(f"99{i:03d};{year};{i}\r\n" for year in (2020, 2022) for i in range(1, 13))
+
+
+def _drafts(tmp_path: Path, drafts: list[Any], started: object = None) -> Path:
+    path = tmp_path / "drafts.json"
+    path.write_text(json.dumps({"started": time.time() if started is None else started, "drafts": drafts}))
+    return path
+
+
+def test_the_drafts_are_read_once_and_deleted(tmp_path: Path) -> None:
+    path = _drafts(tmp_path, [DRAFT] * 70)
+    started, drafts = trial.read_drafts(path)
+    assert len(drafts) == trial.MAX_TABLES and drafts[0]["href"] == HREF and started > 0
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"href": "http://stat.example.org/t.csv"}, {"country": "AT"}, {"spacing": 0.5}, {"spacing": True},
+     {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"}],
+)
+def test_a_broken_draft_is_refused_and_the_file_still_deleted(tmp_path: Path, change: dict) -> None:
+    path = _drafts(tmp_path, [{**DRAFT, **change}])
+    with pytest.raises(ValueError):
+        trial.read_drafts(path)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("document", [[], {"drafts": []}, {"started": "now", "drafts": []}, {"started": 1.0}])
+def test_a_drafts_file_of_the_wrong_shape_is_refused(tmp_path: Path, document: object) -> None:
+    path = tmp_path / "drafts.json"
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError):
+        trial.read_drafts(path)
+
+
+class _Importer:
+    """Plays the child: what it would send, or a failure."""
+
+    def __init__(self, answers: list[Any]) -> None:
+        self.answers = answers
+        self.jobs: list[dict[str, Any]] = []
+
+    def child(self, workdir: Path, beat, turns) -> dict[str, Any]:  # noqa: ANN001 - as DisplayImporter.child
+        self.jobs.append(json.loads((workdir / JOB_NAME).read_text()))
+        beat()
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+READ = {"outcome": "read", "bytes": 2048, "format": "csv", "layout": "long", "genesis": True, "scheme": "DE",
+        "key_form": "strict", "regions": 12, "rows_unkeyed": 0, "duplicates": 0, "measures": 1, "periods": 2,
+        "cells": {"number": 24}, "stated": ["annual"], "symbols": [], "read_seconds": 0.1, "seconds": 2.0,
+        "peak_mb": 80.0, "media": "text/csv",
+        "match": {"note": None, "set": "de-district", "stand": "2025-12-31", "wanted": None, "rows": 12,
+                  "rows_other_level": 1, "matched": 11, "by_name": False, "repaired": False, "valued_min": 11,
+                  "valued_max": 11, "missing": [0.0833, 0.0]}}
+
+
+def test_every_table_runs_in_a_child_with_the_country_and_the_sets(tmp_path: Path, capsys) -> None:  # noqa: ANN001
+    importer = _Importer([READ, Failed("http_404"), {**READ, "outcome": "failed", "code": "no_region_key",
+                                                      "format": "xlsx"}])
+    sets = tmp_path / "sets.json"
+    drafts = [DRAFT, {**DRAFT, "number": 4}, {**DRAFT, "number": 5, "country": "CH", "host": "other.example.org"}]
+    files = trial.run_drafts(drafts, importer, tmp_path, sets, time.monotonic() + 60,  # type: ignore[arg-type]
+                             lambda draft, numbers: print(trial._line(draft, numbers)))
+    assert [job["country"] for job in importer.jobs] == ["DE", "DE", "CH"]
+    assert {job["sets"] for job in importer.jobs} == {str(sets)}
+    assert [f.get("code") for f in files] == [None, "http_404", "no_region_key"]
+    shown = capsys.readouterr().out
+    assert "Tabelle 3 (genesis, stat.example.org)" in shown and "fehlend je Zeitpunkt" in shown
+    assert "secret-path" not in shown and "id=7" not in shown
+    summary = trial.summarize(files)
+    assert summary["notes"] == {"map": 1} and summary["missing_max"] == {"tables": 1, "any": 1, "over_5_percent": 1}
+    assert summary["formats"] == {"csv": 1, "-": 1, "xlsx": 1} and summary["peak_mb_max"] == 80.0
+    assert list(tmp_path.iterdir()) == []  # every work folder is gone
+
+
+def test_what_is_left_at_the_end_of_the_time_is_skipped(tmp_path: Path) -> None:
+    importer = _Importer([])
+    files = trial.run_drafts([DRAFT], importer, tmp_path, None, time.monotonic() - 1)  # type: ignore[arg-type]
+    assert files[0]["outcome"] == "skipped" and importer.jobs == []
+    assert trial._line(DRAFT, files[0]).endswith("nicht gelesen, Zeit um")  # type: ignore[arg-type]
+
+
+def test_a_table_past_its_time_ends_as_time_limit(tmp_path: Path) -> None:
+    class _Slow(_Importer):
+        def child(self, workdir: Path, beat, turns) -> dict[str, Any]:  # noqa: ANN001
+            time.sleep(0.05)
+            beat()
+            return READ
+
+    files = trial.run_drafts([DRAFT], _Slow([]), tmp_path, None, time.monotonic() + 0.01)  # type: ignore[arg-type]
+    assert files[0]["code"] == "time_limit"
+
+
+def test_the_first_turn_of_a_host_waits_one_spacing_after_the_probe() -> None:
+    turns = LocalTurns("stat.example.org", 2.0, 2.0)
+    turns.ask("stat.example.org")
+    assert not turns.step() and 1.5 < (turns.due_in() or 0) <= 2.0
+    assert LocalTurns("stat.example.org").due_in() is None
+
+
+class _Pipe:
+    def __init__(self) -> None:
+        self.sent: list[Any] = []
+
+    def send(self, message: Any) -> None:
+        self.sent.append(message)
+
+    def close(self) -> None:
+        pass
+
+
+def test_the_child_sends_the_numbers_with_its_time_and_memory(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    def fake_fetch(_pacer):  # noqa: ANN001, ANN202
+        def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
+            target.write_bytes(SERIES.encode())
+            return target.stat().st_size, "text/csv"
+        return fetch
+
+    monkeypatch.setattr(table_trial_child, "gateway_fetch", fake_fetch)
+    (tmp_path / JOB_NAME).write_text(json.dumps({"source": HREF, "country": "DE", "max_bytes": 1000, "sets": None}))
+    pipe = _Pipe()
+    table_trial_child._run(tmp_path, pipe)
+    ((kind, info),) = pipe.sent
+    assert kind == "done" and info["outcome"] == "read" and info["seconds"] >= 0 and "peak_mb" in info
+    assert "secret-path" not in json.dumps(info)
+
+
+def test_a_failed_fetch_is_sent_as_its_code(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    def fake_fetch(_pacer):  # noqa: ANN001, ANN202
+        def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
+            raise ImportFailed("robots", ("rule:root",))
+        return fetch
+
+    monkeypatch.setattr(table_trial_child, "gateway_fetch", fake_fetch)
+    (tmp_path / JOB_NAME).write_text(json.dumps({"source": HREF, "country": "DE", "max_bytes": 1000, "sets": None}))
+    pipe = _Pipe()
+    table_trial_child._run(tmp_path, pipe)
+    assert pipe.sent == [("failed", "robots", ["rule:root"])]
+
+
+def test_main_without_a_readable_drafts_file_says_so_without_an_address(tmp_path: Path, capsys) -> None:  # noqa: ANN001
+    path = tmp_path / "drafts.json"
+    path.write_text(json.dumps({"started": 1.0, "drafts": [{**DRAFT, "country": "XX"}]}))
+    assert trial.main(["--drafts", str(path), "--no-boundaries"]) == 3
+    assert "secret-path" not in capsys.readouterr().out and not path.exists()

@@ -47,7 +47,7 @@ from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
 __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
-           "licence_class_of", "queue_hosts", "read_rows"]
+           "licence_class_of", "queue_hosts", "read_rows", "table_rank"]
 
 #: The requests a map service costs at first: capabilities, the overview (A3b), three tiles inside, one outside, one
 #: legend, one query of ``GetFeatureInfo`` (A13; Otto 03.12.2026: 8 instead of 7).
@@ -370,7 +370,7 @@ def _by_art(
     return sorted(groups.items())
 
 
-def _table_rank(resource: Mapping[str, Any]) -> int:
+def table_rank(resource: Mapping[str, Any]) -> int:
     """The place of a table resource in the order of F11, by its format, else its media type, else its extension."""
     if (rank := _TABLE_ORDER.get(format_token(resource.get("format")))) is not None:
         return rank
@@ -468,7 +468,7 @@ def build_display_queue(
                     else:
                         queue.tables_outside[why] += 1
                     continue
-                group = sorted(group, key=lambda pair: _table_rank(pair[1]))
+                group = sorted(group, key=lambda pair: table_rank(pair[1]))
             state = ArtState() if row.arts is None or art is None else row.arts.get(art, ArtState())
             candidates.append(_decide(
                 row if row.arts is None else replace(

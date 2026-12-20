@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from earthx.jobs import table_trial
+from earthx.processing import table_trial as table_core
 from tests.earthx.processing.tables import FIXTURES, districts, fixture
 
 #: What a line of the output must never carry: a key, an area name or a path of the fixtures.
@@ -112,7 +113,7 @@ def test_a_file_the_reader_did_not_foresee_ends_that_file_not_the_run(
     source.mkdir(), out.mkdir()
     (source / "a.csv").write_bytes(fixture("long_kreise.csv"))
     (source / "b.csv").write_bytes(fixture("long_kreise.csv"))
-    real = table_trial.read_table
+    real = table_core.read_table
     calls: list[int] = []
 
     def once_broken(data: bytes, **kwargs: object):  # type: ignore[no-untyped-def]
@@ -121,7 +122,7 @@ def test_a_file_the_reader_did_not_foresee_ends_that_file_not_the_run(
             raise RuntimeError("secret detail 99001")
         return real(data, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(table_trial, "read_table", once_broken)
+    monkeypatch.setattr(table_core, "read_table", once_broken)
     assert _run(source, out) == 1
     shown = capsys.readouterr().out
     assert "crashed_RuntimeError" in shown and "secret detail" not in shown and "Tabelle 2: " in shown

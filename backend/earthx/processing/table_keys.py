@@ -41,6 +41,7 @@ __all__ = [
     "Match",
     "StatedStand",
     "key_cell",
+    "key_level",
     "match_regions",
     "normal_name",
     "stated_stands",
@@ -229,6 +230,13 @@ def _row(digits: str, repaired: bool) -> tuple[str | None, str] | None:
     if len(digits) == 12:
         return _ars_level(digits), digits
     return None
+
+
+def key_level(digits: str, repaired: bool = False) -> str | None:
+    """The level a German key names by its length (``state``, ``district``, ``municipality``; a 12-digit ARS by its
+    parts), ``None`` for another length."""
+    found = _row(digits, repaired)
+    return found[0] if found else None
 
 
 def _index(boundary: BoundaryKeys) -> dict[str, str]:

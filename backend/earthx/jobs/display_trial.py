@@ -83,10 +83,11 @@ class LocalTurns:
     database, so the trial writes nothing there.
     """
 
-    def __init__(self, host: str, spacing: float = SPACING_S) -> None:
+    def __init__(self, host: str, spacing: float = SPACING_S, start_in: float = 0.0) -> None:
         self._host = host
         self._spacing = spacing
-        self._next = 0.0
+        # ``start_in``: the first turn not before then (the trial of A21c asked the host a moment ago, in stage 1).
+        self._next = time.monotonic() + start_in if start_in > 0 else 0.0
         self._asked = False
         self._given = False
 
