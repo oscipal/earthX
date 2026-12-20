@@ -6,7 +6,8 @@
 asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); ``raster-file`` asks the same and
 reads the first 16 KB (A14, :func:`probe_raster_file`; the recheck is :func:`head_raster_file`); ``vector-service`` reads
 the capabilities of a WFS or the collection of OGC API Features, the number of features and the first page (A4b,
-:func:`probe_vector_service`); A9 adds ``map-ogcapi``. A profile without a probe only recognises and counts (abort rule
+:func:`probe_vector_service`); ``table-file`` asks a table of a statistics office with a ``HEAD`` (A21c,
+:func:`probe_table_file`); A9 adds ``map-ogcapi``. A profile without a probe only recognises and counts (abort rule
 16, A2 plan F5).
 
 A probe returns a :class:`Draft` (the block, in ``display_review`` until the check and the approval) or a :class:`Note`
@@ -50,7 +51,9 @@ __all__ = [
     "Probe",
     "RasterDraft",
     "head_raster_file",
+    "judge_table_head",
     "probe_raster_file",
+    "probe_table_file",
     "probe_vector_file",
     "probe_vector_service",
     "vector_version",
@@ -156,6 +159,39 @@ async def probe_vector_file(resource: Mapping[str, Any], profile: DisplayProfile
     if size.isascii() and size.isdigit() and int(size) > MAX_SOURCE_BYTES:
         return Note("too_large")
     return Draft(BlockAddress(DisplayKind.VECTOR, href, vector_version(href, headers), legend="style"))
+
+
+#: What a ``HEAD`` may say of a table that is surely none, with the detail counted (A21 plan §8.2).
+_NOT_TABLE_TYPES = {"text/html": "html", "application/xhtml+xml": "html", "application/pdf": "pdf"}
+
+
+def judge_table_head(href: str, status: int, headers: Mapping[str, str], content_type: str | None,
+                     max_bytes: int) -> Draft | Note:
+    """The verdict on the ``HEAD`` of a table (A21c, F32): a block of kind ``table`` with the version of
+    :func:`vector_version`, waiting for its import, or a note: ``http_<status>``, a page or a document instead of a table
+    (``not_a_table`` with ``html`` or ``pdf``), a size over ``max_bytes`` (``too_large``). A server that takes no
+    ``HEAD`` versions the table by its address alone, as one that names no ``ETag``, ``Last-Modified`` or size: such a
+    table is imported again at its recheck (Otto, 20.12.2026)."""
+    lowered = {name.lower(): value for name, value in headers.items()}
+    if status in _NO_HEAD:
+        lowered = {}
+    elif status != 200:
+        return Note(f"http_{status}")
+    media = _media_type(content_type or lowered.get("content-type"))
+    if media in _NOT_TABLE_TYPES:
+        return Note("not_a_table", (_NOT_TABLE_TYPES[media],))
+    size = _total(lowered, 200) if lowered else None
+    if size is not None and size > max_bytes:
+        return Note("too_large")
+    return Draft(BlockAddress(DisplayKind.TABLE, href, vector_version(href, lowered), legend="style"))
+
+
+async def probe_table_file(resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch) -> Draft | Note:
+    """One ``HEAD`` of a table (A21c, F32 = 1): :func:`judge_table_head` with ``probe.max_bytes`` of the profile (50 MB,
+    plan §5.5). The table itself is read only by its import, once."""
+    href = str(resource.get("href") or "").strip()
+    answer = await fetch(href, head=True)
+    return judge_table_head(href, answer.status, answer.headers, answer.content_type, profile.max_bytes)
 
 
 #: What a ``HEAD`` may say of a raster file that is surely none (A14 §5.2, Otto 03.12.2026), with the detail counted.
@@ -396,4 +432,5 @@ PROBES: dict[str, Probe] = {
     "vector-file": probe_vector_file,
     "vector-service": probe_vector_service,
     "raster-file": probe_raster_file,
+    "table-file": probe_table_file,
 }

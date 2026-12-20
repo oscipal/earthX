@@ -13,6 +13,10 @@ which only a probe could tell).
 A profile without a probe
 recognises and counts only (abort rule 16); an entry of several raster files of one profile stops as ``many_files``
 (A14 F5).
+A table (A21c) goes only where :class:`~earthx.catalog.table_scope.TableScope` lets it: its title names a level with a
+built boundary set in the country of its source; an entry hidden as ``not_geodata`` is read for its table alone, and only
+of a statistics office. Of several tables of an entry the first in the order CSV, XLSX, PX, JSON-stat is probed, the
+next two of the same host after it where it gets a note.
 
 Order: ``pin``, then the cost of the form (map image, vector file, raster, vector service), the categories in turn,
 the oldest approval first; per profile at most its amount per run, and per host at most what its spacing fits into the
@@ -38,6 +42,7 @@ from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockRule, BlockScope
+from earthx.catalog.table_scope import TableScope
 from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
@@ -49,6 +54,14 @@ __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow"
 REQUESTS_PER_ENTRY = 8
 #: The spacing of a probe on a host without a line in ``hosts.yaml`` (adr/0039 §8.6).
 PROBE_INTERVAL_S = 1.0
+#: The table resources of one entry probed in one run at most, one after the other (A21 plan §8.1, F11).
+TABLES_PER_ENTRY = 3
+#: The order in which the table resources of an entry are tried (F11): CSV, XLSX, PX, JSON-stat; the first of a format.
+_TABLE_ORDER = {"CSV": 0, "TSV": 0, "XLSX": 1, "PX": 2, "PCAXIS": 2, "JSONSTAT": 3, "JSON": 3}
+_TABLE_MEDIA = {"text/csv": 0, "application/csv": 0, "text/tab-separated-values": 0,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": 1, "text/x-pc-axis": 2,
+                "application/x-pc-axis": 2, "application/json": 3}
+_TABLE_EXTENSION = {".csv": 0, ".tsv": 0, ".xlsx": 1, ".px": 2, ".json": 3}
 
 
 def host_cap(rules: DisplayRules, interval_s: float | None = None, requests: int = REQUESTS_PER_ENTRY) -> int:
@@ -63,12 +76,14 @@ def queue_hosts(
     rows: Iterable[ListedRow], blocked_hosts: Collection[str] = (), profiles: Mapping[str, DisplayProfile] | None = None
 ) -> frozenset[str]:
     """The hosts of the resources that have no block of their art yet, but not those ``blocked.yaml`` names: the hosts
-    a run may plan by address before it knows which entries it takes (a superset, resolved once per run). Without
-    ``profiles`` the art of a resource is not known, and an entry counts when it has no block at all."""
+    a run may plan by address before it knows which entries it takes (a superset, resolved once per run); of an entry
+    hidden as ``not_geodata`` only its tables (A21c). Without ``profiles`` the art of a resource is not known, and an
+    entry counts when it has no block at all."""
     found = {
         _host(r.get("href")) for row in rows for r in row.resources
         if (not row.has_block if profiles is None or row.arts is None
-            else (p := recognise(r, profiles)) is not None and not row.has_block_of(p.kind.art))
+            else (p := recognise(r, profiles)) is not None and not row.has_block_of(p.kind.art)
+            and (row.state == "published" or p.kind is DisplayKind.TABLE))
     }
     return frozenset(host for host in found if host is not None and host not in blocked_hosts)
 
@@ -110,6 +125,10 @@ class ListedRow:
     #: the art a candidate is made for. :func:`read_rows` always sets it. ``None`` is a row made by hand without a state
     #: per art (unit tests): the fields are those of the entry, whatever its resources are.
     arts: Mapping[str, ArtState] | None = None
+    #: ``published``, or ``not_geodata`` for an entry hidden as no geodata whose table may still go (A21c, F1, F30).
+    state: str = "published"
+    #: The title, read only for the level of a table (:func:`~earthx.catalog.table_scope.level_of`); never written out.
+    title: str | None = None
 
     def has_block_of(self, art: str | None) -> bool:
         """Whether the entry has a block of ``art`` (any block where the row carries no state per art)."""
@@ -125,6 +144,9 @@ class DisplayCandidate:
     licence_class: str
     resource: Mapping[str, Any] | None = None
     stop: str | None = None
+    #: The next table resources of the entry on the same host, probed in turn where ``resource`` gets a note (plan §8.1,
+    #: F11: at most three per entry and run).
+    more: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(slots=True)
@@ -135,6 +157,8 @@ class DisplayQueue:
     stopped: list[DisplayCandidate] = field(default_factory=list)
     #: Blocks (one per entry and art) of a recognised form that already exist (checked by rotation).
     with_block: int = 0
+    #: Tables of entries hidden as ``not_geodata`` the queue leaves out, by code of :meth:`TableScope.stop` (A21c).
+    tables_outside: Counter[str] = field(default_factory=Counter)
 
     def numbers(self) -> dict[str, Any]:
         """The queue as counts for the files of a run: per profile and licence class, per stop and profile."""
@@ -148,15 +172,16 @@ class DisplayQueue:
             "due": dict(sorted(Counter(c.profile.name for c in self.due).items())),
             "later": dict(sorted(Counter(c.profile.name for c in self.later).items())),
             "with_block": self.with_block,
+            "tables_outside": dict(sorted(self.tables_outside.items())),
         }
 
 
 _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
            e.content -> 'earthx:distributions', ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint),
-           ST_YMax(e.footprint), e.extent_basis
+           ST_YMax(e.footprint), e.extent_basis, e.state, e.content ->> 'title'
     FROM public.earthx_listed_entry e
-    WHERE e.state = 'published' AND jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
+    WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
       AND jsonb_array_length(e.content -> 'earthx:distributions') > 0
     ORDER BY e.dataset_id
 """
@@ -171,8 +196,8 @@ _ARTS = """
 
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
-    """Every published entry with at least one resource, with the last display check and the block of each art
-    (``arts``; an entry without either has none, ``{}``)."""
+    """Every published entry with at least one resource, and every one hidden as ``not_geodata`` (only its table may go,
+    A21c), with the last display check and the block of each art (``arts``; an entry without either has none, ``{}``)."""
     with conn.cursor() as cur:
         cur.execute(_ARTS)
         states: dict[str, dict[str, ArtState]] = defaultdict(dict)
@@ -189,7 +214,7 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
             has_block=any(state.has_block for state in own.values()),
             footprint=None if None in row[9:13] else (row[9], row[10], row[11], row[12]), extent_basis=row[13],
-            arts=own,
+            arts=own, state=row[14], title=row[15],
         ))
     return listed
 
@@ -316,20 +341,44 @@ def _decide(
     if _refused(row) and row.dataset_id not in steering.pin and _host(resource.get("href")) in robots_known:
         # The robots.txt that refused it is the one the host still has: it is not asked again (A3b F17).
         return stop("robots_known", profile)
-    return DisplayCandidate(row, profile, licence_class, resource=resource)
+    more: tuple[Mapping[str, Any], ...] = ()
+    if profile.kind is DisplayKind.TABLE:
+        host = _host(resource.get("href"))
+        seen = {str(resource.get("href")).strip()}
+        rest = []
+        for p, r in ready:
+            href = str(r.get("href") or "").strip()
+            if p is profile and href not in seen and _host(href) == host:
+                seen.add(href)
+                rest.append(r)
+        more = tuple(rest[:TABLES_PER_ENTRY - 1])
+    return DisplayCandidate(row, profile, licence_class, resource=resource, more=more)
 
 
 def _by_art(
     row: ListedRow, found: list[tuple[DisplayProfile, Mapping[str, Any]]]
 ) -> list[tuple[str | None, list[tuple[DisplayProfile, Mapping[str, Any]]]]]:
-    """The recognised resources of an entry by the art of their profile; all of them under ``None`` for a row that
-    carries no state per art."""
+    """The recognised resources of an entry by the art of their profile; for a row that carries no state per art, all
+    of them under ``None`` but its tables, which go their own way (A21c)."""
     if row.arts is None:
-        return [(None, found)]
+        tables = [pair for pair in found if pair[0].kind is DisplayKind.TABLE]
+        rest = [pair for pair in found if pair[0].kind is not DisplayKind.TABLE]
+        return [(art, group) for art, group in ((None, rest), (DisplayKind.TABLE.art, tables)) if group]
     groups: dict[str, list[tuple[DisplayProfile, Mapping[str, Any]]]] = defaultdict(list)
     for pair in found:
         groups[pair[0].kind.art].append(pair)
     return sorted(groups.items())
+
+
+def _table_rank(resource: Mapping[str, Any]) -> int:
+    """The place of a table resource in the order of F11, by its format, else its media type, else its extension."""
+    if (rank := _TABLE_ORDER.get(format_token(resource.get("format")))) is not None:
+        return rank
+    media = str(resource.get("media_type") or "").split(";", 1)[0].strip().lower()
+    if (rank := _TABLE_MEDIA.get(media)) is not None:
+        return rank
+    path = str(resource.get("href") or "").split("#", 1)[0].split("?", 1)[0].lower()
+    return next((rank for ext, rank in _TABLE_EXTENSION.items() if path.endswith(ext)), len(_TABLE_EXTENSION))
 
 
 def _in_turn(candidates: Sequence[DisplayCandidate]) -> list[DisplayCandidate]:
@@ -388,16 +437,23 @@ def build_display_queue(
     host_intervals: Mapping[str, float] | None = None,
     robots_known: Collection[str] = (),
     address_of: Mapping[str, Hashable | None] | None = None,
+    tables: TableScope | None = None,
 ) -> DisplayQueue:
     """The queue of one run from the published entries (:func:`read_rows`); ``host_intervals`` are the spacings of
     ``hosts.yaml``, for the amount per host; ``robots_known`` the hosts whose robots.txt is still the one that refused
     (A3b F17): an entry it refused stops there (``robots_known``). ``address_of`` names the address each host
     shares with others (``None``: it stands alone): the hosts of one address together take what fits into the budget
-    at the spacing of one host (:func:`host_cap`), as the gateway lets them send no more than one host would."""
+    at the spacing of one host (:func:`host_cap`), as the gateway lets them send no more than one host would.
+    ``tables`` says which tables go (A21c, :class:`~earthx.catalog.table_scope.TableScope`; without it none): a table
+    of a published entry that does not stops with its code, one of an entry hidden as ``not_geodata`` is only counted
+    (``tables_outside``), like the other resources of such an entry, which the queue never takes."""
     queue = DisplayQueue()
+    scope = tables or TableScope()
     ready: list[DisplayCandidate] = []
     for row in rows:
         found = [(p, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
+        if row.state != "published":
+            found = [(p, r) for p, r in found if p.kind is DisplayKind.TABLE]
         if not found:
             continue
         candidates: list[DisplayCandidate] = []
@@ -405,6 +461,14 @@ def build_display_queue(
             if row.has_block_of(art):
                 queue.with_block += 1
                 continue
+            if group[0][0].kind is DisplayKind.TABLE:
+                if (why := scope.stop(row.state, row.source_id, row.publisher, row.title)) is not None:
+                    if row.state == "published":
+                        candidates.append(DisplayCandidate(row, group[0][0], _class(row.license_ref, terms), stop=why))
+                    else:
+                        queue.tables_outside[why] += 1
+                    continue
+                group = sorted(group, key=lambda pair: _table_rank(pair[1]))
             state = ArtState() if row.arts is None or art is None else row.arts.get(art, ArtState())
             candidates.append(_decide(
                 row if row.arts is None else replace(
