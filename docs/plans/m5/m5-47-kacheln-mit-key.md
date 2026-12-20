@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; H19 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -280,6 +280,57 @@ Nur das Nötige, UI-14 bleibt außen vor:
   gehen gemeinsam zu.
 - Processing-Panel, Zuschnitt, Download: für Einträge mit `W3` gesperrt mit Tooltip bis M5-48.
 
+### 3.10 Suche unter Last (Auflage Otto 20.12.2026)
+
+**Verhalten, gebaut in PR 1:**
+
+- **Eine Suche wartet nie auf CDSE.** Der Katalog von CDSE hat in `api` einen eigenen Takt und einen Verbindungsplatz
+  (`connections: 1`). Der Takt ist `search_interval_s` 1 s mal `EARTHX_SOURCE_INSTANCES` je Prozess (S5).
+- **Wie das umgesetzt ist:** Jede föderierte Suche fragt ihre Quelle in `gateway.without_waiting()`; das gilt für die
+  Suche allein, die gemischte Suche und die mit Filter in der AOI.
+  - Ist bei einem Host mit eigenem Takt der Takt oder der Platz gerade vergeben, sendet `gateway` nichts und bucht
+    nichts. Es meldet `HostBusy`, eine Unterklasse von `UpstreamUnreachable`.
+  - Hosts ohne eigenen Takt fragt die Suche wie bisher; in `api` hat heute nur der Katalog von CDSE einen.
+- **Gemischte Suche:** Sie geht ohne CDSE weiter. `incomplete_collections` nennt `sentinel-1-grd-cdse` mit Grund
+  `unreachable`, und das Frontend zeigt den bestehenden Hinweis „Results incomplete: the source was not reachable.“ Wie
+  bei jedem Ausfall bleibt CDSE für die Folgeseiten derselben Suche ausgelassen (M3-13 §4.3).
+- **Suche nur über CDSE:** `503` mit `Retry-After`, das sind die Sekunden bis zum nächsten Takt, aufgerundet und
+  mindestens 1. Der Text nennt keine Quelle.
+- **Suchcache:** Eine Seite aus dem Suchcache braucht keinen Takt.
+- **Nicht betroffen:** Der Abruf eines Items (`get_item`) und die Gesundheitsprüfung warten weiter auf ihren Takt,
+  höchstens einen Takt. Die Pause nach `429` (30 s) bleibt; eine Suche in dieser Zeit endet wie bisher als
+  `upstream_error` bzw. `429`.
+- **Über alle Instanzen:** Jeder Prozess hat seinen Anteil des Takts. Unter Last lässt ein Prozess CDSE deshalb auch dann
+  aus, wenn ein anderer gerade nichts fragt. Das ist die vorsichtige Seite, CDSE bekommt nie mehr als 1 Anfrage je
+  Sekunde.
+
+**Tests:**
+
+- `tests/earthx/gateway/test_without_waiting.py` (9):
+  - Ist der Takt vergeben, kommt sofort `HostBusy`, ohne dass etwas gesendet oder gebucht wird; der nächste freie Takt
+    rückt dadurch nicht nach hinten.
+  - Ist der Platz vergeben, gibt es keine Warteschlange.
+  - Ein Host ohne Takt verhält sich wie bisher. Außerhalb des Blocks wartet der Takt wie bisher, auch nach einem Fehler
+    im Block.
+  - Mit Koordinator wird `reserve` mit Wartezeit 0 aufgerufen, und nichts wird gebucht.
+- `tests/integration/test_api_federating.py::TestAPacedSourceUnderLoad` (2), mit stehender Uhr:
+  - Die zweite gemischte Suche antwortet sofort ohne CDSE, mit `incomplete_collections` `unreachable`; alle anderen
+    Quellen werden gefragt.
+  - Die zweite Suche nur über CDSE antwortet `503` mit `Retry-After: 1`; die Quelle wird nur einmal gefragt.
+  - In beiden Tests wartet kein `sleep`.
+
+**Ergebnisraum (Prüfauftrag):**
+
+- **Suche ohne `collections`:** Sie fragt heute jeden vollen Eintrag in pgstac (`_all_collection_ids`) und sortiert nicht
+  nach Fläche oder Zeit aus. Das gilt für alle föderierten Quellen, nicht nur für CDSE.
+- **Datensatzwahl:** Nennt eine Suche `collections` ohne `sentinel-1-grd-cdse`, wird CDSE schon heute nie gefragt.
+- **Zeitachse und Fläche:** Der Eintrag ist weltweit und reicht vom 03.10.2014 bis heute (offen). Ein Ausschluss nach
+  Ausdehnung träfe CDSE nur bei einem Zeitraum ganz vor Oktober 2014 und spart praktisch keine Anfrage.
+- **Filter:** Bedingungen, die CDSE nicht anbietet, fallen für CDSE weg (`ignored_filters_by_collection`); gesucht wird
+  trotzdem.
+- **Fazit:** Wirksam wäre nur eine Regel für die Suche ohne Datensatzwahl. Das ist H20 (§7); bis zur Antwort ist nichts
+  davon gebaut.
+
 ---
 
 ## 4. Messung bei Otto
@@ -429,6 +480,7 @@ seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
 | `backend/earthx/catalog/registry.py`, `hosts.py`, `profiles.py`, `api/dependencies.py`, `api/coverage_route.py` | `AdapterKind` `cdse-stac-v1`, `coverage.same_as` (H3), `search_interval_s` (S5) | 1 |
 | `backend/earthx/adapters/stac_api.py`, `spec.py`, `discovery/health.py` | Dialekt nach S1–S5 (STAC 1.0, Pause nach `429`), Gesundheitsprüfung | 1 |
 | `backend/earthx/readers/keyed.py`, `cog.py`, neu `readers/head_cache.py`, `readers/key_limits.py` | `KeyedAsset`, TPS über dem Opener, Kopfcache, Grenze je Key | 1 |
+| `backend/earthx/gateway/client.py`, `slots.py`, `errors.py`, `api/federating_client.py` | `without_waiting()` und `HostBusy`: die Suche wartet nie auf CDSE (§3.10) | 1 |
 | `backend/earthx/access/tiles.py`, `mosaic_tiles.py` | `credential` und `account` durchreichen (G9); `resolve.py` bleibt | 1 |
 | `backend/earthx/api/key_lock.py` (neu), `tiler.py`, `area_statistics.py`, `intake.py` | Sperre für `W3`; Auftrag `409` bis M5-48 | 1 |
 | `backend/earthx/api/measure_keyed.py`, `readers/keyed_probe.py` (neu) | Messwerkzeug (§4.2); die signierten Anfragen bleiben in `readers` | 1 |
@@ -599,6 +651,16 @@ Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
    Ausweg **(Empfehlung)**
 2. Messwerkzeug als erster Commit von PR 1 mit eigenem Block, damit du früher misst; der Rest von PR 1 danach
 
+**H20 — Suche ohne `collections` und CDSE (§3.10, nach der Auflage vom 20.12.2026)?**
+1. **(Empfehlung)** Ein Eintrag mit `coverage.same_as` wird bei einer Suche ohne `collections` nicht gefragt, nur wenn
+   die Suche ihn nennt. Heute betrifft das nur `sentinel-1-grd-cdse`, der dieselben Szenen hat wie der anonyme Eintrag.
+   - Vorteil: Die Takte bleiben für Suchen, die CDSE gewählt haben, und dieselbe Szene erscheint nicht doppelt.
+   - Folge: Die Szenensuche ohne Datensatz (UI-13) findet einen Namen mit `_COG` nicht. Den Namen ohne `_COG` findet sie
+     im anonymen Eintrag.
+2. Wie gebaut: CDSE wird gefragt und unter Last ausgelassen.
+3. Zusätzlich alle föderierten Einträge nach Fläche und Zeit aussortieren. Das ist eine eigene Aufgabe und ändert die
+   Suche über alle Quellen.
+
 ---
 
 ## 8. Nicht in M5-47
@@ -626,6 +688,16 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
 - **S5, Auflage:** Der Dialekt `cdse-stac-v1` hält einen festen Takt von höchstens **1 Anfrage je Sekunde über alle
   Instanzen** (Zeile in `hosts.yaml`), wertet `429` als Pause ohne sofortigen zweiten Versuch und lädt Seiten nicht
   parallel.
+
+**Nachtrag (Otto, 20.12.2026, nach PR 1):**
+
+- **H19 = 1:** NRT-Produkte gelten als endgültig (`states: [final]`, keine Anzeige). Ob es zu einer Aufnahme zwei Items
+  mit verschiedener `product:timeliness_category` gibt, prüft Otto als Messpunkt.
+- **Live-Smoke = 1:** `tests_live/test_registry_smoke.py` fragt den Katalog von CDSE ohne Key ab, nie den Speicher.
+- **Auflage Suche:** Eine Suche wartet nie auf CDSE. Ist der Takt verbraucht, antwortet sie ohne CDSE mit dem
+  bestehenden Hinweis auf eine ausgelassene Quelle. Gebaut in PR 1 (§3.10). Die Prüfung des Ergebnisraums ergab die
+  Frage H20 (§7).
+- **H11:** folgt nach Ottos Messung eines abgelaufenen Keys.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
