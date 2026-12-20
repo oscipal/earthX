@@ -38,6 +38,7 @@ from earthx.discovery.feature_capabilities import (
     read_wfs,
     service_kind,
     service_version,
+    type_keys,
     wfs_capabilities_url,
 )
 from earthx.discovery.map_capabilities import Found, InfoOffer, capabilities_url, read_wms, read_wmts
@@ -90,6 +91,8 @@ class Draft:
     raster: RasterDraft | None = None
     #: The pages the import of a feature service reckons with, for the budget per host (A4b F4); ``None`` for a file.
     pages: int | None = None
+    #: The rule that chose the type of a feature service (A24 §6.1, ``TYPE_RULES``); ``None`` for every other kind.
+    type_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,9 +384,10 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
     its import; or a note: ``capabilities_http``, ``too_large``, the codes of the reader, ``too_many`` above
     :data:`~earthx.discovery.feature_capabilities.MAX_FEATURES` (F5), ``paging_missing`` for a service without pages
     whose features may not fit one, ``http_<status>`` for a first page that is no ``200``, ``format_error`` for one
-    that is no collection of features. 2 or 3 requests."""
+    that is no collection of features. 2 or 3 requests. The type is chosen with the keys the queue hands on with the
+    resource (:func:`~earthx.discovery.feature_capabilities.type_keys`)."""
     href = str(resource.get("href") or "").strip()
-    title = resource.get("title") if isinstance(resource.get("title"), str) else None
+    keys = type_keys(resource)
     oapif = service_kind(href, format_token(resource.get("format"))) == "oapif"
     form, start = oapif_start(href) if oapif else ("", wfs_capabilities_url(href))
     answer = await fetch(start, accept=JSON_ACCEPT if oapif else _ANY)
@@ -391,7 +395,7 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
         return Note("capabilities_http")
     if len(answer.body) > profile.max_bytes:
         return Note("too_large")
-    found = read_oapif(answer.body, href, form, title) if oapif else read_wfs(answer.body, href, title)
+    found = read_oapif(answer.body, href, form, keys) if oapif else read_wfs(answer.body, href, keys)
     if not isinstance(found, FeatureService):
         return Note(str(found), found.detail)
     matched: int | None = None
@@ -412,7 +416,7 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
             return note
     address = BlockAddress(DisplayKind.VECTOR, found.pages, service_version(found, matched, first.body), legend="style",
                            bounds=found.bounds)
-    return Draft(address, pages=estimated_pages(found, matched))
+    return Draft(address, pages=estimated_pages(found, matched), type_by=found.type_by)
 
 
 def _beyond(found: FeatureService, matched: int | None) -> Note | None:

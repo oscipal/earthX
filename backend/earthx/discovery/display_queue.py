@@ -43,6 +43,7 @@ from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockRule, BlockScope
 from earthx.catalog.table_scope import TableScope
+from earthx.discovery.feature_capabilities import entry_resource
 from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
@@ -65,6 +66,9 @@ _TABLE_MEDIA = {"text/csv": 0, "application/csv": 0, "text/tab-separated-values"
 _TABLE_EXTENSION = {".csv": 0, ".tsv": 0, ".xlsx": 1, ".px": 2, ".json": 3}
 #: The rank of a resource that is no table by format, media type or extension: after every table.
 UNRANKED = 4
+#: The profile of feature services, whose probe chooses a type with the keys of the entry (A24 §6.1); the same name as
+#: ``display_vector.SERVICE``, which imports this module.
+SERVICE = "vector-service"
 
 
 def host_cap(rules: DisplayRules, interval_s: float | None = None, requests: int = REQUESTS_PER_ENTRY) -> int:
@@ -130,8 +134,14 @@ class ListedRow:
     arts: Mapping[str, ArtState] | None = None
     #: ``published``, or ``not_geodata`` for an entry hidden as no geodata whose table may still go (A21c, F1, F30).
     state: str = "published"
-    #: The title, read only for the level of a table (:func:`~earthx.catalog.table_scope.level_of`); never written out.
+    #: What may name the type of a feature service (A24 §6.1, F8): the title and keywords of the entry, the identifier
+    #: and the landing page of its find (``earthx_record_state``) and its source page; handed to the probe with the
+    #: resource, never logged. The title also gives the level of a table
+    #: (:func:`~earthx.catalog.table_scope.level_of`, A21c).
     title: str | None = None
+    keywords: tuple[str, ...] = ()
+    identifier: str | None = None
+    links: tuple[str, ...] = ()
 
     def has_block_of(self, art: str | None) -> bool:
         """Whether the entry has a block of ``art`` (any block where the row carries no state per art)."""
@@ -182,8 +192,10 @@ class DisplayQueue:
 _ROWS = """
     SELECT e.dataset_id, e.source_id, e.source_key, e.category, e.publisher, e.license_ref, e.account, e.approved_on,
            e.content -> 'earthx:distributions', ST_XMin(e.footprint), ST_YMin(e.footprint), ST_XMax(e.footprint),
-           ST_YMax(e.footprint), e.extent_basis, e.state, e.content ->> 'title'
+           ST_YMax(e.footprint), e.extent_basis, e.state, e.content ->> 'title', e.content -> 'keywords',
+           s.extracted ->> 'identifier', s.extracted ->> 'landing_url', e.content -> 'earthx:listing' ->> 'source_url'
     FROM public.earthx_listed_entry e
+    LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source_key = e.source_key
     WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
       AND jsonb_array_length(e.content -> 'earthx:distributions') > 0
     ORDER BY e.dataset_id
@@ -200,7 +212,9 @@ _ARTS = """
 
 def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
     """Every published entry with at least one resource, and every one hidden as ``not_geodata`` (only its table may go,
-    A21c), with the last display check and the block of each art (``arts``; an entry without either has none, ``{}``)."""
+    A21c), with the last display check and the block of each art (``arts``; an entry without either has none, ``{}``),
+    its title, keywords, the identifier and landing page of its find (A24 F2, F8: joined from ``earthx_record_state``,
+    no migration) and its source page."""
     with conn.cursor() as cur:
         cur.execute(_ARTS)
         states: dict[str, dict[str, ArtState]] = defaultdict(dict)
@@ -217,7 +231,9 @@ def read_rows(conn: psycopg.Connection) -> list[ListedRow]:
             resources=tuple(r for r in row[8] if isinstance(r, Mapping)),
             has_block=any(state.has_block for state in own.values()),
             footprint=None if None in row[9:13] else (row[9], row[10], row[11], row[12]), extent_basis=row[13],
-            arts=own, state=row[14], title=row[15],
+            arts=own, state=row[14], title=row[15], identifier=row[17],
+            links=tuple(link for link in (row[18], row[19]) if isinstance(link, str)),
+            keywords=tuple(word for word in row[16] if isinstance(word, str)) if isinstance(row[16], list) else (),
         ))
     return listed
 
@@ -355,6 +371,9 @@ def _decide(
                 seen.add(href)
                 rest.append(r)
         more = tuple(rest[:TABLES_PER_ENTRY - 1])
+    if profile.name == SERVICE:
+        # The keys of the entry that may name the type of the service (A24 §6.1).
+        resource = entry_resource(resource, row.title, row.keywords, row.identifier, row.links)
     return DisplayCandidate(row, profile, licence_class, resource=resource, more=more)
 
 

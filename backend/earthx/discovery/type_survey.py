@@ -38,9 +38,14 @@ from earthx.discovery.display_queue import _open
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
 from earthx.discovery.feature_capabilities import (
     JSON_ACCEPT,
+    TypeKeys,
+    _chosen,
     _size,
+    _Type,
+    loose,
     oapif_start,
     service_kind,
+    uuids,
     wfs_capabilities_url,
 )
 from earthx.discovery.map_capabilities import _href, _key, _kid, _kids, _local, _parse, _text
@@ -48,8 +53,9 @@ from earthx.discovery.vector_service_trial_probe import PROFILE
 from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["RULES", "Entry", "Offer", "Service", "TypeInfo", "describe", "main", "match_entry", "pick_services",
-           "read_offer", "resource_title_kind", "service_of", "shared", "survey", "totals", "type_pattern"]
+__all__ = ["RULES", "UUID_WAYS", "Entry", "Offer", "Service", "TypeInfo", "ambiguous_entries", "chosen_by", "describe",
+           "entry_counts", "main", "match_entry", "pick_services", "read_offer", "resource_title_kind", "service_of",
+           "shared", "survey", "totals", "type_pattern"]
 
 MAX_SERVICES = 60
 #: Capabilities asked at the same time, each of another host; the gateway keeps the turn of each host and address.
@@ -65,7 +71,6 @@ _THEMES = frozenset(
     "tn-ra tn-ro tn-w us-emf us-govserv us-net-common".split()
 )
 _XMLNS = re.compile(rb"""xmlns:([A-Za-z_][\w.\-]{0,40})\s*=\s*["']([^"'<>]{1,300})["']""")
-_UUID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
 #: Words of a resource title that only name the kind of access, not the data (``generic``).
 _GENERIC = frozenset(
     "wfs web feature features service services dienst dienste download downloaddienst downloadservice ogc inspire api "
@@ -208,39 +213,59 @@ def type_pattern(offer: Offer) -> dict[str, Any]:
             "prefixes": len(prefixes)}
 
 
-def _loose(text: str | None) -> str:
-    return re.sub(r"[\W_]+", "", (text or "").casefold())
-
-
-def _uuids(texts: Iterable[str | None]) -> set[str]:
-    return {found.group(0).replace("-", "").lower() for text in texts if text for found in _UUID.finditer(text)}
-
-
 def _names(item: TypeInfo) -> set[str]:
     return {key for key in (_key(_local_name(item.name)), _key(item.title)) if key}
 
 
 def _part(entry: Entry, item: TypeInfo) -> bool:
-    title = _loose(entry.title)
-    names = [name for name in (_loose(_local_name(item.name)), _loose(item.title)) if len(name) >= 5]
+    title = loose(entry.title)
+    names = [name for name in (loose(_local_name(item.name)), loose(item.title)) if len(name) >= 5]
     return len(title) >= 5 and any(name in title or title in name for name in names)
 
 
 def _identifier(entry: Entry, item: TypeInfo) -> bool:
-    wanted = _loose(entry.identifier)
-    return len(wanted) >= 8 and any(wanted in _loose(text) for text in (*item.metadata, item.name, item.title))
+    wanted = loose(entry.identifier)
+    return len(wanted) >= 8 and any(wanted in loose(text) for text in (*item.metadata, item.name, item.title))
+
+
+#: The UUID of the count of 19.12.2026: hyphens anywhere or not, and no bound, so also 32 digits of a longer hash. Only to
+#: compare with that count (``uuid_1912``); every rule that chooses takes the bounded UUID of ``feature_capabilities``.
+_UUID_1912 = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
+
+
+def _uuids_1912(texts: Iterable[str | None]) -> set[str]:
+    return {found.group(0).replace("-", "").lower() for text in texts if text for found in _UUID_1912.finditer(text)}
 
 
 #: The keys of an entry that may name its type, in the order a rule would try them; each says whether ``item`` matches.
-#: ``resource_title`` is the rule of the probe today (the title of the resource equals a type's title or name).
+#: ``resource_title`` is the rule of the probe before A24. After ``title_part`` only for the decision on F8 (A24 §6.4):
+#: ``uuid_1912`` the rule ``uuid`` exactly as on 19.12.2026, ``uuid_metadata`` the way the probe takes (UUIDs of
+#: identifier, landing page and source page in ``MetadataURL`` alone), ``uuid_identifier`` that of PR 2 before F8 (the
+#: identifier alone).
 RULES: dict[str, Callable[[Entry, TypeInfo], bool]] = {
-    "uuid": lambda e, t: bool(_uuids((e.identifier, *e.links)) & _uuids((*t.metadata, t.name, t.title, *t.keywords))),
+    "uuid": lambda e, t: bool(uuids((e.identifier, *e.links)) & uuids((*t.metadata, t.name, t.title, *t.keywords))),
     "identifier": _identifier,
     "resource_title": lambda e, t: bool(_key(e.resource_title)) and _key(e.resource_title) in _names(t),
     "entry_title": lambda e, t: _key(e.title) in _names(t),
     "keyword": lambda e, t: bool({_key(word) for word in e.keywords} & _names(t)),
     "title_part": _part,
+    "uuid_1912": lambda e, t: bool(_uuids_1912((e.identifier, *e.links))
+                                   & _uuids_1912((*t.metadata, t.name, t.title, *t.keywords))),
+    "uuid_metadata": lambda e, t: bool(uuids((e.identifier, *e.links)) & uuids(t.metadata)),
+    "uuid_identifier": lambda e, t: bool(uuids((e.identifier,)) & uuids(t.metadata)),
 }
+#: The rules that may be ``first_one``: those a probe would try, not the comparisons for F8.
+_FIRST = ("uuid", "identifier", "resource_title", "entry_title", "keyword", "title_part")
+#: The ways of ``uuid`` counted apart for F8 (A24 §6.4).
+UUID_WAYS = ("uuid", "uuid_1912", "uuid_metadata", "uuid_identifier")
+
+
+def chosen_by(entry: Entry, offer: Offer) -> str:
+    """What the probe of the step chooses for ``entry`` (``feature_capabilities._chosen`` without a type in the
+    address): the rule, else ``type_ambiguous``."""
+    keys = TypeKeys(entry.resource_title, entry.title or None, entry.keywords, entry.identifier, entry.links)
+    found = _chosen([_Type(t.name, t.title, t.metadata) for t in offer.types], None, keys)
+    return found[1] if isinstance(found, tuple) else str(found)
 
 
 def match_entry(entry: Entry, offer: Offer) -> dict[str, str]:
@@ -249,7 +274,8 @@ def match_entry(entry: Entry, offer: Offer) -> dict[str, str]:
     for name, rule in RULES.items():
         hits = sum(rule(entry, item) for item in offer.types)
         found[name] = "one" if hits == 1 else "many" if hits else "none"
-    found["first_one"] = next((name for name in RULES if found[name] == "one"), "none")
+    found["first_one"] = next((name for name in _FIRST if found[name] == "one"), "none")
+    found["chosen"] = chosen_by(entry, offer)
     return found
 
 
@@ -270,8 +296,8 @@ def describe(service: Service, offer: Offer | str) -> dict[str, Any]:
         return {**row, "code": offer}
     metadata = {link for item in offer.types for link in item.metadata}
     matches = [match_entry(entry, offer) for entry in service.entries]
-    ids = (_uuids(offer.datasets) | {_loose(code) for code in offer.datasets}) - {""}
-    listed = sum(bool(ids & (_uuids((entry.identifier, *entry.links)) | {_loose(entry.identifier)})) for entry in
+    ids = (uuids(offer.datasets) | {loose(code) for code in offer.datasets}) - {""}
+    listed = sum(bool(ids & (uuids((entry.identifier, *entry.links)) | {loose(entry.identifier)})) for entry in
                  service.entries)
     return {
         **row, "code": "ok", "version": offer.version, "types": len(offer.types), "size": _size(len(offer.types)),
@@ -284,6 +310,7 @@ def describe(service: Service, offer: Offer | str) -> dict[str, Any]:
         "filter_equal": offer.filter_equal, "resource_id": offer.resource_id,
         "rules": {name: dict(sorted(Counter(m[name] for m in matches).items())) for name in RULES},
         "first_one": dict(sorted(Counter(m["first_one"] for m in matches).items())),
+        "chosen": dict(sorted(Counter(m["chosen"] for m in matches).items())),
     }
 
 
@@ -296,6 +323,16 @@ FROM public.earthx_display_check c
 JOIN public.earthx_listed_entry e ON e.dataset_id = c.dataset_id AND e.state = 'published'
 LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source_key = e.source_key
 WHERE c.art = 'vector' AND c.profile = 'vector-service' AND c.reason = 'type_ambiguous'
+ORDER BY e.dataset_id
+"""
+#: The same entries on some hosts only (the trial of A24, :func:`ambiguous_entries`).
+_AMBIGUOUS_ON = """
+SELECT c.host, e.content -> 'earthx:distributions', e.content ->> 'title', e.content -> 'keywords',
+       e.content -> 'earthx:listing' ->> 'source_url', s.extracted ->> 'identifier', s.extracted ->> 'landing_url'
+FROM public.earthx_display_check c
+JOIN public.earthx_listed_entry e ON e.dataset_id = c.dataset_id AND e.state = 'published'
+LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source_key = e.source_key
+WHERE c.art = 'vector' AND c.profile = 'vector-service' AND c.reason = 'type_ambiguous' AND c.host = ANY(%(hosts)s)
 ORDER BY e.dataset_id
 """
 # Every published entry that may have a feature service; `recognise` decides in Python, as the queue does.
@@ -338,23 +375,54 @@ def pick_services(
 ) -> tuple[list[Service], int]:
     """At most ``count`` services of the ``type_ambiguous`` entries, one per host (the one with the most entries), the
     hosts with the most entries first; and how many entries there were."""
-    services: dict[str, Service] = {}
-    total = 0
-    for probed, distributions, title, keywords, source_url, identifier, landing in rows:
-        found = service_of(distributions, blocked, probed)
-        if found is None:
-            continue
-        host, kind, url, resource = found
-        total += 1
-        service = services.setdefault(url, Service(host, kind, url, shared_by=shared_by.get(url, 0)))
-        links = tuple(link for link in (source_url, landing) if isinstance(link, str))
-        resource_title = resource.get("title") if isinstance(resource.get("title"), str) else None
-        service.entries.append(Entry(str(title or ""), _texts(keywords), resource_title, identifier, links))
+    services = _by_service(rows, shared_by, blocked)
+    total = sum(len(service.entries) for service in services.values())
     best: dict[str, Service] = {}
     for service in sorted(services.values(), key=lambda s: (-len(s.entries), s.url)):
         best.setdefault(service.host, service)
     ordered = sorted(best.values(), key=lambda s: (-len(s.entries), s.host))
     return ordered[:count], total
+
+
+def _by_service(
+    rows: Iterable[Sequence[Any]], shared_by: Mapping[str, int], blocked: frozenset[str]
+) -> dict[str, Service]:
+    """The ``type_ambiguous`` entries by the capabilities address of their service, with identifier, source page and
+    landing page."""
+    services: dict[str, Service] = {}
+    for probed, distributions, title, keywords, source_url, identifier, landing in rows:
+        found = service_of(distributions, blocked, probed)
+        if found is None:
+            continue
+        host, kind, url, resource = found
+        service = services.setdefault(url, Service(host, kind, url, shared_by=shared_by.get(url, 0)))
+        links = tuple(link for link in (source_url, landing) if isinstance(link, str))
+        resource_title = resource.get("title") if isinstance(resource.get("title"), str) else None
+        service.entries.append(Entry(str(title or ""), _texts(keywords), resource_title, identifier, links))
+    return services
+
+
+def ambiguous_entries(conn: psycopg.Connection, hosts: Iterable[str]) -> dict[str, tuple[Entry, ...]]:
+    """Per capabilities address on ``hosts`` the entries whose vector service was ``type_ambiguous``, read as the count
+    reads them (A24 §6.4): the trial judges the same entries with the same keys."""
+    wanted = sorted(set(hosts))
+    if not wanted:
+        return {}
+    rows = conn.execute(_AMBIGUOUS_ON, {"hosts": wanted}).fetchall()
+    return {url: tuple(service.entries) for url, service in _by_service(rows, {}, frozenset()).items()}
+
+
+def entry_counts(body: bytes, kind: str, entries: Sequence[Entry]) -> dict[str, Any]:
+    """For the capabilities ``body`` of a service and its ``entries``: per entry what the probe chooses (``chosen``,
+    :func:`chosen_by`) and how many entries each way of :data:`UUID_WAYS` names exactly one type; or the code of the
+    capabilities. Numbers only."""
+    offer = read_offer(body, kind)
+    if isinstance(offer, str):
+        return {"entries": len(entries), "code": offer}
+    matches = [match_entry(entry, offer) for entry in entries]
+    return {"entries": len(entries), "code": "ok",
+            "chosen": dict(sorted(Counter(m["chosen"] for m in matches).items())),
+            "uuid_one": {name: sum(m[name] == "one" for m in matches) for name in UUID_WAYS}}
 
 
 def _bucket(size: int) -> str:
@@ -434,6 +502,7 @@ def totals(rows: Sequence[dict[str, Any]], ambiguous: int) -> dict[str, Any]:
         "size_pattern": dict(sorted(Counter(f"{row['size']} {row['pattern']}" for row in done).items())),
         "rules": rules,
         "first_one": dict(sorted(sum((Counter(row["first_one"]) for row in done), Counter()).items())),
+        "chosen": dict(sorted(sum((Counter(row["chosen"]) for row in done), Counter()).items())),
         "filter_equal": sum(row["filter_equal"] is True for row in done),
         "filter_unknown": sum(row["filter_equal"] is None for row in done),
         "resource_id": sum(bool(row["resource_id"]) for row in done),
@@ -450,8 +519,11 @@ def _line(row: dict[str, Any]) -> str:
     if row["code"] != "ok":
         return f"{head}, {row['code']}"
     first = " ".join(f"{k}:{v}" for k, v in row["first_one"].items())
+    chosen = " ".join(f"{k}:{v}" for k, v in row["chosen"].items())
+    uuid = " ".join(f"{name}:{row['rules'][name].get('one', 0)}" for name in UUID_WAYS)
     return (f"{head}, {row['types']} Typen {row['pattern']}, Metadaten {row['types_with_metadata']}"
-            f" ({row['metadata_links']}), Filter {_FILTER[row['filter_equal']]}, erste Regel {first}")
+            f" ({row['metadata_links']}), Filter {_FILTER[row['filter_equal']]}, erste Regel {first},"
+            f" Probe waehlt {chosen}, eindeutig {uuid}")
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -498,7 +570,7 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
         print(f"Typen-Zaehlung abgebrochen ({type(error).__name__})", flush=True)
         return 4
     summed = totals(rows, ambiguous)
-    for name in ("codes", "size_pattern", "first_one", "metadata_links"):
+    for name in ("codes", "size_pattern", "first_one", "chosen", "metadata_links"):
         print(f"{name}: " + (", ".join(f"{k} {v}" for k, v in summed[name].items()) or "keine"), flush=True)
     for name, counts in summed["rules"].items():
         print(f"Regel {name}: " + ", ".join(f"{k} {v}" for k, v in counts.items()), flush=True)

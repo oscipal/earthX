@@ -23,6 +23,10 @@ Adressen liegen unter `example.org`. Die Tests ändern einzelne Stellen per Text
   `MetadataURL` auf eine erfundene Kennung, INSPIRE-`ExtendedCapabilities` mit `SpatialDataSetIdentifier` und
   `Filter_Capabilities` mit `PropertyIsEqualTo` und `ImplementsResourceId`. Von Hand geschrieben; die Kennungen gibt es
   nicht.
+- `features/wfs-2.0.0-keys.xml`: Capabilities eines WFS 2.0.0 mit vier Typen für die Typwahl über Schlüssel des
+  Eintrags (`docs/plans/anzeige/a24-typwahl-wfs.md` §6.1): `MetadataURL` mit einer UUID, mit einer Kennung ohne UUID und
+  zweimal mit derselben UUID (ohne und mit Bindestrichen), dazu Titel und ein Schlagwort. Von Hand geschrieben; die
+  Kennungen gibt es nicht.
 
 # Grenzen für die Statistik-Karte (A21a)
 

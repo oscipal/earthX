@@ -464,3 +464,20 @@ def test_the_file_of_the_run_counts_the_service_imports_per_host() -> None:
     assert "matched" not in details, "the count of the service itself is no column of the report"
     empty = display_file(DISPLAY)
     assert "## Vektor-Dienste je Host: Importe nach Zustand, Seiten, gelesen, Lücke, Doppelte, verworfen\n\n- keine" in empty
+
+
+def test_the_file_of_the_run_counts_the_type_of_a_service_per_rule_and_the_rest_by_detail() -> None:
+    """A24 §6.1: per rule the entries whose type it chose; what is left ``type_ambiguous``, by its details."""
+    from earthx.discovery.cycle import display_file
+
+    run = {**DISPLAY, "type_by": [["vector-service", "entry_title", 1], ["vector-service", "uuid", 8]],
+           "note_details": [["map-wms", "no_3857", "EPSG:25832", 1],
+                            ["vector-service", "type_ambiguous", "keys:id+title", 37],
+                            ["vector-service", "type_ambiguous", "no_match", 37]]}
+    details = display_file(run)
+    section = details.split("## Typ der Vektor-Dienste")[1].split("\n## ")[0]
+    assert "- vector-service type_by:uuid: 8" in section and "- vector-service type_by:entry_title: 1" in section
+    assert "- vector-service type_ambiguous keys:id+title: 37" in section
+    assert "no_3857" not in section
+    empty = display_file(DISPLAY).split("## Typ der Vektor-Dienste")[1].split("\n## ")[0]
+    assert empty.rstrip().endswith("- keine")
