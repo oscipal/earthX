@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -24,8 +25,13 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from earthx.catalog.collection import to_stac_collection
+from earthx.catalog.datasets import CATALOG_DIR, read_registry
+from earthx.catalog.providers import load_providers
+from earthx.catalog.registry import AccountPath, LicenseTier
 from earthx.identity.config import from_environ as identity_config
 from earthx.objectstore.config import StoreConfig
+from tests.canaries import spellings
 from tests.test_local_check_script import ps7_findings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -555,14 +561,35 @@ def test_the_root_goes_into_and_out_of_the_store_of_the_user_only() -> None:
 KEYS = yaml.safe_load((PROBE / "compose.keys.yaml").read_text(encoding="utf-8"))
 
 
-def test_the_overlay_keys_changes_only_the_first_step_and_the_environment_of_api() -> None:
+def test_the_overlay_keys_adds_two_steps_and_changes_only_the_first_step_catalog_load_and_api() -> None:
     assert set(KEYS) == {"services"}
-    assert set(KEYS["services"]) == {"secrets-init", "api"}
-    assert KEYS["services"]["api"] == {"environment": {"EARTHX_USER_KEYS_FILE": "/run/pgpass/user_keys"}}
-    assert set(KEYS["services"]["secrets-init"]) == {"entrypoint"}
+    services = KEYS["services"]
+    assert set(services) == {"secrets-init", "prepare-keys", "catalog-load", "api", "check-keys"}
+    assert set(services["secrets-init"]) == {"entrypoint"}
+    assert services["catalog-load"] == {"volumes": ["../../catalog-keys:/app/catalog:ro"]}
+    assert services["api"] == {
+        "environment": {"EARTHX_USER_KEYS_FILE": "/run/pgpass/user_keys"},
+        "volumes": ["../../catalog-keys:/app/catalog:ro"],
+    }
     assert "${" not in (PROBE / "compose.keys.yaml").read_text(encoding="utf-8")
     # The volume the key lands in is the one api already mounts read-only.
     assert "pgpass:/run/pgpass:ro" in SERVICES["api"]["volumes"]
+
+
+def test_the_steps_of_the_overlay_keys_run_only_by_name_and_reach_no_source() -> None:
+    prepare, check = KEYS["services"]["prepare-keys"], KEYS["services"]["check-keys"]
+    for step in (prepare, check):
+        assert step["profiles"] == ["setup"]
+        assert step["image"] == "earthx-stack-probe-search:local"
+        assert "ports" not in step and "env_file" not in step
+    assert prepare["network_mode"] == "none"
+    assert prepare["command"] == ["python", "/probe/keys/prepare.py", "/app/catalog", "/out"]
+    assert prepare["volumes"] == ["./keys:/probe/keys:ro", "../../catalog-keys:/out"]
+    # check-keys reads the database of the probe on its internal network only.
+    assert check["networks"] == ["probe"]
+    assert check["command"] == ["python", "/probe/keys/check.py", "/probe-logs/logs.txt"]
+    assert check["volumes"] == ["pgpass:/run/pgpass:ro", "./keys:/probe/keys:ro"]
+    assert check["environment"]["PGPASSFILE"] == "/run/pgpass/pgpass"
 
 
 def test_the_overlay_keys_keeps_the_pass_files_and_adds_a_key_api_reads(tmp_path: Path) -> None:
@@ -581,3 +608,93 @@ def test_the_overlay_keys_keeps_the_pass_files_and_adds_a_key_api_reads(tmp_path
     environ = _api_environ(tmp_path) | {"EARTHX_USER_KEYS_FILE": str(out / "user_keys")}
     keys = identity_config(environ).user_keys
     assert keys is not None and keys.current == 1 and set(keys.keys) == {1}
+
+
+def _keys_script(name: str):  # noqa: ANN202 - a module loaded from deploy/probe/keys
+    spec = importlib.util.spec_from_file_location(f"probe_keys_{name}", PROBE / "keys" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    # No __pycache__ beside the files of deploy/ (test_deploy_setup reads every file there).
+    writes, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = writes
+    return module
+
+
+def test_prepare_adds_the_provider_probe_its_host_and_one_keyed_dataset(tmp_path: Path) -> None:
+    copy = tmp_path / "catalog"
+    assert _keys_script("prepare").main([str(CATALOG_DIR), str(copy)]) == 0
+    registry = read_registry(copy)
+    entry = registry.get("probe-keyed")
+    provider = registry.key_provider(entry)
+    assert provider is not None and provider.provider_id == "probe" and provider.title == "Probe Space Agency"
+    assert provider.fields == ("access_key_id", "secret_access_key", "expires_on")
+    assert set(registry.providers) == {"probe"}
+    assert entry.access.account_paths == (AccountPath.W3,) and entry.license.tier is LicenseTier.CATALOG
+    assert registry.host_limits["data.probe.invalid"].credential == "probe"
+    access = to_stac_collection(entry, provider=provider)["earthx:access"]
+    assert access["provider"]["id"] == "probe" and access["account_paths"] == ["W3"]
+    # Every host of the synthetic provider is one that cannot exist; the released catalogue stays as it is.
+    assert all(host.endswith(".probe.invalid") for host in provider.key_hosts)
+    assert load_providers(CATALOG_DIR / "providers.yaml") == {}
+    assert not (CATALOG_DIR / "datasets" / "probe-keyed.yaml").exists()
+
+
+def test_prepare_refuses_a_catalogue_that_already_names_a_provider(tmp_path: Path) -> None:
+    source = tmp_path / "image"
+    source.mkdir()
+    (source / "providers.yaml").write_text("providers:\n  other: {}\n", encoding="utf-8")
+    (source / "hosts.yaml").write_text("hosts: {}\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="already names a provider"):
+        _keys_script("prepare").main([str(source), str(tmp_path / "copy")])
+
+
+def test_the_check_of_the_probe_spells_canaries_as_the_tests_do() -> None:
+    check = _keys_script("check")
+    assert check.CANARIES == ("AKIAPROBEFANGWERT001", "probe-fangwert-secret-0000-0000", "probe-fangwert-secret 0000-0000")
+    for canary in check.CANARIES:
+        assert check.spellings(canary) == spellings(canary)
+    assert check.hits("nothing here") == 0
+    assert check.hits(f"x {hashlib.sha256(check.CANARIES[1].encode()).hexdigest()} y") == 1
+    assert check.hits("AKIAprobeFANGWERT001") >= 1
+
+
+@pytest.mark.parametrize("canary", ["AKIAPROBEFANGWERT001", "probe-fangwert-secret 0000-0000"])
+def test_the_check_of_the_probe_fails_on_a_canary_in_the_logs(tmp_path: Path, canary: str, monkeypatch, capsys) -> None:
+    check = _keys_script("check")
+    logs = tmp_path / "logs.txt"
+    logs.write_text(f'{{"message": "PUT /keys/probe", "body": "{canary}"}}\n', encoding="utf-8")
+
+    class Clean:
+        def __enter__(self):  # noqa: ANN204
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, _sql: str):  # noqa: ANN202
+            return self
+
+        def fetchone(self) -> tuple[int]:
+            return (0,)
+
+    monkeypatch.setattr(check.psycopg, "connect", lambda: Clean())
+    monkeypatch.setattr(check, "database_hits", lambda _conn: 0)
+    assert check.main([str(logs)]) == 1
+    out = capsys.readouterr().out
+    assert "FEHLER check-keys: logs api+auth+proxy: Fangwerte" in out
+    assert canary.lower() not in out.lower()
+    logs.write_text("nothing\n", encoding="utf-8")
+    assert check.main([str(logs)]) == 0
+
+
+def test_the_script_runs_the_steps_of_an_overlay_only_where_it_brings_them() -> None:
+    assert "$steps = @('secrets-init', 'pgstac-migrate')" in CODE
+    assert 'if (Test-Path -LiteralPath (Join-Path $deploy "probe\\$name\\prepare.py")) { $steps += "prepare-$name" }' in CODE
+    assert "$steps += 'catalog-load'" in CODE
+    end = CODE[CODE.index("function End-Probe"):CODE.index("switch ($Action)")]
+    # The check of an overlay runs before down -v, with the logs mounted read-only.
+    assert end.index("check-$name") < end.index("'down', '-v'")
+    assert "\"${logFile}:/probe-logs/logs.txt:ro\", \"check-$name\"" in end
+    assert "'^compose\\.([a-z0-9][a-z0-9-]*)\\.yaml$'" in end

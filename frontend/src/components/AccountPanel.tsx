@@ -9,8 +9,10 @@ import { useAccountStore } from '../accountStore';
 import { usageRows, type Usage } from '../accountUsage';
 import { formatMoment } from '../numberFormat';
 import { useAppStore } from '../store';
+import { expiresText, keyStatusText, type UserKey } from '../userKeys';
 import Badge from './Badge';
 import DeleteAccountDialog from './DeleteAccountDialog';
+import RemoveKeyButton from './RemoveKeyButton';
 import TermsDialog from './TermsDialog';
 import { PlusIcon, TrashIcon } from './icons';
 import Tip from './Tip';
@@ -46,6 +48,26 @@ function UsageSection({ usage, operator }: { usage: Usage | null; operator: bool
   );
 }
 
+// The stored keys (M5-45 plan §6.4): a row per provider with its status and the bin; no field to enter one, that is at the dataset.
+function KeysSection({ keys }: { keys: UserKey[] }) {
+  return (
+    <ul className="account-keys">
+      {keys.map((key) => (
+        <li key={key.provider} className="account-key">
+          <span className="account-key-name" data-tip={key.title} data-tip-cut="">
+            {key.title}
+          </span>
+          <span className={`hint account-key-status${keyStatusText(key.title, key).warn ? ' warn' : ''}`}>
+            {keyStatusText(key.title, key).text}
+            {key.expires_on && ` · ${expiresText(key.expires_on)}`}
+          </span>
+          <RemoveKeyButton provider={key.provider} name={key.title} icon />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function AccountPanel() {
   const state = useAccountStore((s) => s.state);
   const profile = useAccountStore((s) => s.profile);
@@ -53,15 +75,17 @@ export default function AccountPanel() {
   const deleteStep = useAccountStore((s) => s.deleteStep);
   // The terms of use asked for and not accepted yet (plan §2.7): the dialog stands over the page, the panel open or not.
   const termsAsked = useAccountStore((s) => s.state === 'signedIn' && s.profile?.terms?.accepted === false);
-  const { signIn, signOut, follow, askDelete, clearLine, refresh } = useAccountStore.getState();
+  const keys = useAccountStore((s) => s.keys);
+  const stored = Object.values(keys).filter((key) => key.status !== 'none');
+  const { signIn, signOut, follow, askDelete, clearLine, refresh, loadKeys } = useAccountStore.getState();
   const open = useAppStore((s) => s.dock === 'account');
   const deleteButton = useRef<HTMLButtonElement>(null);
 
   // Asked again when the panel opens; its line goes when it closes.
   useEffect(() => {
-    if (open) void refresh();
+    if (open) void refresh().then(loadKeys);
     else clearLine();
-  }, [open, refresh, clearLine]);
+  }, [open, refresh, clearLine, loadKeys]);
 
   const lineView = line && (
     <p className={line.error ? 'error' : 'hint'} role={line.error ? 'alert' : 'status'}>
@@ -132,6 +156,11 @@ export default function AccountPanel() {
             {(profile.usage || profile.role === 'operator') && (
               <Section label="Usage">
                 <UsageSection usage={profile.usage} operator={profile.role === 'operator'} />
+              </Section>
+            )}
+            {stored.length > 0 && (
+              <Section label="Keys">
+                <KeysSection keys={stored} />
               </Section>
             )}
             <Section label="Your data">

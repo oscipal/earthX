@@ -253,6 +253,22 @@ async def put_key(
     return _key_row(row)
 
 
+async def older_key_rows(
+    conn: AsyncConnection, current: int, versions: list[int], after: tuple[str, str], limit: int
+) -> list[tuple[str, KeyRow]]:
+    """Up to ``limit`` rows after ``after`` (account, provider) sealed under a version older than ``current`` that the
+    file still has (rotation, plan §3.2)."""
+    rows = await (
+        await conn.execute(
+            f"SELECT account_id, {_KEY_COLUMNS} FROM identity.user_key"
+            " WHERE key_version <> %s AND key_version = ANY(%s) AND (account_id, provider) > (%s, %s)"
+            " ORDER BY account_id, provider LIMIT %s",
+            (current, versions, *after, limit),
+        )
+    ).fetchall()
+    return [(row[0], _key_row(row[1:])) for row in rows]
+
+
 async def rewrap_key(conn: AsyncConnection, account_id: str, provider: str, old_version: int, sealed: Sealed) -> None:
     """The row sealed again under the current version of the instance key (rotation, plan §3.2), unless it changed."""
     await conn.execute(
@@ -285,15 +301,11 @@ async def add_key_attempt(conn: AsyncConnection, account_id: str) -> None:
     await conn.execute("INSERT INTO identity.key_attempt (account_id) VALUES (%s)", (account_id,))
 
 
-async def expire_keys(conn: AsyncConnection, *, unused_days: int, versions: list[int] | None) -> dict[str, int]:
-    """Keys unused for ``unused_days`` or past their end, keys of a version the file no longer has (only while keys are
-    on, ``versions`` set), and the inputs older than an hour; counts only."""
+async def expire_keys(conn: AsyncConnection, *, versions: list[int] | None) -> dict[str, int]:
+    """Keys past their end, keys of a version the file no longer has (only while keys are on, ``versions`` set), and
+    the inputs older than an hour; counts only. A key without an end stays until it is removed (decision of
+    2026-12-19)."""
     counts = {
-        "keys_unused": (
-            await conn.execute(
-                "DELETE FROM identity.user_key WHERE last_used_at < now() - make_interval(days => %s)", (unused_days,)
-            )
-        ).rowcount,
         "keys_expired": (
             await conn.execute("DELETE FROM identity.user_key WHERE expires_at <= now()")
         ).rowcount,
