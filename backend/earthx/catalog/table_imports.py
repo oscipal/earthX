@@ -30,6 +30,7 @@ __all__ = [
     "built_levels",
     "built_sets",
     "confirm_table_import",
+    "geo_tables",
     "held_tables",
     "read_table_imports",
     "request_table_import",
@@ -202,3 +203,17 @@ def take_table_import(conn: psycopg.Connection, dataset_id: str, row: TableRow, 
     except (psycopg.errors.IntegrityError, psycopg.errors.DataError):
         return REFUSED
     return TAKEN
+
+
+def geo_tables(conn: psycopg.Connection, source_id: str) -> frozenset[str]:
+    """The entries of ``source_id`` whose table block passed its check with its version and holds its set: the geo
+    signal of R-G (A21c, F41), whatever the state of the entry. It lifts the hiding as no geodata and nothing else."""
+    rows = conn.execute(
+        "SELECT d.dataset_id FROM public.earthx_listed_display d"
+        " JOIN public.earthx_listed_entry e ON e.dataset_id = d.dataset_id"
+        " JOIN public.earthx_display_check c ON c.dataset_id = d.dataset_id AND c.art = d.art"
+        " WHERE e.source_id = %s AND d.kind = 'table' AND d.boundary_set IS NOT NULL AND c.outcome = 'passed'"
+        " AND NOT c.guarded AND c.version = d.version",
+        (source_id,),
+    ).fetchall()
+    return frozenset(row[0] for row in rows)
