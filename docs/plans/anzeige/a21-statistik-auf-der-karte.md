@@ -2164,7 +2164,7 @@ es nicht. Kein Force-Push, keine nachträglich geänderten Commits.
 - **Art `table`:** `DisplayKind.TABLE`, Art `table` in `ARTS`, Profil `table-file` (CSV, TSV, XLSX, PX, PC-Axis,
   JSON-stat, JSON; nicht XLS, ODS, SDMX nach F7; `per_run` 200, `probe.max_bytes` 50 MB nach §5.5). Ein Tabellen-Block
   bleibt unsichtbar, bis A21d seine Route bringt (`listed_shown.NOT_YET_SHOWN`).
-- **Migration `060`** (`060_table_import.sql`, Rückweg unter `down/`): `kind` um `table`; `boundary_set` und
+- **Migration `061`** (`061_table_import.sql`, Rückweg unter `down/`; `060` nahm M5-46 PR 2 mit #598, das zuerst gemergt wurde): `kind` um `table`; `boundary_set` und
   `boundary_stand` am Block, beide gesetzt oder beide leer, nur bei `table`, Pflicht für einen sichtbaren
   Tabellen-Block; neue Tabelle `earthx_table_import` (eine Zeile je Eintrag, Zustände wie 044, dazu `country`, Format,
   Satz, Stand, Zahlen der Zuordnung, Sekunden und Spitze des Speichers). Auf `main` liegt am 20.12.2026 als höchste

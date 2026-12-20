@@ -213,7 +213,12 @@ Instanzschlüssels, Status und Zeiten; `identity.key_attempt` zählt die Eingabe
 `identity.audit` bekommt die Spalte `provider` und die Ereignisse `key_stored`, `key_removed`, `key_rejected`. Kein Key,
 kein Hash eines Keys, keine IP, kein User-Agent, keine AOI. Nur additiv.
 
-`060_table_import.sql` — die Tabellen-Blöcke der Statistik-Karte (A21c, `docs/plans/anzeige/a21-statistik-auf-der-karte.md`
+`060_key_check_tried.sql` — die Spalte `identity.user_key.check_tried_at` (M5-46,
+`docs/plans/m5/m5-46-gateway-nachweis.md` §5, G5 = 1): wann `api` einen Key zuletzt beim Anbieter geprüft hat, auch wenn
+die Prüfung nicht durchkam. Ein gespeicherter Key wird höchstens einmal in 10 min geprüft; `api` nimmt sich die Prüfung
+mit einem bedingten `UPDATE` dieser Spalte, sodass von mehreren Instanzen nur eine fragt. Nur additiv.
+
+`061_table_import.sql` — die Tabellen-Blöcke der Statistik-Karte (A21c, `docs/plans/anzeige/a21-statistik-auf-der-karte.md`
 §8.3, §17.4): `earthx_listed_display` kennt die Art `table` und nennt für sie Grenzsatz und Stand (`boundary_set`,
 `boundary_stand`, Pflicht vor dem Zeigen). `earthx_table_import` hält je Eintrag den Auftrag für die Tabelle (Fassung,
 Adresse, Host, Land der Quelle, Zustand mit Pacht wie 044, Ergebnis mit Format, Satz, Stand, Treffern, Rahmen, Zeit und

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { keyDocument } from './fixtures/account';
 import { formatDayLong } from './numberFormat';
-import { deleteKey, expiresText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
+import { deleteKey, expiresText, keyRejectedText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
@@ -13,9 +13,16 @@ const answer = (status: number, body?: unknown, headers: Record<string, string> 
 describe('the statuses of GET /keys', () => {
   it('keeps a status per provider and leaves out what is none', () => {
     const keys = keysOf({ keys: [keyDocument(), keyDocument({ provider: 'other', status: 'stolen' }), { provider: 1 }, null] });
-    expect(keys).toEqual({ example: { provider: 'example', title: 'Example Space Agency', status: 'unchecked', expires_on: '2027-03-31' } });
+    expect(keys).toEqual({ example: { provider: 'example', title: 'Example Space Agency', status: 'valid', expires_on: '2027-03-31', rejected: false } });
     expect(keysOf(null)).toEqual({});
     expect(keysOf({ keys: 'x' })).toEqual({});
+  });
+
+  it('keeps the note of a key the provider rejected, and only a true one (M5-46 G11)', () => {
+    const keys = keysOf({ keys: [keyDocument({ status: 'none', rejected: true }), keyDocument({ provider: 'other', rejected: 'yes' })] });
+    expect(keys.example).toMatchObject({ status: 'none', rejected: true });
+    expect(keys.other.rejected).toBe(false);
+    expect(keyRejectedText('Example')).toBe('Key rejected by Example. Enter a new one.');
   });
 
   it.each([
@@ -38,7 +45,7 @@ describe('storing and removing', () => {
   it('sends the values as JSON in the body of PUT, same origin, nowhere in the address', async () => {
     const fetcher = vi.fn(async () => answer(200, keyDocument()));
     const result = await putKey('example', 'Example Space Agency', { access_key_id: 'AKIATESTCANARY000001' }, fetcher);
-    expect(result).toMatchObject({ ok: true, key: { status: 'unchecked' } });
+    expect(result).toMatchObject({ ok: true, key: { status: 'valid' } });
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/keys/example');
     expect(init).toMatchObject({ method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } });
@@ -70,7 +77,7 @@ describe('the words of the form (plan §6.2, §6.3)', () => {
     [429, 'Too many tries', '61', 'Too many tries. Try again in 2 min.'],
     [429, 'Too many tries', null, 'Too many tries. Try again in 60 min.'],
     [413, 'the key is too long', null, 'The key could not be stored. Try again later.'],
-    [503, "the key can't be checked at Example right now", null, 'The key could not be checked right now. Try again later.'],
+    [503, "The key can't be checked at Example right now. Try again later.", null, "The key can't be checked at Example right now. Try again later."],
   ])('says %i %s as one sentence', (status, detail, retry, text) => {
     expect(refusalText(status, detail, retry, 'Example')).toBe(text);
   });

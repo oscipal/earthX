@@ -1,4 +1,4 @@
--- The way back of `060_table_import.sql` (A21c; rule of A1 F3): the table of the imports, the columns of the block and
+-- The way back of `061_table_import.sql` (A21c; rule of A1 F3): the table of the imports, the columns of the block and
 -- the row in the bookkeeping go, so that the next `catalog-load` applies the migration again. The table blocks go first,
 -- because the old check of `kind` does not know them; the next harvest run probes their entries again. Their files under
 -- `display/` run out by their term. Run by hand in one transaction, e.g. `psql -1 -f`; the runner never reads this
@@ -14,4 +14,4 @@ ALTER TABLE public.earthx_listed_display DROP COLUMN boundary_set;
 ALTER TABLE public.earthx_listed_display DROP CONSTRAINT earthx_listed_display_kind_check;
 ALTER TABLE public.earthx_listed_display ADD CONSTRAINT earthx_listed_display_kind_check
     CHECK (kind IN ('map_wms', 'map_wmts', 'map_ogcapi', 'vector', 'raster'));
-DELETE FROM public.earthx_migrations WHERE version = '060';
+DELETE FROM public.earthx_migrations WHERE version = '061';

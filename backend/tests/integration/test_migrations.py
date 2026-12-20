@@ -100,7 +100,8 @@ class TestDiscovery:
             ("057", "display_block_per_art"),
             ("058", "display_keys_per_art"),
             ("059", "user_keys"),
-            ("060", "table_import"),
+            ("060", "key_check_tried"),
+            ("061", "table_import"),
         ]
 
     def test_a_missing_directory_is_an_error_not_an_empty_run(self, tmp_path) -> None:

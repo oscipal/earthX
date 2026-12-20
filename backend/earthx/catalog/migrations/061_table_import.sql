@@ -16,7 +16,7 @@
 --   `source` is read by the worker and never logged (B8).
 --
 -- Additive: an image without this migration runs on the new schema (it never writes `table`). The way back is
--- `down/060_table_import.sql`.
+-- `down/061_table_import.sql`.
 ALTER TABLE public.earthx_listed_display DROP CONSTRAINT earthx_listed_display_kind_check;
 ALTER TABLE public.earthx_listed_display ADD CONSTRAINT earthx_listed_display_kind_check
     CHECK (kind IN ('map_wms', 'map_wmts', 'map_ogcapi', 'vector', 'raster', 'table'));

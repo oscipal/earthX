@@ -1,6 +1,6 @@
 """The display step's side of the table imports (A21c; docs/plans/anzeige/a21-statistik-auf-der-karte.md §8.3, §17).
 
-`earthx_table_import` (migration 060) is the seam between the step (`discovery`, through these functions) and the
+`earthx_table_import` (migration 061) is the seam between the step (`discovery`, through these functions) and the
 worker, which reads the table with the readers of A21b (A21c PR 2). The step asks for the import of a version after the
 probe of a table; as with the vector files (``catalog.display_imports``), a new version replaces a request at most once
 per :data:`~earthx.catalog.display_imports.MIN_DAYS_BETWEEN_VERSIONS`, and no statement here locks a row the worker is

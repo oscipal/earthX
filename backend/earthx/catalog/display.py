@@ -46,7 +46,7 @@ class DisplayKind(Enum):
     MAP_OGCAPI = "map_ogcapi"
     VECTOR = "vector"
     RASTER = "raster"
-    #: A table of a statistics office coloured onto built boundaries (A21; migration ``060``).
+    #: A table of a statistics office coloured onto built boundaries (A21; migration ``061``).
     TABLE = "table"
 
     @property
@@ -60,7 +60,7 @@ class DisplayKind(Enum):
         return self.value.split("_", 1)[0]
 
 
-#: The arts of a block (migration ``058`` lets an entry hold one block of each; ``060`` brings the table of A21).
+#: The arts of a block (migration ``058`` lets an entry hold one block of each; ``061`` brings the table of A21).
 ARTS = ("map", "vector", "raster", "table")
 
 

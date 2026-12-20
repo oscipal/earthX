@@ -1,8 +1,10 @@
-"""T-C: the users' keys under `/keys` (M5-45 plan §2, §4, §5; adr/0034 §5.2, T6, T10; adr/0043 §7.2, §7.3)."""
+"""T-C: the users' keys under `/keys` (M5-45 plan §2, §4, §5; adr/0034 §5.2, T6, T10; adr/0043 §7.2, §7.3). Since M5-46
+every key is checked before it is stored, here against the S3 fixture (the check itself: `test_user_key_check.py`)."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -12,7 +14,7 @@ from earthx.identity import keys as keys_module
 from earthx.identity.keys import CheckOutcome
 from earthx.identity.user_keys import Secret, parse_instance_keys
 from tests.earthx.identity.oidc_idp import SUBJECT, FixtureIdp
-from tests.integration.identity_support import app_with, browser, open_accounts, sign_in
+from tests.integration.identity_support import app_with, browser, checking, example_s3, open_accounts, sign_in
 
 pytestmark = pytest.mark.anyio
 
@@ -29,6 +31,14 @@ def idp() -> FixtureIdp:
     idp = FixtureIdp()
     idp.add_user(SUBJECT)
     return idp
+
+
+@asynccontextmanager
+async def open_keys(idp: FixtureIdp, **changes) -> AsyncIterator:
+    """Accounts with keys, checked against an S3 fixture that accepts :data:`KEY` (M5-46)."""
+    s3 = example_s3(secrets={KEY["access_key_id"]: KEY["secret_access_key"]})
+    async with open_accounts(idp, **changes) as accounts, checking(accounts, s3):
+        yield accounts
 
 
 async def rows(accounts, sql: str, *values):
@@ -73,7 +83,7 @@ async def test_without_the_instance_key_keys_are_off_and_the_account_says_so(idp
 
 
 async def test_without_a_session_the_answer_asks_for_one(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         for answer in (await client.get("/keys"), await put(client), await client.delete("/keys/example", headers=JSON)):
             assert answer.status_code == 401 and answer.headers["www-authenticate"] == "Session"
             assert answer.headers["cache-control"] == "no-store"
@@ -81,7 +91,7 @@ async def test_without_a_session_the_answer_asks_for_one(idp, require_postgres_e
 
 
 async def test_a_change_needs_json(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         assert (await client.put("/keys/example", content=b"{}", headers={"Content-Type": "text/plain"})).status_code == 415
         assert (await client.delete("/keys/example")).status_code == 415
@@ -91,7 +101,7 @@ async def test_a_change_needs_json(idp, require_postgres_env) -> None:
 @pytest.mark.parametrize("streamed", [False, True])
 async def test_a_body_over_2_kib_is_refused_unread(idp, streamed: bool, require_postgres_env) -> None:
     body = b'{"access_key_id": "' + b"A" * 3000 + b'"}'
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         content = chunks(body[:1000], body[1000:]) if streamed else body
         answer = await client.put("/keys/example", content=content, headers=JSON)
@@ -106,7 +116,7 @@ async def chunks(*parts: bytes):
 
 
 async def test_an_unknown_provider_is_a_404(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         assert (await put(client, provider="other")).status_code == 404
         assert (await client.delete("/keys/other", headers=JSON)).status_code == 404
@@ -116,23 +126,24 @@ async def test_an_unknown_provider_is_a_404(idp, require_postgres_env) -> None:
 
 
 async def test_a_stored_key_answers_with_its_status_and_no_cookie(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         assert (await statuses(client))["example"] == {
             "provider": "example", "title": "Example Space Agency", "status": "none",
-            "expires_on": None, "checked_at": None, "stored": None,
+            "expires_on": None, "checked_at": None, "stored": None, "rejected": False,
         }
         answer = await put(client, KEY | {"expires_on": "2099-12-31"})
         assert answer.status_code == 200 and answer.headers["cache-control"] == "no-store"
         body = answer.json()
-        assert {key: body[key] for key in ("status", "expires_on", "checked_at")} == {
-            "status": "unchecked", "expires_on": "2099-12-31", "checked_at": None
+        assert {key: body[key] for key in ("status", "expires_on", "rejected")} == {
+            "status": "valid", "expires_on": "2099-12-31", "rejected": False
         }
+        assert body["checked_at"] is not None
         assert "here" not in body and no_keys_cookie(answer)
         assert "AKIA" not in answer.text and "secret" not in answer.text
-        assert (await statuses(client))["example"]["status"] == "unchecked"
+        assert (await statuses(client))["example"]["status"] == "valid"
         stored = await rows(accounts, "SELECT provider, kind, status, key_version, expires_at FROM identity.user_key")
-        assert stored == [("example", "s3", "unchecked", 1, datetime(2100, 1, 1, tzinfo=UTC))]
+        assert stored == [("example", "s3", "valid", 1, datetime(2100, 1, 1, tzinfo=UTC))]
         assert await rows(accounts, "SELECT event, provider FROM identity.audit WHERE provider IS NOT NULL") == [
             ("key_stored", "example")
         ]
@@ -142,21 +153,21 @@ async def test_a_stored_key_answers_with_its_status_and_no_cookie(idp, require_p
 async def test_every_browser_of_the_account_sees_the_same_key_and_replaces_the_one_row(idp,
                                                                                     require_postgres_env) -> None:
     """Decision of 2026-12-19: the key belongs to the account; one row per account and provider."""
-    async with open_accounts(idp, user_keys=V1) as accounts:
+    async with open_keys(idp, user_keys=V1) as accounts:
         app = app_with(accounts)
         async with browser(app) as first, browser(app) as second:
             await sign_in(first, idp)
             await sign_in(second, idp)
             await put(first, KEY | {"expires_on": "2099-12-31"})
             assert await statuses(second) == await statuses(first)
-            assert (await statuses(second))["example"]["status"] == "unchecked"
+            assert (await statuses(second))["example"]["status"] == "valid"
             assert (await put(second)).status_code == 200
             assert (await statuses(first))["example"]["expires_on"] is None
             assert len(await rows(accounts, "SELECT 1 FROM identity.user_key")) == 1
 
 
 async def test_remove_key_deletes_at_once_and_twice_is_fine(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client)
         for _ in range(2):
@@ -170,7 +181,7 @@ async def test_remove_key_deletes_at_once_and_twice_is_fine(idp, require_postgre
 
 
 async def test_a_day_that_is_over_is_expired(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
         answer = await put(client, KEY | {"expires_on": yesterday})
@@ -182,21 +193,21 @@ async def test_a_day_that_is_over_is_expired(idp, require_postgres_env) -> None:
 
 
 async def test_logout_leaves_the_key_at_the_account(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client)
         answer = await client.post("/account/logout", headers=JSON)
         assert no_keys_cookie(answer)
         assert (await client.get("/keys")).status_code == 401
         await sign_in(client, idp)
-        assert (await statuses(client))["example"]["status"] == "unchecked"
+        assert (await statuses(client))["example"]["status"] == "valid"
 
 
 # --- Limits ------------------------------------------------------------------------------------------------------------
 
 
 async def test_five_inputs_an_hour_per_account_the_refused_forms_too(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         assert (await put(client, {"access_key_id": "short"})).status_code == 422
         for _ in range(4):
@@ -210,7 +221,7 @@ async def test_five_inputs_an_hour_per_account_the_refused_forms_too(idp, requir
 
 async def test_the_limit_over_all_accounts(idp, monkeypatch, require_postgres_env) -> None:
     monkeypatch.setattr(keys_module, "PER_HOUR", 2)
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         async with accounts.pool.connection() as conn:
             await conn.execute(
@@ -222,7 +233,7 @@ async def test_the_limit_over_all_accounts(idp, monkeypatch, require_postgres_en
         assert (await put(client)).status_code == 429
 
 
-# --- Check (the interface for M5-46) -----------------------------------------------------------------------------------
+# --- Check (the interface; the way through the gateway in test_user_key_check.py) ----------------------------------
 
 
 class Check:
@@ -245,7 +256,7 @@ class Check:
 )
 async def test_with_a_way_to_check_only_a_valid_key_is_stored(idp, outcome, status, stored, event,
                                                                require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         accounts.user_keys.check = check = Check(outcome)
         answer = await put(client)
@@ -265,13 +276,13 @@ async def _all_rows(accounts):
         return await keys_module.store.older_key_rows(conn, 0, list(range(1, 10)), ("", ""), 100)
 
 
-async def test_reading_the_status_opens_and_changes_no_row(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+async def test_reading_a_fresh_status_opens_and_changes_no_row(idp, require_postgres_env) -> None:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client)
         accounts.user_keys.instance = V1_V2
         before = await rows(accounts, "SELECT sealed, key_version FROM identity.user_key")
-        assert (await statuses(client))["example"]["status"] == "unchecked"
+        assert (await statuses(client))["example"]["status"] == "valid"
         assert await rows(accounts, "SELECT sealed, key_version FROM identity.user_key") == before
 
 
@@ -279,7 +290,7 @@ async def test_the_sweep_seals_every_row_of_an_older_version_again_in_batches(id
                                                                              require_postgres_env) -> None:
     """Rotation (decision of 2026-12-19): the round seals all rows of older versions again; then the old line may go."""
     monkeypatch.setattr(keys_module, "RESEAL_BATCH", 2)
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client)
         async with accounts.pool.connection() as conn:
@@ -314,7 +325,7 @@ async def test_the_sweep_seals_every_row_of_an_older_version_again_in_batches(id
 
 
 async def test_a_row_that_does_not_open_stays_until_its_version_leaves_the_file(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V2_V3) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V2_V3) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         accounts.user_keys.instance = V2
         await put(client)
@@ -329,7 +340,7 @@ async def test_a_row_that_does_not_open_stays_until_its_version_leaves_the_file(
 async def test_the_sweep_keeps_a_key_without_an_end_and_takes_expired_and_retired_ones(idp,
                                                                                      require_postgres_env) -> None:
     """Decision of 2026-12-19: no term without use; a key goes past its day, when removed or with the account."""
-    async with open_accounts(idp, user_keys=V2) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V2) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client)
         assert await one_round(accounts, daily=False) == {}
@@ -350,7 +361,7 @@ async def test_the_sweep_keeps_a_key_without_an_end_and_takes_expired_and_retire
 
 
 async def test_deleting_the_account_takes_its_keys(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client)
         answer = await client.delete("/account", headers=JSON)
@@ -361,14 +372,16 @@ async def test_deleting_the_account_takes_its_keys(idp, require_postgres_env) ->
 
 
 async def test_the_export_names_the_status_never_the_key(idp, require_postgres_env) -> None:
-    async with open_accounts(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
+    async with open_keys(idp, user_keys=V1) as accounts, browser(app_with(accounts)) as client:
         await sign_in(client, idp)
         await put(client, KEY | {"expires_on": "2099-12-31"})
         answer = await client.get("/account/export")
         document = answer.json()
         assert [{key: entry[key] for key in ("provider", "kind", "status", "checked", "expires_on")}
                 for entry in document["keys"]] == [
-            {"provider": "example", "kind": "s3", "status": "unchecked", "checked": None, "expires_on": "2099-12-31"}
+            {"provider": "example", "kind": "s3", "status": "valid", "checked": document["keys"][0]["checked"],
+             "expires_on": "2099-12-31"}
         ]
+        assert document["keys"][0]["checked"] == document["keys"][0]["check_tried"] is not None
         assert {"provider": "example"}.items() <= document["audit"][-2].items()
         assert "AKIA" not in answer.text and "secret0" not in answer.text and "sealed" not in answer.text

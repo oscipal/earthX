@@ -19,13 +19,14 @@ def _down(conn: psycopg.Connection, name: str) -> None:
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
+    _down(conn, "060_key_check_tried.sql")
     _down(conn, "059_user_keys.sql")
     _down(conn, "056_account_terms.sql")
     _down(conn, "051_identity.sql")
     assert conn.execute("SELECT to_regnamespace('identity')").fetchone() == (None,)
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '051'").fetchone() is None
     assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'earthx_identity'").fetchone() == (False,)
-    assert apply_migrations(conn) == ("051", "056", "059")
+    assert apply_migrations(conn) == ("051", "056", "059", "060")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 
@@ -41,6 +42,7 @@ def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) 
     conn.execute("UPDATE identity.account SET terms_version = '2027-01', terms_accepted_at = now()")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "060_key_check_tried.sql")
     _down(conn, "059_user_keys.sql")
     _down(conn, "056_account_terms.sql")
     assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
@@ -48,7 +50,7 @@ def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) 
     with pytest.raises(psycopg.errors.CheckViolation):
         with conn.transaction():
             conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
-    assert apply_migrations(conn) == ("056", "059")
+    assert apply_migrations(conn) == ("056", "059", "060")
     assert conn.execute("SELECT terms_version, terms_accepted_at FROM identity.account").fetchone() == (None, None)
 
 
@@ -165,12 +167,13 @@ def test_the_keys_go_back_and_forth(conn: psycopg.Connection) -> None:
         " 'example')"
     )
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "060_key_check_tried.sql")
     _down(conn, "059_user_keys.sql")
     assert conn.execute("SELECT to_regclass('identity.user_key'), to_regclass('identity.key_attempt')").fetchone() == (
         None, None
     )
     assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
-    assert apply_migrations(conn) == ("059",)
+    assert apply_migrations(conn) == ("059", "060")
     conn.execute(_KEY)
     conn.execute("SET ROLE earthx_identity")
     assert conn.execute("SELECT count(*) FROM identity.user_key").fetchone() == (1,)
