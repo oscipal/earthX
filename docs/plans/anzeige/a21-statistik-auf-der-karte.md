@@ -12,8 +12,8 @@
   - Die Bauaufgaben in §11 sind Stufe B.
 - **Status:** fest (Otto, 16.12.2026). Antworten auf F1–F12 in §13; Zählung `a21-bestand` vom 16.12.2026 in §2.5, ein
   Fehler des Blocks und seine Korrektur in §2.6. Draft-PR [#553](https://github.com/oscipal/earthX/pull/553).
-  **A21c (20.12.2026):** Befund, Schnitt und Fragen F29–F34 in §17, offen; gebaut wird nach den Antworten. Draft-PR
-  [#597](https://github.com/oscipal/earthX/pull/597).
+  **A21c (20.12.2026):** Befund, Schnitt und Fragen F29–F34 in §17; Antworten (Otto, 20.12.2026) in §17.5, PR 1 gebaut
+  (§17.6), Prüfblock `a21-probe` in §17.7. Draft-PR [#597](https://github.com/oscipal/earthX/pull/597).
 - **Grundlage:**
   - `ENTSCHEIDUNGEN_2026-09-18.md` §2, §4, §5; `KLAERUNGEN.md` B8, B9, B10, B11 (Nachträge 27.11. und 29.11.2026),
     B13 (Nachträge 15.11., 29.11.2026).
@@ -2025,7 +2025,7 @@ Offen gelassen:
 - **H11:** Die Probe liest `.json` als DE. Eine österreichische JSON-stat mit fünfstelliger GKZ hätte die Form deutscher
   Kreisschlüssel; es schützt nur die Schwelle von 90 %. In A21c kommt das Land aus der Quelle.
 
-## 17. A21c: Harvest (Stand 20.12.2026, Entwurf, Fragen offen)
+## 17. A21c: Harvest (Stand 20.12.2026, Fragen beantwortet, PR 1 gebaut)
 
 - **Auftrag (Otto, 20.12.2026):** Tabellen von Statistikämtern ernten. Welche Einträge des Harvest Tabellen mit
   Gebietsschlüsseln sind (Format, Größe, Herausgeber); Abruf über `gateway` mit Takt je Adresse und den bestehenden
@@ -2033,8 +2033,8 @@ Offen gelassen:
   Tabelle ein Block der Art `table` mit Zuordnung zu einem gebauten Grenzsatz oder einem Grund, warum nicht; Prüfblock
   für Ottos `local-check`, der an echten Tabellen aus dem Bestand zählt. Höchstens zwei Draft-PRs. Österreich und NUTS
   sind A21f (Otto, 19.12.2026), nicht Teil von A21c.
-- **Stufe B**, Opus, high. **Dieser Stand ist nur der Plan**: kein Code, keine Migration. Gebaut wird nach den Antworten
-  auf F29–F34; der Code von PR 1 kommt in denselben Draft-PR (wie M5-46).
+- **Stufe B**, Opus, high. §17.1–§17.4 sind der Stand vor den Antworten; was gilt, steht in §17.5, was gebaut ist, in
+  §17.6. Der Code von PR 1 liegt im selben Draft-PR (wie M5-46).
 - **Keine Quelle abgerufen** (`adr/0002`). Alles unten ist im Repo gelesen [P] oder abgeleitet [A].
 
 ### 17.1 Befund am Code seit dem Plan [P, `main` e286eb7]
@@ -2131,7 +2131,8 @@ aus DE (Regionalstatistik 357, ob JSON-stat, misst erst der Leser).
 
 - **Migration `060`:** `earthx_listed_display.kind` um `table`; Spalten `boundary_set` und `boundary_stand` (Pflicht für
   `table`, sonst leer), damit A21d die Kacheln und `catalog-load` die Suchfläche (§9) ohne die Wertedatei findet;
-  dieselben zwei Spalten in `earthx_display_import` als Ergebnis. Additiv, mit Rückweg.
+  dieselben zwei Spalten in `earthx_display_import` als Ergebnis. Additiv, mit Rückweg. *(Gebaut mit einer eigenen
+  Tabelle `earthx_table_import` statt `earthx_display_import`, siehe §17.6, Abweichung 1.)*
 - **Faden:** ein eigener Faden im Worker für Aufträge mit Profil `table-file` (der Vektor-Faden nimmt sie nicht), damit
   eine Tabelle von Sekunden nicht hinter einem Vektor-Import von 30 Minuten wartet. Gleiche Regeln wie A4: Takt des Hosts
   aus Postgres, Deckel vor jedem Auftrag (`store_full`), Kind ohne Datenbank und Speicher; die Schlüssel der gebauten
@@ -2142,3 +2143,139 @@ aus DE (Regionalstatistik 357, ob JSON-stat, misst erst der Leser).
   `state`; die übrigen Ebenen haben keinen Satz (A21f).
 - **Statistikämter:** Liste `statistics_publishers` in `display_rules.yaml` mit den Namen aus §8.1, genau verglichen
   (klein, ohne Akzente); der Prüfblock zählt, welche Namen im Bestand treffen.
+
+### 17.5 Antworten (Otto, 20.12.2026)
+
+| Frage | Antwort | Folge |
+|---|---|---|
+| F29 | 1 | Prüfblock `a21-probe` schon in PR 1, mit denselben Lesern; Zeit und Spitzenspeicher je Tabelle |
+| F30 | 1 | `published` nur mit Ebene im Titel (Gemeinden, Kreise, Länder); `not_geodata` zusätzlich nur von Statistikämtern |
+| F31 | 1 | Nur Länder mit gebautem Grenzsatz (DE 31.12.2025). Der Prüfblock liest trotzdem einige PX des BFS für die Zeichen im Kopf. Österreich kommt mit A21f-AT (Statistik Austria), Europa mit A21f-EU (GISCO); dort nichts vorwegnehmen |
+| F32 | 1 mit Zusatz | Probe per `HEAD`, der Import lädt einmal. Liefert der `HEAD` ein `ETag`, `Last-Modified` oder `Content-Length`, macht die Nachprüfung nach 30 Tagen erst einen `HEAD` und importiert nur bei Änderung; ohne solche Merkmale importiert sie alle 30 Tage neu. Der Prüfblock zählt je Host, welche dieser Header kommen. Grenzen der Anbieter nie umgehen; der Abstand kommt aus `hosts.yaml` |
+| F33 | 1 | PX und JSON-stat nach derselben Regel wie CSV (Ebene im Titel) |
+| F34 | 1 | Höchstens 60 Tabellen, geschichtet, höchstens 8 je Host, Abstand nach `hosts.yaml` (mindestens 1 s), Abbruch nach 20 min. Die Ausgaben gehen an Otto, nicht ins Repo; keine AOI, IDs, `href` oder signierten URLs |
+
+Weiter (Otto, 20.12.2026): Migration `060` ist auch für M5-46 PR 2 geplant; wer später gemergt wird, nummeriert um.
+Schnitt wie §17.3: PR 1 = #597 mit Code, PR 2 auf einem zweiten Branch nach dem Merge von PR 1; mehr als zwei PRs gibt
+es nicht. Kein Force-Push, keine nachträglich geänderten Commits.
+
+### 17.6 Umsetzung PR 1 (20.12.2026)
+
+- **Art `table`:** `DisplayKind.TABLE`, Art `table` in `ARTS`, Profil `table-file` (CSV, TSV, XLSX, PX, PC-Axis,
+  JSON-stat, JSON; nicht XLS, ODS, SDMX nach F7; `per_run` 200, `probe.max_bytes` 50 MB nach §5.5). Ein Tabellen-Block
+  bleibt unsichtbar, bis A21d seine Route bringt (`listed_shown.NOT_YET_SHOWN`).
+- **Migration `060`** (`060_table_import.sql`, Rückweg unter `down/`): `kind` um `table`; `boundary_set` und
+  `boundary_stand` am Block, beide gesetzt oder beide leer, nur bei `table`, Pflicht für einen sichtbaren
+  Tabellen-Block; neue Tabelle `earthx_table_import` (eine Zeile je Eintrag, Zustände wie 044, dazu `country`, Format,
+  Satz, Stand, Zahlen der Zuordnung, Sekunden und Spitze des Speichers). Auf `main` liegt am 20.12.2026 als höchste
+  Nummer `059`.
+- **Warteschlange** (`display_queue`, `catalog/table_scope.py`): liest `published` und `not_geodata`; von einem
+  verborgenen Eintrag nur die Tabelle, und nur, wenn der Herausgeber in `statistics_publishers` (`display_rules.yaml`)
+  steht. Eine Tabelle geht, wenn ihr Titel eine Ebene nennt, für die im Land der Quelle ein Satz gebaut ist
+  (`earthx_boundary_set`, `built`). Sonst: `published` stoppt mit `no_level` oder `no_boundaries` (gezählt unter
+  „Gestoppt“), `not_geodata` wird nur gezählt (`tables_outside`: `not_statistics`, `no_level`, `no_boundaries`). Die
+  Wörter der Ebenen sind die von `a21-bestand` (§2.2), an einer Stelle im Code. Von mehreren Tabellen eines Eintrags
+  geht die erste in der Folge CSV, XLSX, PX, JSON-stat.
+- **Probe** (`probe_table_file`): ein `HEAD`; Fassung wie bei Vektor-Dateien aus Adresse, `ETag`, `Last-Modified`,
+  Größe. Notizen `http_<status>`, `not_a_table` (`html`, `pdf`), `too_large` (über 50 MB). Ohne `HEAD` (405, 501) oder
+  ohne Merkmale bleibt nur die Adresse als Fassung; die Nachprüfung nach F32 baut PR 2.
+- **Schritt** (`display_run`): Block mit Prüfung `import_pending`, Auftrag in `earthx_table_import` mit dem Land der
+  Quelle (`sources/*.yaml`), das der Leser als Schema der Schlüssel nimmt (vorgemerkt aus A21b; behebt H11 für den
+  Harvest). `anzeige.md`: „Tabellen-Importe“ und „Tabellen verborgener Einträge … nicht genommen“. Ohne Länder der
+  Quellen geht keine Tabelle.
+
+**Abweichungen vom Entwurf (§17.4, §8):**
+
+1. **Eigene Tabelle `earthx_table_import` statt Profil in `earthx_display_import`.** 044 hat als Schlüssel nur
+   `dataset_id`; ein Eintrag mit Vektor-Datei und Tabelle hätte eine Zeile für zwei Aufträge (A23 hat Block und
+   Prüfung je Art getrennt, den Auftrag nicht). Die Tabelle trägt dazu ihre eigenen Ergebnisspalten (Satz, Stand,
+   Treffer), die in 044 leer blieben.
+2. **`statistics_publishers` nennt nur die Ämter in Deutschland** (Statistisches Bundesamt, Statistikamt Nord,
+   Bayerisches Landesamt für Statistik, Information und Technik NRW, Statistisches Landesamt Sachsen, Hessisches
+   Statistisches Landesamt). BFS, Liechtenstein, Zürich und Freiburg kommen mit ihren Sätzen (A21e); „Amt für
+   Statistik“ allein wäre ohne Land mehrdeutig. Die Schreibweisen im Bestand sind ungeprüft: `a21-probe` zählt die
+   Treffer je Name und nennt Organisationen mit „statist“ im Namen, die nicht treffen.
+3. **Nächste Tabelle eines Eintrags (F11) nur am selben Host**, höchstens drei je Lauf: Die Höchstzahl je Host der
+   Warteschlange rechnet mit dem Host der ersten Tabelle.
+4. **Kein `GET` mit Range** (§8.2): Nach F32 = 1 fragt die Probe nur mit `HEAD`; eine Tabelle ohne Größe lädt der
+   Import und bricht bei 50 MB ab.
+5. **Nachtrag `adr/0033` und `geo_display_kinds` in `geodata.yaml` erst in PR 2:** Das Geo-Signal hängt an einem
+   bestandenen Tabellen-Block (§17.4), und den gibt es erst mit dem Import aus PR 2. In PR 1 hätte der Schlüssel nichts
+   zu tun.
+
+**Bleibt für PR 2:** Faden und Kind des Imports im Worker unter dem Deckel `EARTHX_DISPLAY_STORE_CAP_GB`, Kern
+`processing/table_import.py` (Klassen, Dichte, `values.json`), Prüfung §8.4, Übernahme in den Block (mit Satz und
+Stand), Nachprüfung nach F32, Geo-Signal (F1, `geo_display_kinds`), Notizen in `docs/harvest/befunde.md`, Nachtrag
+`adr/0033`. Abweichungen der echten Dateien aus `a21-probe` behebt PR 2.
+
+### 17.7 Prüfblock `a21-probe`
+
+Läuft auf Ottos Rechner im Container des Workers (Stufe `worker`, mit seiner Speichergrenze), in zwei Schritten im
+selben Container, wie `a14-probe` (§10a von A14):
+
+1. **Bestand und Probe** (`earthx.discovery.table_trial_probe`): liest die lokale Datenbank nur lesend.
+   - **Zählung nach Titel**, ohne Download, über alle `published` und `not_geodata` mit Tabelle: Ebene, ob die
+     Warteschlange die Tabelle nähme, Gebietsstand des Titels je Ebene und jüngstem Jahr (`annual` = „jeweiliger
+     Gebietsstand“ oder ein Tag ohne Jahr), „GS“ als Grundschule (`(GS)`, „Grundschul“) oder als Stand, Treffer je Name
+     von `statistics_publishers` und bis zu 15 andere Herausgeber mit „statist“ im Namen.
+   - **Stichprobe** von höchstens 60 Tabellen mit festem Startwert (`a21`), höchstens 8 je Host: GENESIS 20 (höchstens 4
+     je Host), Titel mit Stand ohne Jahr 10, `published` ohne Ebene 10 (F30), XLSX oder JSON der Ämter 6 (F33), PX des
+     BFS 6 (F31, Zeichen im Kopf), der Rest aus dem, was die Warteschlange nähme.
+   - **`HEAD` je Tabelle** wie im Schritt, über `gateway`: eine Verbindung je Host, mindestens 1 s und der Abstand aus
+     `hosts.yaml`, `robots.txt` gilt; je Host Status, Medientyp und welche von `ETag`, `Last-Modified`,
+     `Content-Length` kommen (F32). Höchstens 5 min.
+2. **Lesen** (`earthx.jobs.table_harvest_trial`): jede Tabelle, die der `HEAD` durchließ, in einem eigenen Kind
+   (`earthx.jobs.table_trial_child`): Download über `gateway` auf dem Takt des Hosts (der erste einen Abstand nach dem
+   `HEAD`), höchstens 50 MB und 5 min je Tabelle, Lesen mit den Lesern aus A21b im Schema des Landes der Quelle,
+   Zuordnung gegen die gebauten Sätze (VG250 31.12.2025), bei mehreren Zeitpunkten je Zeitpunkt der Anteil der Zeilen
+   mit Wert, deren Schlüssel im Satz fehlt (Grenze der Zählung: §17.2). Sekunden (gesamt und nur Lesen) und Spitze des
+   Speichers (`VmHWM` des Kinds). Beide Schritte zusammen brechen nach 20 min ab; was übrig ist, heißt „Zeit um“.
+
+- **Schreibt nichts** in Postgres oder den Objektspeicher; braucht keine Migration dieses Branches. Die Entwürfe mit
+  den Adressen liegen nur in `/tmp` des Containers und werden nach dem Lesen gelöscht.
+- **Ausgaben** nennen Nummer der Stichprobe, Schicht, Host, Codes und Zahlen; Namen nur von Organisationen, die sich
+  Statistikamt nennen; die Zeichen im Kopf von PX als Text (F28). Keine Adresse, keine ID, kein Titel, kein Schlüssel,
+  kein Gebietsname; die Zeilen der einzelnen Anfragen des `gateway` bleiben heraus.
+
+Aufruf aus dem Wurzelverzeichnis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 597 -Name a21-probe
+```
+
+<!-- local-check:a21-probe -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('a21-probe.txt', 'a21-probe-1.json', 'a21-probe-2.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Tabellen-Probe: erst Zaehlung und HEAD der Stichprobe, dann hoechstens 60 Tabellen je in einem Kind; hoechstens 20 min ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'a21-probe.txt'
+$steps = 'python -m earthx.discovery.table_trial_probe --drafts /tmp/table-drafts.json --json /run/a21-probe-1.json && python -m earthx.jobs.table_harvest_trial --drafts /tmp/table-drafts.json --json /run/a21-probe-2.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Tabellen-Probe endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'a21-probe.txt fehlt oder ist leer' }
+foreach ($name in @('a21-probe-1.json', 'a21-probe-2.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: Zeilen „Bestand“ und „die Warteschlange naehme“, die Stichprobe je Schicht, je Tabelle eine Zeile des
+`HEAD` mit Host und Merkmalen, die Zählung je Host; dann „Grenzen“ (`de-state`, `de-district`, `de-municipality`
+2025-12-31) und je Tabelle eine Zeile mit Format, Schlüsselform, Gebietsstand, Zeit und Speicher und darunter die
+Zuordnung oder ihr Grund; am Ende die Summen. Dauer unter 20 min.
+
+**Was ich danach brauche:** `a21-probe.txt`, `a21-probe-1.json` und `a21-probe-2.json`. Daraus folgen für PR 2: welche
+Formate und Formen die Leser verfehlen (§5.6), ob die Namen der Ämter treffen (Abweichung 2), wie oft der Stand ohne
+Jahr vorkommt und für ältere Zeitpunkte nicht passt (F26), welche Hosts Merkmale für die Nachprüfung liefern (F32), Zeit
+und Speicher gegen §5.5, und die Zeichen im Kopf von PX als Frage für A21e.
