@@ -25,6 +25,8 @@
 - **Stand 20.12.2026, nach dem zweiten Lauf `a24-regeln`:** F8 nicht erfüllt. Ursache: Der Probelauf sah je Dienst nur
   einen Eintrag und je Host eine zufällige Adresse. Er nimmt jetzt den Dienst der Zählung und beurteilt alle ihre
   Einträge (§6.5). Neue Frage F9 nach dem nächsten Lauf.
+- **Stand 20.12.2026, nach dem dritten Lauf `a24-regeln` (15:30):** reproduziert, `wfs.geo.sh.ch` `uuid:8`; F9 entfällt
+  (§6.5).
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -663,7 +665,8 @@ fragt nur GetCapabilities. Neue Vergleichsregeln, die nichts wählen:
 | `uuid_1912:8`, `uuid` kleiner | die Treffer hingen am Muster ohne Grenzen (Stück einer Hex-Folge oder halbe Bindestriche); nach Ottos Vorgabe **nicht reproduzierbar** |
 | weniger als 8 Einträge am Dienst | der Dienst oder die Einträge haben sich seit dem 19.12. geändert; die Zahl der Zählung ist dann nicht mehr die Messlatte |
 
-**F9 (nach dem Lauf, Otto):** Zeigt der Lauf, dass die 8 unter F2 nicht reproduzierbar sind:
+**F9 (nach dem Lauf, Otto): entfällt (reproduziert),** siehe Lauf 15:30 unten. Die Frage war: Zeigt der Lauf, dass
+die 8 unter F2 nicht reproduzierbar sind, dann:
 
 | Option | Folge |
 |---|---|
@@ -671,6 +674,18 @@ fragt nur GetCapabilities. Neue Vergleichsregeln, die nichts wählen:
 | 2 | F2 erweitern: die UUID auch genau gleich im Namen des Typs (neue Regel, also neue Entscheidung) |
 
 **Empfehlung 1.** Option 2 wäre eine neue Regel. Der Rest gehört zu A24b und F6.
+
+**Lauf `a24-regeln` (Otto, 20.12.2026, 15:30, Stand 2be8682): reproduziert.**
+
+- `wfs.geo.sh.ch`: 11 Einträge mit `type_ambiguous` am Dienst; die Probe wählt `uuid` 8, `type_ambiguous` 3. Die 8
+  eindeutigen Treffer der Zählung vom 19.12. entstehen also unter F2 über den `MetadataURL`, mit begrenzter UUID.
+  **F9 entfällt.**
+- Gesamt: 67 Einträge beurteilt (wie in der Zählung vom 19.12.). Die Probe wählt `uuid` 8, `entry_title` 2, `keyword`
+  1, `type_ambiguous` 56. Das entspricht der Erwartung aus §6.1: `uuid` 8, Titel 1, Schlagwort 2. Titel und
+  Schlagwort sind vertauscht, die Summe von 11 stimmt.
+- Paging: `gdi.berlin.de` wieder `complete` (3 Seiten, 14 899 Objekte).
+- `vector.sitg.ge.ch` diesmal `address_busy`, also der Takt je Adresse. Nach Ottos Auswertung kein Codefehler; das
+  `gateway` von 15:02 war damit nicht reproduzierbar.
 
 **Prüflauf:** derselbe Block `a24-regeln` (§6.3):
 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 596 -Name a24-regeln`
