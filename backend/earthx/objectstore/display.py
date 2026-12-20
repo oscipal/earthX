@@ -4,7 +4,8 @@ A vector import leaves three files per listed entry and version of its source, a
 ``display/{dataset_id}/{version}/``: ``data.fgb`` (the features, for a click, a crop and an export), ``tiles.pmtiles``
 (the vector tiles the map reads by range) and ``style.json`` (the automatic style). The prefix is the block's
 ``artifact`` (migration 042); a new version is a new prefix and the old one is never read again. A raster copy (A14)
-leaves two files at the same place instead, ``data.tif`` (a lossless COG) and ``look.json`` (:data:`RASTER_FILES`).
+leaves two files at the same place instead, ``data.tif`` (a lossless COG) and ``look.json`` (:data:`RASTER_FILES`), a
+table import (A21c) one, ``values.json.gz`` (:data:`TABLE_FILES`).
 
 **How long.** Like a pyramid (``adr/0032`` §5.3, A4 F3 of ``adr/0039``): every object carries ``checked-at``, the time
 its source was last confirmed, and goes 30 days after it (:data:`DISPLAY_TTL`). A confirmed version is extended by a
@@ -29,6 +30,7 @@ __all__ = [
     "DISPLAY_RULE_DAYS",
     "DISPLAY_TTL",
     "RASTER_FILES",
+    "TABLE_FILES",
     "artifact_prefix",
     "delete_artifact",
     "display_bytes",
@@ -58,6 +60,8 @@ RASTER_FILES = {
     "data.tif": "image/tiff; application=geotiff; profile=cloud-optimized",
     "look.json": "application/json",
 }
+#: The file of a table import (A21c): the values, classes and areas of the map, packed.
+TABLE_FILES = {"values.json.gz": "application/gzip"}
 
 # As the checks of `earthx_listed_display.artifact` (migration 042) and `earthx_listed_entry.dataset_id` (021).
 _DATASET = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
@@ -143,7 +147,7 @@ def put_file(
 
 def read_range(store: Store, dataset_id: str, version: str, name: str, offset: int, length: int) -> bytes:
     """``length`` bytes from ``offset`` of one file of a version (the read-back of an import, later the tile route)."""
-    if name not in DISPLAY_FILES and name not in RASTER_FILES:
+    if name not in DISPLAY_FILES and name not in RASTER_FILES and name not in TABLE_FILES:
         raise ValueError("not a file of the display way")
     return read_key_range(store, artifact_prefix(dataset_id, version) + name, offset, length)
 
@@ -214,10 +218,11 @@ def display_bytes(store: Store) -> int:
     return sum(size for _, size in store.s3.list_sizes(DISPLAY_PREFIX))
 
 
-def delete_artifact(store: Store, dataset_id: str, version: str) -> None:
-    """Delete every object of one version and abort its open uploads."""
+def delete_artifact(store: Store, dataset_id: str, version: str, files: Mapping[str, str] | None = None) -> None:
+    """Delete every object of one version and abort its open uploads; with ``files``, only the objects of those names
+    (a table import, which may share the prefix with another file of the same entry)."""
     prefix = artifact_prefix(dataset_id, version)
-    keys = list(store.s3.list_keys(prefix))
+    keys = [key for key in store.s3.list_keys(prefix) if files is None or key.rsplit("/", 1)[-1] in files]
     for start in range(0, len(keys), 1000):
         store.s3.delete_objects(keys[start : start + 1000])
     for key, upload_id in store.s3.list_multipart_uploads(prefix):

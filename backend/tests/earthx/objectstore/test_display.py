@@ -10,6 +10,7 @@ import pytest
 from earthx.objectstore.display import (
     DISPLAY_FILES,
     RASTER_FILES,
+    TABLE_FILES,
     artifact_prefix,
     delete_artifact,
     display_keys,
@@ -181,3 +182,19 @@ def test_delete_takes_the_raster_files_of_one_version_and_leaves_the_others(stor
 
 def test_the_raster_files_are_no_vector_files() -> None:
     assert not set(RASTER_FILES) & set(DISPLAY_FILES)
+
+
+def test_a_table_file_goes_up_reads_back_and_is_deleted_alone(store: Store, tmp_path: Path) -> None:
+    (tmp_path / "values.json.gz").write_bytes(b"values")
+    _files(tmp_path)
+    upload_artifact(store, "entry", "v0001", tmp_path, checked_at=WHEN)
+    upload_artifact(store, "entry", "v0001", tmp_path, checked_at=WHEN, files=TABLE_FILES)
+    assert read_range(store, "entry", "v0001", "values.json.gz", 0, 6) == b"values"
+    delete_artifact(store, "entry", "v0001", files=TABLE_FILES)
+    assert sorted(key.rsplit("/", 1)[1] for key in display_keys(store)) == sorted(DISPLAY_FILES), (
+        "only the file of the table goes; the vector files of the same prefix stay"
+    )
+
+
+def test_the_table_file_is_no_vector_or_raster_file() -> None:
+    assert not set(TABLE_FILES) & (set(RASTER_FILES) | set(DISPLAY_FILES))
