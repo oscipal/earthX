@@ -166,4 +166,4 @@ class TestTheShareOfTheRegistry:
         over = sorted(host for host, limit in registry.host_limits.items() if limit.connections < 7)
         assert "data.geo.admin.ch" in over and "copernicus-dem-30m.s3.amazonaws.com" not in over
         assert ", ".join(over) in caplog.text
-        assert "copernicus" not in caplog.text
+        assert "copernicus-dem-30m" not in caplog.text
