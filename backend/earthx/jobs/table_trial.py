@@ -17,18 +17,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import psycopg
 
 from earthx.logging import configure_logging
-from earthx.processing.table_formats import read_table
-from earthx.processing.table_keys import BoundaryKeys, match_regions, valued_areas
-from earthx.processing.vector_import import ImportFailed
+from earthx.processing.table_keys import BoundaryKeys
+from earthx.processing.table_trial import describe
 
 __all__ = ["describe", "load_sets", "main"]
 
@@ -38,7 +35,6 @@ SUFFIXES = (".csv", ".xlsx", ".px", ".json")
 _SETS = """
 SELECT set_id, to_char(stand, 'YYYY-MM-DD') FROM public.earthx_boundary_set WHERE status = 'built' ORDER BY set_id, stand
 """
-_LINK = re.compile(r"(?:https?|ftp)://\S+|www\.\S+", re.IGNORECASE)
 _KEYS = "SELECT key, name FROM public.earthx_boundary_key WHERE set_id = %s AND stand = %s::date"
 
 
@@ -49,47 +45,6 @@ def load_sets(conn: psycopg.Connection) -> list[BoundaryKeys]:
         keys = {key: name for key, name in conn.execute(_KEYS, (set_id, stand)).fetchall()}
         sets.append(BoundaryKeys(set_id, set_id[:2].upper(), set_id[3:], stand, keys))
     return sets
-
-
-def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None) -> dict[str, Any]:
-    """What the reader and the match make of one file: counts and codes only. ``sets`` is ``None`` for no match."""
-    try:
-        table = read_table(data, country=country)
-    except ImportFailed as failed:
-        return {"bytes": len(data), "outcome": "failed", "code": failed.code}
-    except Exception as error:  # a file the reader did not foresee ends this file, not the run; only the type is told
-        return {"bytes": len(data), "outcome": "failed", "code": f"crashed_{type(error).__name__}"}
-    result: dict[str, Any] = {
-        "bytes": len(data), "outcome": "read", "layout": table.layout, "genesis": table.genesis,
-        "scheme": table.country,
-        "key_form": table.key_form, "regions": len(table.regions), "rows_unkeyed": table.rows_unkeyed,
-        "duplicates": table.duplicates, "measures": len(table.measures), "periods": len(table.periods),
-        "cells": dict(table.counts), "stated": sorted({stated.kind for stated in table.stated}),
-        "symbols": [[keyword, _one_line(text)] for keyword, text in table.symbols],
-    }
-    if sets is None:
-        return result
-    try:
-        match = match_regions(table, sets)
-    except Exception as error:
-        result["match"] = {"note": f"crashed_{type(error).__name__}", "set": None, "stand": None, "wanted": None,
-                           "rows": 0, "rows_other_level": 0, "matched": 0, "by_name": False, "repaired": False}
-        return result
-    result["match"] = {
-        "note": match.note, "set": match.set_id, "stand": match.stand,
-        "wanted": match.wanted.isoformat() if match.wanted else None, "rows": match.rows_level,
-        "rows_other_level": match.rows_other_level, "matched": match.matched, "by_name": match.by_name,
-        "repaired": match.repaired,
-    }
-    if match.ok:
-        valued = valued_areas(table, match)
-        result["match"]["valued_min"] = min(valued.values(), default=0)
-        result["match"]["valued_max"] = max(valued.values(), default=0)
-    return result
-
-
-def _one_line(text: str) -> str:
-    return " ".join(_LINK.sub("[Link]", "".join(c if c.isprintable() else " " for c in text)).split())
 
 
 def _line(number: int, numbers: dict[str, Any]) -> str:

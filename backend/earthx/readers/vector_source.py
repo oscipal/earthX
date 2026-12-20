@@ -234,11 +234,13 @@ def fetch_source(
     max_bytes: int,
     pacer: Pacer,
     gateway_factory: Callable[[Policy], Gateway] = Gateway,
+    max_crawl_delay: float = MAX_CRAWL_DELAY_S,
 ) -> SourceFacts:
     """Download ``url`` to ``target`` (at most ``max_bytes``); raises :class:`SourceFailed` with a code.
 
-    A Crawl-delay above :data:`MAX_CRAWL_DELAY_S` ends the import as ``crawl_delay`` even after a download: the host asks
-    for a pace the map could not keep.
+    A Crawl-delay above ``max_crawl_delay`` (:data:`MAX_CRAWL_DELAY_S` for a layer of the map) ends the import as
+    ``crawl_delay`` even after a download: the host asks for a pace the map could not keep. A table is read once and
+    needs no pace of tiles: its caller passes the bound of the gateway, whose own spacing waits the Crawl-delay.
     """
     host = _host(url)
     gateway = gateway_factory(_source_policy(host))
@@ -257,7 +259,7 @@ def fetch_source(
         # robots.txt and the file: two requests at most on the host's turn.
         _account(pacer, gateway, host, 2, end)
     delay = gateway.crawl_delay(host)
-    if delay is not None and delay > MAX_CRAWL_DELAY_S:
+    if delay is not None and delay > max_crawl_delay:
         target.unlink(missing_ok=True)
         raise SourceFailed("crawl_delay")
     if response.status_code != 200 or not target.exists():

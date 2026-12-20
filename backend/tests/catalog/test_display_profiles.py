@@ -28,13 +28,15 @@ def test_the_checkout_has_the_forms_of_adr_0039_and_a14() -> None:
         "raster-file": DisplayKind.RASTER,
         "raster-cube": DisplayKind.RASTER,
         "vector-service": DisplayKind.VECTOR,
+        "table-file": DisplayKind.TABLE,
     }
     # The order of adr/0039 §8.3: map image, vector file, raster, vector service; and the amounts per run.
     assert sorted(PROFILES, key=lambda n: PROFILES[n].cost)[-1] == "vector-service"
     assert {p.per_run for p in PROFILES.values() if p.kind.is_map_image} == {2000}
     assert (PROFILES["vector-file"].per_run, PROFILES["raster-file"].per_run) == (200, 50)
     assert PROFILES["raster-cube"].per_run == 200
-    assert {p.probe_from for p in PROFILES.values()} == {"A3", "A4", "A9", "A14"}
+    assert PROFILES["table-file"].per_run == 200 and PROFILES["table-file"].max_bytes == 50 * 1024**2
+    assert {p.probe_from for p in PROFILES.values()} == {"A3", "A4", "A9", "A14", "A21"}
 
 
 @pytest.mark.parametrize(
@@ -57,6 +59,22 @@ def test_the_checkout_has_the_forms_of_adr_0039_and_a14() -> None:
         ({"format": "GeoTIFF", "href": "https://example.org/dem.zip"}, "raster-file"),
         # The format decides before the address, as in the count of Anhang A.
         ({"format": "WFS", "href": "https://example.org/ows?service=WMS"}, "vector-service"),
+        # The tables of A21c (plan §8.1): CSV, XLSX, PX and JSON(-stat), not XLS, ODS or SDMX (F7).
+        ({"format": "CSV"}, "table-file"),
+        ({"format": "PC-Axis"}, "table-file"),
+        ({"media_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}, "table-file"),
+        ({"href": "https://example.org/data/table.px"}, "table-file"),
+        ({"format": "JSON-stat"}, "table-file"),
+        ({"format": "GeoJSON", "href": "https://example.org/a.json"}, "vector-file"),
+        # A table by format or media type yields to the extension of another form (A21c): JSON and CSV label vectors
+        # and rasters too, and a ZIP is none of the tables.
+        ({"format": "JSON", "href": "https://example.org/a.geojson"}, "vector-file"),
+        ({"media_type": "application/json", "href": "https://example.org/a.GeoJSON?x=1"}, "vector-file"),
+        ({"format": "CSV", "href": "https://example.org/points.zip"}, "vector-file"),
+        ({"format": "JSON", "href": "https://example.org/dem.tif"}, "raster-file"),
+        ({"format": "CSV", "href": "https://example.org/table.csv"}, "table-file"),
+        ({"format": "JSON", "href": "https://example.org/api/table"}, "table-file"),
+        ({"format": "CSV", "href": 42}, "table-file"),
     ],
 )
 def test_a_resource_is_recognised_by_format_media_type_then_address(resource: dict, profile: str) -> None:
@@ -65,7 +83,7 @@ def test_a_resource_is_recognised_by_format_media_type_then_address(resource: di
 
 @pytest.mark.parametrize(
     "resource",
-    [{}, {"format": "CSV"}, {"format": 42}, {"href": "https://example.org/report.pdf"},
+    [{}, {"format": "XLS"}, {"format": "ODS"}, {"format": "SDMX"}, {"format": 42}, {"href": "https://example.org/report.pdf"},
      {"href": "https://example.org/service?request=GetMap"}, {"href": None, "media_type": 7}],
 )
 def test_other_resources_are_recognised_by_no_profile(resource: dict) -> None:

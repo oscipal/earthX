@@ -218,6 +218,13 @@ kein Hash eines Keys, keine IP, kein User-Agent, keine AOI. Nur additiv.
 die Prüfung nicht durchkam. Ein gespeicherter Key wird höchstens einmal in 10 min geprüft; `api` nimmt sich die Prüfung
 mit einem bedingten `UPDATE` dieser Spalte, sodass von mehreren Instanzen nur eine fragt. Nur additiv.
 
+`061_table_import.sql` — die Tabellen-Blöcke der Statistik-Karte (A21c, `docs/plans/anzeige/a21-statistik-auf-der-karte.md`
+§8.3, §17.4): `earthx_listed_display` kennt die Art `table` und nennt für sie Grenzsatz und Stand (`boundary_set`,
+`boundary_stand`, Pflicht vor dem Zeigen). `earthx_table_import` hält je Eintrag den Auftrag für die Tabelle (Fassung,
+Adresse, Host, Land der Quelle, Zustand mit Pacht wie 044, Ergebnis mit Format, Satz, Stand, Treffern, Rahmen, Zeit und
+Speicher). Eine eigene Tabelle, weil `earthx_display_import` nur `dataset_id` als Schlüssel hat und ein Eintrag Vektor
+und Tabelle haben kann. Additiv; der Rückweg löscht die Tabellen-Blöcke, weil die alte Prüfung von `kind` sie nicht kennt.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

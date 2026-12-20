@@ -331,7 +331,7 @@ class ListedWay:
 #: The cost of a form, the first key of the order of the display way (adr/0039 §8.3): map image, vector, raster.
 _DISPLAY_COST = {
     DisplayKind.MAP_WMS: 0, DisplayKind.MAP_WMTS: 0, DisplayKind.MAP_OGCAPI: 0, DisplayKind.VECTOR: 1,
-    DisplayKind.RASTER: 2,
+    DisplayKind.RASTER: 2, DisplayKind.TABLE: 3,
 }
 
 

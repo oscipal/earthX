@@ -61,7 +61,7 @@ def _stops(queue) -> dict[str, str]:
 
 
 def test_an_entry_with_a_recognised_form_and_an_open_licence_is_due() -> None:
-    queue = _queue([_row("src.a", WMS), _row("src.csv", {"format": "CSV", "href": "https://x.example.org/t.csv"})])
+    queue = _queue([_row("src.a", WMS), _row("src.pdf", {"format": "PDF", "href": "https://x.example.org/t.pdf"})])
     assert [(c.row.dataset_id, c.profile.name, c.licence_class) for c in queue.due] == [("src.a", "map-wms", "K1")]
     assert queue.due[0].resource == WMS and not queue.stopped
 

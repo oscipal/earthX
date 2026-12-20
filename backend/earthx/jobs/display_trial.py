@@ -85,10 +85,11 @@ class LocalTurns:
     database, so the trial writes nothing there.
     """
 
-    def __init__(self, host: str, spacing: float = SPACING_S) -> None:
+    def __init__(self, host: str, spacing: float = SPACING_S, start_in: float = 0.0) -> None:
         self._host = host
         self._spacing = spacing
-        self._next = 0.0
+        # ``start_in``: the first turn not before then (the trial of A21c asked the host a moment ago, in stage 1).
+        self._next = time.monotonic() + start_in if start_in > 0 else 0.0
         self._asked = False
         self._given = False
 
@@ -119,7 +120,8 @@ class LocalTurns:
     ) -> None:
         if host != self._host or not self._given:
             raise ValueError("an account for a turn not given")
-        self._next = time.monotonic() + max(self._spacing * max(requests, 1), retry_after or 0.0)
+        # A Crawl-delay of robots.txt holds over the spacing as in the gateway (Gateway._pace).
+        self._next = time.monotonic() + max(self._spacing * max(requests, 1), retry_after or 0.0, crawl_delay or 0.0)
         self.close()
 
     def close(self) -> None:

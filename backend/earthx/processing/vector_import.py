@@ -57,7 +57,7 @@ from earthx.catalog.display_tiles import Tile, check_tiles, split_query, with_qu
 from earthx.processing.vector_style import CLASS_NAMES, MAX_CLASSES, ColumnValues, auto_style, validate_style
 from earthx.readers.mvt import MvtError, summarise
 from earthx.readers.pmtiles import COMPRESSION_GZIP, COMPRESSION_NONE, PMTilesError, PMTilesReader, file_reader
-from earthx.readers.vector_source import Pacer, PageSession, SourceFailed, fetch_source
+from earthx.readers.vector_source import MAX_CRAWL_DELAY_S, Pacer, PageSession, SourceFailed, fetch_source
 
 __all__ = [
     "DATA_NAME",
@@ -1030,13 +1030,16 @@ def gateway_pages(pacer: Pacer, max_hits_bytes: int = MAX_HITS_BYTES) -> Callabl
     return open_pages
 
 
-def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], tuple[int, str | None]]:
+def gateway_fetch(
+    pacer: Pacer, *, max_crawl_delay: float = MAX_CRAWL_DELAY_S,
+) -> Callable[[str, Path, int], tuple[int, str | None]]:
     """The ``fetch`` of :func:`run_import` in the worker: the file through ``gateway`` on the host's turn, which the
-    supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`."""
+    supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`. ``max_crawl_delay``:
+    the longest Crawl-delay a host may ask for (the pace of a map layer unless a table passes its own)."""
 
     def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
         try:
-            facts = fetch_source(url, target, max_bytes=max_bytes, pacer=pacer)
+            facts = fetch_source(url, target, max_bytes=max_bytes, pacer=pacer, max_crawl_delay=max_crawl_delay)
         except SourceFailed as failed:
             raise ImportFailed(failed.code, failed.detail) from None
         return facts.bytes, facts.content_type

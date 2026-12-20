@@ -291,6 +291,8 @@ forbidden_modules =
     earthx.catalog.source_units
     earthx.catalog.sources
     earthx.catalog.stats_cache
+    earthx.catalog.table_imports
+    earthx.catalog.table_scope
 
 [importlinter:contract:datasets-isolated]
 name = nothing generic imports a dataset module
