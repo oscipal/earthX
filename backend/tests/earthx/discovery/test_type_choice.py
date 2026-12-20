@@ -265,6 +265,19 @@ def test_a_uuid_in_a_link_is_never_a_piece_of_a_longer_run_of_hex_digits() -> No
     assert read_wfs(KEYS_WFS, HREF, keys) == "type_ambiguous"
 
 
+def test_a_uuid_of_a_link_in_the_name_title_or_keyword_of_a_type_names_no_type() -> None:
+    hex_a = UUID_A.replace("-", "")
+    types = (f"<wfs:FeatureType><wfs:Name>bsp:p{hex_a}</wfs:Name><wfs:Title>{UUID_A}</wfs:Title>"
+             f"<ows:Keywords><ows:Keyword>{UUID_A}</ows:Keyword></ows:Keywords>"
+             "<wfs:DefaultCRS>urn:ogc:def:crs:EPSG::4326</wfs:DefaultCRS></wfs:FeatureType>"
+             "<wfs:FeatureType><wfs:Name>bsp:q</wfs:Name>"
+             "<wfs:DefaultCRS>urn:ogc:def:crs:EPSG::4326</wfs:DefaultCRS></wfs:FeatureType>")
+    start, _, rest = KEYS_WFS.decode("utf-8").partition("<wfs:FeatureTypeList>")
+    body = (start + "<wfs:FeatureTypeList>" + types + rest[rest.index("</wfs:FeatureTypeList>"):]).encode("utf-8")
+    refused = read_wfs(body, HREF, TypeKeys(links=(f"https://example.org/md/{UUID_A}",)))
+    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:links", "types_le_10")
+
+
 def test_the_links_are_two_short_printable_texts_at_most() -> None:
     long = "https://example.org/" + "x" * 2000 + UUID_A
     keys = type_keys({ENTRY_LINKS: ["https://example.org/a", "https://example.org/b", f"https://example.org/{UUID_A}"]})
