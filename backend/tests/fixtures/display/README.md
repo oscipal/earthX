@@ -18,6 +18,11 @@ Adressen liegen unter `example.org`. Die Tests ändern einzelne Stellen per Text
   den ersten 1024 Bytes, eine Ausnahme des Dienstes, die Liste der Sammlungen von OGC API Features (eine Sammlung von
   Features, eine Coverage) und zwei Seiten ihrer `items`, die erste mit `numberMatched` und `next`. Von Hand
   geschrieben; die Entität zeigt auf eine Datei, die der Leser nie öffnen darf.
+- `features/wfs-2.0.0-xplan.xml`: Capabilities eines WFS 2.0.0 im Aufbau eines XPlan-Dienstes für die Zählung
+  `a24-typen` (`docs/plans/anzeige/a24-typwahl-wfs.md` §3): vier Typen `BP_`/`FP_` im Namensraum von XPlanGML, zwei mit
+  `MetadataURL` auf eine erfundene Kennung, INSPIRE-`ExtendedCapabilities` mit `SpatialDataSetIdentifier` und
+  `Filter_Capabilities` mit `PropertyIsEqualTo` und `ImplementsResourceId`. Von Hand geschrieben; die Kennungen gibt es
+  nicht.
 
 # Grenzen für die Statistik-Karte (A21a)
 
