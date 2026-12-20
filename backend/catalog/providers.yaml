@@ -37,5 +37,6 @@ providers:
     terms_url: https://dataspace.copernicus.eu/terms-and-conditions
     # M5-47 H5 (Otto 20.12.2026): until the legal check; the lawyer confirms before public operation (go-live V12).
     results_shareable: true
-    # The keyed read of an IW GRD COG through the opener, with TPS, passed against the S3 fixture server (M5-47 PR 1).
+    # Search, key check and a tile through the opener with TPS passed against the S3 fixture server
+    # (tests/catalog/test_keyed_entry_chain.py, M5-47 PR 1).
     path_checked_at: 2026-12-20
