@@ -116,11 +116,48 @@ def test_an_empty_column_is_no_measure_and_a_column_of_signs_only_neither() -> N
     assert _code(("Kreis;Wert\n" + "\n".join(signs)).encode()) == "layout_unknown"
 
 
-def test_a_key_that_comes_twice_is_counted_for_every_measure() -> None:
+def test_a_key_that_comes_twice_with_other_values_is_counted_for_every_measure() -> None:
+    rows = text("genesis_destatis_kreise.csv").splitlines()
+    index = next(i for i, row in enumerate(rows) if row.startswith('"99002"'))
+    other = '"99002";"Betakreis";"1";"2";"3,00"'
+    table = read_csv("\n".join([*rows[: index + 1], other, *rows[index + 1 :]]).encode(), country="DE")
+    assert table.duplicates == 3 and len(table.regions) == 13 and table.repeats == ""
+
+
+def test_a_row_that_comes_twice_with_the_same_values_is_one_row() -> None:
+    # F37: a copy has one value for its area.
     rows = text("genesis_destatis_kreise.csv").splitlines()
     index = next(i for i, row in enumerate(rows) if row.startswith('"99002"'))
     table = read_csv("\n".join([*rows[: index + 1], rows[index], *rows[index + 1 :]]).encode(), country="DE")
-    assert table.duplicates == 3 and len(table.regions) == 13
+    assert table.duplicates == 0 and table.repeats == "copy" and len(table.regions) == 13
+
+
+def _breakdown(categories: list[str]) -> bytes:
+    rows = ["Kreis;Name;Geschlecht;Einwohner"]
+    for i in range(1, 13):
+        rows += [f"99{i:03d};Kreis {i};{category};{1000 * i + n}" for n, category in enumerate(categories)]
+    return "\n".join(rows).encode()
+
+
+def test_a_breakdown_becomes_part_of_the_measures_with_the_total_first() -> None:
+    table = read_csv(_breakdown(["männlich", "weiblich", "Insgesamt"]), country="DE")
+    assert table.repeats == "breakdown" and table.duplicates == 0 and len(table.regions) == 12
+    assert [m.name for m in table.measures] == ["Einwohner / Insgesamt", "Einwohner / männlich", "Einwohner / weiblich"]
+    assert table.columns[(0, 0)][0].value == 1002
+
+
+def test_a_breakdown_without_a_total_is_never_summed_up() -> None:
+    with pytest.raises(ImportFailed) as failed:
+        read_csv(_breakdown(["männlich", "weiblich"]), country="DE")
+    assert failed.value.code == "key_breakdown"
+
+
+def test_a_column_of_periods_that_tells_repeats_apart_is_the_time() -> None:
+    rows = ["Kreis;Name;Stand;Einwohner"]
+    for i in range(1, 13):
+        rows += [f"99{i:03d};Kreis {i};{year};{1000 * i + year - 2020}" for year in (2021, 2022)]
+    table = read_csv("\n".join(rows).encode(), country="DE")
+    assert table.repeats == "periods" and table.periods == ("2021", "2022") and table.duplicates == 0
 
 
 def test_a_table_of_the_sum_row_alone_or_with_few_areas_has_no_region_key() -> None:
@@ -213,8 +250,9 @@ def test_a_long_table_has_a_label_column_a_unit_column_and_a_time_column() -> No
 
 def test_a_long_table_with_a_row_twice_is_counted() -> None:
     rows = text("long_kreise.csv").splitlines()
-    table = read_csv("\n".join([*rows, rows[1]]).encode(), country="DE")
+    table = read_csv("\n".join([*rows, rows[1].rsplit(";", 1)[0] + ";1"]).encode(), country="DE")
     assert table.duplicates == 1
+    assert read_csv("\n".join([*rows, rows[1]]).encode(), country="DE").repeats == "copy"
 
 
 def test_swiss_numbers_are_no_german_keys() -> None:

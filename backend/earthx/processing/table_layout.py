@@ -22,8 +22,14 @@ column or row names comes from a preamble line with ``Stichtag`` or ``Jahr``.
 the country given).
 
 Limits (plan §5.2, §5.5): 30 measures, the newest 50 periods (``truncated``), 500 columns, a million rows, five million
-cells; beyond them ``too_large``. A key that comes twice for one period and measure counts as ``duplicates``; the match
-refuses such a table (``key_duplicate``): it has no one value for that area.
+cells; beyond them ``too_large``.
+
+**A key that comes twice** for one period and measure gets a cause (A21c F37, Otto 20.12.2026; ``repeats``): a text
+column that tells the repeats apart and holds periods becomes the time column (``periods``); one that holds other words is
+a breakdown (``breakdown``: sex, age …) and becomes part of the measures, ``Insgesamt`` (``zusammen``, ``total`` …) first,
+the default of the map; a breakdown without such a total is ``key_breakdown``, never summed up. Repeats with the same
+cells are one row (``copy``). Any other repeat counts as ``duplicates``, and the match refuses the table
+(``key_duplicate``): it has no one value for that area.
 
 Pure functions, no I/O (B9).
 """
@@ -32,7 +38,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left, bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -63,6 +69,8 @@ _UNIT_HEAD = re.compile(r"^(einheit|masseinheit|unit|unite)$")
 _MEASURE_HEAD = re.compile(r"^(merkmal|variable|indikator|kennzahl|kennwert|measure|indicator|indicateur|indicatore)$")
 #: A column of codes is no measure even where its cells are numbers (``Statistik_Code`` of a GENESIS flat file).
 _CODE_HEAD = re.compile(r"(^|[_ ])(code|schluessel|nr|nummer|id|kennziffer)$")
+#: The category of a breakdown that is the whole (F37): the default of the map.
+_TOTAL = re.compile(r"^(insgesamt|zusammen|gesamt|total|alle|summe|ensemble|totale)\b")
 _VALUE_HEAD = re.compile(r"^(wert|value|zahlenwert|obs_value|valeur|valore)$")
 _FOOTER = re.compile(r"^(_{3,}|-{5,}|stand\s*:|©|zeichenerkl|quelle\s*:)", re.IGNORECASE)
 _GENESIS = re.compile(r"genesis|zeichenerkl|(^|\n)\s*\"?\d{5}-\d{2,4}\b")
@@ -128,6 +136,8 @@ class Table:
     duplicates: int = 0
     truncated: bool = False
     symbols: tuple[tuple[str, str], ...] = ()
+    #: Why a key came more than once and how it was read (F37): ``periods``, ``breakdown``, ``copy``; ``""`` for none.
+    repeats: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -449,6 +459,13 @@ def _build(
             raise ImportFailed("layout_unknown")
     if not value_columns:
         raise ImportFailed("layout_unknown")
+    # A column of years among the values may be the time that tells repeats apart (F37), so long as values stay.
+    years = [c for c in value_columns if len(value_columns) > 1 and _all_periods([_text(r, c) for r in rows])]
+    time_column, breakdown, total, repeats = _repeats(
+        rows, identify, [c for c in other if (c not in value_columns and c not in role) or c in years], time_column,
+        label_column, [c for c in value_columns if c not in years],
+    )
+    value_columns = [c for c in value_columns if c != time_column]
     default_period = _preamble_period([*preamble, *head]) or ""
     specs = [
         _Column(c, *(("", None, None) if label_column is not None else _classify(heads[c], f"Column {c + 1}")), analysis.styles[c])
@@ -459,6 +476,17 @@ def _build(
         if time_column is not None:
             return extract_period(_text(row, time_column))[0]
         return spec.period if spec.period is not None else default_period
+
+    def category_of(row: Row) -> str:
+        return clean_label(_text(row, breakdown)) if breakdown is not None else ""
+
+    def named(name: str, category: str) -> str:
+        return f"{name} / {category}" if category else name
+
+    categories = [""]
+    if breakdown is not None:
+        seen = list(dict.fromkeys(category_of(row) for row in rows if category_of(row)))
+        categories = [total, *(category for category in seen if category != total)]
 
     # regions, in order of first appearance
     region_at: dict[str, int] = {}
@@ -484,8 +512,9 @@ def _build(
             measures.append(Measure(name, unit, value_kind(name, unit)))
 
     if label_column is None:
-        for spec in specs:
-            add_measure(spec.measure, spec.unit)
+        for category in categories:
+            for spec in specs:
+                add_measure(named(spec.measure, category), spec.unit)
     else:
         for row in rows:
             label = clean_label(_text(row, label_column))
@@ -493,7 +522,9 @@ def _build(
                 name, unit = split_unit(label)
                 unit_text = _text(row, unit_column) if unit_column is not None else ""
                 label_of[label] = (name, unit_text or unit)
-                add_measure(*label_of[label])
+        for category in categories:
+            for name, unit in label_of.values():
+                add_measure(named(name, category), unit)
     if time_column is None and label_column is None:
         period_set = {s.period if s.period is not None else default_period for s in specs}
     else:
@@ -517,14 +548,17 @@ def _build(
             text = _text(row, spec.index)
             if period not in period_at or not text:
                 continue
-            measure = measure_at[label_of[label]] if label_column is not None and label in label_of else None
-            if label_column is None:
-                measure = measure_at[(spec.measure, spec.unit)]
+            category = category_of(row)
+            if label_column is not None:
+                pair = label_of.get(label)
+                measure = measure_at.get((named(pair[0], category), pair[1])) if pair is not None else None
+            else:
+                measure = measure_at[(named(spec.measure, category), spec.unit)]
             if measure is None or measure >= len(measures):
                 continue
             column = store.setdefault((measure, period_at[period]), [None] * len(keys))
             if column[region] is not None:
-                duplicates += 1
+                duplicates += repeats != "copy"
                 continue
             column[region] = cell = parse_cell(text, spec.style, destatis=destatis)
             counts[cell.state] += 1
@@ -547,7 +581,48 @@ def _build(
         rows_unkeyed=unkeyed,
         duplicates=duplicates,
         truncated=truncated,
+        repeats=repeats,
     )
+
+
+def _repeats(
+    rows: Sequence[Row],
+    identify: Callable[[Row], tuple[str, str, str | None]],
+    candidates: Sequence[int],
+    time_column: int | None,
+    label_column: int | None,
+    value_columns: Sequence[int],
+) -> tuple[int | None, int | None, str, str]:
+    """The cause of rows that repeat a key for one measure and period (F37): the time column (perhaps a column of
+    periods that tells them apart), the column of a breakdown and its total, and the cause (``periods``, ``breakdown``,
+    ``copy`` or ``""``). ``key_breakdown`` for a breakdown without a total."""
+    groups: defaultdict[tuple[str, str, str], list[Row]] = defaultdict(list)
+    for row in rows:
+        label = _text(row, label_column) if label_column is not None else ""
+        period = _text(row, time_column) if time_column is not None else ""
+        groups[(identify(row)[0], label, period)].append(row)
+    clashes = [group for group in groups.values() if len(group) > 1]
+    if not clashes:
+        return time_column, None, "", ""
+    telling = next(
+        (c for c in candidates if all(len({_text(row, c) for row in group}) == len(group) for group in clashes)), None
+    )
+    if telling is not None:
+        texts = [_text(row, telling) for row in rows if _text(row, telling)]
+        if time_column is None and _all_periods(texts):
+            return telling, None, "", "periods"
+        total = next((clean_label(t) for t in dict.fromkeys(texts) if _TOTAL.match(plain(clean_label(t)))), None)
+        if total is None:
+            raise ImportFailed("key_breakdown")
+        return time_column, telling, total, "breakdown"
+    if all(len({tuple(_text(row, c) for c in value_columns) for row in group}) == 1 for group in clashes):
+        return time_column, None, "", "copy"
+    return time_column, None, "", ""
+
+
+def _all_periods(texts: Sequence[str]) -> bool:
+    filled = [text for text in texts if text]
+    return bool(filled) and all(_is_period(text) for text in filled)
 
 
 def _is_period(text: str) -> bool:

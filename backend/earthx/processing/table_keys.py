@@ -56,6 +56,8 @@ MIN_AREAS = 10
 KEY_SHARE = 0.90
 NAME_SHARE = 0.95
 _DE_STRICT = frozenset({2, 3, 5, 8, 9, 12})
+#: The lengths of a German key of a level that rests: Regierungsbezirk and Gemeindeverband (A21f).
+_RESTING = frozenset({3, 9})
 #: A German key whose leading zero Excel took: one digit short of a valid length. A state number of one digit is not put
 #: back: a column of 1 to 9 is far more often a count than a state.
 _DE_REPAIR = {4: 5, 7: 8, 11: 12}
@@ -197,6 +199,9 @@ class Match:
     keys: tuple[str | None, ...] = ()
     rows_level: int = 0
     rows_other_level: int = 0
+    #: Of the other rows, those of a level that rests (Regierungsbezirk, Gemeindeverband; A21f): off the map, no miss and
+    #: named apart (F40, Otto 20.12.2026).
+    rows_resting: int = 0
     matched: int = 0
     by_name: bool = False
     repaired: bool = False
@@ -352,10 +357,11 @@ def _match_keys(table: Table, own: Sequence[BoundaryKeys]) -> Match:
     _, boundary, _ = max(options, key=lambda option: option[0])
     index = indexes[(boundary.set_id, boundary.stand)]
     keys: list[str | None] = []
-    in_level = other = matched = 0
-    for row in rows:
+    in_level = other = resting = matched = 0
+    for region, row in zip(table.regions, rows, strict=True):
         if row is None or (german and row[0] != boundary.level):
             other += 1
+            resting += german and (len(region.key) in _RESTING if row is None else row[0] is None)
             keys.append(None)
             continue
         in_level += 1
@@ -371,6 +377,7 @@ def _match_keys(table: Table, own: Sequence[BoundaryKeys]) -> Match:
         keys=tuple(keys),
         rows_level=in_level,
         rows_other_level=other,
+        rows_resting=resting,
         matched=matched,
         repaired=repaired,
         shares=shares,

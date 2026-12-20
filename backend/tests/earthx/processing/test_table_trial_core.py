@@ -98,8 +98,9 @@ def test_the_rows_of_a_keyed_table_are_counted_by_hit_or_class_of_miss() -> None
     # Twelve districts, the set lacks the last; a state row and a Regierungsbezirk (three digits, A21f) beside them.
     text = "Kreis;Wert\r\n99;1\r\n991;7\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
     found = describe(text.encode(), "DE", [districts("2025-12-31", drop=1)], "district")
-    assert found["misses"] == {"title_level": "district", "rows": 14, "hit": 11,
-                               "top": [["level_mismatch", 1], ["level_resting", 1], ["not_in_set", 1]]}
+    # F40: the row of a level that rests is no miss and counted apart.
+    assert found["misses"] == {"title_level": "district", "rows": 14, "hit": 11, "resting": 1,
+                               "top": [["level_mismatch", 1], ["not_in_set", 1]]}
     assert "99001" not in json.dumps(found)
 
 
@@ -125,7 +126,7 @@ def test_the_names_of_a_table_are_counted_by_hit_suffix_umlaut_or_absent() -> No
 def test_misses_name_no_class_without_a_set_of_the_country() -> None:
     text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
     misses = misses_of(text, [])
-    assert misses == {"title_level": None, "rows": 12, "hit": 0, "top": [["no_boundaries", 12]]}
+    assert misses == {"title_level": None, "rows": 12, "hit": 0, "resting": 0, "top": [["no_boundaries", 12]]}
 
 
 def misses_of(text: str, sets: list) -> dict:

@@ -114,9 +114,9 @@ def _vowels(name: str) -> str:
 def misses(table: Table, sets: Sequence[BoundaryKeys], level: str | None) -> dict[str, Any]:
     """Per row of the table, why it would or would not find its area in the built sets of its country, counted by
     class: ``hit``, ``level_mismatch`` (an area of another level than the title names), ``level_unbuilt`` (a level
-    without a built set), ``level_resting`` (Regierungsbezirk, Gemeindeverband: A21f), ``key_length`` (no key length),
-    ``not_in_set`` (a key of the level that the set lacks), and for names ``suffix``, ``umlaut``, ``ambiguous``,
-    ``absent``. ``level`` is the level of the title. Counts only: no key, no name."""
+    without a built set), ``key_length`` (no key length), ``not_in_set`` (a key of the level that the set lacks), and for names ``suffix``, ``umlaut``, ``ambiguous``,
+    ``absent``. Rows of a level that rests (Regierungsbezirk, Gemeindeverband: A21f) are no miss and counted apart as
+    ``resting`` (F40). ``level`` is the level of the title. Counts only: no key, no name."""
     own = [boundary for boundary in sets if boundary.country == table.country and boundary.keys]
     classes: Counter[str] = Counter()
     if not own:
@@ -141,7 +141,10 @@ def misses(table: Table, sets: Sequence[BoundaryKeys], level: str | None) -> dic
         classes.update(_name_classes(table, own, level))
     rows = sum(classes.values())
     hits = classes.pop("hit", 0)
-    return {"title_level": level, "rows": rows, "hit": hits, "top": [[name, n] for name, n in classes.most_common(3)]}
+    # F40: rows of a level that rests are off the map and no miss; they are named apart.
+    resting = classes.pop("level_resting", 0)
+    return {"title_level": level, "rows": rows, "hit": hits, "resting": resting,
+            "top": [[name, n] for name, n in classes.most_common(3)]}
 
 
 def _name_classes(table: Table, own: Sequence[BoundaryKeys], level: str | None) -> Counter[str]:

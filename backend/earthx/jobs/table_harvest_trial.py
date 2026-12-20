@@ -168,7 +168,7 @@ def _line(draft: Draft, numbers: dict[str, Any]) -> str:
     if "rows" in found:
         top = ", ".join(f"{name} {n}" for name, n in found["top"]) or "keine"
         line += (f"\n  Ebene im Titel {found['title_level'] or 'keine'}: {found['hit']} von {found['rows']} Zeilen "
-                 f"treffen; haeufigste Nicht-Treffer: {top}")
+                 f"treffen; haeufigste Nicht-Treffer: {top}; ruhende Ebene (nicht gezaehlt) {found.get('resting', 0)}")
     if match["note"] is not None:
         return f"{line}\n  Zuordnung: keine Karte {match['note']}, {match['matched']} Treffer"
     missing = match.get("missing") or []
@@ -193,6 +193,7 @@ def summarize(files: Sequence[dict[str, Any]]) -> dict[str, Any]:
                   "read_with_level": sum(1 for item in levelled if item.get("queue")),
                   "rows": sum(item["misses"]["rows"] for item in levelled),
                   "hits": sum(item["misses"]["hit"] for item in levelled),
+                  "resting": sum(item["misses"].get("resting", 0) for item in levelled),
                   "misses": dict(classes.most_common())},
         "looks": dict(sorted(Counter(item["looks"] for item in files if item.get("looks")).items())),
         "formats": dict(sorted(Counter(item.get("format", "-") for item in files if item.get("outcome") != "skipped").items())),
@@ -300,7 +301,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Ergebnis: {summary['outcomes']}; Formate {summary['formats']}; Zuordnung {summary['notes']}", flush=True)
     queue = summary["queue"]
     print(f"Was die Warteschlange naehme: {queue['read']} gelesen, {queue['read_with_level']} mit Ebene im Titel; "
-          f"{queue['hits']} von {queue['rows']} Zeilen treffen; Nicht-Treffer {queue['misses'] or 'keine'}", flush=True)
+          f"{queue['hits']} von {queue['rows']} Zeilen treffen; Nicht-Treffer {queue['misses'] or 'keine'}; "
+          f"ruhende Ebene (nicht gezaehlt) {queue['resting']}", flush=True)
     print(f"Nicht gelesene Dateien sehen aus wie {summary['looks'] or '-'}", flush=True)
     print(f"Zeit: Summe {summary['seconds']['sum']} s, laengste {summary['seconds']['max']} s (Lesen "
           f"{summary['seconds']['read_max']} s); Spitze {summary['peak_mb_max']} MB", flush=True)

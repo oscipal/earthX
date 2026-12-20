@@ -194,6 +194,6 @@ def test_the_summary_counts_the_misses_of_what_the_queue_takes() -> None:
     unlevelled = {**read, "queue": False, "misses": {"title_level": None, "rows": 5, "hit": 0, "top": [["absent", 5]]}}
     failed = {"outcome": "failed", "code": "layout_unknown", "looks": "html", "queue": True}
     summary = trial.summarize([read, unlevelled, failed])
-    assert summary["queue"] == {"read": 1, "read_with_level": 1, "rows": 40, "hits": 30,
+    assert summary["queue"] == {"read": 1, "read_with_level": 1, "rows": 40, "hits": 30, "resting": 0,
                                 "misses": {"not_in_set": 6, "key_length": 4}}
     assert summary["looks"] == {"html": 1}
