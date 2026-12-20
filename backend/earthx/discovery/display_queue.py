@@ -38,7 +38,7 @@ from earthx.catalog.display_store import grant_of_ref
 from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockRule, BlockScope
-from earthx.discovery.feature_capabilities import entry_resource, oapif_start, service_kind, wfs_capabilities_url
+from earthx.discovery.feature_capabilities import entry_resource, service_key, service_kind
 from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
@@ -248,37 +248,33 @@ def _open(resource: Mapping[str, Any]) -> bool:
     return "@" not in authority and not keys & _SECRET_KEYS
 
 
-def _service_address(row: ListedRow, profiles: Mapping[str, DisplayProfile], blocked_hosts: Collection[str]) -> str | None:
-    """The capabilities of the first feature service of an entry the queue could take (``https``, open, host not in
-    ``blocked.yaml``), as ``type_survey.service_of`` reads it; ``None`` without one."""
+def _service_address(row: ListedRow, profiles: Mapping[str, DisplayProfile]) -> str | None:
+    """The service (:func:`~earthx.discovery.feature_capabilities.service_key`) of the first feature service of an
+    entry; ``None`` without one. Any such entry counts, open or not, on a blocked host or not: an entry the queue does
+    not take is still an entry the types of the service may belong to (F10)."""
     for resource in row.resources:
         profile = recognise(resource, profiles)
-        if profile is None or profile.name != SERVICE or not _https(resource) or not _open(resource):
+        if profile is None or profile.name != SERVICE:
             continue
         href = str(resource.get("href") or "").strip()
-        if _host(href) is None or _host(href) in blocked_hosts:
-            continue
-        oapif = service_kind(href, format_token(resource.get("format"))) == "oapif"
-        return oapif_start(href)[1] if oapif else wfs_capabilities_url(href)
+        return service_key(href, service_kind(href, format_token(resource.get("format"))) == "oapif")
     return None
 
 
 def service_counts(
-    rows: Iterable[ListedRow], profiles: Mapping[str, DisplayProfile], blocked_hosts: Collection[str] = ()
+    rows: Iterable[ListedRow], profiles: Mapping[str, DisplayProfile]
 ) -> tuple[dict[str, str], Counter[str]]:
-    """The capabilities of each entry's first feature service, and per capabilities how many published entries have it
-    (A24b §10.1)."""
-    address = {row.dataset_id: found for row in rows if (found := _service_address(row, profiles, blocked_hosts))}
+    """The service of each entry's first feature service, and per service how many published entries have it (A24b
+    §10.1)."""
+    address = {row.dataset_id: found for row in rows if (found := _service_address(row, profiles))}
     return address, Counter(address.values())
 
 
-def service_entries(
-    rows: Iterable[ListedRow], profiles: Mapping[str, DisplayProfile], blocked_hosts: Collection[str] = ()
-) -> dict[str, int]:
-    """Per entry with a feature service, how many published entries have the same capabilities for their first one (A24b
+def service_entries(rows: Iterable[ListedRow], profiles: Mapping[str, DisplayProfile]) -> dict[str, int]:
+    """Per entry with a feature service, how many published entries have the same service for their first one (A24b
     §10.1): a block of all its types needs exactly one, or a ``MetadataURL`` all types share. Counted from the rows the
     queue reads anyway; the step hands the number to the recheck of a block too (F10)."""
-    address, counts = service_counts(rows, profiles, blocked_hosts)
+    address, counts = service_counts(rows, profiles)
     return {dataset_id: counts[found] for dataset_id, found in address.items()}
 
 
@@ -451,8 +447,7 @@ def build_display_queue(
     queue = DisplayQueue()
     ready: list[DisplayCandidate] = []
     rows = list(rows)
-    entries = service_entries(
-        rows, profiles, frozenset(line.host for line in blocked if line.scope is BlockScope.HOST and line.host))
+    entries = service_entries(rows, profiles)
     for row in rows:
         found = [(p, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
         if not found:

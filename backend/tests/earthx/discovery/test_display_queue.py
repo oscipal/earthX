@@ -384,12 +384,15 @@ def test_the_entries_at_a_service_are_counted_by_the_capabilities_of_their_first
     from earthx.discovery.display_queue import service_entries
     from earthx.discovery.feature_capabilities import ENTRY_COUNT
 
-    same = {"format": "WFS", "href": "https://maps.example.org/wfs?SERVICE=WFS&REQUEST=GetCapabilities"}
+    same = {"format": "WFS", "href": "https://MAPS.example.org/wfs/?VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=x"}
     other = {"format": "WFS", "href": "https://maps.example.org/wfs2"}
+    closed = {"format": "WFS", "href": "https://user:pw@maps.example.org/wfs?SERVICE=WFS"}
     rows = [_row("src.a", WFS), _row("src.b", same), _row("src.c", other), _row("src.d", WMS, WFS),
-            _row("src.e", {**WFS, "href": "http://maps.example.org/wfs"}), _row("src.f", WMS)]
-    assert service_entries(rows, PROFILES) == {"src.a": 3, "src.b": 3, "src.c": 1, "src.d": 3}
-    assert service_entries(rows, PROFILES, {"maps.example.org"}) == {}
+            _row("src.e", {**WFS, "href": "http://maps.example.org/wfs"}), _row("src.f", WMS), _row("src.g", closed)]
+    counted = service_entries(rows, PROFILES)
+    assert counted == {"src.a": 5, "src.b": 5, "src.c": 1, "src.d": 5, "src.e": 5, "src.g": 5}, \
+        "the host in any case, any scheme or user, a closing slash and the parameters of a request name one service; " \
+        "an entry the queue does not take (closed, plain http) counts all the same"
     by_id = {c.row.dataset_id: c.resource for c in _queue(rows).due}
-    assert by_id["src.a"][ENTRY_COUNT] == 3 and by_id["src.c"][ENTRY_COUNT] == 1
+    assert by_id["src.a"][ENTRY_COUNT] == 5 and by_id["src.c"][ENTRY_COUNT] == 1
     assert ENTRY_COUNT not in by_id["src.f"], "a map service gets no keys"

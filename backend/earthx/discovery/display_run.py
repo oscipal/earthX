@@ -811,7 +811,7 @@ def run_display(
         rows = read_imports(conn, [block.dataset_id for block in vectors])
         heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))
                                        and b.dataset_id not in held_now], profiles, rules, open_gateway, hosts,
-                                      deadline, clock, plans, service_entries(listed, profiles, blocked_hosts)))
+                                      deadline, clock, plans, service_entries(listed, profiles)))
         budget.share(_shared(plans))  # the hosts of the due blocks are resolved by now
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget,
                                                max_age_days=rules.service_max_age_days, now=started)

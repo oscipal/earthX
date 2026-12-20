@@ -339,6 +339,6 @@ def test_a_block_of_all_types_counts_its_types_and_hands_their_labels_only_to_th
     assert [draft["host"] for draft in picked] == ["a.example.org", "b.example.org"], \
         "blocks first, whatever their estimate: the child stops them at its own pages"
     source = trial.Source("a.example.org", "WFS", "https://a.example.org/wfs?SERVICE=WFS&REQUEST=GetCapabilities")
-    counted = trial.with_counts([source], {trial.capabilities_of("https://a.example.org/wfs", "WFS"): 1})
+    counted = trial.with_counts([source], {trial.service_key("https://A.example.org/wfs/", False): 1})
     assert counted[0].resource[ENTRY_COUNT] == 1
     assert trial.with_counts([source], {})[0].resource[ENTRY_COUNT] is None

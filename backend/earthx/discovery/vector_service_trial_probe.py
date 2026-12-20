@@ -49,6 +49,7 @@ from earthx.discovery.feature_capabilities import (
     TYPE_RULES,
     entry_resource,
     oapif_start,
+    service_key,
     service_kind,
     wfs_capabilities_url,
 )
@@ -179,16 +180,15 @@ def capabilities_of(href: str, fmt: str) -> str:
 
 
 def services_entries(conn: psycopg.Connection) -> Mapping[str, int]:
-    """Per capabilities, the published entries whose first feature service it is, as the queue counts them (A24b
-    §10.1)."""
+    """Per service (:func:`~earthx.discovery.feature_capabilities.service_key`), the published entries whose first
+    feature service it is, as the queue counts them (A24b §10.1)."""
     return service_counts(read_rows(conn), {PROFILE.name: PROFILE})[1]
 
 
 def with_counts(sources: Sequence[Source], counts: Mapping[str, int]) -> list[Source]:
     """``sources``, each resource with the number of entries at its service, as the queue hands it to the probe."""
-    return [replace(source, resource={**source.resource, ENTRY_COUNT: counts.get(capabilities_of(source.href,
-                                                                                                 source.fmt))})
-            for source in sources]
+    return [replace(source, resource={**source.resource, ENTRY_COUNT: counts.get(
+        service_key(source.href, service_kind(source.href, source.fmt) == "oapif"))}) for source in sources]
 
 
 def with_entries(sources: Sequence[Source], shared: Mapping[str, tuple[Entry, ...]]) -> list[Source]:
@@ -409,8 +409,10 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
               f" {on_services['entries_judged']}; Probe waehlt "
               + (", ".join(f"{k} {v}" for k, v in on_services["chosen"].items()) or "keine") + "; eindeutig "
               + (", ".join(f"{k} {v}" for k, v in on_services["uuid_one"].items()) or "keine"), flush=True)
-    larger = sum(isinstance(item.found, Draft) and (item.found.pages or 0) > args.max_pages for item, _ in probed)
-    smaller = sum(isinstance(item.found, Draft) and (item.found.pages or 0) < args.min_pages for item, _ in probed)
+    larger = sum(isinstance(item.found, Draft) and not item.found.types and (item.found.pages or 0) > args.max_pages
+                 for item, _ in probed)
+    smaller = sum(isinstance(item.found, Draft) and not item.found.types and (item.found.pages or 0) < args.min_pages
+                  for item, _ in probed)
     print(f"Entwuerfe: {len(drafts)} aus {len(probed)} Proben; {larger} ueber {args.max_pages} und {smaller} unter"
           f" {args.min_pages} Seiten nur geprobt", flush=True)
     if args.json is not None:
