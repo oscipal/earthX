@@ -2233,13 +2233,13 @@ selben Container, wie `a14-probe` (§10a von A14):
      Warteschlange die Tabelle nähme, Gebietsstand des Titels je Ebene und jüngstem Jahr (`annual` = „jeweiliger
      Gebietsstand“ oder ein Tag ohne Jahr), „GS“ als Grundschule (`(GS)`, „Grundschul“) oder als Stand, Treffer je Name
      von `statistics_publishers` und bis zu 15 andere Herausgeber mit „statist“ im Namen.
-   - **Herausgeber je Host eines Amts** (`www.landesdatenbank.nrw.de`, `www.statistik.sachsen.de`, GENESIS, BFS …):
-     die fünf häufigsten Namen der Einträge mit einer Ressource dort, so geschrieben wie im Bestand. Dazu die
-     Ressourcen der Einträge des BFS nach Format und Endung (warum ein PX fehlt oder da ist).
+   - **Herausgeber je Host eines Amts** (`www.landesdatenbank.nrw.de`, `www.statistik.sachsen.de`, GENESIS …):
+     die fünf häufigsten Namen der Einträge mit einer Ressource dort, so geschrieben wie im Bestand.
    - **Stichprobe** von höchstens 60 Tabellen mit festem Startwert (`a21`), höchstens 8 je Host, die meisten aus dem,
      was die Warteschlange nimmt: GENESIS 16 (höchstens 4 je Host), Titel mit Stand ohne Jahr 8, XLSX oder JSON der
      Ämter 6 (F33), der Rest aus dem, was die Warteschlange nähme. Außerhalb der Warteschlange und in der Ausgabe so
-     gekennzeichnet: PX des BFS 4 (F31, nur der Kopf) und `published` ohne Ebene 4 (F30).
+     gekennzeichnet: `published` ohne Ebene 4 (F30). Die PX des BFS gibt es nur als Dienst, nicht als Datei; ihre
+     Schicht ist entfallen (§17.8).
    - **`HEAD` je Tabelle** wie im Schritt, über `gateway`: eine Verbindung je Host, mindestens 1 s und der Abstand aus
      `hosts.yaml`, `robots.txt` gilt; je Host Status, Medientyp und welche von `ETag`, `Last-Modified`,
      `Content-Length` kommen (F32), Größe in KB. Die erste Tabelle jedes Hosts geht zuerst: Ruht ein Host, nennt die
@@ -2256,8 +2256,7 @@ selben Container, wie `a14-probe` (§10a von A14):
    Treffer je Zeile und die drei häufigsten Klassen der Nicht-Treffer (`level_mismatch`, `level_unbuilt`,
    `level_resting`, `key_length`, `not_in_set`; bei Namen `suffix`, `umlaut`, `ambiguous`, `absent`), ohne
    Gebietsnamen. Eine Datei, die der Leser ablehnt, wird nach ihrer Art benannt (`html`, `xml`, `json`, `text`,
-   `empty` …); eine leere Antwort heißt `empty_file`. Vom PX des BFS nur der Kopf mit den Zeichen (`DATASYMBOL…`),
-   keine Zuordnung. Sekunden (gesamt und nur Lesen) und Spitze des Speichers (`VmHWM` des Kinds). Beide Schritte
+   `empty` …); eine leere Antwort heißt `empty_file`. Sekunden (gesamt und nur Lesen) und Spitze des Speichers (`VmHWM` des Kinds). Beide Schritte
    zusammen brechen nach 20 min ab; was übrig ist, heißt „Zeit um“.
 
 - **Schreibt nichts** in Postgres oder den Objektspeicher; braucht keine Migration dieses Branches. Die Entwürfe mit
@@ -2299,12 +2298,13 @@ Get-Content (Join-Path $out 'dauer.txt')
 ```
 <!-- /local-check -->
 
-Erwartet: Zeilen „Bestand“ und „die Warteschlange naehme“, „Herausgeber an <Host>“ und „Ressourcen des BFS“, die
+Erwartet: Zeilen „Bestand“ und „die Warteschlange naehme“, „Herausgeber an <Host>“, die
 möglichen Tabellen je Schicht, je Tabelle eine Zeile des `HEAD` mit Host, Größe und Merkmalen (außerhalb der
 Warteschlange gekennzeichnet), die Zählung je Host mit dem Grund einer Ruhe; dann „Grenzen“ (`de-state`, `de-district`,
 `de-municipality` 2025-12-31) und je Tabelle eine Zeile mit Format, Schlüsselform, Gebietsstand, Zeit und Speicher,
 darunter Treffer und Nicht-Treffer nach der Ebene des Titels und die Zuordnung oder ihr Grund; am Ende die Summen mit
-„Was die Warteschlange naehme“ (Ziel: mindestens 15 gelesen mit Ebene) und „PX-Koepfe des BFS“. Dauer unter 20 min.
+„Was die Warteschlange naehme“ (Ziel: mindestens 15 gelesen mit Ebene) und „Nicht gelesene Dateien sehen aus wie“.
+Dauer unter 20 min.
 
 **Was ich danach brauche:** `a21-probe.txt`, `a21-probe-1.json` und `a21-probe-2.json`. Daraus folgen für PR 2: welche
 Formate und Formen die Leser verfehlen (§5.6), ob die Namen der Ämter treffen (Abweichung 2), wie oft der Stand ohne
@@ -2365,3 +2365,71 @@ Kein `GET` mit `Range`, auch nicht als Ersatz für `HEAD`. PR 1 bestimmt die Fas
 Adresse allein (`judge_table_head`); den Monat nimmt PR 2 mit der Nachprüfung nach F32 dazu, für Tabellen ohne
 `HEAD` und für solche, deren `HEAD` weder `ETag` noch `Last-Modified` noch eine Größe nennt.
 
+### 17.8 Zweiter Lauf von `a21-probe` und Fragen für PR 2 (Otto, 20.12.2026)
+
+**Befund (Otto, 20.12. 17:18, 284 s):** PR 1 reicht so. Erste Treffer: zwei Gemeindetabellen des Statistikamts Nord mit
+1104 und 1098 von 1106 Zeilen. Einen neuen Prüflauf für PR 1 gibt es nicht.
+
+**Noch in PR 1:**
+- **`statistics_publishers`** um die exakten Namen ergänzt, die der Lauf je Host gezählt hat: „Information und Technik
+  Nordrhein-Westfalen“, „Landesdatenbank NRW“, „Statistisches Landesamt des Freistaates Sachsen“, „Statistische Ämter
+  des Bundes und der Länder“. Einträge ohne Herausgeber (an `www.regionalstatistik.de` „-“, 315) nimmt die Warteschlange
+  nicht über ihren Host auf.
+- **PX des BFS:** Der Lauf fand sie nur als Dienst (`SERVICE`, `px`, 1405), nicht als Datei. **Der PX-Teil von F31
+  entfällt;** die Schicht `bfs_px`, das Lesen nur des Kopfs und die Zählung der Ressourcen des BFS sind aus dem Block
+  genommen. Die Zeichen im Kopf (F28) bleiben eine Frage für A21e, wenn die Dienste des BFS angebunden werden.
+
+**Was `level_resting` heißt (438 Zeilen):** Eine Zeile, deren Schlüssel nach seiner Form eine Ebene nennt, für die es
+absichtlich keinen Grenzsatz gibt: ein **Regierungsbezirk** (3 Stellen, oder ein ARS mit Stelle 3 ungleich 0 und sonst
+Nullen) oder ein **Gemeindeverband** (9 Stellen, oder ein ARS mit Stellen 6–9 ungleich 0 und den letzten drei 000),
+etwa ein Amt in Schleswig-Holstein oder eine Verbandsgemeinde. Beide Ebenen sind A21f. In Gemeindetabellen stehen
+solche Zeilen meist als Zwischensummen zwischen den Gemeinden; sie sind kein Fehler der Zuordnung, sondern eine andere
+Ebene in derselben Tabelle. `level_mismatch` heißt dagegen: eine gebaute Ebene, aber nicht die des Titels (etwa ein
+Kreis in einer Gemeindetabelle).
+
+**Fragen für PR 2** (Prüfblock von PR 2 zählt, was die Antworten brauchen; Ausgaben wie §17.7, ohne Inhalt der Zellen):
+
+**F36, GENESIS-CSV (5 von 8 `no_region_key`, „sieht aus wie text“):** Der Leser nimmt das Trennzeichen aus den Zeilen
+der ersten 64 KB mit gleich vielen Feldern, lässt den Vorspann mit weniger Feldern liegen und sucht eine Spalte mit
+Schlüsseln. Warum er bei GENESIS keine findet, zeigt der Lauf nicht.
+1. Der Prüfblock gibt je abgelehnter GENESIS-Datei nur die Form aus: Trennzeichen, Zeilen des Vorspanns, Verteilung
+   der Feldzahl, Zeile und Spalte der ersten Zelle mit Schlüsselform, ob Schlüssel und Name in einer Zelle stehen
+   (`01001 Flensburg`), Zeilen der Fußzeile (`__________`, `©`). Danach synthetische Fixtures dieser Form und die
+   Regel im Leser. **(Empfehlung)**
+2. Gleich Regeln nach der Beschreibung des GENESIS-Formats einbauen (Schlüssel und Name in einer Zelle trennen,
+   Fußzeilen ab der Trennlinie abschneiden), ohne Zählung.
+3. Die GENESIS-Tabellen über die Schnittstelle als Flat-File laden statt als Tabellen-CSV (andere Adressen; Zugang und
+   Grenzen der Schnittstelle entscheidet Otto).
+
+**F37, doppelte Schlüssel (`key_duplicate` bei 4 von 9 Tabellen):** Der Leser zählt einen Schlüssel, der für einen
+Zeitpunkt und eine Messgröße zweimal kommt, und die Zuordnung lehnt die Tabelle ab.
+1. Der Prüfblock ordnet die Wiederholungen je Tabelle einer Ursache zu: eine weitere Textspalte unterscheidet sie
+   (Untergliederung wie Geschlecht oder Alter), eine Spalte mit Jahren (Zeitpunkte, die der Leser nicht als Zeit
+   erkannt hat), gleiche Werte (Kopie) oder eine Zeile „insgesamt“ (Summe). Danach macht der Leser aus einer
+   unterscheidenden Spalte eine Dimension, die Messgröße wird je Ausprägung geteilt, und „insgesamt“ ist die
+   Voreinstellung; eine Ursache, die er nicht kennt, bleibt `key_duplicate`. **(Empfehlung)**
+2. Den ersten Wert je Schlüssel nehmen (einfach, aber oft der falsche).
+3. `key_duplicate` bleibt ein Grund, die Tabelle wird nicht gezeigt.
+
+**F38, XLSX des Statistikamts Nord (4 von 8 `no_region_key`):** Der Leser liest die sichtbaren Blätter der Reihe nach
+(höchstens 20); das erste mit einer Spalte von Schlüsseln gewinnt, sonst das erste, das sich nach Namen liest. Bei den
+vier fand er in keinem Blatt eine solche Spalte.
+1. Der Prüfblock gibt je abgelehnter Mappe und Blatt nur die Form aus: Zeilen, Spalten, Zeilen des Kopfs bis zur
+   ersten Datenzeile, ob eine Spalte Schlüsselform hat (auch als Zahl ohne führende Null oder mit Leerzeichen),
+   verbundene Zellen im Kopf. Danach die Regel für Blatt und Kopf. **(Empfehlung)**
+2. Jedes Blatt lesen und das mit den meisten Treffern gegen den Grenzsatz nehmen.
+3. Blätter mit Namen wie „Inhalt“, „Impressum“, „Erläuterungen“ überspringen und sonst wie bisher.
+
+**F39, `robots.txt` bei `www.regionalstatistik.de` und `www.landesdatenbank.nrw.de`:** Ein Verbot gilt; über einen
+`Crawl-delay` über 30 s entscheidet Otto nach dem Lauf von PR 2. Offen ist nur, wie der Block den genauen Grund liest.
+1. Das `gateway` gibt den Grund mit seiner Ruhe oder Ablehnung als Code und Wert heraus (`robots_disallow`,
+   `robots_crawl_delay` mit Sekunden, `robots_unreadable_<Art>`, `robots_<Status>`), der Block zeigt ihn je Host;
+   keine zusätzliche Anfrage, keine Adresse. **(Empfehlung)**
+2. Der Block holt `robots.txt` selbst noch einmal über `gateway` und wertet sie aus (eine Anfrage mehr je Host, zweite
+   Auswertung neben der des `gateway`).
+
+**F40, Zeilen anderer Ebenen (`level_resting`) in einer Tabelle:**
+1. Sie fallen aus der Karte und zählen nicht als Nicht-Treffer; der Block nennt sie getrennt. Die Tabelle wird
+   gezeigt, wenn die Zeilen der Ebene des Titels treffen. **(Empfehlung)**
+2. Sie zählen als Nicht-Treffer und drücken den Anteil der Treffer.
+3. Gemeindeverbände und Regierungsbezirke schon in A21c als Grenzsätze bauen (das wäre A21f vorweggenommen).
