@@ -177,7 +177,7 @@ def test_the_trial_hands_the_keys_of_the_entry_to_the_probe_and_counts_the_rules
                                                                    "types_le_10"))
     counts = trial.type_counts([item for item, _ in probed])
     assert counts["all"] == {"type_by": {"address": 1, "entry_title": 1},
-                             "type_ambiguous": {"keys:id+resource+title+keywords": 1, "no_match": 1, "types_le_10": 1}}
+                             "type_ambiguous": {"no_match keys:id+resource+title+keywords types_le_10": 1}}
     assert counts["ambiguous_before"]["type_by"] == {"entry_title": 1}
     summary = found["a.example.org"].summary()
     assert summary["type_by"] == "entry_title" and summary["ambiguous_before"] is True
@@ -208,8 +208,8 @@ def test_a_whole_trial_prints_the_rules_and_names_no_key(monkeypatch: pytest.Mon
     printed = capsys.readouterr().out
     assert "1 vorher type_ambiguous" in printed
     assert "a.example.org wfs: Entwurf, 3 Seiten, Typ ueber entry_title (vorher type_ambiguous)" in printed
-    assert "Typ je Regel (alle Proben): entry_title 1; type_ambiguous je Einzelheit: keys:id+resource+title+keywords 1," \
-           " no_match 1, types_le_10 1" in printed
+    assert "Typ je Regel (alle Proben): entry_title 1; type_ambiguous je Einzelheit: no_match" \
+           " keys:id+resource+title+keywords types_le_10 1" in printed
     assert "Typ je Regel (vorher type_ambiguous): entry_title 1; type_ambiguous je Einzelheit: keine" in printed
     document = json.loads(out.read_text(encoding="utf-8"))
     assert document["types"]["all"]["type_by"] == {"entry_title": 1}

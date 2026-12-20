@@ -75,7 +75,8 @@ WITH r AS (
          d->>'href' AS href, d->>'title' AS resource_title, e.content ->> 'title' AS title,
          e.content -> 'keywords' AS keywords, s.extracted ->> 'identifier' AS identifier,
          %(ambiguous)s AND EXISTS (SELECT 1 FROM public.earthx_display_check c WHERE c.dataset_id = e.dataset_id
-                                    AND c.art = 'vector' AND c.reason = 'type_ambiguous') AS ambiguous
+                                    AND c.art = 'vector' AND c.profile = 'vector-service'
+                                    AND c.reason = 'type_ambiguous') AS ambiguous
   FROM public.earthx_listed_entry e
   LEFT JOIN public.earthx_record_state s ON s.source_id = e.source_id AND s.source_key = e.source_key
   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
@@ -195,13 +196,13 @@ async def probe_sources(
 
 
 def type_counts(probed: Sequence[Probed]) -> dict[str, dict[str, dict[str, int]]]:
-    """Per rule the drafts whose type it chose, and the details of ``type_ambiguous`` (A24 §6.1); over all probes and
-    over those of entries that were ``type_ambiguous`` before."""
+    """Per rule the drafts whose type it chose, and ``type_ambiguous`` by its details together (A24 §6.1); over all
+    probes and over those of entries that were ``type_ambiguous`` before."""
 
     def count(items: Sequence[Probed]) -> dict[str, dict[str, int]]:
         by = Counter(item.found.type_by or "" for item in items if isinstance(item.found, Draft))
-        left = Counter(detail for item in items if isinstance(item.found, Note) and item.found.reason == "type_ambiguous"
-                       for detail in item.found.detail)
+        left = Counter(" ".join(item.found.detail) for item in items
+                       if isinstance(item.found, Note) and item.found.reason == "type_ambiguous")
         return {"type_by": {rule: by[rule] for rule in TYPE_RULES if by[rule]}, "type_ambiguous": dict(sorted(left.items()))}
 
     return {"all": count(probed), "ambiguous_before": count([item for item in probed if item.ambiguous])}

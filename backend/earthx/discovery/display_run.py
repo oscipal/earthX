@@ -1025,7 +1025,8 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {p} {k}: {n}" for (p, k), n in sorted(run.time_axes.items())] or ["    keine"]
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
-    lines.append("  Typ eines Vektor-Dienstes je Regel (der Rest steht als type_ambiguous unter den Einzelheiten):")
+    lines.append("  Typ eines Vektor-Dienstes je Regel, Entwürfe der Probe (der Rest steht als type_ambiguous unter den"
+                 " Einzelheiten):")
     lines += [f"    {p} type_by:{r}: {n}" for (p, r), n in sorted(run.type_by.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
     lines += service_host_lines(run)

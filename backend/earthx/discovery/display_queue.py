@@ -50,7 +50,8 @@ __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow"
 REQUESTS_PER_ENTRY = 8
 #: The spacing of a probe on a host without a line in ``hosts.yaml`` (adr/0039 §8.6).
 PROBE_INTERVAL_S = 1.0
-#: The profile of feature services, whose probe chooses a type with the keys of the entry (A24 §6.1).
+#: The profile of feature services, whose probe chooses a type with the keys of the entry (A24 §6.1); the same name as
+#: ``display_vector.SERVICE``, which imports this module.
 SERVICE = "vector-service"
 
 

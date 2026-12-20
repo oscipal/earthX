@@ -141,7 +141,8 @@ def test_a_service_goes_through_the_child_with_its_profile_page_by_page(tmp_path
     ({"code": "time_limit", "detail": [], "seconds": 1800.0}, "time_limit"),
     ({"code": "http_503", "detail": []}, "other"),
     ({"code": "passed", "detail": ["pages:x", "read:", "matched:99999999999999"]}, "complete_no_count"),
-    ({"code": "too_many"}, "other"),
+    ({"code": "too_many"}, "too_many"),
+    ({"code": "no_features", "detail": []}, "other"),
 ])
 def test_the_pages_of_a_service_are_whole_or_named_by_what_broke_them(outcome: dict, paging: str) -> None:
     assert display_trial.paging_of(outcome) == paging

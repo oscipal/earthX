@@ -58,6 +58,7 @@ __all__ = [
     "entry_resource",
     "estimated_pages",
     "first_page_kind",
+    "loose",
     "oapif_start",
     "read_hits",
     "read_oapif",
@@ -66,6 +67,7 @@ __all__ = [
     "service_kind",
     "service_version",
     "type_keys",
+    "uuids",
     "wfs_capabilities_url",
 ]
 
@@ -171,7 +173,9 @@ MAX_KEY_CHARS = 500
 MAX_KEYWORDS = 100
 #: An identifier without a UUID names a type only with at least this many letters and digits (A24 §3.3).
 MIN_IDENTIFIER = 8
-_UUID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", re.IGNORECASE)
+#: A UUID with all its hyphens or none, not a piece of a longer run of hex digits (a hash).
+_UUID = re.compile(r"(?<![0-9a-f])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})"
+                   r"(?![0-9a-f])", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,13 +200,13 @@ class _Type:
 
 
 def _short(value: object) -> str | None:
-    text = value.strip() if isinstance(value, str) else ""
+    text = " ".join(value.split()) if isinstance(value, str) else ""
     return text if 0 < len(text) <= MAX_KEY_CHARS and text.isprintable() else None
 
 
 def type_keys(resource: Mapping[str, Any]) -> TypeKeys:
-    """The keys of a resource as the queue hands it on (:func:`entry_resource`); a value that is no text, empty, longer
-    than :data:`MAX_KEY_CHARS` or not printable counts as none."""
+    """The keys of a resource as the queue hands it on (:func:`entry_resource`), white space folded; a value that is no
+    text, empty, longer than :data:`MAX_KEY_CHARS` or not printable counts as none."""
     words = resource.get(ENTRY_KEYWORDS)
     keywords = tuple(word for item in words[:MAX_KEYWORDS] if (word := _short(item))) if isinstance(words, (list, tuple)) else ()
     return TypeKeys(_short(resource.get("title")), _short(resource.get(ENTRY_TITLE)), keywords,
@@ -229,14 +233,17 @@ def uuids(texts: Iterable[str | None]) -> set[str]:
 
 def _by_id(identifier: str | None, types: Sequence[_Type]) -> tuple[str, list[int]]:
     """The types whose ``MetadataURL`` holds the identifier of the entry: its UUID where it has one (``uuid``), else the
-    identifier itself, letters and digits only (``identifier``)."""
+    identifier itself as a whole, separators aside (``identifier``)."""
     wanted = uuids([identifier])
     if wanted:
         return "uuid", [i for i, item in enumerate(types) if wanted & uuids(item.metadata)]
-    key = loose(identifier)
-    if len(key) < MIN_IDENTIFIER:
+    if len(loose(identifier)) < MIN_IDENTIFIER:
         return "identifier", []
-    return "identifier", [i for i, item in enumerate(types) if any(key in loose(link) for link in item.metadata)]
+    # Its letters and digits in order, any separators between them, and no letter or digit before or after: a shorter
+    # identifier never names a type by the start of a longer one.
+    parts = re.findall(r"[^\W_]+", identifier or "")
+    whole = re.compile(r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, parts)) + r"(?![^\W_])", re.IGNORECASE)
+    return "identifier", [i for i, item in enumerate(types) if any(whole.search(link) for link in item.metadata)]
 
 
 def _by_name(texts: Iterable[str | None], types: Sequence[_Type]) -> list[int]:

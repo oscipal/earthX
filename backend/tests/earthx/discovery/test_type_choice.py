@@ -155,7 +155,7 @@ def test_the_keys_come_from_the_resource_the_queue_hands_on() -> None:
 
 
 @pytest.mark.parametrize(("value", "kept"), [
-    ("", False), ("   ", False), ("x" * (MAX_KEY_CHARS + 1), False), ("a\nb", False), ("a\x00b", False),
+    ("", False), ("   ", False), ("x" * (MAX_KEY_CHARS + 1), False), ("a\nb", True), ("a\x00b", False),
     (["Gewässer"], False), (7, False), (None, False), ("x" * MAX_KEY_CHARS, True), ("Gewässer", True),
 ])
 def test_a_key_that_is_no_short_printable_text_counts_as_none(value: object, kept: bool) -> None:
@@ -170,8 +170,47 @@ def test_a_long_list_of_keywords_is_cut_and_one_that_is_no_list_is_none() -> Non
     assert type_keys({ENTRY_KEYWORDS: {"Gewässer": 1}}).keywords == ()
 
 
+def test_a_title_broken_over_lines_is_folded_and_still_names_its_type() -> None:
+    keys = type_keys({ENTRY_TITLE: "Gewässer\n  bis\t2020"})
+    assert keys.entry_title == "Gewässer bis 2020" and _type(read_wfs(KEYS_WFS, HREF, keys))[0] == "bsp:gewaesser_alt"
+
+
 def test_a_long_title_of_the_entry_names_no_type_even_where_its_start_would() -> None:
-    assert _wfs(entry_title="Gewässer" + " " * MAX_KEY_CHARS + "x") == "type_ambiguous"
+    assert type_keys({ENTRY_TITLE: "Gewässer " + "x" * MAX_KEY_CHARS}).entry_title is None
+
+
+def _with_links(*links: str) -> bytes:
+    """Two types whose ``MetadataURL`` are ``links``, in this order."""
+    types = "".join(
+        f"<wfs:FeatureType><wfs:Name>t{i}</wfs:Name><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::4326</wfs:DefaultCRS>"
+        f'<wfs:MetadataURL xlink:href="{link}"/></wfs:FeatureType>' for i, link in enumerate(links))
+    start, _, rest = KEYS_WFS.decode("utf-8").partition("<wfs:FeatureTypeList>")
+    return (start + "<wfs:FeatureTypeList>" + types + rest[rest.index("</wfs:FeatureTypeList>"):]).encode("utf-8")
+
+
+@pytest.mark.parametrize(("identifier", "links", "expected"), [
+    # A shorter identifier never names a type by the start of a longer one (review of PR 2).
+    ("DE-EX-FLUR-0815", ("https://example.org/md/DE-EX-FLUR-08150", "https://example.org/md/X"), None),
+    ("DE-EX-FLUR-0815", ("https://example.org/md/DE-EX-FLUR-08150", "https://example.org/md/de_ex_flur_0815"), "t1"),
+    ("strassen-0001", ("https://example.org/id/strassen-0001b", "https://example.org/id/astrassen-0001"), None),
+    ("DEEXFLUR0815", ("https://example.org/md/DE-EX-FLUR-0815", "https://example.org/md/X"), None),
+])
+def test_an_identifier_without_a_uuid_names_a_type_only_as_a_whole(
+        identifier: str, links: tuple[str, str], expected: str | None) -> None:
+    found = read_wfs(_with_links(*links), HREF, TypeKeys(identifier=identifier))
+    if expected is None:
+        assert found == "type_ambiguous"
+    else:
+        assert _type(found) == (expected, "identifier")
+
+
+def test_a_uuid_is_never_a_piece_of_a_longer_run_of_hex_digits() -> None:
+    hashed = "https://example.org/md/cafe" + UUID_A.replace("-", "")
+    found = read_wfs(_with_links(hashed, f"https://example.org/md/{UUID_A}"), HREF, TypeKeys(identifier=UUID_A))
+    assert _type(found) == ("t1", "uuid")
+    # Half the hyphens is no UUID: such an identifier is compared as a whole.
+    half = "00000000-0000-4000800000000000a241"
+    assert _wfs(identifier=half) == "type_ambiguous"
 
 
 # --- The probe -------------------------------------------------------------------------------------------------------

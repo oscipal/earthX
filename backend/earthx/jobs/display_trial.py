@@ -172,7 +172,7 @@ def _one(importer: DisplayImporter, root: Path, host: str, href: str, profile: s
 
 
 #: What the import of a service tells of its pages (A4b PR 2, A24 §6.1), in the order of the sum.
-PAGING = ("complete", "complete_no_count", "gap", "duplicates", "truncated", "time_limit", "other")
+PAGING = ("complete", "complete_no_count", "gap", "duplicates", "truncated", "time_limit", "too_many", "other")
 
 
 def _numbers(detail: list[str]) -> dict[str, int]:
@@ -183,11 +183,12 @@ def _numbers(detail: list[str]) -> dict[str, int]:
 def paging_of(outcome: dict[str, Any]) -> str:
     """Whether the pages of a service were whole (:data:`PAGING`): ``complete`` with as many features as the service
     named, ``complete_no_count`` where it named none, ``gap`` where they differ, ``duplicates`` for a feature that came
-    twice, ``truncated`` and ``time_limit`` by their codes, ``other`` for any other failure."""
+    twice, ``truncated``, ``time_limit`` and ``too_many`` (more pages than the trial reads) by their codes, ``other``
+    for any other failure."""
     code = str(outcome.get("code") or "")
     numbers = _numbers([str(item) for item in outcome.get("detail") or []])
-    if code == "time_limit":
-        return "time_limit"
+    if code in ("time_limit", "too_many"):
+        return code
     if numbers.get("dup"):
         return "duplicates"
     if code == "truncated":
