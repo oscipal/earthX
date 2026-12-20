@@ -27,6 +27,8 @@
   Einträge (§6.5). Neue Frage F9 nach dem nächsten Lauf.
 - **Stand 20.12.2026, nach dem dritten Lauf `a24-regeln` (15:30):** reproduziert, `wfs.geo.sh.ch` `uuid:8`; F9 entfällt
   (§6.5).
+- **Stand 20.12.2026, A24b vor dem Bau:** Auftrag von Otto (A24b, Stufe B). Drei Lücken in §10 ändern den Bau; Fragen
+  F10–F12 in §10.7, bis zu den Antworten nichts gebaut. Nächste freie Migration 062 (060 auf `main`, 061 für A21c).
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -914,3 +916,52 @@ weniger hinein, kein dritter PR.
 ### 10.6 Nicht in A24b
 
 - XPlan mit Filter (F3 = 1), Basel (F6) und Dienste mit mehr als 25 Typen (F5), wie §6.2.
+
+### 10.7 Lücken vor dem Bau von A24b PR 1 (20.12.2026)
+
+Auftrag von Otto vom 20.12.2026 (Kürzel A24b, Stufe B). Vor dem Bau den Code auf `main` (298cb6e) gelesen: Typwahl
+(`feature_capabilities._chosen`), Probe (`display_probe.probe_vector_service`), Nachprüfung
+(`display_vector.head_vectors`), Warteschlange, Auftrag an den Worker (`display_imports.request_import`,
+`jobs/display_import.py` `job.json`) und Import (`vector_import._service_pages`, `_merge`). Drei Lücken ändern den
+Bau; sie sind unten als F10–F12 gefragt. Bis zu den Antworten ist nichts gebaut.
+
+**Was der Code vorgibt [P]:**
+
+- Der Block eines Dienstes hat **eine** Adresse (`BlockAddress.endpoint`): heute `GetFeature` mit genau einem Typ in
+  `TYPENAMES`. Der Worker bekommt nur sie (`earthx_display_import.source` → `job.json` mit `source`, `profile`,
+  `dataset_id`) und pagt durch sie.
+- Die Nachprüfung probt den Block mit `{"href": endpoint}` allein (`display_vector.py:228`), ohne Schlüssel des
+  Eintrags und ohne die Zahl der Einträge. Eine Adresse mit mehreren Namen in `TYPENAMES` gibt heute
+  `type_ambiguous address_many` (`_chosen`).
+- OGC API Features hat keine Adresse für mehrere Collections; `items` gehört zu genau einer.
+- Der Worker kennt von einem Typ nur, was in der Adresse steht, also den Namen, nicht den Titel. `earthx_type` soll nach
+  §10.4 den Titel tragen, sonst den lokalen Namen.
+
+**Im Bau festgelegt, ohne Frage (folgt aus §10.3 und dem Code) [A]:**
+
+- **Geometrieart:** Die Probe kennt sie nicht (Capabilities nennen sie nicht, `DescribeFeatureType` je Typ sprengte die
+  3 Anfragen). Der Import liest sie je Seite mit (GeoJSON: `geometry.type`; GML: das GML-Element unter der Eigenschaft
+  eines Objekts) und endet beim ersten Typ einer anderen Art als `types_mixed`, bevor er dessen weitere Seiten holt. Kein
+  Eintrag bekommt dann einen Block; der Bericht zählt den Grund wie jeden anderen.
+- **Erkennung im Import:** Ein Auftrag mit mehreren Namen in `TYPENAMES` ist ein Block aus allen Typen. Je Typ eine
+  Zahl, dann seine Seiten, alle über **eine** Sitzung der Seiten, also auf dem Takt des Hosts für alle Typen zusammen.
+- **Doppelte Objekte** zählt der Import je Typ: Zwei Typen dürfen dieselbe Kennung `1` haben.
+- **Typ ohne Paging** (WFS 1.1 oder ohne `ImplementsResultPaging`; das gilt für den ganzen Dienst): Die Probe fragt keine
+  Zahl (§10.3), also prüft der Import je Typ. Ohne Zahl oder mit mehr als 5 000 Objekten (`PAGE_MAX`) endet er als
+  `paging_missing` ohne Download; sonst eine Antwort, und liefert sie weniger Objekte als die Zahl, ebenfalls
+  `paging_missing`.
+- **`earthx_type`** setzt der Import nach dem Anhängen der Seiten eines Typs über die Kennungen der neuen Zeilen im
+  GeoPackage (`fid`); eine gleichnamige Spalte der Quelle wird dabei überschrieben.
+- **Neue Regel `whole`** in `TYPE_RULES`; der Bericht zählt sie wie die anderen.
+
+**Fragen:**
+
+| Frage | Optionen | Empfehlung |
+|---|---|---|
+| **F10** Welche Adresse hat ein Block aus allen Typen, und wie findet die Nachprüfung ihn wieder? | 1 `GetFeature` mit allen Typnamen in `TYPENAMES`, durch Komma getrennt. Eine Adresse, die mehrere Typen nennt, wird zum Block dieser Typen, wenn es sie alle gibt und es höchstens 25 sind. Das gilt dann auch für eine Adresse aus dem Katalog (heute `address_many`), ohne die Regel „ein Eintrag oder gemeinsamer Link“ · 2 Adresse wie 1, aber nur die Nachprüfung liest sie als Block (ein Merkmal an der Ressource); eine Adresse aus dem Katalog mit mehreren Typen bleibt `address_many` | **1**: eine Regel für Probe und Nachprüfung, kein verstecktes Merkmal. Nennt der Anbieter die Typen selbst in der Adresse, sagt das mehr als ein einzelner Eintrag. Ein neuer oder entfernter Typ ändert den Block erst bei der Erneuerung bzw. gibt `type_missing`, wie heute bei einem Typ |
+| **F11** OGC API Features mit mehreren Collections in A24b? | 1 nein: A24b nur WFS; OAPIF bleibt `type_ambiguous` mit neuer Einzelheit `whole:oapif`, gezählt · 2 ja, mit einer eigenen Adressform (Liste der Collections und ihre Kennungen) und einem Import je Collection | **1**: Der Auftrag nennt WFS, es gibt keine Standardadresse für mehrere Collections, und PR 1 bleibt näher an 400 Zeilen. Die Zählung zeigt, ob OAPIF später lohnt |
+| **F12** Woher kennt der Worker den Titel eines Typs für `earthx_type`? | 1 Migration **062**: Spalte `types` (JSON, Name → Titel) in `earthx_display_import`. Die Probe gibt die Titel am Entwurf mit, der Schritt schreibt sie mit dem Auftrag, `job.json` trägt sie · 2 ohne Migration: Das Kind holt die Capabilities noch einmal (eine Anfrage mehr je Import, höchstens 526) und liest die Titel mit einem eigenen kleinen Leser in `processing` · 3 nur der lokale Name in A24b PR 1; Titel später | **1**: Der Schritt hat die Titel schon, die Obergrenze von 525 Anfragen bleibt, und es gibt keinen zweiten Leser für Capabilities. Die Legende von PR 2 zeigt dann Titel wie „Bebauungspläne“ statt `BP_Plan`. 2 lädt die Capabilities ein zweites Mal beim Anbieter, 3 verschiebt das Problem nur auf PR 2 |
+
+Nach den Antworten: Bau von A24b PR 1 auf diesem Branch, mit Prüfblock (höchstens 40 Proben, je Host eine, zuerst
+Dienste mit `type_ambiguous`; je Dienst Zeit, Spitzenspeicher, Typen, Objekte je Typ, Paging) statt der 9 Dienste aus
+§10.5.
