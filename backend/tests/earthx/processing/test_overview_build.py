@@ -137,7 +137,7 @@ class TestLevels:
         limits = {**released.host_limits, host: HostLimit(connections=6, interval_s=1.0, reason="test")}
         # The hosts of the harvest seed and of the boundary files have limits in the same file (M5-19 F6, A21a).
         seed = frozenset(source.host for source in read_sources().values()) | boundary_hosts()
-        odd = DatasetRegistry(tuple(released), hosts=limits, seed_hosts=seed)
+        odd = DatasetRegistry(tuple(released), hosts=limits, seed_hosts=seed, providers=released.providers)
         assert pyramid_source_limits(odd)[host] == (6, 1.0)
 
     def test_an_entry_with_no_level_to_build_from_stops_the_listing(self) -> None:
