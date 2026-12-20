@@ -45,6 +45,7 @@ from titiler.core.dependencies import DefaultDependency
 from earthx.access.footprint_mask import cut_to_footprints, cut_to_raster
 from earthx.access.tiles import EarthxTilerFactory, open_asset
 from earthx.readers.cog import AssetPath
+from earthx.readers.credential import Credential
 from earthx.readers.zarr_reader import ZarrAsset
 
 __all__ = [
@@ -350,6 +351,8 @@ class MosaicTileReader:
         tms: morecantile.TileMatrixSet | None = None,
         gdal_config: Mapping[str, Any] | None = None,
         threads: int = MOSAIC_THREADS,
+        credential: Credential | None = None,
+        account: str | None = None,
         **options: Any,
     ) -> None:
         if not isinstance(source, MosaicScenes):
@@ -361,6 +364,8 @@ class MosaicTileReader:
         self.tms = tms or morecantile.tms.get("WebMercatorQuad")
         self.gdal_config = dict(gdal_config or {})
         self.options = options
+        # A scene on a key host is opened with the user's key in the thread that reads it (M5-47 G9, M5-46 §10.3).
+        self._key = {} if credential is None and account is None else {"credential": credential, "account": account}
 
     def __enter__(self) -> MosaicTileReader:
         return self
@@ -388,7 +393,7 @@ class MosaicTileReader:
 
     def info(self) -> Any:
         """The bands of the first scene; the scenes of one mosaic carry the same bands (M4-12a)."""
-        with open_asset(self.source.scenes[0], tms=self.tms, **self.options) as reader:
+        with open_asset(self.source.scenes[0], tms=self.tms, **self._key, **self.options) as reader:
             return reader.info()
 
     def tile(self, tile_x: int, tile_y: int, tile_z: int, **kwargs: Any) -> ImageData:
@@ -425,7 +430,7 @@ class MosaicTileReader:
         def read(scene: AssetPath | ZarrAsset, x: int, y: int, z: int, **options: Any) -> ImageData:
             if budget is not None and budget.spent():
                 raise _NotRead
-            with rasterio.Env(**self.gdal_config), open_asset(scene, tms=self.tms, **self.options) as reader:
+            with rasterio.Env(**self.gdal_config), open_asset(scene, tms=self.tms, **self._key, **self.options) as reader:
                 image = reader.tile(x, y, z, **options)
                 if self.source.halo:
                     image = cut_to_raster(image, reader.crs, reader.bounds)

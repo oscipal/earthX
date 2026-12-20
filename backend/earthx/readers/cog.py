@@ -42,6 +42,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+import attr
 import numpy
 import rasterio
 from rasterio.vrt import WarpedVRT
@@ -52,7 +53,9 @@ from rio_tiler.utils import has_alpha_band
 
 from earthx.gateway import GatewayError, Policy, Resolver, UrlRejected, address_key, check_url, host_of, resolve_host
 from earthx.gateway.gdal import vsicurl_path
+from earthx.readers.credential import Credential
 from earthx.readers.errors import AssetRejected, GeoreferenceMismatch
+from earthx.readers.keyed import KeyedVia, keyed_dataset
 from earthx.readers.limits import read_slot, read_turn
 from earthx.readers.radar_slices import slice_document, slices_of
 
@@ -62,8 +65,10 @@ __all__ = [
     "CogReader",
     "FILE_DRIVERS",
     "Georeferencing",
+    "KeyedAsset",
     "asset_host",
     "asset_path",
+    "keyed_asset",
     "listed_raster_policy",
     "local_path",
     "open_file",
@@ -117,6 +122,77 @@ class AssetPath(str):
         self.georeferencing = georeferencing
         self._address = address
         return self
+
+
+class KeyedAsset(AssetPath):
+    """An asset on a key host (adr/0034 §5.4; M5-47 plan §3.5): read only through ``gateway`` with a user's key.
+
+    Its text is a name GDAL cannot open (``/vsikeyed/…``), never a ``/vsicurl/`` path: whatever opens it without a key
+    fails instead of reaching the key host unsigned. :class:`CogReader` opens it with ``credential`` and ``account``
+    through :func:`earthx.readers.keyed.keyed_dataset`. ``url`` is the address ``check_url`` cleared.
+    """
+
+    __slots__ = ("provider", "region", "url", "via")
+
+    def __new__(
+        cls,
+        url: str,
+        *,
+        dataset_id: str,
+        item_id: str,
+        asset: str,
+        georeferencing: Georeferencing,
+        provider: str,
+        region: str,
+        via: KeyedVia,
+    ) -> KeyedAsset:
+        self = super().__new__(
+            cls,
+            f"/vsikeyed/{provider}/{dataset_id}/{item_id}/{asset}",
+            dataset_id=dataset_id,
+            item_id=item_id,
+            asset=asset,
+            georeferencing=georeferencing,
+        )
+        self.url = url
+        self.provider = provider
+        self.region = region
+        self.via = via
+        return self
+
+
+def keyed_asset(
+    href: str,
+    policy: Policy,
+    *,
+    dataset_id: str,
+    item_id: str,
+    asset: str,
+    georeferencing: Georeferencing,
+    provider: str,
+    region: str,
+    via: KeyedVia,
+    resolve: Resolver = resolve_host,
+) -> KeyedAsset:
+    """Clear an asset address on a key host of ``provider``, as :func:`asset_path` clears any other; raises
+    :class:`~earthx.readers.errors.AssetRejected` where ``check_url`` refuses it or its host is no key host of
+    ``provider``."""
+    try:
+        checked = check_url(href, policy, resolve=resolve)
+    except GatewayError as error:
+        raise AssetRejected(str(error)) from error
+    if policy.key_hosts.get(checked.host) != provider:
+        raise AssetRejected("the asset is not on a key host of its provider")
+    return KeyedAsset(
+        checked.url,
+        dataset_id=dataset_id,
+        item_id=item_id,
+        asset=asset,
+        georeferencing=georeferencing,
+        provider=provider,
+        region=region,
+        via=via,
+    )
 
 
 def asset_host(path: AssetPath) -> str | None:
@@ -258,6 +334,7 @@ def open_file(path: AssetPath, *, driver: str) -> rasterio.DatasetReader:
     return rasterio.open(path, driver=driver)
 
 
+@attr.s
 class CogReader(Reader):
     """rio-tiler's rasterio reader, narrowed to paths that passed the gateway.
 
@@ -280,6 +357,9 @@ class CogReader(Reader):
     """
 
     raw: rasterio.DatasetReader | None = None
+    #: The user's key and account for a :class:`KeyedAsset`; ``None`` for every other path, which a key never reaches.
+    credential: Credential | None = attr.ib(default=None, kw_only=True, repr=False, eq=False)
+    account: str | None = attr.ib(default=None, kw_only=True, repr=False, eq=False)
 
     def __attrs_post_init__(self) -> None:
         if not isinstance(self.input, AssetPath):
@@ -295,7 +375,27 @@ class CogReader(Reader):
             raise
 
     def _open(self) -> None:
-        if not self.dataset:
+        keyed = isinstance(self.input, KeyedAsset)
+        if keyed != (self.credential is not None) or (self.account is not None) != (self.credential is not None):
+            self._ctx_stack.close()
+            raise TypeError("a key with its account opens a KeyedAsset, and nothing else")
+        if keyed and self.dataset:
+            self._ctx_stack.close()
+            raise TypeError("a KeyedAsset is opened here, with its key, not handed in open")
+        if keyed:
+            via = self.input.via
+            self.dataset = self._ctx_stack.enter_context(
+                keyed_dataset(
+                    self.input.url,
+                    self.credential,
+                    region=self.input.region,
+                    gateway=via.gateway,
+                    loop=via.loop,
+                    place=lambda: via.limits.place(self.account, self.input.provider),
+                    heads=via.heads,
+                )
+            )
+        elif not self.dataset:
             # A slot of the host from open to close, where the process counts them (M5-36 §5.2).
             self._ctx_stack.enter_context(read_slot(source_host(self.input), source_address(self.input)))
             # In a run on the host's turn (M6-26): the header and the size are the first requests of a file.
@@ -317,6 +417,15 @@ class CogReader(Reader):
             self._ctx_stack.close()
             raise GeoreferenceMismatch("this asset carries GCPs, but the registry places it by its geotransform")
         super().__attrs_post_init__()
+
+    def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
+        """A keyed read hands the failure of its body to :func:`~earthx.readers.keyed.keyed_dataset`, which turns it
+        into :class:`~earthx.readers.keyed.KeyedReadFailed` (a changed file drops its head); rio-tiler's own close
+        would drop it."""
+        if isinstance(self.input, KeyedAsset):
+            self._ctx_stack.__exit__(exc_type, exc_value, traceback)
+            return
+        super().__exit__(exc_type, exc_value, traceback)
 
     def tile_by_slices(self, tile_x: int, tile_y: int, tile_z: int, **kwargs: Any) -> ImageData | None:
         """The tile of a result in radar geometry drawn slice by slice as its scenes are (``readers.radar_slices``);

@@ -51,6 +51,7 @@ from titiler.core.resources.responses import JSONResponse
 
 from earthx.access.colormaps import COLORMAP_PARAMS
 from earthx.readers.cog import AssetPath, CogReader
+from earthx.readers.credential import Credential
 from earthx.readers.zarr_reader import ZarrAsset, ZarrReader
 
 LOGGER = logging.getLogger("earthx.access.tiles")
@@ -72,8 +73,13 @@ def tile_size_allowed(request: Request) -> None:
         raise HTTPException(status_code=400, detail=f"tilesize is {sizes}")
 
 
-def open_asset(src_path: Any, **reader_params: Any) -> BaseReader:
+def open_asset(
+    src_path: Any, *, credential: Credential | None = None, account: str | None = None, **reader_params: Any
+) -> BaseReader:
     """Open what the path dependency built — a COG path or a Zarr asset (M2-09a).
+
+    ``credential`` and ``account`` open a :class:`~earthx.readers.cog.KeyedAsset` with the user's key (M5-47 G9): passed
+    on unread, and only to the reader that refuses them for any other path.
 
     The format is decided in the registry and applied in ``earthx.api.tiler``, which
     is the only place that sees the entry; by the time a path gets here it already
@@ -84,8 +90,12 @@ def open_asset(src_path: Any, **reader_params: Any) -> BaseReader:
     ``reader``: it calls it and enters the result (``with self.reader(src_path, …)``).
     """
     if isinstance(src_path, ZarrAsset):
+        if credential is not None:
+            raise TypeError("a Zarr asset is not read with a key")
         return ZarrReader(src_path, **reader_params)
-    return CogReader(src_path, **reader_params)
+    if credential is None and account is None:
+        return CogReader(src_path, **reader_params)
+    return CogReader(src_path, credential=credential, account=account, **reader_params)
 
 
 class StatsCache(Protocol):
