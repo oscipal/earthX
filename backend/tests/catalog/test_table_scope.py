@@ -49,6 +49,7 @@ def test_titles_and_names_are_compared_without_case_accents_or_double_blanks() -
         ("not_geodata", "src-de", "Statistisches  Amt Muster", "Einwohner nach Kreisen", None),
         ("not_geodata", "src-de", "Statistische Bibliothek", "Einwohner nach Kreisen", "not_statistics"),
         ("not_geodata", "src-de", None, "Einwohner nach Kreisen", "not_statistics"),
+        ("not_geodata", "src-de", "-", "Einwohner nach Kreisen", "not_statistics"),
         ("published", "src-de", "Any Office", "Haushalte insgesamt", "no_level"),
         ("published", "src-de", "Any Office", "Musterstadt, St: Einwohner nach Gemeinden", "no_level"),
         ("published", "src-de", "Any Office", "Einwohner nach Stadtteilen", "no_boundaries"),
@@ -75,6 +76,11 @@ def test_the_checkout_names_the_german_offices_as_the_harvest_spells_them_and_no
     # Statistikamt Nord under its full name, as 159 hidden entries carry it (a21-probe, 20.12.2026).
     assert "statistisches amt fur hamburg und schleswig-holstein a.o.r. (statistikamt nord)" in names
     assert "statistikamt nord" not in names
+    # The names the hosts of IT.NRW, Sachsen and the regional database carry (a21-probe, 20.12.2026); none by host.
+    assert {"information und technik nordrhein-westfalen", "landesdatenbank nrw",
+            "statistisches landesamt des freistaates sachsen",
+            "statistische amter des bundes und der lander"} <= names
+    assert "-" not in names and "" not in names
     assert not any("bibliothek" in name for name in names)
 
 

@@ -34,14 +34,18 @@ service_max_age_days: 180
 
 # The statistics offices whose tables the queue takes also from entries hidden as not_geodata (A21 plan §8.1, §17, F30 = 1,
 # Otto 20.12.2026), where the title names a level with a built boundary set. Compared exactly, in lower case without
-# accents and with single blanks, so every name is spelt as the harvest spells it (counted by a21-probe, Otto 20.12.2026):
-# IT.NRW and Sachsen follow with the names the block counts at their hosts. The offices of Switzerland and Liechtenstein
-# come with their sets (A21e).
+# accents and with single blanks, so every name is spelt as the harvest spells it (counted by a21-probe, Otto 20.12.2026).
+# An entry without a publisher is not taken by its host. The offices of Switzerland and Liechtenstein come with their
+# sets (A21e).
 statistics_publishers:
   - Statistisches Bundesamt
+  - Statistische Ämter des Bundes und der Länder
   - Statistisches Amt für Hamburg und Schleswig-Holstein A.ö.R. (Statistikamt Nord)
   - Bayerisches Landesamt für Statistik
   - Hessisches Statistisches Landesamt
+  - Information und Technik Nordrhein-Westfalen
+  - Landesdatenbank NRW
+  - Statistisches Landesamt des Freistaates Sachsen
 
 # Minutes of checking per run; what is left comes next run.
 budget_minutes: 60
