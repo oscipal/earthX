@@ -14,15 +14,19 @@ ca         makes the certificate of the probe in ..\earthx-ausgaben\probe-ca\ (d
 ca-remove  takes every root of the probe from Cert:\CurrentUser\Root and deletes ..\earthx-ausgaben\probe-ca\
 start      first checks that nothing listens on port 443 (Auflage b), then builds the images of the branch, copies
            deploy/ to $out\probe, writes throwaway secrets and starts the project earthx-stack-probe
+step       one step of an overlay for the browser steps (-Step <name>, deploy/probe/<overlay>/steps.psd1), in the running
+           project: a step of the profile setup, or stop and start of one of its services
 end        reads counts and logs, then removes the project, its volumes, networks and images and the copy
 
 The exception of F7 (Otto, 18.12.2026): this script starts and removes the project earthx-stack-probe, builds and
 removes its images earthx-stack-probe-*:local and writes ..\earthx-ausgaben\probe-ca\; nothing else outside $out.
-Nothing of the local stack, no source: the services of the probe have no way out. Windows PowerShell 5.1.
+With Otto's extension of 19.12.2026 (M5-46 G7) it also pulls and removes exactly the image of Silo by digest
+($PulledImages), only as a service of that project. Nothing of the local stack, no source: the services of the probe
+have no way out. Windows PowerShell 5.1.
 #>
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('ca', 'ca-remove', 'start', 'end')]
+    [ValidateSet('ca', 'ca-remove', 'start', 'step', 'end')]
     [string]$Action,
     [Parameter(Mandatory = $true)]
     [string]$Out,
@@ -30,7 +34,10 @@ param(
     # With deploy/probe/<name>/prepare.py the start runs the step prepare-<name> before catalog-load, with
     # deploy/probe/<name>/check.py the end runs check-<name> with the logs before down -v (M5-45 plan 13.1).
     [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
-    [string[]]$Overlay = @()
+    [string[]]$Overlay = @(),
+    # With -Action step: the name of the step in deploy/probe/<overlay>/steps.psd1 (M5-46 plan 11).
+    [ValidatePattern('^[a-z][a-z0-9-]*$')]
+    [string]$Step
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +45,8 @@ $ErrorActionPreference = 'Stop'
 $Project = 'earthx-stack-probe'
 $HostName = 'earthx.localhost'
 $ImagePrefix = 'earthx-stack-probe-'
+# Images an overlay pulls by digest (F7, extension Otto 19.12.2026, M5-46 G7): the end removes exactly these.
+$PulledImages = @('pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f')
 $RootSubject = 'CN=EarthX stack probe root*'
 $Origin = "https://$HostName"
 $Mailpit = 'http://127.0.0.1:18026'
@@ -113,6 +122,32 @@ function Probe-Images {
     Run @('docker', 'images', '--format', '{{.Repository}}:{{.Tag}}')
     if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
     @($script:Lines | Where-Object { $_ -like "$ImagePrefix*" })
+}
+function Pulled-Images {
+    foreach ($image in $PulledImages) {
+        Run @('docker', 'image', 'inspect', '--format', '{{.Id}}', $image)
+        if ($script:Code -eq 0) { $image }
+    }
+}
+function Overlay-Steps([string]$Folder, [string]$Name) {
+    # deploy/probe/<overlay>/steps.psd1, read as data (Import-PowerShellDataFile runs no code): the entries of $Name.
+    $path = Join-Path $Folder 'steps.psd1'
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    $table = Import-PowerShellDataFile -LiteralPath $path
+    if (-not $table.ContainsKey($Name)) { return @() }
+    @($table[$Name] | ForEach-Object { "$_" })
+}
+function Run-Steps([string[]]$Dc, [string[]]$Entries, [string]$What) {
+    # Each entry is a verb and a service: run (a step of the profile setup, once), stop or start (a service).
+    foreach ($entry in $Entries) {
+        if ($entry -notmatch '^(run|stop|start) ([a-z0-9][a-z0-9-]*)$') { throw "steps.psd1 (${What}): Eintrag nicht lesbar: $entry" }
+        $verb = $Matches[1]
+        $service = $Matches[2]
+        if ($verb -eq 'run') { $command = @('run', '--rm', '--no-deps', $service) } else { $command = @($verb, $service) }
+        Run ($Dc + $command)
+        $script:Lines | Where-Object { $_ -match '^(ok|FEHLER)' } | ForEach-Object { Write-Host $_ }
+        Line ($script:Code -eq 0) "${What}: $entry"
+    }
 }
 # Not `Curl`: in Windows PowerShell 5.1 the alias curl (Invoke-WebRequest) goes before a function of that name.
 function Fetch([string[]]$Arguments) {
@@ -270,7 +305,7 @@ function Start-Probe {
     New-Item -ItemType Directory -Force -Path $secrets | Out-Null
     $postgres = Hex
     $identity = Hex
-    foreach ($name in @('auth_db_password', 'auth_admin_password', 'client_secret', 'service_secret', 'check_password', 's3_access_key', 's3_secret_key')) {
+    foreach ($name in @('auth_db_password', 'auth_admin_password', 'client_secret', 'service_secret', 'check_password', 's3_access_key', 's3_secret_key', 's3_root_user', 's3_root_key')) {
         Write-File (Join-Path $secrets $name) (Hex)
     }
     Write-File (Join-Path $secrets 'postgres_password') $postgres
@@ -300,6 +335,9 @@ function Start-Probe {
     Line $true "Datenbank der Probe bereit: $([int]((Get-Date) - $started).TotalSeconds) s"
     Must ($dc + @('up', '-d', '--wait', '--wait-timeout', '600', 'auth', 'api', 'proxy', 'mailpit')) 'Start von auth, api, proxy, mailpit (danach der Block end)'
     Line $true "Start bis gesund: $([int]((Get-Date) - $started).TotalSeconds) s"
+    foreach ($name in $Overlay) {
+        Run-Steps $dc @(Overlay-Steps (Join-Path $deploy "probe\$name") 'start') "Overlay $name, start"
+    }
 
     Run ($dc + @('exec', '-T', 'auth', 'bash', '/probe/setup.sh'))
     $script:Lines | Where-Object { $_ -match '^(ok|FEHLER|setup:)' } | ForEach-Object { Write-Host $_ }
@@ -337,7 +375,7 @@ function Start-Probe {
     if ($script:Fails -gt 0) { throw "$($script:Fails) Schritt(e) mit FEHLER; das Projekt laeuft weiter, Ende mit dem Block end." }
 }
 
-# --- end -------------------------------------------------------------------------------------------------------------
+# --- step, end -------------------------------------------------------------------------------------------------------
 
 function Project-Files {
     # The compose files of the project, from the labels of its containers: Compose gives each container the files, the
@@ -363,6 +401,29 @@ function Project-Files {
     $missing = @($files | Where-Object { -not (Test-Path -LiteralPath $_) })
     if ($missing.Count) { return @{ Containers = $ids.Count; Files = @(); Why = "Dateien des Projekts fehlen: $($missing -join ', ')" } }
     return @{ Containers = $ids.Count; Files = $files; Why = $null }
+}
+
+function Step-Probe {
+    # One step of the browser steps in the running project, from the steps.psd1 of each overlay it was started with.
+    if (-not $Step) { throw '-Action step braucht -Step <name>.' }
+    if ($Step -eq 'start') { throw 'Der Schritt start gehoert zum Block start.' }
+    $found = Project-Files
+    if ($found.Why) { throw "Kein Schritt: $($found.Why)" }
+    $files = @($found.Files)
+    if ($found.Containers -eq 0 -or $files.Count -eq 0) { throw 'Kein Container des Projekts; erst der Block start.' }
+    Set-Prod-Images
+    $dc = @('docker', 'compose', '-p', $Project) + @($files | ForEach-Object { '-f'; $_ })
+    $done = 0
+    foreach ($extra in $files) {
+        $overlay = [regex]::Match((Split-Path -Leaf $extra), '^compose\.([a-z0-9][a-z0-9-]*)\.yaml$')
+        if (-not $overlay.Success) { continue }
+        $name = $overlay.Groups[1].Value
+        $entries = @(Overlay-Steps (Join-Path (Split-Path -Parent $extra) $name) $Step)
+        if ($entries.Count -eq 0) { continue }
+        Run-Steps $dc $entries "Overlay $name, $Step"
+        $done++
+    }
+    if ($done -eq 0) { throw "Kein Overlay des Projekts kennt den Schritt $Step." }
 }
 
 function End-Probe {
@@ -431,13 +492,15 @@ function End-Probe {
         Run @('docker', 'network', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Project")
         foreach ($id in @($script:Lines | Where-Object { $_ })) { Run @('docker', 'network', 'rm', $id) }
         foreach ($image in Probe-Images) { Run @('docker', 'image', 'rm', $image) }
+        foreach ($image in Pulled-Images) { Run @('docker', 'image', 'rm', $image) }
 
         $containers = Label-Count @('ps', '-aq')
         $volumes = Label-Count @('volume', 'ls', '-q')
         $networks = Label-Count @('network', 'ls', '-q')
         $images = @(Probe-Images).Count
-        $left = $containers + $volumes + $networks + $images
-        Line ($left -eq 0) "nichts uebrig: Container $containers, Volumes $volumes, Netze $networks, Images $images"
+        $pulled = @(Pulled-Images).Count
+        $left = $containers + $volumes + $networks + $images + $pulled
+        Line ($left -eq 0) "nichts uebrig: Container $containers, Volumes $volumes, Netze $networks, Images $images, Images per Digest $pulled"
         if ($left -eq 0 -and $probe -and (Split-Path -Leaf $probe) -eq 'probe' -and (Test-Path -LiteralPath $probe)) {
             Remove-Item -LiteralPath $probe -Recurse -Force
         }
@@ -451,6 +514,7 @@ switch ($Action) {
     'ca' { Make-Ca }
     'ca-remove' { Remove-Ca }
     'start' { Start-Probe }
+    'step' { Step-Probe }
     'end' { End-Probe }
 }
 if ($script:Fails -gt 0) { throw "$($script:Fails) Schritt(e) mit FEHLER." }

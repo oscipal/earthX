@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import ipaddress
+import logging
 import math
 import os
 import re
@@ -30,6 +31,14 @@ SOURCE_INSTANCES_ENV = "EARTHX_SOURCE_INSTANCES"
 LOG_PATHS_ENV = "EARTHX_GATEWAY_LOG_PATHS"
 BLOCKED_HOSTS_ENV = "EARTHX_BLOCKED_HOSTS_FILE"
 FORMER_TOKENS_ENV = "EARTHX_CRAWLER_AGENT_FORMER"
+#: The two switches of the stack probe (M5-46 G8): never on the server (deploy/check-secrets.sh fails on them).
+PROBE_HOSTS_ENV = "EARTHX_GATEWAY_PROBE_HOSTS"
+PROBE_CA_FILE_ENV = "EARTHX_GATEWAY_PROBE_CA_FILE"
+#: The only names a switch of the probe may name (RFC 2606: never a real host).
+PROBE_SUFFIX = ".invalid"
+
+LOGGER = logging.getLogger("earthx.gateway.policy")
+_PROBE_SWITCHES_TOLD: set[str] = set()
 # Project name and repository, no person's mail address (adr/0025 F9).
 DEFAULT_USER_AGENT = "EarthX/0.1 (+https://github.com/oscipal/earthX)"
 MAX_USER_AGENT_CHARS = 256
@@ -134,6 +143,49 @@ def blocked_hosts_from_env(environ: Mapping[str, str] | None = None) -> frozense
     """
     raw = (environ if environ is not None else os.environ).get(BLOCKED_HOSTS_ENV, "").strip()
     return _blocked_hosts_in(raw) if raw else frozenset()
+
+
+def _told_probe_switch(name: str) -> None:
+    """One warning per process and switch, naming the switch and never its value (M5-46 G8, Otto 19.12.2026)."""
+    if name not in _PROBE_SWITCHES_TOLD:
+        _PROBE_SWITCHES_TOLD.add(name)
+        LOGGER.warning("a switch of the stack probe is on", extra={"gateway_probe_switch": name})
+
+
+def probe_hosts_from_env(environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The hosts under ``.invalid`` that may resolve to a private address (M5-46 G8): the comma-separated names of
+    ``EARTHX_GATEWAY_PROBE_HOSTS``, only in the stack probe, where a service of the probe's network stands in for a
+    source. Nothing when the variable is unset or empty. A name outside ``.invalid`` stops the process at its first
+    policy; the error names the variable, never the value."""
+    raw = (environ if environ is not None else os.environ).get(PROBE_HOSTS_ENV, "").strip()
+    if not raw:
+        return frozenset()
+    hosts = _probe_hosts(raw.split(","), PROBE_HOSTS_ENV)
+    _told_probe_switch(PROBE_HOSTS_ENV)
+    return hosts
+
+
+def probe_ca_file_from_env(environ: Mapping[str, str] | None = None) -> str | None:
+    """The certificate the probe hosts are verified against, instead of the usual roots (M5-46 G8): the file
+    ``EARTHX_GATEWAY_PROBE_CA_FILE`` names, only in the stack probe; ``None`` when unset or empty."""
+    raw = (environ if environ is not None else os.environ).get(PROBE_CA_FILE_ENV, "").strip()
+    if not raw:
+        return None
+    _told_probe_switch(PROBE_CA_FILE_ENV)
+    return raw
+
+
+def _probe_hosts(names: Iterable[str], source: str) -> frozenset[str]:
+    hosts = set()
+    for name in names:
+        try:
+            host = normalize_host(name.strip() if isinstance(name, str) else "")
+        except UrlRejected:
+            raise ValueError(f"{source}: names something that is no host name") from None
+        if not host.endswith(PROBE_SUFFIX):
+            raise ValueError(f"{source}: names a host outside {PROBE_SUFFIX}")
+        hosts.add(host)
+    return frozenset(hosts)
 
 
 @functools.lru_cache(maxsize=8)
@@ -290,6 +342,11 @@ class Policy:
     # Per host, the provider whose user key a request to it may be signed with (M5-46 plan §3.2, ``credential`` in
     # hosts.yaml): that host only, no subdomain, and only a host the allowlist allows. Every other host gets no key.
     key_hosts: Mapping[str, str] = field(default_factory=dict, hash=False)
+    # The stack probe only (M5-46 G8): hosts under .invalid that may resolve to a private address, and the certificate
+    # they are verified against instead of the usual roots. The instance's switches unless a test names them; never set
+    # on the server (deploy/check-secrets.sh).
+    probe_hosts: frozenset[str] = field(default_factory=probe_hosts_from_env)
+    probe_ca_file: str | None = field(default_factory=probe_ca_file_from_env)
 
     def __post_init__(self) -> None:
         if self.kind is not None and (not isinstance(self.kind, str) or not KIND_CODE.fullmatch(self.kind)):
@@ -323,6 +380,11 @@ class Policy:
         }
         object.__setattr__(self, "robots_exceptions", MappingProxyType(exceptions))
         object.__setattr__(self, "key_hosts", MappingProxyType(self._key_hosts()))
+        if isinstance(self.probe_hosts, str):
+            raise ValueError("probe_hosts is a set of host names, not one string")
+        object.__setattr__(self, "probe_hosts", _probe_hosts(self.probe_hosts, "probe_hosts"))
+        if self.probe_ca_file is not None and not self.probe_hosts:
+            raise ValueError(f"{PROBE_CA_FILE_ENV} needs {PROBE_HOSTS_ENV}")
 
     def _key_hosts(self) -> dict[str, str]:
         if not isinstance(self.key_hosts, Mapping):

@@ -105,3 +105,11 @@ Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie g
   `deploy/probe/<name>/prepare.py`, führt der Start den Dienst `prepare-<name>` des Overlays vor `catalog-load` aus; liegt
   dort `check.py`, führt das Ende `check-<name>` mit den gesammelten Logs vor `down -v` aus. Beide Dienste tragen das
   Profil `setup`, laufen nur über das Skript und schreiben nur unter `$out\probe`; ihre Ausgabe nennt nur Zahlen.
+- **Schritte für Browser-Schritte** (M5-46, `docs/plans/m5/m5-46-gateway-nachweis.md` §11): Liegt neben dem Overlay
+  `deploy/probe/<name>/steps.psd1`, liest das Skript die Datei als Daten (`Import-PowerShellDataFile`, kein Code). Die
+  Liste `start` läuft nach dem `up` des Starts; jede andere Liste ruft ein Block mit
+  `stack-probe.ps1 -Action step -Step <liste>` im laufenden Projekt auf. Ein Eintrag ist ein Verb und ein Dienst des
+  Overlays: `run` (ein Schritt mit Profil `setup`, einmal), `stop` oder `start` (ein Dienst des Projekts). Andere Verben
+  oder Namen bricht das Skript ab.
+- **Images per Digest:** Das Ende entfernt die Images, die ein Overlay nach einer Erweiterung von F7 per Digest lädt
+  (`$PulledImages` im Skript, derzeit nur Silo), und zählt sie bei „nichts uebrig“ mit.

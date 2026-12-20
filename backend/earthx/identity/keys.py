@@ -3,13 +3,19 @@
 A user stores one key per provider at their account; it is sealed under the instance key
 (:mod:`earthx.identity.user_keys`), every browser of the account sees the same status, and the answer is the status
 only. `identity` imports nothing of the platform: `api` hands over what
-``providers.yaml`` says of a provider as :class:`KeySpec` and, from M5-46 on, the way to check a key as
-:class:`KeyCheck`. Until then no key is checked, read or sent anywhere: it is stored ``unchecked``. Every refusal is a
-:class:`KeyRefused` with a fixed text that names a field at most, never a value, a length or a character of it.
+``providers.yaml`` says of a provider as :class:`KeySpec` and the way to check a key as :class:`KeyCheck`. Every
+refusal is a :class:`KeyRefused` with a fixed text that names a field at most, never a value, a length or a character
+of it.
+
+The check (M5-46; docs/plans/m5/m5-46-gateway-nachweis.md §5; adr/0034 §6.3 with Otto's addendum of 19.12.2026): only a
+key the provider accepts is stored. ``GET /keys`` asks again for a key checked more than :data:`RECHECK_AFTER` ago, at
+most once per :data:`CHECK_EVERY`, and a key the provider then rejects is deleted, with the audit event
+``key_rejected``. A key that cannot be checked stays as it is; deleting is not undone.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Mapping
@@ -32,6 +38,10 @@ MAX_BODY = 2048
 MAX_SEALED = 2048
 #: Rows sealed again per transaction when the instance key turns (plan §3.2).
 RESEAL_BATCH = 200
+#: ``GET /keys`` asks the provider again once the last yes is this old, and asks about one key at most once in
+#: :data:`CHECK_EVERY`, whatever came of it (adr/0034 §6.3; M5-46 G5).
+RECHECK_AFTER = timedelta(hours=6)
+CHECK_EVERY = timedelta(minutes=10)
 
 _S3_KEY_ID = re.compile(r"[A-Za-z0-9]{16,128}")
 _S3_SECRET = re.compile(r"[\x21-\x7e]{16,256}")
@@ -96,6 +106,8 @@ class KeyStatus:
     expires_on: str | None = None
     checked_at: str | None = None
     stored: str | None = None
+    #: The provider rejected the stored key just now and it was deleted: said once, in the answer that deleted it (G11).
+    rejected: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -105,6 +117,7 @@ class KeyStatus:
             "expires_on": self.expires_on,
             "checked_at": self.checked_at,
             "stored": self.stored,
+            "rejected": self.rejected,
         }
 
 
@@ -115,19 +128,20 @@ class Keys:
         self.check = check
 
     async def put(self, session: Session, spec: KeySpec, body: bytes) -> KeyStatus:
-        """Counts the input, reads the body, checks the key where a way is set, seals and stores it (plan §4)."""
+        """Counts the input, reads the body, checks the key, and seals and stores it only if the provider accepts it
+        (plan §4; M5-46 plan §5). A key that is refused or cannot be checked leaves a stored one as it was."""
         await self._count(session.account_id)
         values, expires_on = _read(spec, body)
-        status, checked_at = "unchecked", None
-        if self.check is not None:
-            outcome = await self.check(spec.provider, spec.kind, values)
-            if outcome is CheckOutcome.UNAVAILABLE:
-                raise KeyRefused(503, f"the key can't be checked at {spec.title} right now; try again later")
-            if outcome is CheckOutcome.INVALID:
-                async with self.pool.connection() as conn:
-                    await store.audit(conn, session.account_id, "key_rejected", spec.provider)
-                raise KeyRefused(422, f"Key rejected by {spec.title}")
-            status, checked_at = "valid", datetime.now(UTC)
+        if self.check is None:
+            raise KeyRefused(503, _UNAVAILABLE.format(title=spec.title))
+        outcome = await self.check(spec.provider, spec.kind, values)
+        if outcome is CheckOutcome.INVALID:
+            async with self.pool.connection() as conn:
+                await store.audit(conn, session.account_id, "key_rejected", spec.provider)
+            raise KeyRefused(422, f"Key rejected by {spec.title}")
+        if outcome is not CheckOutcome.VALID:
+            raise KeyRefused(503, _UNAVAILABLE.format(title=spec.title))
+        status, checked_at = "valid", datetime.now(UTC)
         plaintext = json.dumps({name: secret.reveal() for name, secret in values.items()}).encode()
         if len(plaintext) > MAX_SEALED:
             raise KeyRefused(413, "the key is too long")
@@ -149,14 +163,46 @@ class Keys:
                 await store.audit(conn, session.account_id, "key_removed", provider)
 
     async def statuses(self, session: Session, specs: list[KeySpec]) -> list[KeyStatus]:
-        """One status per provider, the same in every browser of the account; no key is opened for it."""
+        """One status per provider, the same in every browser of the account. A key that is due is checked first, the
+        providers side by side (:meth:`_recheck`); the key is opened in memory for that only, never kept."""
         async with self.pool.connection() as conn:
             rows = {row.provider: row for row in await store.key_rows(conn, session.account_id)}
-        return [
-            _status(spec.title, rows[spec.provider]) if spec.provider in rows
-            else KeyStatus(spec.provider, spec.title, "none")
-            for spec in specs
-        ]
+        checked = await asyncio.gather(
+            *(self._recheck(session.account_id, spec, rows[spec.provider]) for spec in specs if spec.provider in rows)
+        )
+        found = {status.provider: status for status in checked}
+        return [found.get(spec.provider) or KeyStatus(spec.provider, spec.title, "none") for spec in specs]
+
+    async def _recheck(self, account_id: str, spec: KeySpec, row: store.KeyRow) -> KeyStatus:
+        """The status of ``row``, checked again if it is due and this caller claims the check (G5). Accepted: ``valid``
+        and a new ``checked_at``. Rejected: the row goes and the audit says ``key_rejected``, in one transaction, and
+        the answer says ``none`` with ``rejected``. Anything else leaves the row as it was."""
+        if self.check is None or not _due(row) or row.kind != spec.kind:
+            return _status(spec.title, row)
+        async with self.pool.connection() as conn:
+            if not await store.claim_key_check(conn, account_id, row.provider, row.stored_at, CHECK_EVERY):
+                return _status(spec.title, row)
+        values = _opened(self.instance, account_id, row)
+        if values is None:
+            return _status(spec.title, row)
+        outcome = await self.check(spec.provider, spec.kind, values)
+        if outcome is CheckOutcome.VALID:
+            async with self.pool.connection() as conn:
+                accepted = await store.mark_key_valid(conn, account_id, row.provider, row.stored_at)
+            return _status(spec.title, accepted) if accepted is not None else await self._now(account_id, spec)
+        if outcome is CheckOutcome.INVALID:
+            async with self.pool.connection() as conn, conn.transaction():
+                if await store.drop_rejected_key(conn, account_id, row.provider, row.stored_at):
+                    await store.audit(conn, account_id, "key_rejected", row.provider)
+                    return KeyStatus(spec.provider, spec.title, "none", rejected=True)
+            return await self._now(account_id, spec)
+        return _status(spec.title, row)
+
+    async def _now(self, account_id: str, spec: KeySpec) -> KeyStatus:
+        """The row as it is now, after it changed under a check (replaced or removed meanwhile)."""
+        async with self.pool.connection() as conn:
+            rows = [row for row in await store.key_rows(conn, account_id) if row.provider == spec.provider]
+        return _status(spec.title, rows[0]) if rows else KeyStatus(spec.provider, spec.title, "none")
 
     async def reseal(self) -> dict[str, int]:
         """Every row of an older version of the instance key that the file still has, sealed again under the current
@@ -191,6 +237,30 @@ class Keys:
                 first = my_oldest if mine >= PER_ACCOUNT else oldest
                 raise KeyRefused(429, "Too many tries; try again later", retry_after=_wait(first))
             await store.add_key_attempt(conn, account_id)
+
+
+_UNAVAILABLE = "The key can't be checked at {title} right now. Try again later."
+
+
+def _due(row: store.KeyRow) -> bool:
+    """A key that has not expired and was never checked, or not in the last :data:`RECHECK_AFTER`."""
+    if _effective(row) == "expired":
+        return False
+    return row.checked_at is None or row.checked_at <= datetime.now(UTC) - RECHECK_AFTER
+
+
+def _opened(instance: InstanceKeys, account_id: str, row: store.KeyRow) -> dict[str, Secret] | None:
+    """The values of a stored key, in memory for one check; ``None`` for a row the instance key no longer opens."""
+    plaintext = unseal(instance, account_id=account_id, provider=row.provider, kind=row.kind, row=row.sealed)
+    if plaintext is None:
+        return None
+    try:
+        document = json.loads(plaintext)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(document, dict) or not all(isinstance(value, str) for value in document.values()):
+        return None
+    return {name: Secret(value) for name, value in document.items()}
 
 
 def _read(spec: KeySpec, body: bytes) -> tuple[dict[str, Secret], date | None]:
@@ -281,6 +351,7 @@ def export(rows: list[store.KeyRow]) -> list[dict[str, Any]]:
             "checked": _iso(row.checked_at),
             "expires_on": _expires_on(row),
             "last_used": _iso(row.last_used_at),
+            "check_tried": _iso(row.check_tried_at),
         }
         for row in rows
     ]

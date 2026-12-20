@@ -41,10 +41,11 @@ export function keyDocument(overrides: Record<string, unknown> = {}): Record<str
   return {
     provider: 'example',
     title: 'Example Space Agency',
-    status: 'unchecked',
+    status: 'valid',
     expires_on: '2027-03-31',
-    checked_at: null,
+    checked_at: '2026-12-19T10:00:00+00:00',
     stored: '2026-12-19T10:00:00+00:00',
+    rejected: false,
     ...overrides,
   };
 }

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from earthx.gateway.policy import Policy, inspect_url
-from earthx.gateway.resolver import check_addresses, resolve_host
+from earthx.gateway.resolver import check_addresses, check_probe_addresses, resolve_host
 
 
 @dataclass(frozen=True)
@@ -40,5 +40,7 @@ def check_url(
     the place of the system resolver.
     """
     parts = inspect_url(url, policy)
-    addresses = check_addresses(parts.host, resolve(parts.host, parts.port))
+    # A host of the stack probe may sit on the probe's private network (M5-46 G8); every other host must be public.
+    check = check_probe_addresses if parts.host in policy.probe_hosts else check_addresses
+    addresses = check(parts.host, resolve(parts.host, parts.port))
     return CheckedUrl(url=parts.url, host=parts.host, port=parts.port, addresses=addresses)

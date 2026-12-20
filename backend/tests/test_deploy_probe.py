@@ -525,7 +525,7 @@ def test_compose_only_ever_for_the_project_of_the_probe() -> None:
     assert re.search(r"^\$Project = 'earthx-stack-probe'$", CODE, re.MULTILINE)
     calls = re.findall(r"'compose', (.{0,40})", CODE)
     assert calls and all(call.startswith("'-p', $Project") for call in calls), calls
-    assert CODE.count("@('docker', 'compose', '-p', $Project) + @($files | ForEach-Object { '-f'; $_ })") == 2
+    assert CODE.count("@('docker', 'compose', '-p', $Project) + @($files | ForEach-Object { '-f'; $_ })") == 3
     for step in re.findall(r"'run', '--rm'[^)]*", CODE):
         if "'--network'" not in step:
             assert "'--no-deps'" in step, step
@@ -561,15 +561,22 @@ def test_the_root_goes_into_and_out_of_the_store_of_the_user_only() -> None:
 KEYS = yaml.safe_load((PROBE / "compose.keys.yaml").read_text(encoding="utf-8"))
 
 
-def test_the_overlay_keys_adds_two_steps_and_changes_only_the_first_step_catalog_load_and_api() -> None:
-    assert set(KEYS) == {"services"}
+def test_the_overlay_keys_adds_silo_and_its_steps_and_changes_only_the_first_step_catalog_load_and_api() -> None:
+    assert set(KEYS) == {"services", "volumes", "secrets"}
     services = KEYS["services"]
-    assert set(services) == {"secrets-init", "prepare-keys", "catalog-load", "api", "check-keys"}
+    assert set(services) == {
+        "secrets-init", "prepare-keys", "catalog-load", "s3", "setup-keys", "step-revoke", "age-keys", "api", "check-keys",
+    }
     assert set(services["secrets-init"]) == {"entrypoint"}
     assert services["catalog-load"] == {"volumes": ["../../catalog-keys:/app/catalog:ro"]}
     assert services["api"] == {
-        "environment": {"EARTHX_USER_KEYS_FILE": "/run/pgpass/user_keys"},
-        "volumes": ["../../catalog-keys:/app/catalog:ro"],
+        "environment": {
+            "EARTHX_USER_KEYS_FILE": "/run/pgpass/user_keys",
+            "EARTHX_GATEWAY_PROBE_HOSTS": "data.probe.invalid",
+            "EARTHX_GATEWAY_PROBE_CA_FILE": "/run/probe-s3/public.crt",
+        },
+        "volumes": ["../../catalog-keys:/app/catalog:ro", "s3-trust:/run/probe-s3:ro"],
+        "depends_on": {"s3": {"condition": "service_started"}},
     }
     assert "${" not in (PROBE / "compose.keys.yaml").read_text(encoding="utf-8")
     # The volume the key lands in is the one api already mounts read-only.
@@ -577,19 +584,140 @@ def test_the_overlay_keys_adds_two_steps_and_changes_only_the_first_step_catalog
 
 
 def test_the_steps_of_the_overlay_keys_run_only_by_name_and_reach_no_source() -> None:
-    prepare, check = KEYS["services"]["prepare-keys"], KEYS["services"]["check-keys"]
-    for step in (prepare, check):
-        assert step["profiles"] == ["setup"]
+    services = KEYS["services"]
+    prepare, check, age = services["prepare-keys"], services["check-keys"], services["age-keys"]
+    for step in (prepare, check, age):
         assert step["image"] == "earthx-stack-probe-search:local"
-        assert "ports" not in step and "env_file" not in step
+    for name in ("prepare-keys", "check-keys", "age-keys", "setup-keys", "step-revoke"):
+        assert services[name]["profiles"] == ["setup"], name
+        assert "ports" not in services[name] and "env_file" not in services[name], name
     assert prepare["network_mode"] == "none"
-    assert prepare["command"] == ["python", "/probe/keys/prepare.py", "/app/catalog", "/out"]
-    assert prepare["volumes"] == ["./keys:/probe/keys:ro", "../../catalog-keys:/out"]
-    # check-keys reads the database of the probe on its internal network only.
-    assert check["networks"] == ["probe"]
+    assert prepare["command"] == ["python", "/probe/keys/prepare.py", "/app/catalog", "/out", "/s3-certs", "/s3-trust"]
+    assert prepare["volumes"] == ["./keys:/probe/keys:ro", "../../catalog-keys:/out", "s3-certs:/s3-certs", "s3-trust:/s3-trust"]
+    # check-keys and age-keys read and write the database of the probe on its internal network only.
+    for step in (check, age):
+        assert step["networks"] == ["probe"]
+        assert step["volumes"] == ["pgpass:/run/pgpass:ro", "./keys:/probe/keys:ro"]
+        assert step["environment"]["PGPASSFILE"] == "/run/pgpass/pgpass"
     assert check["command"] == ["python", "/probe/keys/check.py", "/probe-logs/logs.txt"]
-    assert check["volumes"] == ["pgpass:/run/pgpass:ro", "./keys:/probe/keys:ro"]
-    assert check["environment"]["PGPASSFILE"] == "/run/pgpass/pgpass"
+    assert age["command"] == ["python", "/probe/keys/age.py"]
+
+
+SILO = "pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f"
+
+
+def test_silo_is_the_image_of_the_wal_check_by_digest_and_the_end_removes_exactly_that_one() -> None:
+    wal = yaml.safe_load((ROOT / "deploy" / "pgbackrest" / "compose.check.yaml").read_text(encoding="utf-8"))
+    assert wal["services"]["s3"]["image"] == SILO
+    silo = {name for name, service in KEYS["services"].items() if service.get("image") == SILO}
+    assert silo == {"s3", "setup-keys", "step-revoke"}
+    images = {service.get("image") for service in KEYS["services"].values()} - {None}
+    assert images == {SILO, "earthx-stack-probe-search:local"}
+    # F7 with Otto's extension of 19.12.2026 names this digest; the script removes it and nothing else from outside.
+    assert SILO in (ROOT / "docs" / "lokale-pruefung.md").read_text(encoding="utf-8")
+    assert f"$PulledImages = @('{SILO}')" in CODE
+    assert "foreach ($image in Pulled-Images) { Run @('docker', 'image', 'rm', $image) }" in CODE
+    assert "Images per Digest $pulled" in CODE
+    assert re.findall(r"'image', 'rm', (\$\w+)", CODE) == ["$image", "$image", "$image"]
+
+
+def test_silo_sits_in_the_internal_network_alone_under_a_name_that_cannot_exist() -> None:
+    s3 = KEYS["services"]["s3"]
+    assert s3["networks"] == {"probe": {"aliases": ["data.probe.invalid"]}}
+    assert COMPOSE["networks"]["probe"] == {"internal": True}
+    assert "ports" not in s3 and "profiles" not in s3 and "env_file" not in s3
+    assert s3["command"] == ["server", "/data", "--address", ":443", "--certs-dir", "/certs"]
+    assert s3["volumes"] == ["s3-data:/data", "s3-certs:/certs:ro"]
+    for name in ("setup-keys", "step-revoke"):
+        assert KEYS["services"][name]["networks"] == ["probe"], name
+    for name in ("s3", "setup-keys", "step-revoke"):
+        assert KEYS["services"][name]["secrets"] == [
+            {"source": "s3-root-user", "target": "/run/secrets/access_key"},
+            {"source": "s3-root-key", "target": "/run/secrets/secret_key"},
+        ], name
+    assert KEYS["secrets"] == {
+        "s3-root-user": {"file": "./probe-secrets/s3_root_user"},
+        "s3-root-key": {"file": "./probe-secrets/s3_root_key"},
+    }
+    assert KEYS["volumes"] == {"s3-certs": {}, "s3-trust": {}, "s3-data": {}}
+    assert "'s3_root_user', 's3_root_key')) {" in CODE
+
+
+def test_only_silo_and_prepare_see_the_key_of_the_certificate_and_api_trusts_its_certificate_alone() -> None:
+    mounting = {
+        name for name, service in KEYS["services"].items()
+        for mount in service.get("volumes", []) if mount.startswith("s3-certs:")
+    }
+    assert mounting == {"prepare-keys", "s3"}
+    trusting = {
+        name for name, service in KEYS["services"].items()
+        for mount in service.get("volumes", []) if mount.startswith("s3-trust:")
+    }
+    assert trusting == {"prepare-keys", "setup-keys", "step-revoke", "api"}
+    assert all(
+        mount.endswith(":ro") for name in trusting - {"prepare-keys"} for mount in KEYS["services"][name]["volumes"]
+        if mount.startswith("s3-trust:")
+    )
+    # mc trusts the certificate of the probe through its folder of CAs; nothing is skipped.
+    assert "s3-trust:/tmp/.mc/certs/CAs:ro" in KEYS["services"]["setup-keys"]["volumes"]
+    assert "--insecure" not in (PROBE / "keys" / "s3.sh").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", ["compose.yaml", "auth/compose.probe.yaml", "pgbackrest/compose.check.yaml"])
+def test_the_switches_of_gateway_stand_in_the_overlay_keys_alone(path: str) -> None:
+    folder = PROBE if path == "compose.yaml" else ROOT / "deploy"
+    text = (folder / path).read_text(encoding="utf-8")
+    assert "EARTHX_GATEWAY_PROBE" not in text
+    assert (PROBE / "compose.keys.yaml").read_text(encoding="utf-8").count("EARTHX_GATEWAY_PROBE_") == 2
+
+
+STEPS = PROBE / "keys" / "steps.psd1"
+
+
+def _steps() -> dict[str, list[str]]:
+    """deploy/probe/keys/steps.psd1, a hashtable of string lists: read here as the script reads it, as data."""
+    text = "\n".join(line for line in STEPS.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    body = re.fullmatch(r"\s*@\{(.*)\}\s*", text, re.DOTALL)
+    assert body, "steps.psd1 is one hashtable"
+    found = {}
+    for name, entries in re.findall(r"^\s*([a-z][a-z0-9-]*)\s*=\s*@\(([^)]*)\)\s*$", body.group(1), re.MULTILINE):
+        found[name] = re.findall(r"'([^']*)'", entries)
+    assert len(found) == len([line for line in body.group(1).splitlines() if line.strip()])
+    return found
+
+
+def test_the_steps_of_the_overlay_keys_name_only_its_services() -> None:
+    assert STEPS.read_bytes().isascii()
+    steps = _steps()
+    assert steps == {
+        "start": ["run setup-keys"],
+        "revoke": ["run step-revoke", "run age-keys"],
+        "outage": ["stop s3", "run age-keys"],
+        "restore": ["start s3"],
+    }
+    services = KEYS["services"]
+    for entries in steps.values():
+        for entry in entries:
+            verb, service = re.fullmatch(r"(run|stop|start) ([a-z0-9][a-z0-9-]*)", entry).groups()
+            # A step runs once and only by name; stop and start touch a service of the project, never a step.
+            assert ("profiles" in services[service]) == (verb == "run"), entry
+
+
+def test_the_script_runs_the_steps_of_an_overlay_from_its_file_as_data() -> None:
+    assert "[ValidateSet('ca', 'ca-remove', 'start', 'step', 'end')]" in CODE
+    assert "[ValidatePattern('^[a-z][a-z0-9-]*$')]\n    [string]$Step" in CODE
+    assert "Import-PowerShellDataFile -LiteralPath $path" in CODE
+    assert "if ($entry -notmatch '^(run|stop|start) ([a-z0-9][a-z0-9-]*)$')" in CODE
+    assert "if ($verb -eq 'run') { $command = @('run', '--rm', '--no-deps', $service) } else { $command = @($verb, $service) }" in CODE
+    start = CODE[CODE.index("function Start-Probe"):CODE.index("function Project-Files")]
+    # The steps of the start run once api, auth, proxy and Silo are up, before the checks of the start.
+    assert start.index("'up', '-d', '--wait', '--wait-timeout', '600'") < start.index("'start') \"Overlay $name, start\"")
+    assert start.index("'start') \"Overlay $name, start\"") < start.index("'/probe/setup.sh'")
+    step = CODE[CODE.index("function Step-Probe"):CODE.index("function End-Probe")]
+    assert "if ($Step -eq 'start') { throw" in step
+    assert "$found = Project-Files" in step and "if ($found.Why) { throw" in step
+    assert "if ($done -eq 0) { throw" in step
+    assert "'step' { Step-Probe }" in CODE
 
 
 def test_the_overlay_keys_keeps_the_pass_files_and_adds_a_key_api_reads(tmp_path: Path) -> None:
@@ -624,7 +752,7 @@ def _keys_script(name: str):  # noqa: ANN202 - a module loaded from deploy/probe
 
 def test_prepare_adds_the_provider_probe_its_host_and_one_keyed_dataset(tmp_path: Path) -> None:
     copy = tmp_path / "catalog"
-    assert _keys_script("prepare").main([str(CATALOG_DIR), str(copy)]) == 0
+    assert _keys_script("prepare").main([str(CATALOG_DIR), str(copy), str(tmp_path / "certs"), str(tmp_path / "trust")]) == 0
     registry = read_registry(copy)
     entry = registry.get("probe-keyed")
     provider = registry.key_provider(entry)
@@ -647,12 +775,40 @@ def test_prepare_refuses_a_catalogue_that_already_names_a_provider(tmp_path: Pat
     (source / "providers.yaml").write_text("providers:\n  other: {}\n", encoding="utf-8")
     (source / "hosts.yaml").write_text("hosts: {}\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="already names a provider"):
-        _keys_script("prepare").main([str(source), str(tmp_path / "copy")])
+        _keys_script("prepare").main([str(source), str(tmp_path / "copy"), str(tmp_path / "certs"), str(tmp_path / "trust")])
+    assert not (tmp_path / "certs").exists() and not (tmp_path / "trust").exists()
+
+
+@pytest.mark.parametrize("count", [0, 2, 3, 5])
+def test_prepare_wants_four_folders(tmp_path: Path, count: int) -> None:
+    assert _keys_script("prepare").main([str(tmp_path / f"x{n}") for n in range(count)]) == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_prepare_writes_the_certificate_of_silo_and_its_trust_without_the_key(tmp_path: Path) -> None:
+    certs, trust = tmp_path / "certs", tmp_path / "trust"
+    _keys_script("prepare").certificate(certs, trust)
+    assert sorted(p.name for p in certs.iterdir()) == ["private.key", "public.crt"]
+    assert [p.name for p in trust.iterdir()] == ["public.crt"]
+    assert (trust / "public.crt").read_bytes() == (certs / "public.crt").read_bytes()
+    cert = x509.load_pem_x509_certificate((trust / "public.crt").read_bytes())
+    names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+    assert names == ["data.probe.invalid"]
+    assert cert.not_valid_after_utc - cert.not_valid_before_utc <= datetime.timedelta(days=30, minutes=5)
+    key = serialization.load_pem_private_key((certs / "private.key").read_bytes(), password=None)
+    assert key.public_key().public_numbers() == cert.public_key().public_numbers()
+    assert b"PRIVATE KEY" not in (trust / "public.crt").read_bytes()
 
 
 def test_the_check_of_the_probe_spells_canaries_as_the_tests_do() -> None:
     check = _keys_script("check")
-    assert check.CANARIES == ("AKIAPROBEFANGWERT001", "probe-fangwert-secret-0000-0000", "probe-fangwert-secret 0000-0000")
+    assert check.CANARIES[:3] == ("AKIAPROBEFANGWERT001", "probe-fangwert-secret-0000-0000", "probe-fangwert-secret 0000-0000")
+    # The users of Silo are canaries of the check as well: a key api checks must not show in its logs either.
+    script = (PROBE / "keys" / "s3.sh").read_text(encoding="utf-8")
+    users = re.search(r"^USERS=\((.*)\)$", script, re.MULTILINE).group(1).split()
+    secrets = re.search(r"^SECRETS=\((.*)\)$", script, re.MULTILINE).group(1).split()
+    assert set(users) | set(secrets) <= set(check.CANARIES)
+    assert len(set(check.CANARIES)) == len(check.CANARIES) == 10
     for canary in check.CANARIES:
         assert check.spellings(canary) == spellings(canary)
     assert check.hits("nothing here") == 0
@@ -660,33 +816,120 @@ def test_the_check_of_the_probe_spells_canaries_as_the_tests_do() -> None:
     assert check.hits("AKIAprobeFANGWERT001") >= 1
 
 
-@pytest.mark.parametrize("canary", ["AKIAPROBEFANGWERT001", "probe-fangwert-secret 0000-0000"])
+def _checked(state: str, reason: str) -> str:
+    return "api-1  | " + json.dumps({"message": "key checked", "provider": "probe", "key_check": reason, "key_state": state})
+
+
+# What api logs over the browser steps N1-N8 (plan §11.3), as `docker compose logs` writes it.
+GOOD_LOGS = "\n".join([
+    "api-1  | " + json.dumps({"message": "a switch of the stack probe is on", "gateway_probe_switch": "EARTHX_GATEWAY_PROBE_HOSTS"}),
+    "api-1  | " + json.dumps({"message": "a switch of the stack probe is on", "gateway_probe_switch": "EARTHX_GATEWAY_PROBE_CA_FILE"}),
+    _checked("invalid", "invalid_key_id"),
+    _checked("valid", "ok"),
+    _checked("valid", "ok"),
+    _checked("invalid", "invalid_key_id"),
+    _checked("valid", "ok"),
+    _checked("unavailable", "gateway"),
+    _checked("invalid", "signature"),
+    "proxy-1  | not json {",
+]) + "\n"
+
+
+class _CleanDatabase:
+    def __enter__(self):  # noqa: ANN204
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def execute(self, _sql: str):  # noqa: ANN202
+        return self
+
+    def fetchone(self) -> tuple[int]:
+        return (0,)
+
+
+@pytest.mark.parametrize("canary", ["AKIAPROBEFANGWERT001", "probe-fangwert-secret 0000-0000", "AKIAPROBEGUELTIG0001",
+                                    "probe-gueltig-secret-0000-0010"])
 def test_the_check_of_the_probe_fails_on_a_canary_in_the_logs(tmp_path: Path, canary: str, monkeypatch, capsys) -> None:
     check = _keys_script("check")
     logs = tmp_path / "logs.txt"
-    logs.write_text(f'{{"message": "PUT /keys/probe", "body": "{canary}"}}\n', encoding="utf-8")
-
-    class Clean:
-        def __enter__(self):  # noqa: ANN204
-            return self
-
-        def __exit__(self, *_: object) -> None:
-            return None
-
-        def execute(self, _sql: str):  # noqa: ANN202
-            return self
-
-        def fetchone(self) -> tuple[int]:
-            return (0,)
-
-    monkeypatch.setattr(check.psycopg, "connect", lambda: Clean())
+    logs.write_text(GOOD_LOGS + f'{{"message": "PUT /keys/probe", "body": "{canary}"}}\n', encoding="utf-8")
+    monkeypatch.setattr(check.psycopg, "connect", lambda: _CleanDatabase())
     monkeypatch.setattr(check, "database_hits", lambda _conn: 0)
     assert check.main([str(logs)]) == 1
     out = capsys.readouterr().out
     assert "FEHLER check-keys: logs api+auth+proxy: Fangwerte" in out
     assert canary.lower() not in out.lower()
-    logs.write_text("nothing\n", encoding="utf-8")
+    logs.write_text(GOOD_LOGS, encoding="utf-8")
     assert check.main([str(logs)]) == 0
+    assert "FEHLER" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change, said", [
+    # N3 or N7 asked again within six hours or ten minutes.
+    (lambda logs: logs + _checked("valid", "ok") + "\n", "valid/ok 4"),
+    (lambda logs: logs + _checked("unavailable", "unreachable") + "\n", "unavailable/* 2"),
+    # The key of N5 was not deleted, or the typo of N7 was taken.
+    (lambda logs: logs.replace(_checked("invalid", "signature"), _checked("valid", "ok")), "valid/ok 4"),
+    # The switches were off: Silo was never asked.
+    (lambda logs: "\n".join(line for line in logs.splitlines() if "key checked" not in line), "Pruefungen von api: keine"),
+    (lambda logs: logs.replace("EARTHX_GATEWAY_PROBE_CA_FILE", "OTHER"), "Warnung der Schalter der Probe: EARTHX_GATEWAY_PROBE_HOSTS, OTHER"),
+])
+def test_the_check_of_the_probe_counts_what_api_asked_of_silo(tmp_path: Path, change, said: str, monkeypatch, capsys) -> None:
+    check = _keys_script("check")
+    logs = tmp_path / "logs.txt"
+    logs.write_text(change(GOOD_LOGS), encoding="utf-8")
+    monkeypatch.setattr(check.psycopg, "connect", lambda: _CleanDatabase())
+    monkeypatch.setattr(check, "database_hits", lambda _conn: 0)
+    assert check.main([str(logs)]) == 1
+    out = capsys.readouterr().out
+    assert said in out and "FEHLER check-keys:" in out
+
+
+def test_the_check_of_the_probe_says_fehler_without_the_logs(tmp_path: Path, monkeypatch, capsys) -> None:
+    check = _keys_script("check")
+    monkeypatch.setattr(check.psycopg, "connect", lambda: _CleanDatabase())
+    monkeypatch.setattr(check, "database_hits", lambda _conn: 0)
+    assert check.main([str(tmp_path / "missing.txt")]) == 1
+    assert "FEHLER check-keys: logs api+auth+proxy: Datei nicht lesbar" in capsys.readouterr().out
+    assert check.main([]) == 2
+
+
+def test_age_moves_both_times_of_every_key_back_and_touches_nothing_else(monkeypatch, capsys) -> None:
+    age = _keys_script("age")
+    said = []
+
+    class Database(_CleanDatabase):
+        rowcount = 2
+
+        def execute(self, sql: str, params: tuple = ()):  # noqa: ANN202
+            said.append((sql, params))
+            return self
+
+    monkeypatch.setattr(age.psycopg, "connect", lambda: Database())
+    assert age.main([]) == 0
+    [(sql, params)] = said
+    assert sql.startswith("UPDATE identity.user_key SET checked_at = now() - %s::interval, check_tried_at = now() - %s::interval")
+    assert params == ("7 hours", "7 hours")
+    assert "stored_at" not in sql and "sealed" not in sql and "DELETE" not in sql
+    assert capsys.readouterr().out == "ok age-keys: 2 Key(s) um 7 h gealtert\n"
+    assert age.main(["x"]) == 2
+
+
+def test_the_script_of_silo_is_valid_bash_and_says_only_fixed_words() -> None:
+    script = PROBE / "keys" / "s3.sh"
+    subprocess.run(["bash", "-n", str(script)], check=True, timeout=30)
+    text = script.read_text(encoding="utf-8")
+    assert text.startswith("#!/usr/bin/env bash\n") and "set -euo pipefail" in text
+    # The root user and password go from the secret files into the environment of mc, never onto a command line.
+    assert 'MC_HOST_root="https://$(cat /run/secrets/access_key):$(cat /run/secrets/secret_key)@data.probe.invalid"' in text
+    for line in re.findall(r"^\s*echo (.*)$", text, re.MULTILINE):
+        assert "$" not in line, line
+    assert json.loads((PROBE / "keys" / "read-policy.json").read_text(encoding="utf-8")) == {
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ["arn:aws:s3:::probe-keyed/*"]}],
+    }
 
 
 def test_the_script_runs_the_steps_of_an_overlay_only_where_it_brings_them() -> None:

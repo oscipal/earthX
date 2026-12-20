@@ -2,7 +2,8 @@
 (body or header), no row of the database and no error, in no spelling (:mod:`tests.canaries`).
 
 The way runs through storing, replacing, every refusal, the limit, a refused check, a failing database, the status,
-the account, the export, removing and deleting the account, with the loggers at every level.
+the account, the export, removing and deleting the account, with the loggers at every level. Since M5-46 each key is
+checked against the S3 fixture on the way (the check's own canaries: `test_user_key_check.py`).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from earthx.identity.user_keys import Secret, parse_instance_keys
 from earthx.logging import JsonFormatter, RequestIdMiddleware, configure_logging
 from tests.canaries import database_text, found_in, spellings
 from tests.earthx.identity.oidc_idp import SUBJECT, FixtureIdp
-from tests.integration.identity_support import app_with, browser, open_accounts, sign_in
+from tests.integration.identity_support import app_with, browser, checking, example_s3, open_accounts, sign_in
 
 pytestmark = pytest.mark.anyio
 
@@ -81,7 +82,11 @@ async def test_a_key_shows_nowhere_on_its_whole_way(lines, monkeypatch, require_
     idp.add_user(SUBJECT)
     answers: list[str] = []
     errors: list[str] = []
-    async with open_accounts(idp, user_keys=parse_instance_keys("1 " + "c3" * 32)) as accounts:
+    s3 = example_s3(secrets={KEY_ID: SECRET, OTHER_KEY_ID: OTHER_SECRET})
+    async with (
+        open_accounts(idp, user_keys=parse_instance_keys("1 " + "c3" * 32)) as accounts,
+        checking(accounts, s3),
+    ):
         app = app_with(accounts)
         app.add_middleware(RequestIdMiddleware)
         async with browser(app) as client:
@@ -106,10 +111,10 @@ async def test_a_key_shows_nowhere_on_its_whole_way(lines, monkeypatch, require_
             await call("PUT", "/keys/example", content=f'{{"x": "{SECRET}"}}', headers={"Content-Type": "text/plain"})
             await call("PUT", "/keys/example", content=(f'"{SECRET}"' * 80).encode(), headers=JSON)
             monkeypatch.setattr(keys_module, "PER_ACCOUNT", 100)
-            accounts.user_keys.check = Rejecting()
+            checker, accounts.user_keys.check = accounts.user_keys.check, Rejecting()
             assert (await call("PUT", "/keys/example", json={"access_key_id": OTHER_KEY_ID,
                                                              "secret_access_key": OTHER_SECRET}, headers=JSON)).status_code == 422
-            accounts.user_keys.check = None
+            accounts.user_keys.check = checker
 
             async def failing(*args, **kwargs):
                 raise RuntimeError("the database is gone")
