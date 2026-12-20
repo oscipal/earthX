@@ -2344,7 +2344,7 @@ Kein einziges Amt gelesen, die Zuordnung nicht geprüft; #597 so nicht gemergt. 
    `empty_file`; lehnt der Leser eine Datei ab, nennt die Ausgabe ihre Art (`html`, `text` …). `Content-Length: 0`
    im `HEAD` liest der Schritt weiter als „Größe unbekannt“ (ein Skript, das keine Größe kennt).
 7. **Kleineres:**
-   - **`daten.transparenz.hamburg.de` antwortet auf `HEAD` mit 405:** Frage F35 unten.
+   - **`daten.transparenz.hamburg.de` antwortet auf `HEAD` mit 405:** F35 unten.
    - **`www.staedtebaufoerderung.info`:** Einträge mit Ebene im Titel und einer Ressource, die sich als CSV oder XLSX
      ausgibt, unter deren Adresse aber eine HTML-Seite liegt. Die Warteschlange nimmt sie auch; die Probe des Schritts
      macht daraus eine Notiz `not_a_table` ohne Block. In der Stichprobe hat ein Host, dessen erste Antwort eine
@@ -2358,4 +2358,10 @@ Kein einziges Amt gelesen, die Zuordnung nicht geprüft; #597 so nicht gemergt. 
 2. `GET` mit `Range: bytes=0-0`: eine Anfrage, liefert oft `ETag` und Größe (`Content-Range`); die Nachprüfung
    könnte dann ohne Import entscheiden.
 3. Probe überspringen und gleich importieren.
+
+**Antwort F35 (Otto, 20.12.2026): Option 1.** Antwortet ein Server auf `HEAD` mit 405 oder 501, fällt die Probe aus;
+die Fassung wird aus Adresse und Monat bestimmt, der Import lädt einmal, die Nachprüfung importiert alle 30 Tage neu.
+Kein `GET` mit `Range`, auch nicht als Ersatz für `HEAD`. PR 1 bestimmt die Fassung ohne Merkmale noch aus der
+Adresse allein (`judge_table_head`); den Monat nimmt PR 2 mit der Nachprüfung nach F32 dazu, für Tabellen ohne
+`HEAD` und für solche, deren `HEAD` weder `ETag` noch `Last-Modified` noch eine Größe nennt.
 
