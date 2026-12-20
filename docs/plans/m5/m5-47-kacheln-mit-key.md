@@ -569,9 +569,13 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   gelesen (kein Host außerhalb der Key-Hosts, `adr/0034` §8.1).
 - `asset_href_rewrites`: `s3://eodata/` → `https://eodata.dataspace.copernicus.eu/eodata/` (Pfad-Stil).
 - `properties._private` entfernt der Dialekt beim Lesen jedes Items, bevor jemand es sieht (Test).
+- CDSE liefert STAC 1.1 (Bandfelder `nodata`, `data_type` am Asset, `proj:code`). Der Item-Vertrag verlangt 1.0.0
+  (`adr/0011` §5.3); der Dialekt setzt wie früher der EOPF-Adapter die Bandfelder in `raster:bands` und `proj:code` in
+  `proj:epsg` (`null` bei reiner GCP-Verortung) um.
 - Paging: `rel=next` mit `POST` und `token` im Body, nacheinander, ohne `numberMatched`.
 - Suchfilter wie beim anonymen Eintrag (`sat:orbit_state`, `sat:relative_orbit`, `sar:instrument_mode`,
-  `sar:polarizations`), geschrieben in CQL2 JSON.
+  `sar:polarizations`), geschrieben in der Query-Erweiterung wie bei Earth Search (S3 nennt beide); ob `in` bei CDSE
+  wirklich einengt, prüft der Messblock (§4.2).
 - Coverage nach H3 Option 2: die des anonymen Eintrags `sentinel-1-grd`, mit Satz in `limitations`.
 - Gruppierung je Überflug über `eopf:datatake_id` statt `s1:datatake_id`.
 
