@@ -52,6 +52,7 @@ __all__ = [
     "VALUES_NAME",
     "Area",
     "build_values",
+    "check_matched",
     "check_values",
     "read_area_sets",
     "run_table_import",
@@ -212,6 +213,33 @@ def _result(outcome: str, reason: str, **numbers: Any) -> dict[str, Any]:
     return {"outcome": outcome, "check_reason": reason, "peak_mb": _peak_mb(), **numbers}
 
 
+def check_matched(
+    table: Table, match: Match, areas: Mapping[tuple[str, str], Mapping[str, Area]], workdir: Path, seed: str,
+) -> tuple[str, dict[str, Any]]:
+    """The check of §8.4 for a matched table: ``ok`` or why not, and the numbers it adds (set, stand, extent, the
+    measures kept). Leaves ``values.json.gz`` in ``workdir`` only for ``ok``; the trial ``a21-probe`` runs it too."""
+    own = areas.get((match.set_id or "", match.stand or ""), {})
+    measures = _kept_measures(table, match)
+    found: dict[str, Any] = {"boundary_set": match.set_id, "boundary_stand": match.stand, "bounds": _bounds(match, own)}
+    document = build_values(table, match, own, measures)
+    reason = check_values(document, match.matched)
+    if reason == "ok" and found["bounds"] is None:
+        reason = "no_extent"
+    if reason == "ok":
+        path = workdir / VALUES_NAME
+        while _write_packed(path, document) > MAX_VALUES_BYTES and len(document["measures"]) > 1:
+            document = {**document, "measures": document["measures"][:-1], "values": document["values"][:-1],
+                        "truncated": True}
+        found["measures"] = len(document["measures"])
+        if path.stat().st_size > MAX_VALUES_BYTES:
+            reason = "too_large"
+        elif _sample_differs(path, table, match, measures, seed):
+            reason = "sample_differs"
+        if reason != "ok":
+            path.unlink(missing_ok=True)
+    return reason, found
+
+
 def run_table_import(
     workdir: Path,
     *,
@@ -245,25 +273,8 @@ def run_table_import(
     if not match.ok:
         result = _result("failed", match.note or "keys_unmatched", **numbers)
     else:
-        own = areas.get((match.set_id or "", match.stand or ""), {})
-        measures = _kept_measures(table, match)
-        numbers.update(boundary_set=match.set_id, boundary_stand=match.stand, bounds=_bounds(match, own))
-        document = build_values(table, match, own, measures)
-        reason = check_values(document, match.matched)
-        if reason == "ok" and numbers["bounds"] is None:
-            reason = "no_extent"
-        if reason == "ok":
-            path = workdir / VALUES_NAME
-            while _write_packed(path, document) > MAX_VALUES_BYTES and len(document["measures"]) > 1:
-                document = {**document, "measures": document["measures"][:-1], "values": document["values"][:-1],
-                            "truncated": True}
-            numbers["measures"] = len(document["measures"])
-            if path.stat().st_size > MAX_VALUES_BYTES:
-                reason = "too_large"
-            elif _sample_differs(path, table, match, measures, seed):
-                reason = "sample_differs"
-            if reason != "ok":
-                path.unlink(missing_ok=True)
+        reason, found = check_matched(table, match, areas, workdir, seed)
+        numbers.update(found)
         result = _result("passed" if reason == "ok" else "failed", reason, **numbers)
     result["read_seconds"] = round(time.monotonic() - started, 2)
     (workdir / RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")

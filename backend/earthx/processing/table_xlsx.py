@@ -50,7 +50,7 @@ from earthx.processing.table_cells import Number, parse_cell
 from earthx.processing.table_layout import DEFAULT_LIMITS, Row, Table, TableLimits, read_grid
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["read_xlsx"]
+__all__ = ["read_xlsx", "sheet_grids"]
 
 _MAX_DEPTH = 32
 _MAX_TEXT = 32_767
@@ -379,38 +379,47 @@ def read_xlsx(
     """The table of an XLSX workbook (see the module text). ``country`` and ``title`` as for
     :func:`~earthx.processing.table_csv.read_csv`; text numbers without a clear decimal sign fall back to a comma in
     Germany, else to a point."""
+    style = "comma" if country == "DE" else "point"
+    first: ImportFailed | None = None
+    named: Table | None = None
+    for grid in _grids(data, limits):
+        try:
+            table = read_grid(grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style)
+        except ImportFailed as failed:
+            if failed.code == "too_large":
+                raise
+            first = first or failed
+            continue
+        if table.key_form != "none":
+            return table
+        named = named or table
+    if named is not None:
+        return named
+    raise first or ImportFailed("empty")
+
+
+def sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[list[Row]]:
+    """The grids of the visible sheets in order, at most :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`,
+    read under the limits of :func:`read_xlsx` and with its failures: for the form of a workbook the reader refused
+    (A21c F38)."""
+    return list(_grids(data, limits))
+
+
+def _grids(data: bytes, limits: TableLimits) -> Iterator[list[Row]]:
     if len(data) > limits.max_bytes:
         raise ImportFailed("too_large")
     if not data.startswith(b"PK\x03\x04"):
         raise ImportFailed("not_a_table")
     _check_end(data, limits)
-    style = "comma" if country == "DE" else "point"
-    first: ImportFailed | None = None
-    named: Table | None = None
     budget = _Budget(limits.max_unpacked_bytes, 3 * limits.max_cells, limits.max_cells, limits.max_bytes)
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zipped:
             if len(zipped.infolist()) > limits.max_zip_members:
                 raise ImportFailed("zip_too_large")
             book = _Book(zipped, budget, frozenset(zipped.namelist()))
-            grids = (_sheet(book, part, limits) for part in _sheets(book)[: limits.max_sheets])
-            for grid in grids:
-                try:
-                    table = read_grid(
-                        grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style
-                    )
-                except ImportFailed as failed:
-                    if failed.code == "too_large":
-                        raise
-                    first = first or failed
-                    continue
-                if table.key_form != "none":
-                    return table
-                named = named or table
+            for part in _sheets(book)[: limits.max_sheets]:
+                yield _sheet(book, part, limits)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, EOFError, zlib.error, RuntimeError):
         raise ImportFailed("xlsx_invalid") from None
     except (ParseError, DefusedXmlException):
         raise ImportFailed("xlsx_invalid") from None
-    if named is not None:
-        return named
-    raise first or ImportFailed("empty")

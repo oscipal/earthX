@@ -4,7 +4,11 @@ A21b, each in a child process of its own, with its seconds and the peak of its m
 ``python -m earthx.jobs.table_harvest_trial --drafts /tmp/table-drafts.json --json /run/a21-probe-2.json`` in the
 container of the worker (stage ``worker``, with its memory limit), after :mod:`earthx.discovery.table_trial_probe` asked
 the tables with a ``HEAD`` and wrote its drafts. It reads the drafts once and deletes them, since they hold addresses;
-it reads the built boundary sets over a read-only connection and hands them to every child as a file. Each child
+it reads the built boundary sets of each country over a read-only connection and hands them to every child as the file
+the worker's import writes (:func:`~earthx.jobs.table_import.write_sets`), so that the child also runs the check of the
+import (F43). For a refused file it prints the form of its rows or sheets (F36, F38), for a read one the cause of its
+repeated keys (F37), and for a host that rests the reason with its value (F39); a Crawl-delay above 30 s is listed for
+Otto to decide. Each child
 (:mod:`earthx.jobs.table_trial_child`) fetches its table through ``gateway`` on the host's turn: one request per host at
 a time, at the spacing the probe took from ``hosts.yaml`` and the host's ``Crawl-delay`` (at least 1 s), the first
 only one spacing after the probe's ``HEAD``, the hosts in turn (:func:`interleave`). A ``Crawl-delay`` up to the bound
@@ -27,7 +31,7 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -37,13 +41,13 @@ from earthx.jobs.config import WorkerConfig
 from earthx.jobs.display_import import DISK_BYTES, DisplayImporter, Failed, free_bytes
 from earthx.jobs.display_trial import LocalTurns
 from earthx.jobs.entry import ChildTarget
-from earthx.jobs.table_trial import load_sets
+from earthx.jobs.table_import import write_sets
 from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
-from earthx.processing.table_keys import BoundaryKeys
 from earthx.processing.table_trial import JOB_NAME
 
-__all__ = ["FILE_SECONDS", "MAX_TABLES", "TOTAL_SECONDS", "Draft", "interleave", "main", "read_drafts", "summarize"]
+__all__ = ["FILE_SECONDS", "MAX_TABLES", "TOTAL_SECONDS", "Draft", "crawl_delays", "interleave", "main", "read_drafts",
+           "summarize"]
 
 #: The tables of one trial at most (F34), the seconds of one table (plan §5.5) and of the whole check (F34).
 MAX_TABLES = 60
@@ -51,7 +55,6 @@ FILE_SECONDS = 300.0
 TOTAL_SECONDS = 20 * 60.0
 #: The largest table read (plan §5.5).
 MAX_BYTES = 50 * 1024**2
-SETS_NAME = "sets.json"
 _CODE = re.compile(r"[a-z0-9_]{2,40}")
 _HOST = re.compile(r"[a-z0-9.-]{1,253}")
 #: A country of a source with a built set: the readers say which schemes they know (A21e brings more).
@@ -108,12 +111,7 @@ def read_drafts(path: Path) -> tuple[float, list[Draft]]:
     return float(started), drafts
 
 
-def _write_sets(path: Path, sets: Sequence[BoundaryKeys]) -> None:
-    path.write_text(json.dumps([{"set_id": s.set_id, "stand": s.stand, "keys": dict(s.keys)} for s in sets]),
-                    encoding="utf-8")
-
-
-def _one(importer: DisplayImporter, root: Path, draft: Draft, turns: LocalTurns, sets: Path | None,
+def _one(importer: DisplayImporter, root: Path, draft: Draft, turns: LocalTurns, sets: Mapping[str, Path] | None,
          until: float) -> dict[str, Any]:
     """The child on one table: its numbers, or a code; the folder is gone afterwards."""
     workdir = Path(tempfile.mkdtemp(prefix="table-", dir=root))
@@ -129,7 +127,8 @@ def _one(importer: DisplayImporter, root: Path, draft: Draft, turns: LocalTurns,
             return {"outcome": "failed", "code": "disk_space"}
         (workdir / JOB_NAME).write_text(
             json.dumps({"source": draft["href"], "country": draft["country"], "max_bytes": MAX_BYTES,
-                        "sets": str(sets) if sets else None, "level": draft["level"]}),
+                        "sets": str(sets[draft["country"]]) if sets and draft["country"] in sets else None,
+                        "level": draft["level"]}),
             encoding="utf-8",
         )
         try:
@@ -141,6 +140,43 @@ def _one(importer: DisplayImporter, root: Path, draft: Draft, turns: LocalTurns,
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+_KINDS = {"key": "k", "key_name": "kn", "number": "n", "sign": "s", "text": "t", "blank": "b"}
+_DELAY = re.compile(r"rest:crawl-delay-(\d+(?:\.\d+)?)")
+
+
+def _grid_text(form: dict[str, Any]) -> str:
+    if not form.get("width"):
+        return f"{form.get('rows', 0)} Zeilen, keine gefuellt"
+    columns = " | ".join(" ".join(f"{_KINDS.get(kind, kind)}{n}" for kind, n in column.items())
+                         for column in form["columns"])
+    key, key_name = form["key_column"], form["key_name_column"]
+    return (f"{form['rows']} Zeilen, Breite {form['width']} ({form['width_share']:.0%}, haeufigste {form['widths']}), "
+            f"Kopf {form['head']}, Fuss {form['foot']}, leer {form['blank']}, eine Zelle {form['single']}, "
+            f"Linien {form['rules']}, Schluesselspalte {key or '-'}, Schluessel+Name {key_name or '-'}; "
+            f"Spalten {columns}")
+
+
+def _form_text(form: dict[str, Any]) -> str:
+    """The form of a refused file (F36, F38) on one or more lines, counts only."""
+    if "error" in form and "sheets" not in form:
+        return f"\n  Form: nicht lesbar {form['error']}"
+    if "sheets" in form:
+        return "".join(f"\n  Blatt {i}: {_grid_text(sheet)}" for i, sheet in enumerate(form["sheets"], 1)) or (
+            "\n  Form: keine sichtbaren Blaetter")
+    return f"\n  Form: Trennzeichen {form['delimiter']}, Zeilen mit Anfuehrung {form['quoted_lines']}, {_grid_text(form)}"
+
+
+def crawl_delays(files: Sequence[dict[str, Any]]) -> dict[str, float]:
+    """Per host the longest Crawl-delay its robots.txt asked for above the bound of 30 s (F39: Otto decides after the
+    run)."""
+    found: dict[str, float] = {}
+    for item in files:
+        for detail in item.get("detail") or []:
+            if (delay := _DELAY.fullmatch(detail)) and float(delay.group(1)) > 30.0:
+                found[item["host"]] = max(found.get(item["host"], 0.0), float(delay.group(1)))
+    return dict(sorted(found.items()))
+
+
 def _line(draft: Draft, numbers: dict[str, Any]) -> str:
     head = f"Tabelle {draft['number']} ({draft['stratum']}, {draft['host']})"
     if numbers.get("outcome") == "skipped":
@@ -150,14 +186,23 @@ def _line(draft: Draft, numbers: dict[str, Any]) -> str:
         detail = " ".join(numbers.get("detail") or [])
         looked = f", sieht aus wie {numbers['looks']}" if numbers.get("looks") else ""
         size = f" {numbers['bytes'] / 1024:.1f} KB" if "bytes" in numbers else ""
+        over = crawl_delays([{"host": draft["host"], **numbers}])
+        decide = " (Crawl-delay ueber 30 s: Otto entscheidet)" if over else ""
+        form = _form_text(numbers["form"]) if numbers.get("form") else ""
         return (f"{head}: {numbers.get('format', '-')}{size} nicht gelesen {numbers.get('code')}"
-                f"{' ' + detail if detail else ''}{looked}; {cost}")
+                f"{' ' + detail if detail else ''}{decide}{looked}; {cost}{form}")
     cells = " ".join(f"{state} {count}" for state, count in sorted(numbers["cells"].items()))
     line = (f"{head}: {numbers['format']} {numbers['bytes'] / 1024:.1f} KB, {numbers['layout']}"
             f"{' GENESIS' if numbers['genesis'] else ''}, Schluessel {numbers['key_form']} {numbers['scheme']}, "
             f"{numbers['regions']} Gebiete, {numbers['measures']} Messgroessen, {numbers['periods']} Zeitpunkte, "
-            f"Zellen: {cells}, Gebietsstand genannt: {','.join(numbers['stated']) or 'nein'}; {cost}, Lesen "
+            f"Zellen: {cells}, Gebietsstand genannt: {','.join(numbers['stated']) or 'nein'}, doppelte Schluessel "
+            f"{numbers['duplicates']}, Wiederholung {numbers.get('repeats') or 'keine'}; {cost}, Lesen "
             f"{numbers.get('read_seconds', 0)} s")
+    checked = numbers.get("import")
+    if checked:
+        kept = (f", {checked['measures_kept']} Messgroessen, Werte {checked['values_kb']} KB, {checked['seconds']} s"
+                if "seconds" in checked else "")
+        line += f"\n  Import: Pruefung {checked['check']}{kept}"
     if numbers["symbols"]:
         told = "; ".join(f'{keyword} "{text}"' for keyword, text in numbers["symbols"])
         line += f"\n  Zeichen im Kopf (nicht ausgewertet): {len(numbers['symbols'])}: {told}"
@@ -203,6 +248,12 @@ def summarize(files: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "notes": dict(sorted(Counter(m["note"] or "map" for m in matched).items())),
         "sets": dict(sorted(Counter(f"{m['set']} {m['stand']}" for m in matched if m["set"]).items())),
         "symbols": dict(sorted(Counter(keyword for item in read for keyword, _ in item["symbols"]).items())),
+        "repeats": dict(sorted(Counter(item.get("repeats") or "none" for item in read).items())),
+        "duplicates": sum(1 for item in read if item.get("duplicates")),
+        "imports": dict(sorted(Counter(item["import"]["check"] for item in read if item.get("import")).items())),
+        "rest": dict(sorted(Counter(d for item in files for d in item.get("detail") or [] if d.startswith("rest:")).items())),
+        "crawl_delay_over_30": crawl_delays(files),
+        "forms": dict(sorted(Counter(item.get("format", "-") for item in files if item.get("form")).items())),
         "missing_max": {"tables": len(missing), "any": sum(1 for share in missing if share > 0),
                         "over_5_percent": sum(1 for share in missing if share > 0.05)},
         "seconds": {"sum": round(sum(float(i["seconds"]) for i in costs), 1),
@@ -220,17 +271,30 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _sets(no_boundaries: bool) -> list[BoundaryKeys] | None:
+def _sets(no_boundaries: bool, countries: Sequence[str], root: Path) -> dict[str, Path] | None:
+    """The built sets of each country of the drafts, in the file the worker's import writes (with areas and extents),
+    one per country; ``None`` for no match. Prints how many sets and keys each country has."""
     if no_boundaries:
         return None
+    paths: dict[str, Path] = {}
     try:
         with psycopg.connect(connect_timeout=10, application_name="earthx-table-harvest-trial") as conn:
             conn.read_only = True
-            return load_sets(conn)
+            for country in sorted(set(countries)):
+                path = root / f"sets-{country}.json"
+                if write_sets(conn, country, path):
+                    paths[country] = path
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         print(f"Grenzen nicht lesbar ({type(error).__name__}); nur Lesen", flush=True)
         return None
+    for country, path in paths.items():
+        sets = json.loads(path.read_text(encoding="utf-8"))
+        print(f"Grenzen {country}: " + ", ".join(f"{s['set_id']} {s['stand']} ({len(s['keys'])})" for s in sets),
+              flush=True)
+    if not paths:
+        print("Grenzen: keine gebaut", flush=True)
+    return paths
 
 
 def interleave(drafts: Sequence[Draft]) -> list[Draft]:
@@ -247,7 +311,8 @@ def interleave(drafts: Sequence[Draft]) -> list[Draft]:
     return ordered
 
 
-def run_drafts(drafts: Sequence[Draft], importer: DisplayImporter, root: Path, sets: Path | None, until: float,
+def run_drafts(drafts: Sequence[Draft], importer: DisplayImporter, root: Path, sets: Mapping[str, Path] | None,
+               until: float,
                report: Callable[[Draft, dict[str, Any]], None] = lambda _d, _n: None) -> list[dict[str, Any]]:
     """Every draft in turn, one :class:`LocalTurns` per host kept over its tables; what is left at ``until`` is
     ``skipped``."""
@@ -276,10 +341,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Entwuerfe nicht lesbar ({type(error).__name__})", flush=True)
         return 3
     until = time.monotonic() + max(0.0, TOTAL_SECONDS - (time.time() - started))
-    sets = _sets(args.no_boundaries)
-    if sets is not None:
-        print("Grenzen: " + (", ".join(f"{s.set_id} {s.stand} ({len(s.keys)})" for s in sets) or "keine gebaut"),
-              flush=True)
     print(f"Tabellen-Probelauf: {len(drafts)} Tabellen aus der Probe, "
           f"{max(0, round((until - time.monotonic()) / 60, 1))} min uebrig", flush=True)
     root = Path(tempfile.mkdtemp(prefix="earthx-table-trial-"))
@@ -289,11 +350,8 @@ def main(argv: list[str] | None = None) -> int:
         target=ChildTarget("earthx.jobs.table_trial_child", "run_child"),
     )
     try:
-        sets_path = None
-        if sets is not None:
-            sets_path = root / SETS_NAME
-            _write_sets(sets_path, sets)
-        files = run_drafts(drafts, importer, root, sets_path, until,
+        sets = _sets(args.no_boundaries, [draft["country"] for draft in drafts], root)
+        files = run_drafts(drafts, importer, root, sets, until,
                            lambda draft, numbers: print(_line(draft, numbers), flush=True))
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -303,7 +361,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Was die Warteschlange naehme: {queue['read']} gelesen, {queue['read_with_level']} mit Ebene im Titel; "
           f"{queue['hits']} von {queue['rows']} Zeilen treffen; Nicht-Treffer {queue['misses'] or 'keine'}; "
           f"ruhende Ebene (nicht gezaehlt) {queue['resting']}", flush=True)
-    print(f"Nicht gelesene Dateien sehen aus wie {summary['looks'] or '-'}", flush=True)
+    print(f"Nicht gelesene Dateien sehen aus wie {summary['looks'] or '-'}; Form ausgegeben {summary['forms'] or '-'}",
+          flush=True)
+    print(f"Wiederholte Schluessel: {summary['repeats']}, Tabellen mit doppelten {summary['duplicates']}; "
+          f"Import-Pruefung {summary['imports'] or '-'}", flush=True)
+    print(f"Ruhe der Hosts: {summary['rest'] or '-'}; Crawl-delay ueber 30 s (Otto entscheidet): "
+          f"{summary['crawl_delay_over_30'] or '-'}", flush=True)
     print(f"Zeit: Summe {summary['seconds']['sum']} s, laengste {summary['seconds']['max']} s (Lesen "
           f"{summary['seconds']['read_max']} s); Spitze {summary['peak_mb_max']} MB", flush=True)
     if args.json is not None:

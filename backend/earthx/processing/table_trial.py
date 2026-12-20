@@ -4,10 +4,13 @@
 the built boundary sets (:func:`~earthx.processing.table_keys.match_regions`); for a matched German table with more than
 one period it also counts, per period, the matched level's rows with a value whose key the set does not hold
 (``missing``): what the stand with the most hits gets wrong for older periods, as far as a key that went shows it
-(plan §17.2). :func:`run_trial_file` is the core of the child of the trial ``a21-probe``: it reads ``job.json`` of its
-work directory, fetches the table through the ``fetch`` it is given (``gateway`` on the host's turn, in the worker) and
-describes it. It reads only files given to it, the job of its work directory and the sets that job names, and writes
-none (B9): no database, no object store.
+(plan §17.2). For PR 2 of A21c it also gives the cause of repeated keys (``repeats``, F37), for a file the reader
+refused the form of its rows (:func:`text_form`, :func:`sheet_forms`: F36, F38) and, with the areas of the sets, the
+check of the import on the table (``import``, F43). :func:`run_trial_file` is the core of the child of the trial
+``a21-probe``: it reads ``job.json`` of its work directory, fetches the table through the ``fetch`` it is given
+(``gateway`` on the host's turn, in the worker) and describes it. It reads only files given to it, the job of its work
+directory and the sets that job names, and writes only into a temporary folder that it deletes again (B9): no database,
+no object store.
 
 The numbers name no key, no area, no address. The one text is what a PX head says its signs mean (``DATASYMBOL…``,
 F28): counted and shown, never applied, on one line, a link replaced by ``[Link]``.
@@ -15,15 +18,20 @@ F28): counted and shown, never applied, on one line, a link replaced by ``[Link]
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
+import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from earthx.processing.table_csv import decode, delimiter_of
 from earthx.processing.table_formats import format_of, read_table
+from earthx.processing.table_import import VALUES_NAME, Area, check_matched, read_area_sets
 from earthx.processing.table_keys import (
     BoundaryKeys,
     Match,
@@ -34,11 +42,12 @@ from earthx.processing.table_keys import (
     normal_name,
     valued_areas,
 )
-from earthx.processing.table_layout import Table
+from earthx.processing.table_layout import DEFAULT_LIMITS, Row, Table
+from earthx.processing.table_xlsx import sheet_grids
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["JOB_NAME", "SOURCE_NAME", "TABLE_CRAWL_DELAY_S", "describe", "looks", "misses",
-           "missing_by_period", "one_line", "read_sets", "run_trial_file"]
+__all__ = ["JOB_NAME", "SOURCE_NAME", "TABLE_CRAWL_DELAY_S", "describe", "grid_form", "looks", "misses",
+           "missing_by_period", "one_line", "run_trial_file", "sheet_forms", "text_form"]
 
 JOB_NAME = "job.json"
 SOURCE_NAME = "source.bin"
@@ -50,6 +59,17 @@ _AFFIXES = frozenset({"landkreis", "kreis", "lk", "sk", "stadtkreis", "kreisfrei
                       "bezirk", "verbandsgemeinde", "samtgemeinde", "amt", "vg", "sg", "gemeinde", "markt",
                       "landeshauptstadt", "hansestadt", "universitatsstadt", "grosse", "kreisstadt"})
 _LINK = re.compile(r"(?:https?|ftp)://\S+|www\.\S+", re.IGNORECASE)
+#: The rows and columns a form looks at (F36, F38): enough for a head, a body and a foot, bounded in time.
+_FORM_ROWS = 20_000
+_FORM_COLUMNS = 12
+#: A cell that is a key alone (digits of a length German keys have: Land, Regierungsbezirk, Kreis, Gemeinde, Verband,
+#: ARS), a key with a name after it in one cell, a number, a sign of an official table, a rule.
+_KEY = re.compile(r"\d{2}|\d{3}|\d{5}|\d{8,9}|\d{12}")
+_KEY_NAME = re.compile(r"(?:\d{2}|\d{3}|\d{5}|\d{8,9}|\d{12})[\s,;:-]+\D.*")
+_NUMBER = re.compile(r"[-+]?(?:\d{1,3}(?:[ .,\u00a0]\d{3})+|\d+)(?:[.,]\d+)?")
+_SIGNS = frozenset({"-", "–", ".", "...", "…", "x", "/", "•", "()", "_"})
+_RULE = re.compile(r"[_=\-]{3,}.*")
+_DELIMITER_NAMES = {";": "semicolon", ",": "comma", "\t": "tab", "|": "pipe"}
 
 
 def one_line(text: str) -> str:
@@ -94,9 +114,93 @@ def looks(data: bytes) -> str:
     return "text" if all(byte >= 32 or byte in (9, 10, 13) for byte in head) else "binary"
 
 
+def _cell_kind(text: str) -> str:
+    text = text.strip()
+    if _KEY.fullmatch(text):
+        return "key"
+    if _KEY_NAME.fullmatch(text):
+        return "key_name"
+    if _NUMBER.fullmatch(text):
+        return "number"
+    if text in _SIGNS:
+        return "sign"
+    return "text"
+
+
+def grid_form(rows: Sequence[Row]) -> dict[str, Any]:
+    """The shape of a grid without its content (F36, F38): rows, the width most rows share and its share, the rows
+    before the first and after the last row of that width (head and foot), blank rows, rows of one filled cell, rule
+    rows (``___``, ``===``), and for the first :data:`_FORM_COLUMNS` columns of the rows of that width how many cells
+    are a key alone, a key with a name in one cell, a number, a sign or other text; the column with the most keys and
+    the one with the most keys with a name. Counts only: no cell, no key, no name."""
+    rows = rows[:_FORM_ROWS]
+    widths = [next((i + 1 for i in range(len(row) - 1, -1, -1) if str(row[i]).strip()), 0) for row in rows]
+    filled = Counter(width for width in widths if width)
+    if not filled:
+        return {"rows": len(rows), "width": 0}
+    width, count = filled.most_common(1)[0]
+    full = [index for index, w in enumerate(widths) if w == width]
+    columns = [Counter() for _ in range(min(width, _FORM_COLUMNS))]
+    for index in full:
+        for column, counter in enumerate(columns):
+            cell = str(rows[index][column]) if column < len(rows[index]) else ""
+            counter[_cell_kind(cell) if cell.strip() else "blank"] += 1
+
+    def best(kind: str) -> list[int] | None:
+        found = max(range(len(columns)), key=lambda c: columns[c][kind], default=None)
+        return [found, columns[found][kind]] if found is not None and columns[found][kind] else None
+
+    return {
+        "rows": len(rows), "width": width, "width_share": round(count / sum(filled.values()), 2),
+        "widths": [[w, n] for w, n in filled.most_common(3)], "head": full[0], "foot": len(rows) - 1 - full[-1],
+        "blank": widths.count(0), "single": widths.count(1),
+        "rules": sum(1 for row in rows if row and _RULE.fullmatch(str(row[0]).strip())),
+        "key_column": best("key"), "key_name_column": best("key_name"),
+        "columns": [{kind: n for kind, n in sorted(counter.items())} for counter in columns],
+    }
+
+
+def text_form(data: bytes) -> dict[str, Any]:
+    """The shape of a text table the reader refused (F36): the delimiter it would split by and :func:`grid_form` of its
+    rows; ``{"error": code}`` where it is no text."""
+    try:
+        text = decode(data, DEFAULT_LIMITS)
+    except ImportFailed as failed:
+        return {"error": failed.code}
+    delimiter = delimiter_of(text)
+    rows: list[list[str]] = []
+    try:
+        for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+            rows.append(row)
+            if len(rows) >= _FORM_ROWS:
+                break
+    except csv.Error:
+        return {"delimiter": _DELIMITER_NAMES[delimiter], "error": "csv_invalid", "rows": len(rows)}
+    quoted = sum(1 for line in text.splitlines()[:_FORM_ROWS] if line.startswith('"'))
+    return {"delimiter": _DELIMITER_NAMES[delimiter], "quoted_lines": quoted, **grid_form(rows)}
+
+
+def sheet_forms(data: bytes) -> dict[str, Any]:
+    """The shape of each visible sheet of a workbook the reader refused (F38): :func:`grid_form` per sheet, in order;
+    ``{"error": code}`` where the workbook is not readable."""
+    try:
+        grids = sheet_grids(data, DEFAULT_LIMITS)
+    except ImportFailed as failed:
+        return {"error": failed.code}
+    return {"sheets": [grid_form(grid) for grid in grids]}
+
+
 def _failed(data: bytes, code: str) -> dict[str, Any]:
-    return {"bytes": len(data), "format": format_of(data) if data else "-", "outcome": "failed", "code": code,
-            "looks": looks(data)}
+    result: dict[str, Any] = {"bytes": len(data), "format": format_of(data) if data else "-", "outcome": "failed",
+                              "code": code, "looks": looks(data)}
+    try:
+        if result["format"] == "csv" and result["looks"] == "text":
+            result["form"] = text_form(data)
+        elif result["format"] == "xlsx":
+            result["form"] = sheet_forms(data)
+    except Exception as error:  # the form must not end the file; only the type is told
+        result["form"] = {"error": f"crashed_{type(error).__name__}"}
+    return result
 
 
 def _variants(name: str) -> dict[str, str]:
@@ -179,9 +283,15 @@ def _name_classes(table: Table, own: Sequence[BoundaryKeys], level: str | None) 
     return classes
 
 
-def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None, level: str | None = None) -> dict[str, Any]:
+def describe(
+    data: bytes, country: str, sets: Sequence[BoundaryKeys] | None, level: str | None = None,
+    areas: Mapping[tuple[str, str], Mapping[str, Area]] | None = None,
+) -> dict[str, Any]:
     """What the reader and the match make of one file: counts and codes only. ``sets`` is ``None`` for no match;
-    ``level`` is the level the title names (``None`` where it names none)."""
+    ``level`` is the level the title names (``None`` where it names none). With ``areas`` (those of the sets) a table
+    also goes through the check of the import (:func:`~earthx.processing.table_import.check_matched`, F43) in a
+    temporary folder that is deleted again: ``import`` holds its reason, the measures kept, the packed size of the file
+    of values and the seconds."""
     if not data:
         return _failed(data, "empty_file")
     try:
@@ -194,7 +304,8 @@ def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None, lev
         "bytes": len(data), "format": format_of(data), "outcome": "read", "layout": table.layout,
         "genesis": table.genesis, "scheme": table.country,
         "key_form": table.key_form, "regions": len(table.regions), "rows_unkeyed": table.rows_unkeyed,
-        "duplicates": table.duplicates, "measures": len(table.measures), "periods": len(table.periods),
+        "duplicates": table.duplicates, "repeats": table.repeats or None, "measures": len(table.measures),
+        "periods": len(table.periods),
         "cells": dict(table.counts), "stated": sorted({stated.kind for stated in table.stated}),
         "symbols": [[keyword, one_line(text)] for keyword, text in table.symbols],
     }
@@ -223,27 +334,32 @@ def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None, lev
         if len(table.periods) > 1:
             own = next((s for s in sets if s.set_id == match.set_id and s.stand == match.stand), None)
             result["match"]["missing"] = missing_by_period(table, match, frozenset(own.keys) if own else frozenset())
+    if areas is not None:
+        result["import"] = _import(table, match, areas)
     return result
 
 
-def read_sets(path: Path) -> list[BoundaryKeys]:
-    """The boundary sets the trial wrote for its children: ``[{set_id, stand, keys: {key: name}}]``."""
-    document = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(document, list):
-        raise ValueError("the sets are no list")
-    sets = []
-    for item in document:
-        set_id, stand, keys = item.get("set_id"), item.get("stand"), item.get("keys")
-        if not (isinstance(set_id, str) and re.fullmatch(r"[a-z]{2}-[a-z_]{2,32}", set_id) and isinstance(stand, str)
-                and isinstance(keys, dict)):
-            raise ValueError("a set lacks its id, stand or keys")
-        sets.append(BoundaryKeys(set_id, set_id[:2].upper(), set_id[3:], stand, {str(k): str(v) for k, v in keys.items()}))
-    return sets
+def _import(table: Table, match: Match, areas: Mapping[tuple[str, str], Mapping[str, Area]]) -> dict[str, Any]:
+    """The check of the import on a read table, in a folder of its own that is deleted again (F43)."""
+    if not match.ok:
+        return {"check": match.note or "keys_unmatched"}
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="table-check-") as folder:
+        try:
+            reason, found = check_matched(table, match, areas, Path(folder), "a21-probe")
+        except Exception as error:  # the check must not end the file
+            return {"check": f"crashed_{type(error).__name__}"}
+        values = Path(folder) / VALUES_NAME
+        size = values.stat().st_size if values.exists() else None
+    return {"check": reason, "measures_kept": found.get("measures"),
+            "values_kb": round(size / 1024, 1) if size is not None else None,
+            "seconds": round(time.monotonic() - started, 2)}
 
 
 def run_trial_file(workdir: Path, *, fetch: Callable[[str, Path, int], tuple[int, str | None]]) -> dict[str, Any]:
-    """The table ``job.json`` names (``source``, ``country``, ``max_bytes``, ``sets``: the path of the sets file;
-    ``level``: the level of the title), fetched into the work directory, described and deleted again; :class:`ImportFailed` where the fetch fails. Adds the
+    """The table ``job.json`` names (``source``, ``country``, ``max_bytes``, ``sets``: the path of the sets file the
+    worker's import writes, with areas and extents; ``level``: the level of the title), fetched into the work directory,
+    described, checked as the import would and deleted again; :class:`ImportFailed` where the fetch fails. Adds the
     media type the source named (the type only) and the seconds of the reading and matching alone (``read_seconds``),
     without the wait for the host's turn and the download."""
     job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
@@ -253,9 +369,9 @@ def run_trial_file(workdir: Path, *, fetch: Callable[[str, Path, int], tuple[int
         data = target.read_bytes()
     finally:
         target.unlink(missing_ok=True)
-    sets = read_sets(Path(job["sets"])) if job.get("sets") else None
+    sets, areas = read_area_sets(Path(job["sets"])) if job.get("sets") else (None, None)
     started = time.monotonic()
-    result = describe(data, job["country"], sets, job.get("level"))
+    result = describe(data, job["country"], sets, job.get("level"), areas)
     result["read_seconds"] = round(time.monotonic() - started, 2)
     result["media"] = (media or "").split(";", 1)[0].strip().lower()[:80] or None
     return result
