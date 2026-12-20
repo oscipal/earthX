@@ -230,6 +230,11 @@ und Tabelle haben kann. Additiv; der Rückweg löscht die Tabellen-Blöcke, weil
 (Titel des Typs, sonst sein lokaler Name). Der Schritt schreibt sie mit dem Auftrag, der Worker liest sie beim Claim und
 loggt sie nie. Nur additiv.
 
+`063_display_import_mixed.sql` — die Geometrieart `mixed` in `earthx_display_import.geometry` (A24b PR 2,
+`docs/plans/anzeige/a24-typwahl-wfs.md` §10.12, F13 = 1): Punkte, Linien und Flächen in einer Kachelebene, aus einem Block
+aller Typen eines WFS oder aus einem einzelnen Dienst oder einer Datei. Additiv; der Rückweg löscht die Importe der Art
+`mixed`, weil die alte Prüfung sie nicht kennt.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
