@@ -154,30 +154,6 @@ def test_an_empty_answer_is_its_own_code_and_a_page_says_it_looks_like_html() ->
     assert page["outcome"] == "failed" and page["looks"] == "html" and "Fehler" not in json.dumps(page)
 
 
-def test_only_the_head_of_a_px_is_read_for_its_signs() -> None:
-    from earthx.processing.table_trial import describe_head
-
-    head = describe_head((FIXTURES / "px_bfs_gemeinden.px").read_bytes())
-    # The main language only, as the reader keeps them (the fixture names a third sign in French).
-    assert head["outcome"] == "head" and head["format"] == "px" and [k for k, _ in head["symbols"]] == [
-        "DATASYMBOL2", "DATASYMBOLNIL"]
-    assert describe_head(b"Kreis;Wert\r\n")["code"] == "not_a_table"
-    assert describe_head(b"")["code"] == "empty_file"
-
-
-def test_the_child_reads_only_the_head_where_the_job_says_so(tmp_path: Path) -> None:
-    (tmp_path / JOB_NAME).write_text(json.dumps({"source": "https://bfs.example.org/t.px", "country": "CH",
-                                                 "max_bytes": 10**6, "sets": None, "mode": "head"}))
-    data = (FIXTURES / "px_bfs_gemeinden.px").read_bytes()
-
-    def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
-        target.write_bytes(data)
-        return len(data), "text/x-pc-axis"
-
-    result = run_trial_file(tmp_path, fetch=fetch)
-    assert result["outcome"] == "head" and "match" not in result
-
-
 def test_a_name_with_ue_for_an_umlaut_is_its_own_class() -> None:
     from earthx.processing.table_keys import BoundaryKeys
 

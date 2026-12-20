@@ -35,10 +35,9 @@ from earthx.processing.table_keys import (
     valued_areas,
 )
 from earthx.processing.table_layout import Table
-from earthx.processing.table_px import px_symbols
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["JOB_NAME", "SOURCE_NAME", "TABLE_CRAWL_DELAY_S", "describe", "describe_head", "looks", "misses",
+__all__ = ["JOB_NAME", "SOURCE_NAME", "TABLE_CRAWL_DELAY_S", "describe", "looks", "misses",
            "missing_by_period", "one_line", "read_sets", "run_trial_file"]
 
 JOB_NAME = "job.json"
@@ -177,20 +176,6 @@ def _name_classes(table: Table, own: Sequence[BoundaryKeys], level: str | None) 
     return classes
 
 
-def describe_head(data: bytes) -> dict[str, Any]:
-    """Only the head of a PX file (the trial's stratum of the BFS, F31): the meanings of its signs, no table, no match."""
-    if not data:
-        return _failed(data, "empty_file")
-    try:
-        symbols = px_symbols(data)
-    except ImportFailed as failed:
-        return _failed(data, failed.code)
-    except Exception as error:  # only the type is told
-        return _failed(data, f"crashed_{type(error).__name__}")
-    return {"bytes": len(data), "format": "px", "outcome": "head",
-            "symbols": [[keyword, one_line(text)] for keyword, text in symbols]}
-
-
 def describe(data: bytes, country: str, sets: Sequence[BoundaryKeys] | None, level: str | None = None) -> dict[str, Any]:
     """What the reader and the match make of one file: counts and codes only. ``sets`` is ``None`` for no match;
     ``level`` is the level the title names (``None`` where it names none)."""
@@ -255,8 +240,7 @@ def read_sets(path: Path) -> list[BoundaryKeys]:
 
 def run_trial_file(workdir: Path, *, fetch: Callable[[str, Path, int], tuple[int, str | None]]) -> dict[str, Any]:
     """The table ``job.json`` names (``source``, ``country``, ``max_bytes``, ``sets``: the path of the sets file;
-    ``level``: the level of the title; ``mode`` ``head``: only the head of a PX file),
-    fetched into the work directory, described and deleted again; :class:`ImportFailed` where the fetch fails. Adds the
+    ``level``: the level of the title), fetched into the work directory, described and deleted again; :class:`ImportFailed` where the fetch fails. Adds the
     media type the source named (the type only) and the seconds of the reading and matching alone (``read_seconds``),
     without the wait for the host's turn and the download."""
     job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
@@ -268,10 +252,7 @@ def run_trial_file(workdir: Path, *, fetch: Callable[[str, Path, int], tuple[int
         target.unlink(missing_ok=True)
     sets = read_sets(Path(job["sets"])) if job.get("sets") else None
     started = time.monotonic()
-    if job.get("mode") == "head":
-        result = describe_head(data)
-    else:
-        result = describe(data, job["country"], sets, job.get("level"))
+    result = describe(data, job["country"], sets, job.get("level"))
     result["read_seconds"] = round(time.monotonic() - started, 2)
     result["media"] = (media or "").split(";", 1)[0].strip().lower()[:80] or None
     return result

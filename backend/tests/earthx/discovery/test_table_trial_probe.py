@@ -102,15 +102,14 @@ def test_the_sample_keeps_its_strata_and_limits_and_repeats_itself() -> None:
     assert len(picked) == probe.MAX_TABLES and [p.number for p in picked] == list(range(1, 61))
     strata = Counter(p.stratum for p in picked)
     assert strata["genesis"] == 16 and strata["annual"] == 8
-    # The strata outside the queue are small (F30, F31), the rest is what the queue takes.
-    assert strata["published_no_level"] == 4 and strata["office_xlsx_json"] == 6 and strata["bfs_px"] == 4
-    assert sum(1 for p in picked if p.queue) == 52 and not any(p.queue for p in picked if p.stratum == "bfs_px")
+    # The stratum outside the queue is small (F30), the rest is what the queue takes; the PX of the BFS are no stratum.
+    assert strata["published_no_level"] == 4 and strata["office_xlsx_json"] == 6 and "bfs_px" not in strata
+    assert sum(1 for p in picked if p.queue) == 56
     assert {p.level for p in picked if p.stratum == "genesis"} == {"municipality"}
     assert max(Counter(p.host for p in picked).values()) <= probe.PER_HOST
     assert max(Counter(p.host for p in picked if p.stratum == "genesis").values()) <= probe.GENESIS_PER_HOST
     assert not any(p.host == "lib.example.org" for p in picked)
-    assert {p.country for p in picked if p.stratum == "bfs_px"} == {"CH"}
-    assert all(p.href.endswith(".px") for p in picked if p.stratum == "bfs_px")
+    assert not any(p.host == "bfs.example.org" for p in picked)
     assert probe.pick_sample(items, SCOPE, "a21") == picked
     assert probe.pick_sample(items, SCOPE, "other") != picked
 

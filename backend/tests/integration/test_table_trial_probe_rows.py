@@ -7,7 +7,7 @@ import json
 
 import psycopg
 
-from earthx.discovery.table_trial_probe import bfs_resources, office_publishers, read_candidates
+from earthx.discovery.table_trial_probe import office_publishers, read_candidates
 from tests.integration.listed_rows import insert_row
 
 
@@ -44,12 +44,3 @@ def test_the_publishers_at_the_hosts_of_offices_are_counted_as_they_are_spelt(co
     assert ["Test-Amt NRW", 3] in found and ["Zweites Test-Amt", 1] in found
     assert not any(name == "Elsewhere" for names in office_publishers(conn).values() for name, _ in names)
 
-
-def test_the_resources_of_the_bfs_are_counted_by_format_and_extension(conn: psycopg.Connection) -> None:
-    before = {(fmt, ext): n for fmt, ext, n in bfs_resources(conn)}
-    _entry(conn, "t-bfs-1", [{"format": "PC-Axis", "href": "https://bfs.example.org/a.px"},
-                             {"format": "", "href": "https://bfs.example.org/b?x=1"}],
-           publisher="Bundesamt für Statistik BFS")
-    after = {(fmt, ext): n for fmt, ext, n in bfs_resources(conn)}
-    assert after.get(("PCAXIS", "px"), 0) - before.get(("PCAXIS", "px"), 0) == 1
-    assert after.get(("-", "-"), 0) - before.get(("-", "-"), 0) == 1

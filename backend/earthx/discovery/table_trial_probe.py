@@ -9,8 +9,8 @@ container of the worker, before :mod:`earthx.jobs.table_harvest_trial`, which re
   table resource: the level of the title, whether the queue would take the table (:class:`TableScope`), the Gebietsstand
   of the title (``annual`` for ``jeweiliger Gebietsstand`` and a day without a year), ``GS`` as Grundschule or as stand,
   and which names of ``statistics_publishers`` the hidden entries carry (with other spellings of offices beside them);
-* counts, per host of a statistics office, the publishers of its entries as they are spelt, and the resources of the
-  BFS by format and extension (for exact names in ``statistics_publishers`` and the PX of F31);
+* counts, per host of a statistics office, the publishers of its entries as they are spelt (for exact names in
+  ``statistics_publishers``);
 * draws a sample of at most :data:`MAX_TABLES` tables, by strata (F34), most of them what the queue takes, and at most
   :data:`PER_HOST` per host, at random with a fixed seed, and asks each with the ``HEAD`` of the step
   (:func:`~earthx.discovery.display_probe.judge_table_head`) through ``gateway``: one connection per host, at least 1 s
@@ -57,8 +57,7 @@ from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fe
 from earthx.gateway import Gateway, GatewayError, HostResting, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "STRATA", "Candidate", "Probed", "Sampler", "bfs_resources",
-           "count_titles", "main", "office_publishers", "pick_sample", "probe_sample", "resting_code", "stand_of"]
+__all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "STRATA", "Candidate", "Probed", "Sampler", "count_titles", "main", "office_publishers", "pick_sample", "probe_sample", "resting_code", "stand_of"]
 
 #: The formats of the profile `table-file` (backend/catalog/profiles/display/table-file.yaml); the profiles are not in
 #: the image of the worker, a test holds the two together.
@@ -71,10 +70,11 @@ OTHER_EXTENSIONS = (".shp", ".gpkg", ".geojson", ".kml", ".kmz", ".fgb", ".parqu
 MAX_TABLES = 60
 PER_HOST = 8
 #: The strata of the sample in this order (F34; Otto 20.12.2026 after the first run): how many tables each takes at most
-#: and whether the queue would take them. Most are what the queue takes; ``general`` fills up to the total. ``bfs_px``
-#: (only the head of a PX file, F31) and ``published_no_level`` (F30: the queue leaves them) lie outside the queue.
-STRATA = (("genesis", 16, True), ("annual", 8, True), ("office_xlsx_json", 6, True), ("bfs_px", 4, False),
-          ("published_no_level", 4, False), ("general", MAX_TABLES, True))
+#: and whether the queue would take them. Most are what the queue takes; ``general`` fills up to the total.
+#: ``published_no_level`` (F30: the queue leaves them) lies outside the queue. The PX of the BFS are a service, no file:
+#: that part of F31 fell away (Otto 20.12.2026).
+STRATA = (("genesis", 16, True), ("annual", 8, True), ("office_xlsx_json", 6, True), ("published_no_level", 4, False),
+          ("general", MAX_TABLES, True))
 #: Of a host whose first answer was a note (a page, a redirect elsewhere): at most this many tables.
 WEAK_PER_HOST = 2
 #: Probes in all: the sample and the tables that replace those of hosts that rest (one probe for each such host).
@@ -85,8 +85,7 @@ HOST_DOWN = frozenset({"host_resting", "unreachable", "misdirected"})
 #: ``statistics_publishers`` must be exact).
 OFFICE_HOSTS = ("www.landesdatenbank.nrw.de", "landesdatenbank.nrw.de", "www.statistik.sachsen.de",
                 "statistik.sachsen.de", "www.regionalstatistik.de", "genesis.destatis.de", "www-genesis.destatis.de",
-                "www.statistik-nord.de", "www.statistik.bayern.de", "statistik.hessen.de", "www.pxweb.bfs.admin.ch",
-                "www.bfs.admin.ch", "dam-api.bfs.admin.ch")
+                "www.statistik-nord.de", "www.statistik.bayern.de", "statistik.hessen.de")
 #: Of one GENESIS host at most, so that the five hosts of plan §8.8 all come in (F34).
 GENESIS_PER_HOST = 4
 #: What a ``HEAD`` may read; it reads no body.
@@ -106,9 +105,6 @@ _STAND_DAY = re.compile(r"\d{1,2}\.\d{1,2}\.(?!\s?\d)")
 _YEAR = re.compile(r"\b(19[5-9]\d|20[0-4]\d)\b")
 _GS = re.compile(r"\bgs\b")
 _SCHOOL = re.compile(r"\(gs\)|grundschul")
-_BFS = ("bundesamt fur statistik", "bfs", "office federal de la statistique", "ufficio federale di statistica")
-_BFS_LIKE = ["%bundesamt für statistik%", "%bundesamt fur statistik%", "%office fédéral de la statistique%",
-             "%ufficio federale di statistica%", "%(bfs)%", "% bfs"]
 
 # The table resources of published and hidden entries: plain `https`, by format, media type or extension.
 _ROWS = r"""
@@ -133,21 +129,6 @@ FROM public.earthx_listed_entry e,
 WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(d) = 'object' AND x.host = ANY(%(hosts)s)
 GROUP BY x.host, e.publisher
 ORDER BY x.host, 3 DESC, 2
-"""
-# The resources of the entries of the BFS by format and extension: why a PX is or is not among them (F31).
-_BFS_RESOURCES = r"""
-SELECT upper(regexp_replace(coalesce(d->>'format', ''), '[^A-Za-z0-9]', '', 'g')),
-       coalesce(substring(lower(split_part(split_part(coalesce(d->>'href', ''), '#', 1), '?', 1))
-                          from '\.([a-z0-9]{1,5})$'), '-'),
-       count(*)
-FROM public.earthx_listed_entry e,
-     jsonb_array_elements(CASE WHEN jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
-                               THEN e.content -> 'earthx:distributions' ELSE '[]'::jsonb END) d
-WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(d) = 'object'
-  AND lower(coalesce(e.publisher, '')) LIKE ANY(%(bfs)s)
-GROUP BY 1, 2
-ORDER BY 3 DESC, 1, 2
-LIMIT 15
 """
 
 
@@ -373,8 +354,6 @@ _RULES: dict[str, Callable[[Candidate, TableScope], bool]] = {
     "genesis": _in_scope,
     "annual": lambda c, scope: _in_scope(c, scope) and stand_of(c.title) == "annual",
     "office_xlsx_json": lambda c, scope: _in_scope(c, scope) and publisher_name(c.publisher) in scope.publishers,
-    "bfs_px": lambda c, scope: (scope.country(c.source_id) == "CH"
-                                and any(word in publisher_name(c.publisher) for word in _BFS)),
     "published_no_level": lambda c, scope: (c.state == "published" and scope.country(c.source_id) == "DE"
                                             and level_of(c.title) == "none"),
     "general": _in_scope,
@@ -382,8 +361,6 @@ _RULES: dict[str, Callable[[Candidate, TableScope], bool]] = {
 
 
 def _resource_of(c: Candidate, stratum: str) -> Mapping[str, Any] | None:
-    if stratum == "bfs_px":
-        return next((r for r in c.resources if table_rank(r) == 2), None)
     if stratum == "office_xlsx_json":
         return next((r for r in c.resources if table_rank(r) in (1, 3)), None)
     if stratum == "genesis":
@@ -567,11 +544,6 @@ def office_publishers(conn: psycopg.Connection) -> dict[str, list[list[Any]]]:
     return found
 
 
-def bfs_resources(conn: psycopg.Connection) -> list[list[Any]]:
-    """The resources of the entries of the BFS by format and extension (F31)."""
-    return [[fmt or "-", ext, count] for fmt, ext, count in conn.execute(_BFS_RESOURCES, {"bfs": _BFS_LIKE})]
-
-
 def _write_private(path: Path, text: str) -> None:
     """``text`` into ``path``, readable by this user only."""
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -620,14 +592,12 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
             scope = _scope(conn, rules)
             candidates = read_candidates(conn)
             by_host = office_publishers(conn)
-            bfs = bfs_resources(conn)
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
         return 3
     titles = count_titles(candidates, scope, rules.statistics_publishers)
     titles["office_hosts"] = by_host
-    titles["bfs_resources"] = bfs
     print(f"Bestand: {len(candidates)} Eintraege mit Tabelle; gebaute Ebenen: "
           + (", ".join(f"{c} {lv}" for c, lv in sorted(scope.built)) or "keine"), flush=True)
     for state, country, n in titles["taken"]:
@@ -638,8 +608,6 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
           + ", ".join(f"{name} {n}" for name, n in titles["offices"].items()), flush=True)
     for host, names in by_host.items():
         print(f"  Herausgeber an {host}: " + "; ".join(f"{name} {n}" for name, n in names), flush=True)
-    print("  Ressourcen des BFS (Format, Endung): " + (", ".join(f"{f} {e} {n}" for f, e, n in bfs) or "keine"),
-          flush=True)
     sampler = Sampler(candidates, scope, args.seed, args.max_tables)
     outside = [name for name, _, queue in STRATA if not queue]
     print(f"Stichprobe: moeglich je Schicht {sampler.eligible}; ausserhalb der Warteschlange: {', '.join(outside)}",

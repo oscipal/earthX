@@ -92,7 +92,7 @@ def test_every_table_runs_in_a_child_with_the_country_and_the_sets(tmp_path: Pat
     assert [job["country"] for job in importer.jobs] == ["DE", "CH", "DE"]
     assert [f["number"] for f in files] == [3, 5, 4]
     assert {job["sets"] for job in importer.jobs} == {str(sets)}
-    assert {job["level"] for job in importer.jobs} == {"district"} and {job["mode"] for job in importer.jobs} == {"table"}
+    assert {job["level"] for job in importer.jobs} == {"district"} and not any("mode" in job for job in importer.jobs)
     assert [f.get("code") for f in files] == [None, "http_404", "no_region_key"]
     shown = capsys.readouterr().out
     assert "Tabelle 3 (genesis, stat.example.org)" in shown and "fehlend je Zeitpunkt" in shown
@@ -181,18 +181,10 @@ def test_main_without_a_readable_drafts_file_says_so_without_an_address(tmp_path
     assert "secret-path" not in capsys.readouterr().out and not path.exists()
 
 
-def test_the_hosts_take_turns_and_a_px_of_the_bfs_is_read_by_its_head(tmp_path: Path) -> None:
+def test_the_hosts_take_turns() -> None:
     drafts = [{**DRAFT, "number": n, "host": host} for n, host in ((1, "a.example.org"), (2, "a.example.org"),
                                                                     (3, "a.example.org"), (4, "b.example.org"))]
     assert [d["number"] for d in trial.interleave(drafts)] == [1, 4, 2, 3]  # type: ignore[arg-type]
-    importer = _Importer([{"outcome": "head", "bytes": 2048, "format": "px", "symbols": [["DATASYMBOL1", "..."]]}])
-    head = {**DRAFT, "stratum": "bfs_px", "country": "CH", "level": None, "queue": False}
-    files = trial.run_drafts([head], importer, tmp_path, None, time.monotonic() + 60)  # type: ignore[arg-type]
-    assert importer.jobs[0]["mode"] == "head" and importer.jobs[0]["level"] is None
-    assert files[0]["queue"] is False
-    summary = trial.summarize(files)
-    assert summary["heads"] == {"read": 1, "symbols": {"DATASYMBOL1": 1}}
-    assert "nur Kopf" in trial._line(head, files[0])  # type: ignore[arg-type]
 
 
 def test_the_summary_counts_the_misses_of_what_the_queue_takes() -> None:

@@ -8,8 +8,7 @@ it reads the built boundary sets over a read-only connection and hands them to e
 (:mod:`earthx.jobs.table_trial_child`) fetches its table through ``gateway`` on the host's turn: one request per host at
 a time, at the spacing the probe took from ``hosts.yaml`` and the host's ``Crawl-delay`` (at least 1 s), the first
 only one spacing after the probe's ``HEAD``, the hosts in turn (:func:`interleave`). A ``Crawl-delay`` up to the bound
-of the gateway (30 s) is waited for, never given up on. Of the stratum ``bfs_px`` only the head of the PX file is read
-(F31). For a table whose title names a level, each row is counted as a hit or by the class of its miss. A table may take :data:`FILE_SECONDS` (plan §5.5); the whole check, both stages, stops after
+of the gateway (30 s) is waited for, never given up on. For a table whose title names a level, each row is counted as a hit or by the class of its miss. A table may take :data:`FILE_SECONDS` (plan §5.5); the whole check, both stages, stops after
 :data:`TOTAL_SECONDS` (F34). It **writes nothing** to the database or the object store: the files stay in a temporary
 folder that is deleted after each table.
 
@@ -53,8 +52,6 @@ TOTAL_SECONDS = 20 * 60.0
 #: The largest table read (plan §5.5).
 MAX_BYTES = 50 * 1024**2
 SETS_NAME = "sets.json"
-#: The strata of which only the head of a PX file is read (F31: the signs of the BFS, no match).
-HEAD_STRATA = frozenset({"bfs_px"})
 _CODE = re.compile(r"[a-z0-9_]{2,40}")
 _HOST = re.compile(r"[a-z0-9.-]{1,253}")
 #: A country of a source with a built set: the readers say which schemes they know (A21e brings more).
@@ -132,8 +129,7 @@ def _one(importer: DisplayImporter, root: Path, draft: Draft, turns: LocalTurns,
             return {"outcome": "failed", "code": "disk_space"}
         (workdir / JOB_NAME).write_text(
             json.dumps({"source": draft["href"], "country": draft["country"], "max_bytes": MAX_BYTES,
-                        "sets": str(sets) if sets else None, "level": draft["level"],
-                        "mode": "head" if draft["stratum"] in HEAD_STRATA else "table"}),
+                        "sets": str(sets) if sets else None, "level": draft["level"]}),
             encoding="utf-8",
         )
         try:
@@ -150,9 +146,6 @@ def _line(draft: Draft, numbers: dict[str, Any]) -> str:
     if numbers.get("outcome") == "skipped":
         return f"{head}: nicht gelesen, Zeit um"
     cost = f"{numbers.get('seconds', 0)} s, Spitze {numbers.get('peak_mb', 0)} MB"
-    if numbers.get("outcome") == "head":
-        told = "; ".join(f'{keyword} "{text}"' for keyword, text in numbers["symbols"]) or "keine"
-        return f"{head}: nur Kopf, {numbers['bytes'] / 1024:.1f} KB; Zeichen im Kopf (nicht ausgewertet): {told}; {cost}"
     if numbers.get("outcome") != "read":
         detail = " ".join(numbers.get("detail") or [])
         looked = f", sieht aus wie {numbers['looks']}" if numbers.get("looks") else ""
@@ -202,9 +195,6 @@ def summarize(files: Sequence[dict[str, Any]]) -> dict[str, Any]:
                   "hits": sum(item["misses"]["hit"] for item in levelled),
                   "misses": dict(classes.most_common())},
         "looks": dict(sorted(Counter(item["looks"] for item in files if item.get("looks")).items())),
-        "heads": {"read": sum(1 for item in files if item.get("outcome") == "head"),
-                  "symbols": dict(sorted(Counter(keyword for item in files if item.get("outcome") == "head"
-                                                 for keyword, _ in item["symbols"]).items()))},
         "formats": dict(sorted(Counter(item.get("format", "-") for item in files if item.get("outcome") != "skipped").items())),
         "key_forms": dict(sorted(Counter(f"{item['key_form']} {item['scheme']}" for item in read).items())),
         "layouts": dict(sorted(Counter(item["layout"] for item in read).items())),
@@ -311,8 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     queue = summary["queue"]
     print(f"Was die Warteschlange naehme: {queue['read']} gelesen, {queue['read_with_level']} mit Ebene im Titel; "
           f"{queue['hits']} von {queue['rows']} Zeilen treffen; Nicht-Treffer {queue['misses'] or 'keine'}", flush=True)
-    print(f"PX-Koepfe des BFS: {summary['heads']['read']}, Zeichen {summary['heads']['symbols'] or 'keine'}; "
-          f"nicht gelesene Dateien sehen aus wie {summary['looks'] or '-'}", flush=True)
+    print(f"Nicht gelesene Dateien sehen aus wie {summary['looks'] or '-'}", flush=True)
     print(f"Zeit: Summe {summary['seconds']['sum']} s, laengste {summary['seconds']['max']} s (Lesen "
           f"{summary['seconds']['read_max']} s); Spitze {summary['peak_mb_max']} MB", flush=True)
     if args.json is not None:
