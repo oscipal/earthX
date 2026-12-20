@@ -29,6 +29,9 @@
   (§6.5).
 - **Stand 20.12.2026, A24b vor dem Bau:** Auftrag von Otto (A24b, Stufe B). Drei Lücken in §10 ändern den Bau; Fragen
   F10–F12 in §10.7, bis zu den Antworten nichts gebaut. Nächste freie Migration 062 (060 auf `main`, 061 für A21c).
+- **Stand 20.12.2026, A24b PR 1 gebaut:** Otto hat F10–F12 mit 1 beantwortet, F10 mit zwei Bedingungen (§10.8). Gebaut
+  sind Typwahl `whole`, Probe, Nachprüfung mit Zahl der Einträge, Migration 062 und der Import je Typ mit `earthx_type`
+  (§10.9); Prüfblock `a24b-block` in §10.10. PR 2 (Darstellung) folgt nach dem Merge auf einem zweiten Branch.
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -965,3 +968,119 @@ Bau; sie sind unten als F10–F12 gefragt. Bis zu den Antworten ist nichts gebau
 Nach den Antworten: Bau von A24b PR 1 auf diesem Branch, mit Prüfblock (höchstens 40 Proben, je Host eine, zuerst
 Dienste mit `type_ambiguous`; je Dienst Zeit, Spitzenspeicher, Typen, Objekte je Typ, Paging) statt der 9 Dienste aus
 §10.5.
+
+### 10.8 Antworten Otto (20.12.2026)
+
+- **F10 = 1, mit zwei Bedingungen.** (a) Die Adresse mit allen Namen in `TYPENAMES` ist nur die **Kennung** des Blocks.
+  In WFS 2.0 heißt eine Kommaliste in `TYPENAMES` innerhalb einer Abfrage Join. Der Import fragt deshalb jeden Typ
+  einzeln ab, mit eigenem Paging, und schickt die Liste nie so an den Dienst; ein Test sichert das ab. (b) Die
+  Bedingung aus §10.1 gilt weiter, auch für Adressen aus dem Katalog: ein Block nur bei genau einem Eintrag am Dienst
+  oder gemeinsamem Metadaten-Link, höchstens 25 Typen.
+- **F11 = 1:** OAPIF mit mehreren Collections nicht in A24b, gezählt als `whole:oapif`.
+- **F12 = 1:** Migration 062 mit der Spalte `types` am Import-Auftrag; landet vor dem Merge eine andere 062 auf `main`,
+  wird umnummeriert.
+- Die ohne Frage festgelegten Punkte aus §10.7 bleiben so.
+
+### 10.9 Gebaut in A24b PR 1 (20.12.2026)
+
+Draft-PR [#600](https://github.com/oscipal/earthX/pull/600), derselbe Branch wie §10.7.
+
+- **Typwahl** (`feature_capabilities._chosen`): Finden die Regeln aus A24 keinen Typ, wird der Dienst zum Block aus
+  allen Typen (Regel `whole`), wenn er höchstens 25 Typen hat (`MAX_WHOLE_TYPES`) und entweder genau ein Eintrag an ihm
+  hängt oder alle Typen denselben Metadaten-Link haben. Sonst bleibt er `type_ambiguous`. Die neue Einzelheit steht
+  **zuletzt**: `whole:types_gt_25`, `whole:shared` (mehrere Einträge, kein gemeinsamer Link) oder `whole:oapif` (F11).
+  Eine Adresse, die mehrere Typen nennt (aus dem Katalog oder die Kennung eines Blocks), fällt unter dieselbe
+  Bedingung (F10 b). Erfüllt sie die Bedingung nicht, bleibt sie `address_many`; ein Name, den es nicht gibt, gibt
+  `type_missing`.
+- **Probe** (`display_probe.probe_vector_service`): zwei Anfragen, Capabilities und die erste Seite des **ersten**
+  Typs; keine Zahl. Die Schätzung der Seiten ist 50 je Typ mit Paging, sonst 1 je Typ, höchstens 500. Der Entwurf
+  trägt die Titel der Typen (`Draft.types`, höchstens 200 druckbare Zeichen, sonst der lokale Name). Der Schritt zählt
+  den Block unter `whole_service`.
+- **Nachprüfung:** Die Warteschlange zählt je Datensatz die Einträge an seinem Dienst (`service_entries`, über dieselbe
+  Capabilities-Adresse wie die Probe). Die Nachprüfung gibt diese Zahl mit (`earthx:entries`). Hängt inzwischen ein
+  zweiter Eintrag ohne gemeinsamen Link am Dienst, endet der Block bei der Nachprüfung als `type_ambiguous`
+  `whole:shared`.
+- **Auftrag:** Migration **062** `display_import_types`, Spalte `types` (JSON-Objekt Name → Titel, höchstens 32 KB).
+  `request_import` schreibt sie, ein neuer Auftrag derselben Quelle ohne Titel behält sie, eine andere Quelle verwirft
+  sie. Der Worker liest sie beim Claim, `job.json` trägt sie.
+- **Import** (`vector_import.run_import`): Eine Quelle mit mehreren Namen in `TYPENAMES` wird in eine Adresse je Typ
+  zerlegt (`TYPENAMES=<ein Name>`, F10 a). Je Typ: eigene Zahl, eigenes Paging und eigene Prüfung auf Vollständigkeit
+  und Doppelte. Ein leerer Typ ist erlaubt.
+  - **Grenzen über die Summe:** 500 Seiten, 500 000 Objekte, 1 GB und eine Frist.
+  - **Takt:** alle Typen über eine Sitzung der Seiten, also gemeinsam auf dem Takt des Hosts.
+  - **Ohne Paging:** ohne Zahl oder über 5 000 Objekte `paging_missing` ohne Download. Liefert eine Antwort weniger
+    Objekte als die Zahl, ebenfalls `paging_missing`.
+  - **Geometrieart:** wird je Seite gelesen. Ein Typ einer anderen Art endet als `types_mixed`, bevor seine weiteren
+    Seiten geholt werden.
+  - **`earthx_type`:** Nach dem Anhängen eines Typs setzt der Import die Spalte über die `fid` der neuen Zeilen auf den
+    Titel. Eine gleichnamige Spalte der Quelle wird überschrieben.
+  - **Ergebnis:** `types` mit Seiten, Objekten und Zahl je Typ, nach Platz, ohne Namen.
+- **Probelauf** (`vector_service_trial_probe`, `display_trial`): Der Probelauf zählt die Einträge je Dienst wie die
+  Warteschlange. Ein Block geht unabhängig von seiner Schätzung ans Kind, und Blöcke kommen zuerst; das Kind hält ihn
+  bei 100 Seiten für alle Typen zusammen an (`too_many`). Je Dienst nennt die Zeile `types`, `type_features` und
+  `type_pages` nach Platz, ohne Typnamen.
+
+**Abweichungen von §10.3 und §10.7:**
+
+- Die Nachprüfung bekommt die Zahl der Einträge mit; §10.7 nannte sie nur als Lücke. Ohne sie könnte sie F10 b nicht
+  prüfen.
+- Die Probe fragt für einen Block keine Zahl, auch nicht für den ersten Typ; `too_many` und `paging_missing` prüft
+  erst der Import je Typ.
+- Die Einzelheiten von `type_ambiguous` haben ein Element mehr (`whole:*` zuletzt); `keys:…` und die Größe stehen
+  davor, Auswertungen, die das letzte Element lasen, lesen jetzt das vorletzte.
+- Eine Katalogadresse mit mehreren Namen, von denen einer fehlt, gibt jetzt `type_missing` statt `address_many`.
+
+**Nicht in PR 1:** Farbe je Typ, Legende und gemischte Geometriearten (PR 2, §10.2). Dienste mit gemischten
+Geometriearten enden bis dahin als `types_mixed` und werden gezählt.
+
+### 10.10 Prüfblock `a24b-block`
+
+Probe und Kind wie `a24-regeln`, ohne Upload: höchstens 40 Proben, je Host eine, zuerst Hosts mit `type_ambiguous`;
+höchstens 10 Dienste gehen ans Kind, Blöcke zuerst. Die Entwürfe mit Adressen bleiben im Container unter `/tmp`; nach
+`$out` gehen nur Zählungen ohne Adresse, Typname, Titel oder Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 600 -Name a24b-block`
+
+<!-- local-check:a24b-block -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('block.txt', 'block-probe.json', 'block-seiten.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Block aus allen Typen: hoechstens 40 Proben, je Host eine, zuerst Hosts mit type_ambiguous; bis 10 Dienste durch das Kind, Bloecke zuerst ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'block.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 1 --max-pages 100 --ambiguous-first --seed a24b-block --drafts /tmp/service-drafts-a24b.json --json /run/block-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-a24b.json --json /run/block-seiten.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Block-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'block.txt fehlt oder ist leer' }
+foreach ($name in @('block-probe.json', 'block-seiten.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- **Proben:** bis 40, je Host eine, die Hosts mit `type_ambiguous` zuerst. In „Typ je Regel“ erscheint `whole` bei den
+  Diensten mit einem Eintrag oder gemeinsamem Link und höchstens 25 Typen (die Zählung in §7 nennt 9 solche Dienste).
+  Je Probe zeigt die Zeile `N Typen`. Der Rest bleibt `type_ambiguous` mit `whole:types_gt_25`, `whole:shared` oder
+  `whole:oapif` als letzter Einzelheit; Basel (`wfs.geo.bs.ch`) gehört zu `whole:types_gt_25` (F6).
+- **Kind:** je Block eine Zeile mit `seconds`, `peak_mb`, `types`, `type_features`, `type_pages` und `paging`.
+  - **Bestanden:** `passed` mit `paging` `complete` oder `complete_no_count`, `peak_mb` unter rund 500.
+  - **Kein Fehler des Baus**, aber bitte melden: `types_mixed` (Fall für PR 2), `paging_missing` (ein Typ ohne Paging
+    mit mehr als 5 000 Objekten) und `too_many` (der Block hat mehr als die 100 Seiten des Probelaufs).
+  - **Befund:** `gap`, `duplicates` oder `truncated` je Typ.
+- **Gibt es keinen Block,** zeigt die Ausgabe, wie viele Dienste nur geprobt wurden; dann ist der Import des Blocks
+  ungeprüft, kein Fehler. Ein zweiter Lauf mit `--seed a24b-block-2` nimmt andere Hosts.
+- **Dauer:** Proben wenige Minuten; das Kind höchstens 10 × 100 Seiten mit mindestens 1 s je Anfrage plus Werkzeuge,
+  unter 30 min.
+- Bitte `block.txt`, `block-probe.json` und `block-seiten.json` anhängen.
