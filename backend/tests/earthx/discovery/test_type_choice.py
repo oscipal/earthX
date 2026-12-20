@@ -79,10 +79,10 @@ def test_a_rule_that_names_two_types_hands_on_to_the_next() -> None:
     # The same UUID stands at two types (with and without hyphens); the title of the entry decides.
     assert _type(_wfs(identifier=UUID_TWICE, entry_title="Gewässer")) == ("bsp:gewaesser", "entry_title")
     refused = _wfs(identifier=UUID_TWICE)
-    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:id", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:id", "types_le_10", "whole:shared")
     # Two keywords that each name a type name two types.
     refused = _wfs(keywords=("Gewässer", "Flurstücke"))
-    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:keywords", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:keywords", "types_le_10", "whole:shared")
 
 
 @pytest.mark.parametrize("keys", [
@@ -96,15 +96,15 @@ def test_a_rule_that_names_two_types_hands_on_to_the_next() -> None:
 def test_what_no_rule_names_stays_ambiguous_as_today(keys: dict[str, object]) -> None:
     refused = _wfs(**keys)
     assert refused == "type_ambiguous" and isinstance(refused, Refusal)
-    assert refused.detail[0] == "no_match" and refused.detail[-1] == "types_le_10"
+    assert refused.detail[0] == "no_match" and refused.detail[-2] == "types_le_10"
 
 
 def test_the_note_names_the_keys_the_entry_offered_but_never_a_value() -> None:
     refused = _wfs(identifier="DE-EX-ANDERS-0001", resource_title="WFS", entry_title="Anderes", keywords=("x", "y"))
     assert isinstance(refused, Refusal)
-    assert refused.detail == ("no_match", "keys:id+resource+title+keywords", "types_le_10")
+    assert refused.detail == ("no_match", "keys:id+resource+title+keywords", "types_le_10", "whole:shared")
     nothing = _wfs()
-    assert isinstance(nothing, Refusal) and nothing.detail == ("no_match", "keys:none", "types_le_10")
+    assert isinstance(nothing, Refusal) and nothing.detail == ("no_match", "keys:none", "types_le_10", "whole:shared")
     text = " ".join(refused.detail + nothing.detail)
     assert not any(name.lower() in text.lower() for name in (*NAMES, "ANDERS", "Anderes"))
 
@@ -231,7 +231,7 @@ def test_the_probe_chooses_with_the_keys_of_the_resource_and_hands_on_the_rule()
     found = asyncio.run(PROBES["vector-service"](resource, profile, fetch))
     assert isinstance(found, Draft) and found.type_by == "keyword" and "TYPENAMES=bsp:flurstuecke" in found.address.endpoint
     bare = asyncio.run(PROBES["vector-service"]({"href": HREF, "format": "WFS"}, profile, fetch))
-    assert isinstance(bare, Note) and bare.detail == ("no_match", "keys:none", "types_le_10")
+    assert isinstance(bare, Note) and bare.detail == ("no_match", "keys:none", "types_le_10", "whole:shared")
 
 
 # --- F8 = 2: the UUIDs of the landing page and the source page count as the identifier --------------------------------
@@ -251,13 +251,13 @@ def test_a_link_and_the_identifier_that_name_two_types_hand_on_to_the_next_rule(
                     links=("https://example.org/md/0000000000004000800000000000a242",))
     assert _type(read_wfs(KEYS_WFS, HREF, keys)) == ("bsp:flurstuecke", "entry_title")
     refused = read_wfs(KEYS_WFS, HREF, TypeKeys(identifier=UUID_A, links=(f"https://example.org/md/{UUID_TWICE}",)))
-    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:id+links", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("many", "keys:id+links", "types_le_10", "whole:shared")
 
 
 def test_links_without_a_uuid_name_no_type_and_are_no_key_of_the_note() -> None:
     keys = TypeKeys(links=("https://example.org/metadata/DE-EX-FLUR-0815", "https://opendata.example.org/dataset/x"))
     refused = read_wfs(KEYS_WFS, HREF, keys)
-    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:none", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:none", "types_le_10", "whole:shared")
 
 
 def test_a_uuid_in_a_link_is_never_a_piece_of_a_longer_run_of_hex_digits() -> None:
@@ -275,7 +275,7 @@ def test_a_uuid_of_a_link_in_the_name_title_or_keyword_of_a_type_names_no_type()
     start, _, rest = KEYS_WFS.decode("utf-8").partition("<wfs:FeatureTypeList>")
     body = (start + "<wfs:FeatureTypeList>" + types + rest[rest.index("</wfs:FeatureTypeList>"):]).encode("utf-8")
     refused = read_wfs(body, HREF, TypeKeys(links=(f"https://example.org/md/{UUID_A}",)))
-    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:links", "types_le_10")
+    assert isinstance(refused, Refusal) and refused.detail == ("no_match", "keys:links", "types_le_10", "whole:shared")
 
 
 def test_the_links_are_two_short_printable_texts_at_most() -> None:

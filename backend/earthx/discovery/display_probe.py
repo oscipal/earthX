@@ -78,7 +78,7 @@ class Draft:
     address: BlockAddress
     attribution: str | None = None
     crs_alias: bool = False
-    #: The service as a whole, its topmost named layers together (F13), counted apart.
+    #: The service as a whole, its topmost named layers together (F13), or all types of a WFS (A24b); counted apart.
     whole: bool = False
     #: The service has a time axis; only counted (A12a, T-b).
     time_axis: bool = False
@@ -90,6 +90,8 @@ class Draft:
     pages: int | None = None
     #: The rule that chose the type of a feature service (A24 §6.1, ``TYPE_RULES``); ``None`` for every other kind.
     type_by: str | None = None
+    #: A block of all types of a WFS (A24b): each type's name with its label for ``earthx_type``, handed to the import.
+    types: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,7 +351,9 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
     :data:`~earthx.discovery.feature_capabilities.MAX_FEATURES` (F5), ``paging_missing`` for a service without pages
     whose features may not fit one, ``http_<status>`` for a first page that is no ``200``, ``format_error`` for one
     that is no collection of features. 2 or 3 requests. The type is chosen with the keys the queue hands on with the
-    resource (:func:`~earthx.discovery.feature_capabilities.type_keys`)."""
+    resource (:func:`~earthx.discovery.feature_capabilities.type_keys`). A block of all types of a WFS (A24b §10.3) asks
+    for no number and is never ``paging_missing`` here: its import asks each type; its first page is that of its first
+    type."""
     href = str(resource.get("href") or "").strip()
     keys = type_keys(resource)
     oapif = service_kind(href, format_token(resource.get("format"))) == "oapif"
@@ -380,7 +384,8 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
             return note
     address = BlockAddress(DisplayKind.VECTOR, found.pages, service_version(found, matched, first.body), legend="style",
                            bounds=found.bounds)
-    return Draft(address, pages=estimated_pages(found, matched), type_by=found.type_by)
+    return Draft(address, whole=bool(found.types), pages=estimated_pages(found, matched), type_by=found.type_by,
+                 types=found.types)
 
 
 def _beyond(found: FeatureService, matched: int | None) -> Note | None:

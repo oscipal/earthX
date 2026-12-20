@@ -369,8 +369,27 @@ def test_only_the_resource_of_a_feature_service_gets_the_keys_of_its_entry() -> 
             "links": ("https://geocat.example.org/md/x",)}
     queue = _queue([_row("src.wfs", {**WFS, "title": "WFS"}, **keys), _row("src.wms", WMS, **keys)])
     by_id = {c.row.dataset_id: c.resource for c in queue.due}
-    assert type_keys(by_id["src.wfs"]) == TypeKeys("WFS", "Gewässer", ("Wasser",), keys["identifier"], keys["links"])
+    assert type_keys(by_id["src.wfs"]) == TypeKeys("WFS", "Gewässer", ("Wasser",), keys["identifier"], keys["links"],
+                                                   entries=1)
     assert by_id["src.wfs"]["href"] == WFS["href"]
     assert by_id["src.wms"] == WMS, "a map service is chosen by the title of its resource alone, as before"
     bare = _queue([_row("src.wfs", WFS)]).due[0].resource
-    assert type_keys(bare) == TypeKeys()
+    assert type_keys(bare) == TypeKeys(entries=1)
+
+
+# --- A24b §10.1: the entries at a feature service ---------------------------------------------------------------------
+
+
+def test_the_entries_at_a_service_are_counted_by_the_capabilities_of_their_first_feature_service() -> None:
+    from earthx.discovery.display_queue import service_entries
+    from earthx.discovery.feature_capabilities import ENTRY_COUNT
+
+    same = {"format": "WFS", "href": "https://maps.example.org/wfs?SERVICE=WFS&REQUEST=GetCapabilities"}
+    other = {"format": "WFS", "href": "https://maps.example.org/wfs2"}
+    rows = [_row("src.a", WFS), _row("src.b", same), _row("src.c", other), _row("src.d", WMS, WFS),
+            _row("src.e", {**WFS, "href": "http://maps.example.org/wfs"}), _row("src.f", WMS)]
+    assert service_entries(rows, PROFILES) == {"src.a": 3, "src.b": 3, "src.c": 1, "src.d": 3}
+    assert service_entries(rows, PROFILES, {"maps.example.org"}) == {}
+    by_id = {c.row.dataset_id: c.resource for c in _queue(rows).due}
+    assert by_id["src.a"][ENTRY_COUNT] == 3 and by_id["src.c"][ENTRY_COUNT] == 1
+    assert ENTRY_COUNT not in by_id["src.f"], "a map service gets no keys"
