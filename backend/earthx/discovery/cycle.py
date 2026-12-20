@@ -499,6 +499,15 @@ def _raster_section(display: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _type_section(display: Mapping[str, Any]) -> list[str]:
+    """The section "Typ der Vektor-Dienste" of ``anzeige.md`` (A24 §6.1): per rule the entries whose type it chose, then
+    those left ``type_ambiguous`` by detail (``no_match`` or ``many``, the keys the entry offered, the number of types)."""
+    lines = ["", "## Typ der Vektor-Dienste je Regel und, ohne Treffer, type_ambiguous je Einzelheit", ""]
+    lines += [f"- {p} type_by:{r}: {n}" for p, r, n in display.get("type_by") or []]
+    lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or [] if r == "type_ambiguous"]
+    return lines if len(lines) > 3 else [*lines, "- keine"]
+
+
 def _service_section(display: Mapping[str, Any]) -> list[str]:
     """The section "Vektor-Dienste" of ``anzeige.md`` (A4b F14): what the step asked of the worker (``requested``,
     ``confirmed``, ``renewed`` after the longest age, held by ``pages_held`` or ``address_shared``) and
@@ -540,6 +549,7 @@ def display_file(display: Mapping[str, Any]) -> str:
                  f" Block, `a12-anzeige-in-der-suche.md` F4: mehr als {TIME_SHARE:.0%} oder mehr als {TIME_ENTRIES})")
     lines += ["", "## Einzelheiten der Notizen", ""]
     lines += [f"- {p} {r} {d}: {n}" for p, r, d, n in display.get("note_details") or []] or ["- keine"]
+    lines += _type_section(display)
     lines += _service_section(display)
     lines += _raster_section(display)
     lines += _info_section(display)

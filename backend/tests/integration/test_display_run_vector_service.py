@@ -22,7 +22,8 @@ from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.display_tiles import split_query, unquote_value
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
-from earthx.discovery.display_run import run_display
+from earthx.discovery.display_run import run_display, run_numbers, summary_text
+from earthx.discovery.feature_capabilities import TypeKeys, type_keys
 from earthx.discovery.steering import Steering
 from earthx.discovery.vector_service_trial_probe import pick_sources
 from earthx.gateway import GatewayResponse
@@ -96,9 +97,10 @@ def _open(services: _Services) -> Callable:
     return open_gateway
 
 
-def _entry(conn: psycopg.Connection, dataset_id: str, *, host: str = "wfs.example.org", licence: str = "lic-k1") -> None:
+def _entry(conn: psycopg.Connection, dataset_id: str, *, host: str = "wfs.example.org", licence: str = "lic-k1",
+           href: str | None = None) -> None:
     insert_row(conn, dataset_id, bbox=BOX)
-    resources = [{"format": "WFS", "href": f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"}]
+    resources = [{"format": "WFS", "href": href or f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"}]
     conn.execute(
         "UPDATE public.earthx_listed_entry SET license_ref = %s,"
         " content = content || jsonb_build_object('earthx:distributions', %s::jsonb) WHERE dataset_id = %s",
@@ -221,10 +223,70 @@ def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_fo
     _entry(conn, "k5", host="k5.example.org", licence="lic-k5")
     _entry(conn, "unknown", host="u.example.org", licence="lic-gone")
     picked, refused = pick_sources(conn, 10, "a4b", TERMS, RULES)
-    assert sorted(host for host, _, _ in picked) == ["a.example.org", "b.example.org"]
+    assert sorted(source.host for source in picked) == ["a.example.org", "b.example.org"]
     assert refused == 2
-    assert all(fmt == "WFS" and href.startswith(f"https://{host}/") for host, fmt, href in picked)
+    assert all(s.fmt == "WFS" and s.href.startswith(f"https://{s.host}/") and not s.ambiguous for s in picked)
     assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
+
+
+def _find(conn: psycopg.Connection, dataset_id: str, identifier: str) -> None:
+    """The find of an entry in ``earthx_record_state`` with its DCAT identifier (A24 F2)."""
+    run = conn.execute("INSERT INTO public.earthx_harvest_run (source_id, kind, status, lease_until, finished_at)"
+                       " VALUES ('src-1', 'full', 'done', now(), clock_timestamp()) RETURNING run_id").fetchone()
+    conn.execute(
+        "INSERT INTO public.earthx_record_state (source_id, source_key, state, extracted, extracted_sha256, extent_known,"
+        " last_seen_run) VALUES ('src-1', %s, 'extracted', %s::jsonb, %s, true, %s)",
+        (dataset_id, json.dumps({"identifier": identifier}), "0" * 64, run[0]))
+
+
+def _keys(conn: psycopg.Connection, dataset_id: str, title: str, keywords: list[str]) -> None:
+    conn.execute("UPDATE public.earthx_listed_entry SET content = content || %s::jsonb WHERE dataset_id = %s",
+                 (json.dumps({"title": title, "keywords": keywords}), dataset_id))
+
+
+def test_the_queue_reads_title_keywords_and_the_identifier_of_the_find(conn: psycopg.Connection) -> None:
+    from earthx.discovery.display_queue import read_rows
+
+    _entry(conn, "with-find")
+    _entry(conn, "without-find")
+    _keys(conn, "with-find", "Pegelstellen", ["Wasser", "Pegel"])
+    _find(conn, "with-find", "DE-EX-PEGEL-0001")
+    rows = {row.dataset_id: row for row in read_rows(conn)}
+    assert (rows["with-find"].title, rows["with-find"].keywords, rows["with-find"].identifier) == (
+        "Pegelstellen", ("Wasser", "Pegel"), "DE-EX-PEGEL-0001")
+    assert rows["without-find"].identifier is None and rows["without-find"].keywords == ()
+
+
+def test_the_step_chooses_the_type_by_the_title_of_the_entry_and_counts_the_rule(conn: psycopg.Connection,
+                                                                                tmp_path: Path) -> None:
+    _entry(conn, "pegel", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    _entry(conn, "alles", host="geo.example.org", href="https://geo.example.org/wfs?SERVICE=WFS")
+    _keys(conn, "pegel", "Pegelstellen", [])
+    _keys(conn, "alles", "Alle Daten", ["Umwelt"])
+    run = _run(conn, tmp_path, _Services())
+    assert _query(_imports(conn)["pegel"][3])["TYPENAMES"] == "bsp:pegel"
+    assert run.type_by == {("vector-service", "entry_title"): 1}
+    assert run.note_details[("vector-service", "type_ambiguous", "keys:title+keywords")] == 1
+    assert run.note_details[("vector-service", "type_ambiguous", "no_match")] == 1
+    numbers = run_numbers(run)
+    assert numbers["type_by"] == [["vector-service", "entry_title", 1]]
+    assert "vector-service type_by:entry_title: 1" in summary_text(run)
+    for text in (json.dumps(numbers), summary_text(run)):
+        assert "Pegelstellen" not in text and "Umwelt" not in text and "Alle Daten" not in text
+
+
+def test_the_trial_takes_the_keys_of_an_entry_and_first_the_hosts_that_were_ambiguous(
+        conn: psycopg.Connection) -> None:
+    for name, host in (("plain", "a.example.org"), ("other", "b.example.org"), ("unclear", "b.example.org")):
+        _entry(conn, name, host=host, href=f"https://{host}/wfs?SERVICE=WFS")
+    _keys(conn, "unclear", "Pegelstellen", ["Pegel"])
+    _find(conn, "unclear", "DE-EX-PEGEL-0001")
+    conn.execute("INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, outcome, reason, checked_at)"
+                 " VALUES ('unclear', 'vector', 'vector-service', 'b.example.org', 'noted', 'type_ambiguous', now())")
+    picked, _ = pick_sources(conn, 10, "a4b", TERMS, RULES, ambiguous_first=True)
+    assert [(s.host, s.ambiguous) for s in picked] == [("b.example.org", True), ("a.example.org", False)]
+    assert type_keys(picked[0].resource) == TypeKeys(None, "Pegelstellen", ("Pegel",), "DE-EX-PEGEL-0001")
+    assert not any(s.ambiguous for s in pick_sources(conn, 10, "a4b", TERMS, RULES)[0]), "only when asked"
 
 
 def test_a_host_with_a_longer_spacing_in_its_line_gets_its_import_like_any_other(conn: psycopg.Connection,
