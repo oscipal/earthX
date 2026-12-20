@@ -18,7 +18,7 @@ from typing import Any
 from earthx.jobs.child import guard, high_water_mb
 from earthx.jobs.overview_child import PipePacer
 from earthx.logging import configure_logging
-from earthx.processing.table_trial import run_trial_file
+from earthx.processing.table_trial import TABLE_CRAWL_DELAY_S, run_trial_file
 from earthx.processing.vector_import import ImportFailed, gateway_fetch
 
 __all__ = ["run_child"]
@@ -27,7 +27,7 @@ __all__ = ["run_child"]
 def _run(workdir: Path, conn: Any) -> None:
     started = time.monotonic()
     try:
-        result = run_trial_file(workdir, fetch=gateway_fetch(PipePacer(conn)))
+        result = run_trial_file(workdir, fetch=gateway_fetch(PipePacer(conn), max_crawl_delay=TABLE_CRAWL_DELAY_S))
     except ImportFailed as failed:
         conn.send(("failed", failed.code, list(failed.detail)))
     else:

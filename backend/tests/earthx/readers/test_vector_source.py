@@ -114,6 +114,18 @@ def test_a_refusal_is_a_code_and_still_accounted(tmp_path: Path, site: Callable,
         assert caught.value.detail == ("group:star", "rule:prefix", "depth:1"), "the kind of rule, no path"
 
 
+def test_a_table_waits_a_crawl_delay_up_to_the_bound_its_caller_gives(tmp_path: Path) -> None:
+    # A map layer gives up at more than 1 s; a table (A21c) waits up to the gateway's bound and is read.
+    turns = Turns()
+    site = _site(robots="User-agent: *\nCrawl-delay: 5\n")
+    facts = fetch_source(URL, tmp_path / "s.bin", max_bytes=1000, pacer=turns, gateway_factory=_factory(site, []),
+                         max_crawl_delay=30.0)
+    assert facts.bytes == 8 and turns.ends[0][2] == 5.0, "the supervisor still spaces the next turn by it"
+    with pytest.raises(SourceFailed, match="crawl_delay"):
+        fetch_source(URL, tmp_path / "t.bin", max_bytes=1000, pacer=Turns(), gateway_factory=_factory(site, []),
+                     max_crawl_delay=4.0)
+
+
 def test_no_answer_is_unreachable(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/robots.txt":
