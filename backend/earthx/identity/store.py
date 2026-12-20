@@ -6,7 +6,7 @@ step of the way of deletion must be one transaction of its own (:func:`finish_de
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from psycopg import AsyncConnection
 
@@ -204,10 +204,13 @@ class KeyRow:
     expires_at: datetime | None
     stored_at: datetime
     last_used_at: datetime
+    #: When `api` last asked the provider, whatever came of it (migration 060; M5-46 plan §5, G5).
+    check_tried_at: datetime | None = None
 
 
 _KEY_COLUMNS = (
-    "provider, kind, sealed, nonce, salt, key_version, status, checked_at, expires_at, stored_at, last_used_at"
+    "provider, kind, sealed, nonce, salt, key_version, status, checked_at, expires_at, stored_at, last_used_at,"
+    " check_tried_at"
 )
 
 
@@ -236,21 +239,60 @@ async def put_key(
     checked_at: datetime | None,
     expires_at: datetime | None,
 ) -> KeyRow:
-    """Stores or replaces the one key of the account for ``provider``: one row per account and provider (F1 = 1)."""
+    """Stores or replaces the one key of the account for ``provider``: one row per account and provider (F1 = 1). A
+    key that was checked counts as tried at the same moment (M5-46, G5)."""
     row = await (
         await conn.execute(
             "INSERT INTO identity.user_key (account_id, provider, kind, sealed, nonce, salt, key_version, status,"
-            " checked_at, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " checked_at, check_tried_at, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             " ON CONFLICT (account_id, provider) DO UPDATE SET kind = excluded.kind, sealed = excluded.sealed,"
             " nonce = excluded.nonce, salt = excluded.salt, key_version = excluded.key_version,"
-            " status = excluded.status, checked_at = excluded.checked_at, expires_at = excluded.expires_at,"
-            " stored_at = now(), last_used_at = now()"
+            " status = excluded.status, checked_at = excluded.checked_at, check_tried_at = excluded.check_tried_at,"
+            " expires_at = excluded.expires_at, stored_at = now(), last_used_at = now()"
             f" RETURNING {_KEY_COLUMNS}",
             (account_id, provider, kind, sealed.sealed, sealed.nonce, sealed.salt, sealed.version, status, checked_at,
-             expires_at),
+             checked_at, expires_at),
         )
     ).fetchone()
     return _key_row(row)
+
+
+async def claim_key_check(
+    conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime, every: timedelta
+) -> bool:
+    """Whether this caller may check the row stored at ``stored_at`` now: true at most once per ``every``, for one
+    caller of all instances, since the try is set in the same statement (M5-46 plan §5, G5 = 1). A row replaced or
+    removed meanwhile is not claimed."""
+    claimed = await conn.execute(
+        "UPDATE identity.user_key SET check_tried_at = now()"
+        " WHERE account_id = %s AND provider = %s AND stored_at = %s"
+        " AND (check_tried_at IS NULL OR check_tried_at <= now() - %s)",
+        (account_id, provider, stored_at, every),
+    )
+    return claimed.rowcount > 0
+
+
+async def mark_key_valid(conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime) -> KeyRow | None:
+    """The provider accepted the row stored at ``stored_at``; ``None`` if it was replaced or removed meanwhile."""
+    row = await (
+        await conn.execute(
+            "UPDATE identity.user_key SET status = 'valid', checked_at = now()"
+            " WHERE account_id = %s AND provider = %s AND stored_at = %s"
+            f" RETURNING {_KEY_COLUMNS}",
+            (account_id, provider, stored_at),
+        )
+    ).fetchone()
+    return None if row is None else _key_row(row)
+
+
+async def drop_rejected_key(conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime) -> bool:
+    """The provider rejected the row stored at ``stored_at``: it goes (adr/0034 §6.3, Otto 19.12.2026), unless it was
+    replaced or removed meanwhile."""
+    deleted = await conn.execute(
+        "DELETE FROM identity.user_key WHERE account_id = %s AND provider = %s AND stored_at = %s",
+        (account_id, provider, stored_at),
+    )
+    return deleted.rowcount > 0
 
 
 async def older_key_rows(

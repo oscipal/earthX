@@ -213,6 +213,11 @@ Instanzschlüssels, Status und Zeiten; `identity.key_attempt` zählt die Eingabe
 `identity.audit` bekommt die Spalte `provider` und die Ereignisse `key_stored`, `key_removed`, `key_rejected`. Kein Key,
 kein Hash eines Keys, keine IP, kein User-Agent, keine AOI. Nur additiv.
 
+`060_key_check_tried.sql` — die Spalte `identity.user_key.check_tried_at` (M5-46,
+`docs/plans/m5/m5-46-gateway-nachweis.md` §5, G5 = 1): wann `api` einen Key zuletzt beim Anbieter geprüft hat, auch wenn
+die Prüfung nicht durchkam. Ein gespeicherter Key wird höchstens einmal in 10 min geprüft; `api` nimmt sich die Prüfung
+mit einem bedingten `UPDATE` dieser Spalte, sodass von mehreren Instanzen nur eine fragt. Nur additiv.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.
