@@ -1101,3 +1101,36 @@ Get-Content (Join-Path $out 'dauer.txt')
 - **Dauer:** Proben wenige Minuten; das Kind höchstens 10 × 100 Seiten mit mindestens 1 s je Anfrage plus Werkzeuge,
   unter 30 min.
 - Bitte `block.txt`, `block-probe.json` und `block-seiten.json` anhängen.
+
+**Ergebnis (Otto, 20.12.2026 18:11, 402 s): PR 1 reicht so.**
+
+- **Proben:** Regel `whole` 9-mal, davon 6 Dienste, die vorher `type_ambiguous` waren.
+- **Kind, 10 Dienste:**
+  - **3 Blöcke `passed`:** govconnect mit 2 Typen, nuthetal mit 2, beeskow mit 11 Typen und 55 Objekten (davon 6 Typen
+    ohne Objekt); Paging jeweils `complete`.
+  - **Richtige Abbrüche:** `paging_missing` (brandenburg, 91 454 Objekte ohne Paging) und `paging_unstable` (sg.ch,
+    Lücke bei 5 000).
+  - **Gemischte Geometrien:** `types_mixed` 2-mal, `geometry_mixed` 1-mal. Das hebt PR 2 auf (F13).
+  - **`format_error` `head:json`:** einmal, bei www.geodatenportal.sachsen-anhalt.de (F15).
+- Für PR 1 keine Änderung mehr.
+
+### 10.11 Fragen für A24b PR 2 (20.12.2026, nach `a24b-block`)
+
+Otto hat PR 2 am 20.12.2026 umrissen: Farbe je Typ, Legende, gemischte Geometrien auch im Backend. PR 2 kommt auf einem
+zweiten Branch nach dem Merge von #600, nächste freie Migration **063**. Die Fragen stehen hier, bevor der Bau beginnt.
+
+**Ohne Frage festgelegt [A]:**
+
+- **Spalte der Klassen:** Bei einem Block nimmt der Stil immer `earthx_type`. Heute wählt `choose_class_column` die
+  Spalte selbst und könnte bei einem Block eine andere nehmen oder gar keine.
+- **Farben je Typ:** Die Werte von `earthx_type` kommen aus den Objekten. Ein Typ ohne Objekt hat deshalb keine Klasse
+  im Stil, und die Farben verteilen sich nach der Zahl der Objekte, die häufigsten zuerst (wie heute in `auto_style`).
+- **Gemischt heißt Punkt, Linie und Fläche:** Eine `GeometryCollection` in einem Objekt bleibt `geometry_mixed`, denn
+  sie lässt sich keiner Art zuordnen.
+
+| Frage | Optionen | Empfehlung |
+|---|---|---|
+| **F13** Gemischte Geometrien (3 von 10 Diensten im Lauf): Wie weit hebt PR 2 sie auf? | 1 Backend und Anzeige, für Blöcke (`types_mixed`) **und** einzelne Dienste und Dateien (`geometry_mixed` bei Punkt, Linie, Fläche in einer Quelle): eine Kachelebene, Geometrieart `mixed` (Migration 063 erweitert den CHECK von `earthx_display_import.geometry`, `auto_style` schreibt `mixed`, der Stil zeichnet Kreis, Linie und Fläche je über einen Filter auf die Geometrieart), dieselben Grenzen wie bisher · 2 wie 1, aber nur für Blöcke; `geometry_mixed` bleibt ein Abbruch · 3 eine Kachelebene je Geometrieart (bis zu drei Ebenen je Block) | **1**: Otto nennt beide Codes; MapLibre und tippecanoe kennen gemischte Ebenen schon, also bleibt es bei einer Ebene, einer Route und einer Legende. 3 brächte drei Ebenen in Ebenenliste und Inspector |
+| **F14** Typen ohne Objekte (bei beeskow 6 von 11): Wie erscheinen sie? | 1 nicht in Legende und Palette, sie verbrauchen keine Farbe. Das Ergebnis des Imports zählt sie getrennt (`types_empty`), der Bericht auch, ohne Namen · 2 in der Legende ausgegraut mit „no features“ · 3 ein leerer Typ beendet den Block | **1**: So hat Otto es beschrieben. Eine Legende soll zeigen, was die Karte zeigt, und 3 nähme Blöcke wie beeskow ganz weg |
+| **F15** `format_error` `head:json` bei www.geodatenportal.sachsen-anhalt.de: Was liefert der Dienst? | 1 Der Prüfblock von PR 2 gibt die **Art** der Antwort aus, nie ihren Inhalt: Medientyp, Größe und eine von `json_invalid`, `json_no_object`, `json_feature`, `json_geometry`, `json_exception` (Schlüssel wie `exception`, `exceptions`, `error`), `json_other_type`. Danach entscheidet Otto, ob der Import diese Form als GeoJSON liest · 2 gleich auf GML zurückfallen, wenn JSON scheitert (eine Anfrage mehr je Seite und Dienst) · 3 nichts tun, der Dienst bleibt `format_error` | **1**: Ohne die Art bleibt offen, ob es eine Fehlermeldung oder GeoJSON in anderer Form ist; 2 umginge die Frage und verdoppelte im schlimmsten Fall die Anfragen beim Anbieter |
+| **F16** Palette bei mehr als 12 Typen mit Objekten: Was gilt? | 1 bis 12 Typen je eine Farbe. Ab 13 behalten die 11 häufigsten Typen ihre Farbe, der Rest teilt eine zwölfte, neutrale Farbe mit einer Legendenzeile „Other types (n)“. Der Inspector nennt den Typ weiter. Regel in `docs/ui/leitfaden.md` §7 und im Entscheidungslog · 2 die Palette auf 25 Farben erweitern · 3 ab 13 eine Farbe für die ganze Ebene (heute so in `vectorStyle.ts::parseClasses`), die Legende listet die Typen ohne Farbe | **1**: Die 12 Farben nach Okabe-Ito sind hell und dunkel unterscheidbar, 25 Farben wären es nicht. 3 verlöre die Farbe gerade dort, wo viele Typen sie brauchen. Da leere Typen keine Farbe verbrauchen (F14), betrifft es nur Blöcke mit mehr als 12 Typen mit Objekten |
