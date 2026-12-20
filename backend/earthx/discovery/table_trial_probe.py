@@ -404,21 +404,10 @@ def _size(headers: Mapping[str, str]) -> int | None:
 
 
 def resting_code(error: HostResting) -> str:
-    """Why a host rests for this run, as a code (the gateway's own words name no address): ``robots_<status>``,
-    ``robots_unreadable_<error>``, ``robots_crawl_delay`` (more than the gateway waits), ``connect_failed``, ``paused``,
-    ``crowded``."""
-    reason = error.reason
-    if found := re.fullmatch(r"robots\.txt answered (\d{3})", reason):
-        return f"robots_{found.group(1)}"
-    if found := re.fullmatch(r"robots\.txt is not readable \((\w+)\)", reason):
-        return f"robots_unreadable_{found.group(1)}"
-    if "crawl delay" in reason:
-        return "robots_crawl_delay"
-    if "failed connection" in reason:
-        return "connect_failed"
-    if "minute" in reason:
-        return "crowded"
-    return "paused" if "paused" in reason else "other"
+    """Why a host rests for this run, as a code with its value (F39; the gateway's own words name no address):
+    ``robots-<status>``, ``robots-unreadable``, ``crawl-delay-<seconds>`` (more than the gateway waits: Otto decides
+    after the run), ``connect-failed``, ``paused``, ``crowded``, ``address-busy``."""
+    return error.detail.removeprefix("rest:")
 
 
 class _Telling:

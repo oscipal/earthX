@@ -187,9 +187,9 @@ def test_a_resting_host_gives_up_its_tables_to_others_of_the_same_stratum() -> N
     probed = asyncio.run(probe.probe_sample(fresh, _open(answers, []), {}, deadline=float("inf")))
     rested = [p for p in probed if p.code == "host_resting"]
     # One probe of the resting host, its reason kept; four tables of other hosts in the place of the sample.
-    assert len(rested) == 1 and rested[0].summary()["detail"] == ["robots_503"]
+    assert len(rested) == 1 and rested[0].summary()["detail"] == ["robots-503"]
     assert sum(1 for p in probed if p.code == "draft") == 4
-    assert probe.head_counts(probed)["rest.example.org"]["resting"] == {"robots_503": 1}
+    assert probe.head_counts(probed)["rest.example.org"]["resting"] == {"robots-503": 1}
     assert len({p.picked.number for p in probed}) == len(probed)
 
 
@@ -203,10 +203,10 @@ def test_a_host_whose_first_answer_is_a_page_keeps_two_tables() -> None:
 
 @pytest.mark.parametrize(
     ("reason", "code"),
-    [("robots.txt answered 503", "robots_503"), ("robots.txt is not readable (UpstreamUnreachable)",
-                                                 "robots_unreadable_UpstreamUnreachable"),
-     ("robots.txt asks for a longer crawl delay than we wait", "robots_crawl_delay"),
-     ("its address rests for the run after a failed connection", "connect_failed"),
+    [("robots.txt answered 503", "robots-503"), ("robots.txt is not readable (UpstreamUnreachable)",
+                                                 "robots-unreadable"),
+     ("robots.txt asks for a crawl delay of 45.5 s, longer than we wait", "crawl-delay-45.5"),
+     ("its address rests for the run after a failed connection", "connect-failed"),
      ("the host was paused after repeated failures", "paused"),
      ("the host's next turn is more than a minute away (paused or crowded)", "crowded"),
      ("something new", "other")],

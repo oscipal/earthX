@@ -7,6 +7,8 @@ traceback (projektplan.md 7, point 6).
 
 from __future__ import annotations
 
+import re
+
 
 class GatewayError(RuntimeError):
     """Base class for everything the gateway refuses or cannot deliver."""
@@ -38,6 +40,13 @@ class HostResting(GatewayError):
         super().__init__(f"{reason}; host {host!r} rests for this run")
         self.reason = reason
         self.host = host
+
+    @property
+    def detail(self) -> str:
+        """Why the host rests, as a detail that names no address (A21c F39): ``rest:robots-<status>``,
+        ``rest:robots-unreadable``, ``rest:crawl-delay-<seconds>``, ``rest:connect-failed``, ``rest:paused``,
+        ``rest:crowded``, ``rest:address-busy``; ``rest:other`` for a reason not foreseen."""
+        return f"rest:{_rest_why(self.reason, paused=getattr(self, 'paused', False))}"
 
 
 class AddressBusy(HostResting):
@@ -188,3 +197,19 @@ class UpstreamUnreachable(GatewayError):
 
 class UpstreamTimeout(UpstreamUnreachable):
     """The source did not answer in time."""
+
+
+def _rest_why(reason: str, *, paused: bool) -> str:
+    if reason == AddressBusy.REASON:
+        return "paused" if paused else "address-busy"
+    if found := re.fullmatch(r"robots\.txt answered (\d{3})", reason):
+        return f"robots-{found.group(1)}"
+    if reason.startswith("robots.txt is not readable"):
+        return "robots-unreadable"
+    if found := re.fullmatch(r"robots\.txt asks for a crawl delay of (\d{1,6}(?:\.\d{1,3})?) s.*", reason):
+        return f"crawl-delay-{found.group(1)}"
+    if "failed connection" in reason:
+        return "connect-failed"
+    if "paused" in reason and "crowded" not in reason:
+        return "paused"
+    return "crowded" if "minute" in reason else "other"

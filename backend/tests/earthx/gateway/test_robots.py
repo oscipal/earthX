@@ -313,8 +313,17 @@ class TestGateway:
     async def test_a_crawl_delay_above_30_s_lets_the_host_rest(self) -> None:
         source = Source({HOST: text("User-agent: *\nCrawl-delay: 120\n")})
         async with source.gateway(obeying()) as gateway:
-            with pytest.raises(HostResting):
+            with pytest.raises(HostResting) as resting:
                 await gateway.get(f"https://{HOST}/a")
+        assert resting.value.detail == "rest:crawl-delay-120"
+        assert HOST not in resting.value.detail
+
+    async def test_a_robots_txt_that_fails_names_its_status_as_why_the_host_rests(self) -> None:
+        source = Source({HOST: httpx.Response(503)})
+        async with source.gateway(obeying()) as gateway:
+            with pytest.raises(HostResting) as resting:
+                await gateway.get(f"https://{HOST}/a")
+        assert resting.value.detail == "rest:robots-503"
 
     async def test_robots_txt_goes_out_with_our_user_agent(self) -> None:
         agents: list[str] = []

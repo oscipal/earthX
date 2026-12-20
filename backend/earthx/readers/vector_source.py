@@ -194,9 +194,18 @@ def _refusal(error: Exception, host: str) -> tuple[SourceFailed, _End]:
         address_failed = None
     else:
         address_failed = False
-    detail = getattr(error, "rule", ()) if isinstance(error, RobotsDisallowed) else ()
+    detail: tuple[str, ...] = ()
+    if isinstance(error, RobotsDisallowed):
+        detail = tuple(error.rule)
+    elif isinstance(error, HostResting):
+        detail = (error.detail,)  # why it rests, with the Crawl-delay it asks for (A21c F39); never the address
     end = _End(failed, retry_after, connection_failure_kind(error), address_failed)
     return SourceFailed(_code(error, host), detail), end
+
+
+def _delay_detail(delay: float) -> str:
+    """The Crawl-delay a host asks for as a detail, in the words of :attr:`HostResting.detail` (A21c F39)."""
+    return f"rest:crawl-delay-{round(delay, 3):g}"
 
 
 def _tls(error: BaseException) -> bool:
@@ -261,7 +270,7 @@ def fetch_source(
     delay = gateway.crawl_delay(host)
     if delay is not None and delay > max_crawl_delay:
         target.unlink(missing_ok=True)
-        raise SourceFailed("crawl_delay")
+        raise SourceFailed("crawl_delay", (_delay_detail(delay),))
     if response.status_code != 200 or not target.exists():
         target.unlink(missing_ok=True)
         raise SourceFailed(f"http_{response.status_code}")
@@ -351,5 +360,5 @@ class PageSession:
             _account(self._pacer, self._gateway, self.host, counted, end)
         delay = self._gateway.crawl_delay(self.host)
         if delay is not None and delay > MAX_CRAWL_DELAY_S:
-            raise SourceFailed("crawl_delay")
+            raise SourceFailed("crawl_delay", (_delay_detail(delay),))
         return answer
