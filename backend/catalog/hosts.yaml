@@ -4,6 +4,8 @@
 # once; `interval_s`: the least time between the starts of two requests, left out where the source sets no rule. `api` and `tiler` share `connections` among their
 # instances (EARTHX_SOURCE_INSTANCES); tiles and search keep no interval (G3). The jobs of the worker (runs, exports,
 # pyramids, copies) keep both in Postgres, with the harvest and every instance (M6-26).
+# `search_interval_s`: the least time between two requests of api and tiler to the host, all instances together; only
+# where a catalogue answers a burst of searches with 429 (M5-47 S5), the one exception to G3.
 # `credential: <provider>` marks a key host of a provider of providers.yaml, the only hosts a user's key may go to
 # (adr/0034 §8.2); left out everywhere else.
 #
@@ -38,6 +40,17 @@ hosts:
     # of 15 s (M5-24 F8).
     timeout_s: 30
     reason: BEV, one Apache server without a CDN for feeds and files; twice the FSDI's spacing (M5-09 F3, M6-26 F9)
+  stac.dataspace.copernicus.eu:
+    connections: 1
+    interval_s: 1.0
+    # M5-47 S5 (Otto 20.12.2026): the 7th request within a few seconds answered 429 without Retry-After; one request
+    # a second from api and tiler together, pages one after the other.
+    search_interval_s: 1.0
+    reason: STAC API of the Copernicus Data Space Ecosystem, read without a key; a web application firewall limits bursts (M5-47 S5)
+  eodata.dataspace.copernicus.eu:
+    connections: 4
+    credential: cdse
+    reason: S3 store of the Copernicus Data Space Ecosystem, read only with a user's key; 4 connections per account, the limit per key is set in providers.yaml (adr/0034 §7.3, M5-47)
   earth-search.aws.element84.com:
     connections: 6
     reason: STAC API of Element 84, no published limit; the platform's default of adr/0005 §6

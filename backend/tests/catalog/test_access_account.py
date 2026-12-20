@@ -37,10 +37,16 @@ def _with(
 
 
 @pytest.mark.parametrize("entry", list(REGISTRY), ids=lambda entry: entry.dataset_id)
-def test_every_entry_reads_without_an_account(entry: DatasetConfig) -> None:
+def test_every_entry_reads_without_an_account_or_with_a_users_key(entry: DatasetConfig) -> None:
+    """Since M5-47 an entry may need a free account, read with the user's own key (W3) of a provider of providers.yaml."""
+    if entry.access.account_paths:
+        assert entry.access.account_paths == (AccountPath.W3,)
+        assert entry.access.account is AccountKind.FREE_ACCOUNT
+        assert entry.access.account_provider in REGISTRY.providers
+        assert entry.access.token_free_checked_at is None
+        return
     assert entry.access.account is AccountKind.NONE
     assert entry.access.account_provider is None
-    assert entry.access.account_paths == ()
     assert entry.access.token_free_checked_at is not None
 
 

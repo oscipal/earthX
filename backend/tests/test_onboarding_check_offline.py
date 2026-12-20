@@ -209,7 +209,9 @@ def _same_host_pair() -> tuple[DatasetConfig, DatasetConfig]:
 def _registry(*configs: DatasetConfig) -> DatasetRegistry:
     """The registry with ``configs`` added to it (an entry may lean on another one, e.g. for its overview)."""
     known = {config.dataset_id for config in REGISTRY}
-    return DatasetRegistry((*REGISTRY, *(config for config in configs if config.dataset_id not in known)))
+    return DatasetRegistry(
+        (*REGISTRY, *(config for config in configs if config.dataset_id not in known)), providers=REGISTRY.providers
+    )
 
 
 def test_a_host_that_answered_503_rests_and_a_404_does_not() -> None:

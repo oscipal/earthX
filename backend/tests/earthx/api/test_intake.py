@@ -508,7 +508,7 @@ class TestNetcdfReferences:
 
     async def test_the_etag_of_the_references_without_a_request(self) -> None:
         heads = Heads()
-        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired))
+        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired), providers=INTAKE_REGISTRY.providers)
         document = order("synthetic-netcdf", (("NC_20240101",),), ("TabsD",))
         accepted = await accept(document, Source((self.CONFIG, self.item())), heads, registry=registry)
         (resolved,) = accepted.recipe.inputs[0].resolved
@@ -521,7 +521,7 @@ class TestNetcdfReferences:
     async def test_the_same_order_again_takes_the_references_of_the_item_as_it_is_now(self) -> None:
         """M5-58 (plan §3.7): "Run again" sends the order, not its recipe. After a provisional day was replaced by the
         final one under the same item id, the order is resolved against the replaced item, not the old references."""
-        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired))
+        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired), providers=INTAKE_REGISTRY.providers)
         document = order("synthetic-netcdf", (("NC_20240101",),), ("TabsD",))
         first = await accept(document, Source((self.CONFIG, self.item())), Heads(), registry=registry)
         replaced = self.item()
@@ -536,7 +536,7 @@ class TestNetcdfReferences:
     async def test_the_provenance_names_the_state_of_each_input_where_the_asset_has_one(self) -> None:
         """M5-58 (plan §3.7): a result from provisional values says so beside the version; a dataset of one state
         writes no state, so its recipes and hashes stay what they were."""
-        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired))
+        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired), providers=INTAKE_REGISTRY.providers)
         document = order("synthetic-netcdf", (("NC_20240101",),), ("TabsD",))
         plain = await accept(document, Source((self.CONFIG, self.item())), Heads(), registry=registry)
         provisional = self.item()
@@ -547,7 +547,7 @@ class TestNetcdfReferences:
         assert with_state.state == "provisional" and with_state.model_dump(mode="json")["state"] == "provisional"
 
     async def test_a_state_the_platform_does_not_know_is_left_out(self) -> None:
-        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired))
+        registry = DatasetRegistry((*INTAKE_REGISTRY, self.CONFIG), retired=tuple(INTAKE_REGISTRY.retired), providers=INTAKE_REGISTRY.providers)
         item = self.item()
         item["assets"]["TabsD"]["earthx:state"] = "preliminary"
         document = order("synthetic-netcdf", (("NC_20240101",),), ("TabsD",))

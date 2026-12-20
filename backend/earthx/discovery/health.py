@@ -176,6 +176,24 @@ async def _stac_api(probe: Probe) -> None:
     await probe.range(_render_href(config, page.items[0]))
 
 
+async def _stac_api_with_key(probe: Probe) -> None:
+    """A catalogue read without a key whose files need one (adr/0034 §8.1, M5-47): collection and one item as above;
+    the file is not read, only placed on a key host of the entry. Whether a key reads it is the provider's check."""
+    config = probe.config
+    await probe.collection(f"{config.source.endpoint}/collections/{config.source.source_collection_id}")
+    search = stac_api.search_items(config, SearchParams(limit=1), gateway=probe.gateway)
+    page = await probe.run("item", host_of(config.source.endpoint), search)
+    if not page.items:
+        raise CheckFailure("item", "the search found no item")
+    href = _render_href(config, page.items[0])
+    try:
+        on_asset_host = href.startswith("https://") and host_of(href) in config.source.asset_hosts
+    except GatewayError:
+        on_asset_host = False
+    if not on_asset_host:
+        raise CheckFailure("item", "the asset lies on no asset host of the entry")
+
+
 async def _cop_dem_bucket(probe: Probe) -> None:
     endpoint = probe.config.source.endpoint
     listing = await probe.get("catalog", f"{endpoint}/", params={"list-type": "2", "delimiter": "/", "max-keys": "5"})
@@ -244,6 +262,7 @@ async def _meteoswiss_grid(probe: Probe) -> None:
 ENTRY_CHECKS: Mapping[AdapterKind, Callable[[Probe], Awaitable[None]]] = {
     AdapterKind.EARTH_SEARCH_V1: _stac_api,
     AdapterKind.FSDI_STAC_V1: _stac_api,
+    AdapterKind.CDSE_STAC_V1: _stac_api_with_key,
     AdapterKind.COP_DEM_BUCKET: _cop_dem_bucket,
     AdapterKind.ESA_WORLDCOVER_BUCKET: _esa_worldcover_bucket,
     AdapterKind.BEV_ATOM: _bev_atom,
