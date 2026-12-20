@@ -33,7 +33,8 @@ the three possible answers — checking it ourselves is why ``SearchParams`` exi
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Callable, Mapping
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import MappingProxyType
@@ -80,11 +81,14 @@ from earthx.catalog.registry import (
     rewrite_href,
 )
 from earthx.catalog.search_filters import FilterConditions, RangeCondition
-from earthx.gateway import Gateway, host_of
+from earthx.gateway import Gateway, GatewayResponse, UpstreamError, host_of
 
 Item = dict[str, Any]
 
 LOGGER = logging.getLogger("earthx.adapters.stac_api")
+
+# The longest pause after a source's 429 a dialect may name: longer, and a user would take the source for gone.
+MAX_RATE_LIMIT_PAUSE_S = 300.0
 
 # The fields our own search body may carry; a dialect's marker or conditions must not take one of them over.
 BODY_FIELDS = frozenset({"collections", "limit", "sortby", "bbox", "intersects", "ids", "datetime"})
@@ -98,6 +102,10 @@ class StacDialect:
     fields of the search body that carry them, or is ``None`` where the source applies
     none; ``filters.query`` says the same for the dispatch, which refuses such a search
     before it reaches this module.
+
+    ``rate_limit_pause_s``: a source that answers a burst with ``429`` and names no wait (M5-47 S5) is asked once per
+    request, never again at once, and not at all for this many seconds after a ``429``; ``None`` keeps the gateway's
+    retries.
     """
 
     kind: AdapterKind
@@ -105,8 +113,11 @@ class StacDialect:
     filters: FilterSupport
     write_conditions: Callable[[FilterConditions], dict[str, Any]] | None
     normalize_item: Callable[[Item], Item]
+    rate_limit_pause_s: float | None
 
     def __post_init__(self) -> None:
+        if self.rate_limit_pause_s is not None and not 0 < self.rate_limit_pause_s <= MAX_RATE_LIMIT_PAUSE_S:
+            raise ValueError(f"{self.kind}: the pause after a 429 is more than 0 and at most {MAX_RATE_LIMIT_PAUSE_S} s")
         if (self.write_conditions is None) == self.filters.query:
             raise ValueError(f"{self.kind}: conditions are written exactly when the source applies a query")
         if self.marker_field in BODY_FIELDS:
@@ -149,6 +160,7 @@ EARTH_SEARCH = StacDialect(
     filters=FilterSupport(intersects=True, ids=True, cql2=False, query=True),
     write_conditions=lambda conditions: {"query": query_extension(conditions)},
     normalize_item=with_core_bands_on_assets,
+    rate_limit_pause_s=None,
 )
 
 
@@ -165,6 +177,39 @@ FSDI = StacDialect(
     filters=FilterSupport(intersects=True, ids=True, cql2=False, query=False),
     write_conditions=None,
     normalize_item=as_given,
+    rate_limit_pause_s=None,
+)
+
+
+def cdse_item(item: Item) -> Item:
+    """An item of CDSE as ours (M5-47 S2): only the assets in its S3 store, the one a user's key reads, each without
+    its ``alternate`` links (OData behind OIDC, which the platform never uses); and without ``properties._private``,
+    which is the provider's own and never ours to pass on."""
+    assets = item.get("assets")
+    properties = item.get("properties")
+    kept = dict(item)
+    if isinstance(assets, dict):
+        kept["assets"] = {
+            key: {name: value for name, value in asset.items() if name != "alternate"}
+            for key, asset in assets.items()
+            if isinstance(asset, dict) and isinstance(asset.get("href"), str) and asset["href"].startswith("s3://")
+        }
+    if isinstance(properties, dict):
+        kept["properties"] = {name: value for name, value in properties.items() if name != "_private"}
+    return kept
+
+
+CDSE = StacDialect(
+    kind=AdapterKind.CDSE_STAC_V1,
+    # The `next` link is a POST link whose body carries the marker as `token` (M5-47 S3).
+    marker_field="token",
+    # Filter (CQL2), query, sort and fields, no aggregation (M5-47 S3). The conditions go in the query extension as at
+    # Earth Search; the measuring block checks that they narrow.
+    filters=FilterSupport(intersects=True, ids=True, cql2=True, query=True),
+    write_conditions=lambda conditions: {"query": query_extension(conditions)},
+    normalize_item=cdse_item,
+    # The 7th request within a few seconds answered 429 without Retry-After (M5-47 S5).
+    rate_limit_pause_s=30.0,
 )
 
 
@@ -179,7 +224,28 @@ def dialect_table(*dialects: StacDialect) -> Mapping[AdapterKind, StacDialect]:
 # Looked up by the entry's own adapter kind rather than bound into the spec table: the functions keep the
 # signatures of `SearchItems` and `FetchItem`, and `spec.check_adapter_specs` refuses a spec that serves a kind
 # with these functions but has no dialect here (M5-08 plan §11).
-DIALECTS: Mapping[AdapterKind, StacDialect] = dialect_table(EARTH_SEARCH, FSDI)
+DIALECTS: Mapping[AdapterKind, StacDialect] = dialect_table(EARTH_SEARCH, FSDI, CDSE)
+
+# Per dialect, the moment of this process until which its source is not asked after a 429 (`rate_limit_pause_s`).
+_PAUSED_UNTIL: dict[AdapterKind, float] = {}
+
+
+async def _ask(dialect: StacDialect, send: Callable[[bool], Awaitable[GatewayResponse]]) -> GatewayResponse:
+    """One request of a search or an item fetch: ``send(retry)`` as the dialect allows (M5-47 S5).
+
+    Without a pause the gateway retries as the caller says. With one: a single attempt; a ``429`` pauses the source for
+    ``rate_limit_pause_s`` in this process, and every request meanwhile ends as that ``429`` without being sent.
+    """
+    if dialect.rate_limit_pause_s is None:
+        return await send(True)
+    if time.monotonic() < _PAUSED_UNTIL.get(dialect.kind, 0.0):
+        raise UpstreamError(429, "paused after the source's rate limit")
+    try:
+        return await send(False)
+    except UpstreamError as error:
+        if error.status_code == 429:
+            _PAUSED_UNTIL[dialect.kind] = time.monotonic() + dialect.rate_limit_pause_s
+        raise
 
 
 def dialect_of(config: DatasetConfig) -> StacDialect:
@@ -257,12 +323,11 @@ async def search_items(
     if cached is not None and isinstance(cached.get("features"), list):
         return page_from_stored(dataset_id, fingerprint, _rewritten_page(cached, config), from_cache=True)
 
-    response = await gateway.post_json(
-        f"{endpoint_of(config)}/search",
-        json=_search_body(dialect, config, params, marker),
-        # A search is a read; repeating it after a 503 is safe. The gateway leaves that
-        # judgement to the caller, because only the caller knows what the POST means.
-        retry=True,
+    body = _search_body(dialect, config, params, marker)
+    # A search is a read; repeating it after a 503 is safe. The gateway leaves that judgement to the caller, because
+    # only the caller knows what the POST means; the dialect may forbid it (`_ask`).
+    response = await _ask(
+        dialect, lambda retry: gateway.post_json(f"{endpoint_of(config)}/search", json=body, retry=retry)
     )
     stored = _storable(dialect, config, response.json())
     await cache_set(cache, key, stored, ttl_s=ttl_for_window(params.end), dataset_id=dataset_id)
@@ -292,7 +357,7 @@ async def get_item(
         return _rewritten(cached["item"], config.source.asset_href_rewrites)
 
     url = f"{endpoint_of(config)}/collections/{config.source.source_collection_id}/items/{item_id}"
-    item = (await gateway.get(url)).json()
+    item = (await _ask(dialect, lambda retry: gateway.get(url) if retry else gateway.get(url, retry=False))).json()
     if not isinstance(item, dict):
         # Same reason as for a search answer: what is not an item must not become one
         # by being passed on, and must not be cached as one either.

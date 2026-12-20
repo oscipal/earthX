@@ -1,0 +1,202 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "stac_version": "1.1.0",
+   "id": "S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG",
+   "collection": "sentinel-1-grd",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       9.0,
+       47.0
+      ],
+      [
+       9.1,
+       47.0
+      ],
+      [
+       9.1,
+       47.1
+      ],
+      [
+       9.0,
+       47.1
+      ],
+      [
+       9.0,
+       47.0
+      ]
+     ]
+    ]
+   },
+   "bbox": [
+    9.0,
+    47.0,
+    9.1,
+    47.1
+   ],
+   "properties": {
+    "datetime": "2026-01-02T10:00:12Z",
+    "start_datetime": "2026-01-02T10:00:00Z",
+    "end_datetime": "2026-01-02T10:00:25Z",
+    "platform": "sentinel-1x",
+    "sat:orbit_state": "ascending",
+    "sat:relative_orbit": 1,
+    "sat:absolute_orbit": 1,
+    "sat:orbit_cycle": 1,
+    "sar:instrument_mode": "IW",
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:pixel_spacing_range": 10.0,
+    "sar:pixel_spacing_azimuth": 10.0,
+    "view:incidence_angle": 35.0,
+    "view:azimuth": 0.0,
+    "eopf:datatake_id": 1,
+    "product:type": "IW_GRDH_1S",
+    "product:timeliness_category": "NRT-3h",
+    "processing:version": "0.0",
+    "_private": {
+     "product_uuid": "00000000-0000-4000-8000-000000000000"
+    }
+   },
+   "assets": {
+    "vv": {
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/measurement/s1x-iw-grd-vv-synth-cog.tiff",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "alternate": {
+      "https": {
+       "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/measurement/s1x-iw-grd-vv-synth-cog.tiff"
+      }
+     },
+     "file:size": 1024,
+     "file:checksum": "12200000000000000000000000000000000000000000000000000000000000000000",
+     "proj:shape": [
+      64,
+      64
+     ],
+     "proj:code": null,
+     "nodata": 0,
+     "data_type": "uint16"
+    },
+    "vh": {
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/measurement/s1x-iw-grd-vh-synth-cog.tiff",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "alternate": {
+      "https": {
+       "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/measurement/s1x-iw-grd-vh-synth-cog.tiff"
+      }
+     },
+     "file:size": 1024,
+     "file:checksum": "12200000000000000000000000000000000000000000000000000000000000000000",
+     "proj:shape": [
+      64,
+      64
+     ],
+     "proj:code": null,
+     "nodata": 0,
+     "data_type": "uint16"
+    },
+    "safe_manifest": {
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/manifest.safe",
+     "type": "application/xml",
+     "roles": [
+      "metadata"
+     ],
+     "alternate": {
+      "https": {
+       "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/manifest.safe"
+      }
+     }
+    },
+    "schema-calibration-vv": {
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/annotation/calibration/calibration-s1x-iw-grd-vv-synth-cog.xml",
+     "type": "application/xml",
+     "roles": [
+      "metadata"
+     ],
+     "alternate": {
+      "https": {
+       "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/annotation/calibration/calibration-s1x-iw-grd-vv-synth-cog.xml"
+      }
+     }
+    },
+    "schema-noise-vv": {
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/annotation/calibration/noise-s1x-iw-grd-vv-synth-cog.xml",
+     "type": "application/xml",
+     "roles": [
+      "metadata"
+     ],
+     "alternate": {
+      "https": {
+       "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/annotation/calibration/noise-s1x-iw-grd-vv-synth-cog.xml"
+      }
+     }
+    },
+    "schema-product-vv": {
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/annotation/s1x-iw-grd-vv-synth-cog.xml",
+     "type": "application/xml",
+     "roles": [
+      "metadata"
+     ],
+     "alternate": {
+      "https": {
+       "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/annotation/s1x-iw-grd-vv-synth-cog.xml"
+      }
+     }
+    },
+    "thumbnail": {
+     "href": "https://thumbnails.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.png",
+     "type": "image/png",
+     "roles": [
+      "thumbnail"
+     ],
+     "alternate": {
+      "s3": {
+       "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/preview/thumbnail.png"
+      }
+     }
+    },
+    "Product": {
+     "href": "https://download.example.invalid/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG/$value",
+     "type": "application/zip",
+     "roles": [
+      "data"
+     ]
+    }
+   },
+   "links": [
+    {
+     "rel": "enclosure",
+     "href": "s3://eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2026/01/02/S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG.SAFE/"
+    }
+   ]
+  }
+ ],
+ "numberReturned": 1,
+ "links": [
+  {
+   "rel": "next",
+   "method": "POST",
+   "href": "https://stac.example.invalid/v1/search",
+   "body": {
+    "collections": [
+     "sentinel-1-grd"
+    ],
+    "limit": 1,
+    "token": "next:sentinel-1-grd:S1X_IW_GRDH_1SDV_20260102T100000_20260102T100025_000001_000001_0000_COG"
+   }
+  }
+ ]
+}
