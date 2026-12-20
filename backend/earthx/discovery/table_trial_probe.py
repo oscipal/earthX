@@ -9,10 +9,14 @@ container of the worker, before :mod:`earthx.jobs.table_harvest_trial`, which re
   table resource: the level of the title, whether the queue would take the table (:class:`TableScope`), the Gebietsstand
   of the title (``annual`` for ``jeweiliger Gebietsstand`` and a day without a year), ``GS`` as Grundschule or as stand,
   and which names of ``statistics_publishers`` the hidden entries carry (with other spellings of offices beside them);
-* draws a sample of at most :data:`MAX_TABLES` tables, by strata (F34) and at most :data:`PER_HOST` per host, at random
-  with a fixed seed, and asks each with the ``HEAD`` of the step (:func:`~earthx.discovery.display_probe.judge_table_head`)
-  through ``gateway``: one connection per host, at least 1 s apart and the spacing of ``hosts.yaml``, ``robots.txt``
-  obeyed. Per host it counts which of ``ETag``, ``Last-Modified`` and ``Content-Length`` come (F32).
+* counts, per host of a statistics office, the publishers of its entries as they are spelt, and the resources of the
+  BFS by format and extension (for exact names in ``statistics_publishers`` and the PX of F31);
+* draws a sample of at most :data:`MAX_TABLES` tables, by strata (F34), most of them what the queue takes, and at most
+  :data:`PER_HOST` per host, at random with a fixed seed, and asks each with the ``HEAD`` of the step
+  (:func:`~earthx.discovery.display_probe.judge_table_head`) through ``gateway``: one connection per host, at least 1 s
+  apart and the spacing of ``hosts.yaml``, ``robots.txt`` obeyed. The first table of each host goes first: a host that
+  rests gives up its tables to others of the same stratum (the rest itself is kept, with its reason). Per host it
+  counts which of ``ETag``, ``Last-Modified`` and ``Content-Length`` come (F32).
 
 It **writes nothing** to Postgres. The drafts file holds addresses: it belongs inside the container (``/tmp``), never in
 the folder of the output. The output names hosts, codes, organisations that call themselves statistics offices and
@@ -50,11 +54,11 @@ from earthx.discovery.display_fetch import Unanswered, labelled
 from earthx.discovery.display_probe import Draft, Note, judge_table_head
 from earthx.discovery.display_queue import UNRANKED, table_rank
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
-from earthx.gateway import Gateway, GatewayError, host_of, user_agent_from_env
+from earthx.gateway import Gateway, GatewayError, HostResting, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "Candidate", "Probed", "count_titles", "main", "pick_sample",
-           "probe_sample", "stand_of"]
+__all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "STRATA", "Candidate", "Probed", "Sampler", "bfs_resources",
+           "count_titles", "main", "office_publishers", "pick_sample", "probe_sample", "resting_code", "stand_of"]
 
 #: The formats of the profile `table-file` (backend/catalog/profiles/display/table-file.yaml); the profiles are not in
 #: the image of the worker, a test holds the two together.
@@ -66,9 +70,23 @@ OTHER_EXTENSIONS = (".shp", ".gpkg", ".geojson", ".kml", ".kmz", ".fgb", ".parqu
 #: The tables of one trial at most, and of one host (F34).
 MAX_TABLES = 60
 PER_HOST = 8
-#: The strata of the sample and how many each takes at most, in this order (F34); ``general`` fills up to the total.
-STRATA = (("genesis", 20), ("annual", 10), ("published_no_level", 10), ("office_xlsx_json", 6), ("bfs_px", 6),
-          ("general", MAX_TABLES))
+#: The strata of the sample in this order (F34; Otto 20.12.2026 after the first run): how many tables each takes at most
+#: and whether the queue would take them. Most are what the queue takes; ``general`` fills up to the total. ``bfs_px``
+#: (only the head of a PX file, F31) and ``published_no_level`` (F30: the queue leaves them) lie outside the queue.
+STRATA = (("genesis", 16, True), ("annual", 8, True), ("office_xlsx_json", 6, True), ("bfs_px", 4, False),
+          ("published_no_level", 4, False), ("general", MAX_TABLES, True))
+#: Of a host whose first answer was a note (a page, a redirect elsewhere): at most this many tables.
+WEAK_PER_HOST = 2
+#: Probes in all: the sample and the tables that replace those of hosts that rest (one probe for each such host).
+MAX_PROBES = MAX_TABLES + 30
+#: What tells of the host, not of the table: its other tables are left out and others of the same stratum taken.
+HOST_DOWN = frozenset({"host_resting", "unreachable", "misdirected"})
+#: The hosts of statistics offices whose entries are counted by the name of their publisher (the names of
+#: ``statistics_publishers`` must be exact).
+OFFICE_HOSTS = ("www.landesdatenbank.nrw.de", "landesdatenbank.nrw.de", "www.statistik.sachsen.de",
+                "statistik.sachsen.de", "www.regionalstatistik.de", "genesis.destatis.de", "www-genesis.destatis.de",
+                "www.statistik-nord.de", "www.statistik.bayern.de", "statistik.hessen.de", "www.pxweb.bfs.admin.ch",
+                "www.bfs.admin.ch", "dam-api.bfs.admin.ch")
 #: Of one GENESIS host at most, so that the five hosts of plan §8.8 all come in (F34).
 GENESIS_PER_HOST = 4
 #: What a ``HEAD`` may read; it reads no body.
@@ -89,9 +107,11 @@ _YEAR = re.compile(r"\b(19[5-9]\d|20[0-4]\d)\b")
 _GS = re.compile(r"\bgs\b")
 _SCHOOL = re.compile(r"\(gs\)|grundschul")
 _BFS = ("bundesamt fur statistik", "bfs", "office federal de la statistique", "ufficio federale di statistica")
+_BFS_LIKE = ["%bundesamt für statistik%", "%bundesamt fur statistik%", "%office fédéral de la statistique%",
+             "%ufficio federale di statistica%", "%(bfs)%", "% bfs"]
 
 # The table resources of published and hidden entries: plain `https`, by format, media type or extension.
-_ROWS = """
+_ROWS = r"""
 SELECT e.dataset_id, e.source_id, e.state, e.publisher, e.content ->> 'title', d
 FROM public.earthx_listed_entry e,
      jsonb_array_elements(CASE WHEN jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
@@ -103,6 +123,32 @@ WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(d) = 'object'
 ORDER BY e.dataset_id
 """
 _MEDIA = ["%csv%", "%tab-separated%", "%spreadsheetml%", "%pc-axis%", "%json%"]
+# Per host of an office: the publishers of the entries with a resource there, as they are spelt.
+_BY_HOST = r"""
+SELECT x.host, e.publisher, count(DISTINCT e.dataset_id)
+FROM public.earthx_listed_entry e,
+     jsonb_array_elements(CASE WHEN jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
+                               THEN e.content -> 'earthx:distributions' ELSE '[]'::jsonb END) d,
+     LATERAL (SELECT lower(substring(coalesce(d->>'href', '') from '^[A-Za-z]+://([^/:?#]+)')) AS host) x
+WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(d) = 'object' AND x.host = ANY(%(hosts)s)
+GROUP BY x.host, e.publisher
+ORDER BY x.host, 3 DESC, 2
+"""
+# The resources of the entries of the BFS by format and extension: why a PX is or is not among them (F31).
+_BFS_RESOURCES = r"""
+SELECT upper(regexp_replace(coalesce(d->>'format', ''), '[^A-Za-z0-9]', '', 'g')),
+       coalesce(substring(lower(split_part(split_part(coalesce(d->>'href', ''), '#', 1), '?', 1))
+                          from '\.([a-z0-9]{1,5})$'), '-'),
+       count(*)
+FROM public.earthx_listed_entry e,
+     jsonb_array_elements(CASE WHEN jsonb_typeof(e.content -> 'earthx:distributions') = 'array'
+                               THEN e.content -> 'earthx:distributions' ELSE '[]'::jsonb END) d
+WHERE e.state IN ('published', 'not_geodata') AND jsonb_typeof(d) = 'object'
+  AND lower(coalesce(e.publisher, '')) LIKE ANY(%(bfs)s)
+GROUP BY 1, 2
+ORDER BY 3 DESC, 1, 2
+LIMIT 15
+"""
 
 
 def stand_of(title: object) -> str:
@@ -226,67 +272,128 @@ class Picked:
     host: str
     href: str
     country: str
+    #: The level the title names (``none`` where it names none), handed to stage 2 for the count of misses.
+    level: str = "none"
+
+    @property
+    def queue(self) -> bool:
+        """Whether the queue would take this table (F30): the strata outside it are told apart in the output."""
+        return _QUEUE[self.stratum]
+
+
+_QUEUE = {name: queue for name, _, queue in STRATA}
 
 
 def _spread(dataset_id: str, seed: str) -> str:
     return hashlib.sha256(f"{seed}:{dataset_id}".encode()).hexdigest()
 
 
-def pick_sample(candidates: Sequence[Candidate], scope: TableScope, seed: str, total: int = MAX_TABLES) -> list[Picked]:
-    """At most ``total`` tables by :data:`STRATA`, each entry once, at most :data:`PER_HOST` per host, in an order that
-    a second run with the same seed and harvest repeats."""
-    ordered = sorted(candidates, key=lambda c: _spread(c.dataset_id, seed))
-    per_host: Counter[str] = Counter()
-    used: set[str] = set()
-    picked: list[Picked] = []
+class Sampler:
+    """The sample by :data:`STRATA`: each entry once, at most :data:`PER_HOST` per host (:data:`WEAK_PER_HOST` for a host
+    whose first answer was a note), in an order that a second run with the same seed and harvest repeats. A host that
+    rests is left out with its other tables, and :meth:`draw` takes others of the same stratum in their place."""
 
-    def in_scope(c: Candidate) -> bool:
-        return scope.stop(c.state, c.source_id, c.publisher, c.title) is None
-
-    def resource_of(c: Candidate, stratum: str) -> Mapping[str, Any] | None:
-        if stratum == "bfs_px":
-            return next((r for r in c.resources if table_rank(r) == 2), None)
-        if stratum == "office_xlsx_json":
-            return next((r for r in c.resources if table_rank(r) in (1, 3)), None)
-        if stratum == "genesis":
-            return next((r for r in c.resources if _GENESIS.search(str(r.get("href")).lower())), None)
-        return c.resources[0]
-
-    rules: dict[str, Callable[[Candidate], bool]] = {
-        "genesis": in_scope,
-        "annual": lambda c: in_scope(c) and stand_of(c.title) == "annual",
-        "published_no_level": lambda c: (c.state == "published" and scope.country(c.source_id) == "DE"
-                                         and level_of(c.title) == "none"),
-        "office_xlsx_json": lambda c: in_scope(c) and publisher_name(c.publisher) in scope.publishers,
-        "bfs_px": lambda c: (scope.country(c.source_id) == "CH"
-                             and any(word in publisher_name(c.publisher) for word in _BFS)),
-        "general": in_scope,
-    }
-    for stratum, most in STRATA:
-        taken = 0
-        genesis_hosts: Counter[str] = Counter()
-        for candidate in ordered:
-            if len(picked) >= total or taken >= most:
-                break
-            if candidate.dataset_id in used or not rules[stratum](candidate):
-                continue
-            resource = resource_of(candidate, stratum)
-            if resource is None:
-                continue
-            href = str(resource.get("href")).strip()
-            host = _host(href)
-            country = scope.country(candidate.source_id)
-            if host is None or country is None or per_host[host] >= PER_HOST:
-                continue
-            if stratum == "genesis":
-                if genesis_hosts[host] >= GENESIS_PER_HOST:
+    def __init__(self, candidates: Sequence[Candidate], scope: TableScope, seed: str, total: int = MAX_TABLES) -> None:
+        self._total = total
+        self._options: dict[str, list[tuple[Candidate, Mapping[str, Any], str, str]]] = {}
+        ordered = sorted(candidates, key=lambda c: _spread(c.dataset_id, seed))
+        for stratum, _, _ in STRATA:
+            options = []
+            for candidate in ordered:
+                if not _RULES[stratum](candidate, scope):
                     continue
-                genesis_hosts[host] += 1
-            used.add(candidate.dataset_id)
-            per_host[host] += 1
-            taken += 1
-            picked.append(Picked(len(picked) + 1, stratum, host, href, country))
-    return picked
+                resource = _resource_of(candidate, stratum)
+                href = str(resource.get("href")).strip() if resource is not None else ""
+                host = _host(href) if href else None
+                country = scope.country(candidate.source_id)
+                if host is not None and country is not None:
+                    options.append((candidate, resource, host, country))  # type: ignore[arg-type]
+            self._options[stratum] = options
+        self._taken: Counter[str] = Counter()
+        self._per_host: Counter[str] = Counter()
+        self._genesis: Counter[str] = Counter()
+        self._used: set[str] = set()
+        self._down: set[str] = set()
+        self._weak: set[str] = set()
+        self._number = 0
+
+    @property
+    def eligible(self) -> dict[str, int]:
+        """Per stratum, how many tables could be drawn."""
+        return {stratum: len(options) for stratum, options in self._options.items()}
+
+    @property
+    def hosts(self) -> frozenset[str]:
+        return frozenset(host for options in self._options.values() for _, _, host, _ in options)
+
+    def cap(self, host: str) -> int:
+        return WEAK_PER_HOST if host in self._weak else PER_HOST
+
+    def draw(self) -> list[Picked]:
+        """The tables that fill the strata up to their share and the total, after what was drawn and released."""
+        drawn: list[Picked] = []
+        for stratum, most, _ in STRATA:
+            for candidate, resource, host, country in self._options[stratum]:
+                if sum(self._taken.values()) >= self._total or self._taken[stratum] >= most:
+                    break
+                if (candidate.dataset_id in self._used or host in self._down or self._per_host[host] >= self.cap(host)
+                        or (stratum == "genesis" and self._genesis[host] >= GENESIS_PER_HOST)):
+                    continue
+                self._used.add(candidate.dataset_id)
+                self._taken[stratum] += 1
+                self._per_host[host] += 1
+                self._genesis[host] += stratum == "genesis"
+                self._number += 1
+                drawn.append(Picked(self._number, stratum, host, str(resource.get("href")).strip(), country,
+                                    level_of(candidate.title)))
+        return drawn
+
+    def release(self, picked: Picked) -> None:
+        """Give the place of ``picked`` back to its stratum (its entry is not drawn again)."""
+        self._taken[picked.stratum] -= 1
+        self._per_host[picked.host] -= 1
+        self._genesis[picked.host] -= picked.stratum == "genesis"
+
+    def down(self, host: str) -> None:
+        self._down.add(host)
+
+    def weaken(self, host: str) -> None:
+        self._weak.add(host)
+
+    def over(self, host: str) -> bool:
+        """Whether ``host`` holds more places than its cap allows now."""
+        return host in self._down or self._per_host[host] > self.cap(host)
+
+
+def _in_scope(c: Candidate, scope: TableScope) -> bool:
+    return scope.stop(c.state, c.source_id, c.publisher, c.title) is None
+
+
+_RULES: dict[str, Callable[[Candidate, TableScope], bool]] = {
+    "genesis": _in_scope,
+    "annual": lambda c, scope: _in_scope(c, scope) and stand_of(c.title) == "annual",
+    "office_xlsx_json": lambda c, scope: _in_scope(c, scope) and publisher_name(c.publisher) in scope.publishers,
+    "bfs_px": lambda c, scope: (scope.country(c.source_id) == "CH"
+                                and any(word in publisher_name(c.publisher) for word in _BFS)),
+    "published_no_level": lambda c, scope: (c.state == "published" and scope.country(c.source_id) == "DE"
+                                            and level_of(c.title) == "none"),
+    "general": _in_scope,
+}
+
+
+def _resource_of(c: Candidate, stratum: str) -> Mapping[str, Any] | None:
+    if stratum == "bfs_px":
+        return next((r for r in c.resources if table_rank(r) == 2), None)
+    if stratum == "office_xlsx_json":
+        return next((r for r in c.resources if table_rank(r) in (1, 3)), None)
+    if stratum == "genesis":
+        return next((r for r in c.resources if _GENESIS.search(str(r.get("href")).lower())), None)
+    return c.resources[0]
+
+
+def pick_sample(candidates: Sequence[Candidate], scope: TableScope, seed: str, total: int = MAX_TABLES) -> list[Picked]:
+    """The first draw of a :class:`Sampler`: what the sample is before any host was asked."""
+    return Sampler(candidates, scope, seed, total).draw()
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,13 +407,18 @@ class Probed:
     #: The Crawl-delay of the host's robots.txt, as the gateway read it for the HEAD.
     crawl_delay: float | None = None
 
+    @property
+    def code(self) -> str:
+        return "draft" if isinstance(self.found, Draft) else self.found.reason
+
     def summary(self) -> dict[str, Any]:
         """Number, stratum, host, code and numbers; nothing that names the table."""
-        code = "draft" if isinstance(self.found, Draft) else self.found.reason
         detail = [] if isinstance(self.found, Draft) else list(self.found.detail)
-        return {"number": self.picked.number, "stratum": self.picked.stratum, "host": self.picked.host, "code": code,
-                "detail": detail, "status": self.status, "media": self.media, "marks": list(self.marks),
-                "size_mb": None if self.size is None else round(self.size / 1024**2, 2)}
+        return {"number": self.picked.number, "stratum": self.picked.stratum, "queue": self.picked.queue,
+                "level": self.picked.level, "host": self.picked.host, "code": self.code, "detail": detail,
+                "status": self.status, "media": self.media, "marks": list(self.marks),
+                "size_kb": None if self.size is None else round(self.size / 1024, 2),
+                "crawl_delay": self.crawl_delay}
 
 
 def _size(headers: Mapping[str, str]) -> int | None:
@@ -314,52 +426,118 @@ def _size(headers: Mapping[str, str]) -> int | None:
     return int(value) if value.isascii() and value.isdigit() else None
 
 
+def resting_code(error: HostResting) -> str:
+    """Why a host rests for this run, as a code (the gateway's own words name no address): ``robots_<status>``,
+    ``robots_unreadable_<error>``, ``robots_crawl_delay`` (more than the gateway waits), ``connect_failed``, ``paused``,
+    ``crowded``."""
+    reason = error.reason
+    if found := re.fullmatch(r"robots\.txt answered (\d{3})", reason):
+        return f"robots_{found.group(1)}"
+    if found := re.fullmatch(r"robots\.txt is not readable \((\w+)\)", reason):
+        return f"robots_unreadable_{found.group(1)}"
+    if "crawl delay" in reason:
+        return "robots_crawl_delay"
+    if "failed connection" in reason:
+        return "connect_failed"
+    if "minute" in reason:
+        return "crowded"
+    return "paused" if "paused" in reason else "other"
+
+
+class _Telling:
+    """The gateway of stage 1, which keeps why a host rested (:func:`resting_code`) for the output."""
+
+    def __init__(self, gateway: Any) -> None:
+        self._gateway = gateway
+        self.resting: dict[str, str] = {}
+
+    async def head(self, url: str, **kwargs: Any) -> Any:
+        try:
+            return await self._gateway.head(url, **kwargs)
+        except HostResting as error:
+            self.resting[url] = resting_code(error)
+            raise
+
+    def crawl_delay(self, host: str) -> float | None:
+        known = getattr(self._gateway, "crawl_delay", None)
+        return known(host) if callable(known) else None
+
+
+async def _ask(gateway: _Telling, fetch: Any, item: Picked) -> Probed:
+    try:
+        answer = await fetch(item.href, head=True)
+    except Unanswered as error:
+        resting = gateway.resting.get(item.href)
+        return Probed(item, Note(error.reason, (resting,) if resting else ()))
+    except Exception:  # one broken answer must not end the trial; only a code is kept
+        return Probed(item, Note("probe_error"))
+    headers = {name.lower(): value for name, value in answer.headers.items()}
+    found = judge_table_head(item.href, answer.status, headers, answer.content_type, MAX_TABLE_BYTES)
+    media = (answer.content_type or headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    return Probed(item, found, tuple(m for m in MARKS if str(headers.get(m, "")).strip()), answer.status,
+                  media[:80] or None, _size(headers), gateway.crawl_delay(item.host))
+
+
 async def probe_sample(
-    picked: Sequence[Picked], open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
+    picked: Sequence[Picked] | Sampler, open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
     clock: Callable[[], float] = time.monotonic, report: Callable[[Probed], None] = lambda _probed: None,
 ) -> list[Probed]:
-    """The ``HEAD`` of the step on each table, :data:`BATCH` at a time, until ``deadline``."""
-    if not picked:
+    """The ``HEAD`` of the step on each table, :data:`BATCH` at a time, until ``deadline``. With a :class:`Sampler`, the
+    first table of each host goes first: a host that rests (:data:`HOST_DOWN`) gives up its other tables to others of
+    the same stratum, a host whose first answer is a note keeps :data:`WEAK_PER_HOST`; at most :data:`MAX_PROBES`."""
+    sampler = picked if isinstance(picked, Sampler) else None
+    pending = list(sampler.draw() if sampler is not None else picked)
+    if not pending:
         return []
-    policy = replace(display_policy(frozenset(p.host for p in picked), hosts, probe=True, max_bytes=HEAD_BYTES),
-                     log_paths=False)
+    allowed = sampler.hosts if sampler is not None else frozenset(p.host for p in pending)
+    policy = replace(display_policy(allowed, hosts, probe=True, max_bytes=HEAD_BYTES), log_paths=False)
     probed: list[Probed] = []
-    async with open_gateway(policy) as gateway:
-        fetch = labelled("file", gateway_fetch(gateway, "file"))
-
-        async def one(item: Picked) -> Probed:
-            try:
-                answer = await fetch(item.href, head=True)
-            except Unanswered as error:
-                return Probed(item, Note(error.reason))
-            except Exception:  # one broken answer must not end the trial; only a code is kept
-                return Probed(item, Note("probe_error"))
-            headers = {name.lower(): value for name, value in answer.headers.items()}
-            found = judge_table_head(item.href, answer.status, headers, answer.content_type, MAX_TABLE_BYTES)
-            media = (answer.content_type or headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-            delay = gateway.crawl_delay(item.host) if callable(getattr(gateway, "crawl_delay", None)) else None
-            return Probed(item, found, tuple(m for m in MARKS if str(headers.get(m, "")).strip()), answer.status,
-                          media[:80] or None, _size(headers), delay)
-
-        for start in range(0, len(picked), BATCH):
-            if clock() >= deadline:
-                break
-            for result in await asyncio.gather(*(one(item) for item in picked[start:start + BATCH])):
+    seen: set[str] = set()
+    async with open_gateway(policy) as opened:
+        gateway = _Telling(opened)
+        fetch = labelled("file", gateway_fetch(gateway, "file"))  # type: ignore[arg-type]
+        while pending and clock() < deadline and len(probed) < MAX_PROBES:
+            first: dict[str, Picked] = {}
+            for item in pending:
+                if item.host not in seen:
+                    first.setdefault(item.host, item)
+            batch = (list(first.values()) or pending)[:min(BATCH, MAX_PROBES - len(probed))]
+            pending = [item for item in pending if item not in batch]
+            for result in await asyncio.gather(*(_ask(gateway, fetch, item) for item in batch)):
                 probed.append(result)
                 report(result)
+                host = result.picked.host
+                if sampler is not None:
+                    if result.code in HOST_DOWN:
+                        sampler.down(host)
+                        sampler.release(result.picked)
+                    elif host not in seen and result.code != "draft":
+                        sampler.weaken(host)
+                seen.add(host)
+            if sampler is not None:
+                kept = []
+                for item in pending:
+                    if sampler.over(item.host):
+                        sampler.release(item)
+                    else:
+                        kept.append(item)
+                pending = kept + sampler.draw()
     return probed
 
 
 def head_counts(probed: Iterable[Probed]) -> dict[str, dict[str, Any]]:
-    """Per host: the status of the ``HEAD``, its media types, and how many answers carried each mark (F32)."""
+    """Per host: the status of the ``HEAD``, its media types, which answers carried each mark (F32), and why it rested."""
     hosts: dict[str, dict[str, Counter[str]]] = {}
     for item in probed:
-        found = hosts.setdefault(item.picked.host, {"status": Counter(), "media": Counter(), "marks": Counter()})
-        found["status"][str(item.status) if item.status is not None else item.summary()["code"]] += 1
+        found = hosts.setdefault(item.picked.host, {"status": Counter(), "media": Counter(), "marks": Counter(),
+                                                    "resting": Counter()})
+        found["status"][str(item.status) if item.status is not None else item.code] += 1
         found["media"][item.media or "none"] += 1
         for mark in item.marks or ("none",):
             found["marks"][mark] += 1
-    return {host: {key: dict(sorted(values.items())) for key, values in found.items()}
+        if item.code == "host_resting":
+            found["resting"][next(iter(item.summary()["detail"]), "unknown")] += 1
+    return {host: {key: dict(sorted(values.items())) for key, values in found.items() if values or key != "resting"}
             for host, found in sorted(hosts.items())}
 
 
@@ -374,8 +552,24 @@ def drafts_of(probed: Iterable[Probed], hosts: Mapping[str, HostLimit]) -> list[
     return [{"number": item.picked.number, "stratum": item.picked.stratum, "host": item.picked.host,
              "country": item.picked.country, "size": item.size,
              "spacing": max(_spacing(item.picked.host, hosts), item.crawl_delay or 0.0),
-             "marks": list(item.marks), "href": item.picked.href}
+             "marks": list(item.marks), "href": item.picked.href,
+             "level": None if item.picked.level == "none" else item.picked.level, "queue": item.picked.queue}
             for item in probed if isinstance(item.found, Draft)]
+
+
+def office_publishers(conn: psycopg.Connection) -> dict[str, list[list[Any]]]:
+    """Per host of :data:`OFFICE_HOSTS`: the five most frequent publishers of the entries with a resource there."""
+    found: dict[str, list[list[Any]]] = {}
+    for host, publisher, count in conn.execute(_BY_HOST, {"hosts": list(OFFICE_HOSTS)}):
+        names = found.setdefault(host, [])
+        if len(names) < 5:
+            names.append([str(publisher or "-").strip()[:120], count])
+    return found
+
+
+def bfs_resources(conn: psycopg.Connection) -> list[list[Any]]:
+    """The resources of the entries of the BFS by format and extension (F31)."""
+    return [[fmt or "-", ext, count] for fmt, ext, count in conn.execute(_BFS_RESOURCES, {"bfs": _BFS_LIKE})]
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -425,11 +619,15 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
             conn.execute("SET default_transaction_read_only = on")
             scope = _scope(conn, rules)
             candidates = read_candidates(conn)
+            by_host = office_publishers(conn)
+            bfs = bfs_resources(conn)
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
         return 3
     titles = count_titles(candidates, scope, rules.statistics_publishers)
+    titles["office_hosts"] = by_host
+    titles["bfs_resources"] = bfs
     print(f"Bestand: {len(candidates)} Eintraege mit Tabelle; gebaute Ebenen: "
           + (", ".join(f"{c} {lv}" for c, lv in sorted(scope.built)) or "keine"), flush=True)
     for state, country, n in titles["taken"]:
@@ -438,18 +636,24 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     print(f"  Gebietsstand ohne Jahr im Titel: {annual}; GS: {titles['gs'] or 'keine'}", flush=True)
     print("  Statistikaemter der Liste (not_geodata): "
           + ", ".join(f"{name} {n}" for name, n in titles["offices"].items()), flush=True)
-    picked = pick_sample(candidates, scope, args.seed, args.max_tables)
-    print(f"Stichprobe: {len(picked)} Tabellen, je Schicht "
-          f"{dict(sorted(Counter(p.stratum for p in picked).items()))}", flush=True)
+    for host, names in by_host.items():
+        print(f"  Herausgeber an {host}: " + "; ".join(f"{name} {n}" for name, n in names), flush=True)
+    print("  Ressourcen des BFS (Format, Endung): " + (", ".join(f"{f} {e} {n}" for f, e, n in bfs) or "keine"),
+          flush=True)
+    sampler = Sampler(candidates, scope, args.seed, args.max_tables)
+    outside = [name for name, _, queue in STRATA if not queue]
+    print(f"Stichprobe: moeglich je Schicht {sampler.eligible}; ausserhalb der Warteschlange: {', '.join(outside)}",
+          flush=True)
 
     def report(item: Probed) -> None:
         s = item.summary()
         detail = f" {' '.join(s['detail'])}" if s["detail"] else ""
-        print(f"  {s['number']} {s['stratum']} {s['host']}: {s['code']}{detail}, Merkmale "
-              f"{','.join(s['marks']) or 'keine'}", flush=True)
+        size = f", {s['size_kb']} KB" if s["size_kb"] is not None else ""
+        print(f"  {s['number']} {s['stratum']}{'' if s['queue'] else ' (nicht Warteschlange)'} {s['host']}: "
+              f"{s['code']}{detail}{size}, Merkmale {','.join(s['marks']) or 'keine'}", flush=True)
 
     try:
-        probed = asyncio.run(probe_sample(picked, open_gateway, hosts, time.monotonic() + 60 * args.minutes,
+        probed = asyncio.run(probe_sample(sampler, open_gateway, hosts, time.monotonic() + 60 * args.minutes,
                                           report=report))
     except Exception as error:  # the class only: a message may quote an address
         print(f"Tabellen-Proben abgebrochen ({type(error).__name__})", flush=True)
@@ -460,9 +664,13 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     print("HEAD je Code: " + (", ".join(f"{code} {n}" for code, n in sorted(codes.items())) or "keine"), flush=True)
     heads = head_counts(probed)
     for host, found in heads.items():
-        print(f"  {host}: Status {found['status']}, Merkmale {found['marks']}", flush=True)
+        rest = f", Ruhe {found['resting']}" if found.get("resting") else ""
+        print(f"  {host}: Status {found['status']}, Merkmale {found['marks']}{rest}", flush=True)
     if args.json is not None:
-        document = {"titles": titles, "sample": len(picked), "probed": len(probed), "drafts": len(drafts),
+        strata = {name: {"queue": queue, "most": most, "eligible": sampler.eligible[name],
+                         "probed": sum(1 for p in probed if p.picked.stratum == name),
+                         "drafts": sum(1 for d in drafts if d["stratum"] == name)} for name, most, queue in STRATA}
+        document = {"titles": titles, "strata": strata, "probed": len(probed), "drafts": len(drafts),
                     "codes": dict(sorted(codes.items())), "heads": heads, "tables": [p.summary() for p in probed]}
         args.json.write_text(json.dumps(document, indent=1, ensure_ascii=False), encoding="utf-8")
     return 0

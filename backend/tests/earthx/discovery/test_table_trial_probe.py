@@ -17,7 +17,7 @@ from earthx.catalog.display_profiles import DISPLAY_PROFILES_DIR
 from earthx.catalog.table_scope import TableScope
 from earthx.discovery import table_trial_probe as probe
 from earthx.discovery.display_probe import Draft, Note
-from earthx.gateway import GatewayResponse
+from earthx.gateway import GatewayResponse, HostResting
 
 SCOPE = TableScope.of([("DE", "district"), ("DE", "municipality"), ("DE", "state")], {"de": "DE", "ch": "CH"},
                       ["Statistikamt Muster"])
@@ -101,8 +101,11 @@ def test_the_sample_keeps_its_strata_and_limits_and_repeats_itself() -> None:
     picked = probe.pick_sample(items, SCOPE, "a21")
     assert len(picked) == probe.MAX_TABLES and [p.number for p in picked] == list(range(1, 61))
     strata = Counter(p.stratum for p in picked)
-    assert strata["genesis"] == 20 and strata["annual"] == 8  # the host a.example.org is full at 8
-    assert strata["published_no_level"] == 10 and strata["office_xlsx_json"] == 6 and strata["bfs_px"] == 6
+    assert strata["genesis"] == 16 and strata["annual"] == 8
+    # The strata outside the queue are small (F30, F31), the rest is what the queue takes.
+    assert strata["published_no_level"] == 4 and strata["office_xlsx_json"] == 6 and strata["bfs_px"] == 4
+    assert sum(1 for p in picked if p.queue) == 52 and not any(p.queue for p in picked if p.stratum == "bfs_px")
+    assert {p.level for p in picked if p.stratum == "genesis"} == {"municipality"}
     assert max(Counter(p.host for p in picked).values()) <= probe.PER_HOST
     assert max(Counter(p.host for p in picked if p.stratum == "genesis").values()) <= probe.GENESIS_PER_HOST
     assert not any(p.host == "lib.example.org" for p in picked)
@@ -147,6 +150,9 @@ def test_the_head_of_each_table_is_judged_and_its_marks_counted_per_host() -> No
     seen: list = []
     probed = asyncio.run(probe.probe_sample(picked, _open(answers, seen), {}, deadline=float("inf")))
     assert seen[0].max_connections_per_host == 1 and seen[0].min_interval_s >= 1.0 and seen[0].obey_robots
+    # The first table of each host goes first, then the rest of the host.
+    assert [p.picked.number for p in probed] == [1, 3, 2]
+    probed.sort(key=lambda p: p.picked.number)
     assert [type(p.found) for p in probed] == [Draft, Draft, Note]
     heads = probe.head_counts(probed)
     assert heads["stat.example.org"]["marks"] == {"content-length": 1, "etag": 1, "none": 1}
@@ -165,6 +171,49 @@ def test_a_crawl_delay_of_robots_txt_becomes_the_spacing_of_stage_two() -> None:
     probed = asyncio.run(probe.probe_sample(picked, _open(answers, [], {"slow.example.org": 7.5}), {},
                                             deadline=float("inf")))
     assert [d["spacing"] for d in probe.drafts_of(probed, {})] == [7.5, 1.0]
+
+
+def test_a_resting_host_gives_up_its_tables_to_others_of_the_same_stratum() -> None:
+    items = ([_candidate(i, host="rest.example.org") for i in range(4)]
+             + [_candidate(10 + i, host=f"ok{i}.example.org") for i in range(8)])
+    sampler = probe.Sampler(items, SCOPE, "a21", total=4)
+    first = sampler.draw()
+    resting = {p.href.rsplit("/", 1)[-1] for p in first if p.host == "rest.example.org"}
+    assert resting, "the seed puts the resting host into the first draw"
+    answers: dict[str, GatewayResponse | Exception] = {
+        f"t{n}.csv": GatewayResponse(200, {"content-type": "text/csv", "etag": '"e"'}, b"") for n in range(20)}
+    for name in resting:
+        answers[name] = HostResting("robots.txt answered 503", host="rest.example.org")
+    fresh = probe.Sampler(items, SCOPE, "a21", total=4)
+    probed = asyncio.run(probe.probe_sample(fresh, _open(answers, []), {}, deadline=float("inf")))
+    rested = [p for p in probed if p.code == "host_resting"]
+    # One probe of the resting host, its reason kept; four tables of other hosts in the place of the sample.
+    assert len(rested) == 1 and rested[0].summary()["detail"] == ["robots_503"]
+    assert sum(1 for p in probed if p.code == "draft") == 4
+    assert probe.head_counts(probed)["rest.example.org"]["resting"] == {"robots_503": 1}
+    assert len({p.picked.number for p in probed}) == len(probed)
+
+
+def test_a_host_whose_first_answer_is_a_page_keeps_two_tables() -> None:
+    items = [_candidate(i, host="page.example.org") for i in range(6)]
+    answers = {f"t{n}.csv": GatewayResponse(200, {"content-type": "text/html"}, b"") for n in range(6)}
+    probed = asyncio.run(probe.probe_sample(probe.Sampler(items, SCOPE, "a21"), _open(answers, []), {},
+                                            deadline=float("inf")))
+    assert [p.code for p in probed] == ["not_a_table", "not_a_table"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [("robots.txt answered 503", "robots_503"), ("robots.txt is not readable (UpstreamUnreachable)",
+                                                 "robots_unreadable_UpstreamUnreachable"),
+     ("robots.txt asks for a longer crawl delay than we wait", "robots_crawl_delay"),
+     ("its address rests for the run after a failed connection", "connect_failed"),
+     ("the host was paused after repeated failures", "paused"),
+     ("the host's next turn is more than a minute away (paused or crowded)", "crowded"),
+     ("something new", "other")],
+)
+def test_why_a_host_rests_is_a_code_without_its_address(reason: str, code: str) -> None:
+    assert probe.resting_code(HostResting(reason, host="secret.example.org")) == code
 
 
 def test_nothing_is_asked_after_the_deadline() -> None:
