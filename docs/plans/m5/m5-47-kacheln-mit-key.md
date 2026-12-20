@@ -492,7 +492,7 @@ Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
   Prozess-Fixture mit `scripts/write-process-fixtures.py` erzeugt.
 - **Live-Smoke:** `tests_live/test_registry_smoke.py` fragt den Katalog von CDSE ohne Key (Collection und eine Suche),
   wie bei jeder Quelle; Speicher und Key nie.
-- **Umfang:** Code rund 1 600 Zeilen (davon Eintrag rund 200, Messwerkzeug rund 470), Tests rund 1 600; deutlich über dem
+- **Umfang:** Code rund 1 650 Zeilen (davon Eintrag rund 200, Messwerkzeug rund 450), Tests rund 1 400 ohne Fixtures; deutlich über dem
   Richtwert, wie in §6.2 angekündigt, aber mehr als geschätzt.
 
 ## 7. Fragen an Otto
