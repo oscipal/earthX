@@ -733,6 +733,17 @@ if [ -n "$server" ] && [ -n "$domain" ]; then
   fi
 fi
 
+# The two switches of the stack probe (M5-46 G8, Otto 19.12.2026): with them the gateway lets names under .invalid reach
+# private addresses and trusts a certificate of the probe for them. Never on the server, neither in the settings nor in
+# the environment, not even empty.
+for name in EARTHX_GATEWAY_PROBE_HOSTS EARTHX_GATEWAY_PROBE_CA_FILE; do
+  if [ -n "${!name+set}" ] || [ -n "${settings[$name]+set}" ]; then
+    fail "settings: $name is a switch of the stack probe and must not be set on the server"
+  else
+    ok "settings: $name not set"
+  fi
+done
+
 if [ "$problems" -gt 0 ]; then
   printf 'check-secrets: %d problem(s) in %d checks\n' "$problems" "$checks"
   exit 1

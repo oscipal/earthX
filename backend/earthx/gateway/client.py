@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import functools
 import json
 import logging
 import random
@@ -79,7 +80,7 @@ from earthx.gateway.guard import (
     GuardLimits,
     net_key,
 )
-from earthx.gateway.policy import KIND_CODE, Policy, host_of, inspect_url, product_token
+from earthx.gateway.policy import KIND_CODE, PROBE_CA_FILE_ENV, Policy, host_of, inspect_url, product_token
 from earthx.gateway.resolver import resolve_host
 from earthx.gateway.robots import ROBOTS_PATH, RobotsRules, describe, robots_fingerprint
 from earthx.gateway.sigv4 import SIGNED_HEADER_NAMES, S3Signing
@@ -286,6 +287,16 @@ def _dumps(payload: Any) -> bytes:
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
+@functools.lru_cache(maxsize=2)
+def probe_tls(path: str) -> ssl.SSLContext:
+    """The TLS context for the hosts of the stack probe: their certificate is checked against ``path`` only, with the
+    name checked as for any host (M5-46 G8). A file that cannot be read is an error naming the switch, not the path."""
+    try:
+        return ssl.create_default_context(cafile=path)
+    except (OSError, ssl.SSLError):
+        raise ValueError(f"{PROBE_CA_FILE_ENV}: the file cannot be read as a certificate") from None
+
+
 class Gateway:
     """Fetches, and refuses. Holds no state that a restart would miss."""
 
@@ -308,6 +319,8 @@ class Gateway:
             callable(getattr(coordinator, name, None)) for name in ("count", "admit", "mark")
         ):
             raise ValueError("the guard needs a coordinator that keeps it for every instance")
+        if policy.probe_ca_file is not None:
+            probe_tls(policy.probe_ca_file)  # a certificate of the probe that cannot be read stops the start
         self._policy = policy
         self._resolve = resolve
         self._sleep = sleep
@@ -378,8 +391,12 @@ class Gateway:
     def _client_for(self, host: str) -> httpx.AsyncClient:
         client = self._clients.get(host)
         if client is None:
+            probe_ca = self._policy.probe_ca_file if host in self._policy.probe_hosts else None
             client = self._clients[host] = httpx.AsyncClient(
                 transport=self._transport,
+                # A host of the stack probe is verified against the probe's certificate alone (M5-46 G8); every other
+                # host against the usual roots.
+                verify=True if probe_ca is None else probe_tls(probe_ca),
                 follow_redirects=False,
                 timeout=httpx.Timeout(
                     connect=self._policy.connect_timeout_s,

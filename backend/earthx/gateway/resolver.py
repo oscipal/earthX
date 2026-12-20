@@ -81,6 +81,25 @@ def check_addresses(host: str, addresses: tuple[str, ...]) -> tuple[str, ...]:
     return addresses
 
 
+def check_probe_addresses(host: str, addresses: tuple[str, ...]) -> tuple[str, ...]:
+    """Like :func:`check_addresses`, for a host of the stack probe (M5-46 G8): a private address is allowed too, as the
+    probe's network gives one; loopback, link-local, multicast, unspecified and reserved stay refused."""
+    for address in addresses:
+        try:
+            parsed = _unwrap(ipaddress.ip_address(address))
+        except ValueError:
+            parsed = None
+        if parsed is None or not (is_public(address) or _probe_private(parsed)):
+            raise AddressRejected("address is neither public nor of the probe's network", host=host, address=address)
+    return addresses
+
+
+def _probe_private(address: IpAddress) -> bool:
+    if address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified:
+        return False
+    return address.is_private and not address.is_reserved
+
+
 class CachingResolver:
     """:func:`resolve_host` with a short memory. A value, held by the process.
 
