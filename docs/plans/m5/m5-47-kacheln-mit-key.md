@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -328,8 +328,8 @@ Nur das Nötige, UI-14 bleibt außen vor:
   Ausdehnung träfe CDSE nur bei einem Zeitraum ganz vor Oktober 2014 und spart praktisch keine Anfrage.
 - **Filter:** Bedingungen, die CDSE nicht anbietet, fallen für CDSE weg (`ignored_filters_by_collection`); gesucht wird
   trotzdem.
-- **Fazit:** Wirksam wäre nur eine Regel für die Suche ohne Datensatzwahl. Das ist H20 (§7); bis zur Antwort ist nichts
-  davon gebaut.
+- **Fazit:** Wirksam ist nur eine Regel für die Suche ohne Datensatzwahl: H20 = 1 (§9a). Ein Eintrag mit
+  `coverage.same_as` wird nur gefragt, wenn die Suche ihn nennt; gebaut in PR 1.
 
 ---
 
@@ -390,6 +390,11 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
   Der Block bricht ab, wenn sie fehlt oder im Repo liegt; sie wird nur lesend in den Container gelegt. Inhalt (JSON):
   `access_key_id`, `secret_access_key` und `files`, eine Liste von zwei oder drei `s3://eodata/…/measurement/…-cog.tiff`
   aus der Collection `IW_GRDH_1S-COG`, am besten ein aufsteigender und ein absteigender Überflug an verschiedenen Tagen.
+- **Abbruch vor den Schritten:** Die Meldung nennt den Schritt (`user_agent`, `key_file`, `credential`, `registry`,
+  `entry`, `policy`, `rewrite`, `gateway`). Ein eigener Fehler behält seinen Text, wenn der garantiert keinen Wert
+  enthält: `CannotMeasure` sowie die `ValueError` von `user_agent_from_env` und `Credential`, deren Meldungen fest sind
+  und nur Variable oder Feld nennen. Jede andere Ausnahme erscheint nur mit ihrer Art (Fangwert-Tests in
+  `test_measure_keyed.py`).
 - **Ausgabe:** feste Namen und Zahlen, ein Fehler nur mit seiner Art. Key, Pfade, Hosts, ETags und Item-IDs stehen weder
   in der Ausgabe noch in `messung.json` noch in einer Logzeile (Test `test_measure_keyed.py` mit Fangwerten). Die
   Zeilen von GDAL und `gateway` werden nur gezählt.
@@ -698,6 +703,13 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   bestehenden Hinweis auf eine ausgelassene Quelle. Gebaut in PR 1 (§3.10). Die Prüfung des Ergebnisraums ergab die
   Frage H20 (§7).
 - **H11:** folgt nach Ottos Messung eines abgelaufenen Keys.
+- **H20 = 1:** Ein Eintrag mit `coverage.same_as` wird nur gefragt, wenn die Suche ihn nennt. Eine Suche ohne
+  `collections` lässt ihn aus, die Szenensuche ohne Datensatz (UI-13) eingeschlossen. Gebaut in PR 1
+  (`_all_collection_ids`); Test
+  `test_api_federating.py::TestFederatedSearch::test_an_entry_with_the_scenes_of_another_is_asked_only_when_named`.
+- **Messblock, erster Lauf (Otto, 20.12.2026 19:54, Stand `a405f777`):** Er brach sofort mit „measure failed:
+  ValueError“ ab, ohne weitere Ausgabe. Seitdem nennt ein Abbruch seinen Schritt (§4.2), die Ursache zeigt der nächste
+  Lauf.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
