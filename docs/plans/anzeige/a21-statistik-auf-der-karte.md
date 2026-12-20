@@ -2025,7 +2025,7 @@ Offen gelassen:
 - **H11:** Die Probe liest `.json` als DE. Eine österreichische JSON-stat mit fünfstelliger GKZ hätte die Form deutscher
   Kreisschlüssel; es schützt nur die Schwelle von 90 %. In A21c kommt das Land aus der Quelle.
 
-## 17. A21c: Harvest (Stand 20.12.2026, Fragen beantwortet, PR 1 gebaut)
+## 17. A21c: Harvest (Stand 20.12.2026, PR 1 gemergt, PR 2: Fragen vor dem Bau)
 
 - **Auftrag (Otto, 20.12.2026):** Tabellen von Statistikämtern ernten. Welche Einträge des Harvest Tabellen mit
   Gebietsschlüsseln sind (Format, Größe, Herausgeber); Abruf über `gateway` mit Takt je Adresse und den bestehenden
@@ -2433,3 +2433,66 @@ vier fand er in keinem Blatt eine solche Spalte.
    gezeigt, wenn die Zeilen der Ebene des Titels treffen. **(Empfehlung)**
 2. Sie zählen als Nicht-Treffer und drücken den Anteil der Treffer.
 3. Gemeindeverbände und Regierungsbezirke schon in A21c als Grenzsätze bauen (das wäre A21f vorweggenommen).
+
+**Antworten F36–F40 (Otto, 20.12.2026, nach dem Merge von PR 1 [#597](https://github.com/oscipal/earthX/pull/597)):**
+
+| | Antwort | Festlegung |
+|---|---|---|
+| F36 | 1 | Der Prüfblock gibt zuerst die Form der abgelehnten GENESIS-CSV aus, ohne Inhalt; danach Fixtures und Regel |
+| F37 | 1 | Jede Wiederholung bekommt eine Ursache; eine unterscheidende Spalte wird zur Dimension, „insgesamt“ ist die Voreinstellung. Gibt es kein „insgesamt“, wird nicht summiert: die Tabelle wird mit eigenem Code abgelehnt (`key_breakdown`) |
+| F38 | 1 | Form je Blatt ausgeben, dann die Regel für Blatt und Kopf |
+| F39 | 1 | Grund aus `robots.txt` als Code mit Wert, ohne zusätzliche Anfrage. Ein Verbot gilt immer; über einen `Crawl-delay` über 30 s entscheidet Otto nach dem Lauf |
+| F40 | 1 | `level_resting` fällt aus der Karte, zählt nicht als Nicht-Treffer und wird getrennt genannt |
+
+PR 2 liegt auf einem zweiten Branch von `main`; nächste freie Migration nach A24b: `063`.
+
+### 17.9 PR 2: Entwurf und Fragen vor dem Bau (20.12.2026)
+
+§17.6 sieht zwei Fragen aus dem Review vor, die PR 2 stellt, bevor es baut. Dazu kommt eine Frage zu den Prüfläufen.
+Am Code bestätigt [P, `main` aad1e00]: `due_blocks`, `stack_rows`, `guard_checks` und `servable_sql`
+(`catalog/display_checks.py`) verlangen `e.state = 'published'`. Die Einstufung R-G (`discovery/geodata.py`) ist rein
+und läuft im Harvest; der Lauf müsste ihr die Einträge mit bestandenem Tabellen-Block mitgeben (§17.4, §8.5).
+
+**Entwurf PR 2** (gilt mit den Antworten; Einwände im PR):
+- **Faden und Kind im Worker** wie der Vektor-Import (A4: `jobs/display_imports.py`, `display_import.py`,
+  `display_child.py`): eigener Faden für `earthx_table_import`, Deckel `EARTHX_DISPLAY_STORE_CAP_GB` vor jedem
+  Auftrag, Takt des Hosts aus Postgres, Kind ohne Datenbank und Speicher (B9), Schlüssel der gebauten Sätze als Datei.
+- **Kern `processing/table_import.py`:** Lesen (A21b), Schlüssel und Stand, F37 (Ursache je Wiederholung,
+  `key_breakdown`), F40 (`level_resting` getrennt), Klassen aus `table_classes.py`, Dichte aus `area_km2` des Satzes,
+  `values.json` (gzip) und `result.json`, Stichprobe von 3 Gebieten an Werten (§8.4).
+- **Hülle:** Upload nach `display/{id}/{fassung}/values.json`, Ergebnis in `earthx_table_import`, Übernahme in den
+  Block mit Satz und Stand; Prüfung §8.4; die Sperre aus §17.6 Abweichung 6 fällt.
+- **Nachprüfung (F32, F35):** `HEAD`; mit Merkmalen nur bei Änderung neuer Import, ohne Merkmale Fassung aus Adresse und
+  Monat.
+- **Geo-Signal (F1):** `geo_display_kinds: [table]` in `geodata.yaml` (Otto prüft mit `-Classify`), Nachtrag
+  `adr/0033` §5/§8.5, Zählung im Bericht; Notizen in `docs/harvest/befunde.md`.
+- **Leser:** Regeln aus F36 und F38 nach dem ersten Prüflauf, mit synthetischen Fixtures der gezählten Form.
+- **Migration `063`** nur, wenn der Bau eine Spalte braucht (etwa für die Ursache aus F37); sonst keine.
+- **Größe [A]:** rund 1 500 bis 2 000 Zeilen ohne Tests und Doku, weit über dem Richtwert von 400. Mehr als zwei PRs
+  gibt es nicht (Otto, 20.12.2026); die Abweichung steht im PR.
+
+**F41, Tabellen-Blöcke verborgener Einträge (`not_geodata`, F1):** Heute wird ihr Block nie geprüft, gestapelt oder
+gezeigt.
+1. Prüfen und Deckel (`due_blocks`, `guard_checks`) auch für `not_geodata`, nur Art `table`. Stapeln und Zeigen bleiben
+   bei `published`. Ein bestandener Block ist das Geo-Signal; der nächste Harvest stuft den Eintrag nach R-G neu ein, und
+   erst als `published` kommt er wie jeder andere durch Linkprüfung, Regeln und Stapel **(Empfehlung)**.
+2. Verborgene Einträge mit bestandenem Tabellen-Block in allen vier Abfragen wie `published` behandeln, ohne neue
+   Einstufung durch R-G.
+3. In PR 2 nur Tabellen von `published`-Einträgen; der Teil von F1 für verborgene Einträge ruht.
+
+**F42, `servable_sql` und die Art `table`:** Ein sichtbarer Tabellen-Block braucht Satz und Stand, die PR 2 erstmals
+setzt; ohne Route (A21d) darf er nirgends als zeigbar gelten.
+1. PR 2 schließt `table` in `servable_sql` ausdrücklich aus, wie `NOT_YET_SHOWN` in `listed_shown`; A21d hebt beides
+   mit seiner Route auf **(Empfehlung)**.
+2. Nichts ändern; A21d legt es vor der Route fest.
+
+**F43, Prüfläufe von PR 2:**
+1. Zwei Läufe:
+   - Erst `a21-probe` erweitert: Form der abgelehnten GENESIS-CSV (F36) und je Blatt der XLSX (F38), Ursache der
+     Wiederholungen (F37), Grund aus `robots.txt` mit Wert (F39), `level_resting` getrennt (F40), dazu der Kern des
+     Imports im Kind mit Zeit, Speicher und Größe von `values.json`. Schreibt nichts.
+   - Nach den Regeln `a21-import`: ein begrenzter Lauf des Schritts mit höchstens 20 Tabellen auf Ottos lokaler
+     Instanz, mit Block, `values.json` im lokalen Objektspeicher und Prüfung §8.4; Ausgabe ohne Adresse, ID oder
+     Gebietsname. **(Empfehlung)**
+2. Nur `a21-probe` erweitert, zweimal (vor und nach den Regeln); der ganze Weg erst bei A21d.
+3. Nur `a21-import`; die Formen aus F36 und F38 zählt dann dieser Lauf.
