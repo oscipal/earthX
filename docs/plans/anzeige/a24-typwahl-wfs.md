@@ -364,7 +364,7 @@ Eigene Session nach dem Merge von PR 1, Stufe B.
 |---|---|---|
 | 1 | `address` | wie bisher: der Typ in der Adresse (mit oder ohne Präfix) |
 | 2 | `only` | wie bisher: der einzige Typ |
-| 3 | `uuid` bzw. `identifier` | die UUID aus der Kennung des Eintrags in seinem `MetadataURL` hat (mit oder ohne Bindestriche, Groß-/Kleinschreibung egal); hat die Kennung keine UUID, die Kennung selbst als Folge von Buchstaben und Ziffern, mindestens 8 |
+| 3 | `uuid` bzw. `identifier` | die UUID aus der Kennung des Eintrags in seinem `MetadataURL` hat (mit allen oder ohne Bindestriche, Groß-/Kleinschreibung egal, nie ein Stück einer längeren Folge von Hex-Ziffern); hat die Kennung keine UUID, die Kennung selbst als Ganzes: ihre Buchstaben und Ziffern in Folge, beliebige Trenner dazwischen, davor und danach kein Buchstabe und keine Ziffer; mindestens 8 Buchstaben und Ziffern |
 | 4 | `resource_title` | Titel oder lokalen Namen gleich dem Titel der Ressource hat (`_key`, wie bisher) |
 | 5 | `entry_title` | Titel oder lokalen Namen gleich dem Titel des Eintrags hat |
 | 6 | `keyword` | Titel oder lokalen Namen gleich einem Schlagwort des Eintrags hat |
@@ -389,8 +389,9 @@ Eigene Session nach dem Merge von PR 1, Stufe B.
   `extracted ->> 'identifier'` per `LEFT JOIN` aus `earthx_record_state` (Schlüssel `source_id`, `source_key`, der
   Primärschlüssel der Tabelle). Keine Migration, keine neue Ableitung.
 
-**Bericht [M]:** Der Lauf zählt die Entwürfe je Profil und Regel (`type_by`, in `run_numbers` und der Zusammenfassung).
-`anzeige.md` hat den Abschnitt „Typ der Vektor-Dienste je Regel und, ohne Treffer, type_ambiguous je Einzelheit“:
+**Bericht [M]:** Der Lauf zählt die Entwürfe der Probe je Profil und Regel (`type_by`, in `run_numbers` und der Zusammenfassung).
+`anzeige.md` hat den Abschnitt „Typ der Vektor-Dienste je Regel (Entwürfe der Probe) und, ohne Treffer,
+type_ambiguous je Einzelheit“:
 `type_by:<regel>` je Zahl, darunter die Einzelheiten von `type_ambiguous`. Ein Entwurf, der danach an
 `extent_mismatch` scheitert, zählt bei seiner Regel mit: Die Regel hat getroffen.
 
@@ -399,8 +400,10 @@ Ressource, Titel, Schlagworte, Kennung per Join) und gibt sie der Probe wie der 
 
 - `--ambiguous-first`: zuerst die Hosts von Einträgen, deren letzte Prüfung `type_ambiguous` war, je Host einer
   davon; der Rest wie bisher nach Seed. Ohne die Option bleibt die Auswahl, wie sie war.
-- Ausgabe: je Probe die Regel bei einem Entwurf und „(vorher type_ambiguous)“; am Ende „Typ je Regel“ und die
-  Einzelheiten von `type_ambiguous`, einmal über alle Proben, einmal über die vorher mehrdeutigen.
+- Ausgabe: je Probe die Regel bei einem Entwurf und „(vorher type_ambiguous)“; am Ende „Typ je Regel“ und
+  `type_ambiguous` je Verbindung seiner Einzelheiten (z. B. `no_match keys:id+title types_gt_50`), einmal über alle
+  Proben, einmal über die vorher mehrdeutigen. Im Bericht des Harvests zählt `note_details` dagegen jede Einzelheit
+  für sich, wie bei allen Notizen.
 
 **Kind des Probelaufs [M]:** `jobs/display_trial` nennt bei `--profile vector-service` je Dienst `paging`:
 
@@ -412,6 +415,7 @@ Ressource, Titel, Schlagworte, Kennung per Join) und gibt sie der Probe wie der 
 | `duplicates` | `dup:` größer 0 |
 | `truncated` | volle letzte Seite ohne Zahl |
 | `time_limit` | Frist des Imports abgelaufen |
+| `too_many` | mehr als 100 Seiten (Grenze des Probelaufs) oder 500 000 Objekte |
 | `other` | jeder andere Grund (`http_503`, `too_many` …) |
 
 Dazu eine Zeile „Paging je Dienst“ mit der Summe und den verworfenen Objekten ohne Geometrie (`dropped`).
@@ -422,9 +426,10 @@ Dazu eine Zeile „Paging je Dienst“ mit der Summe und den verworfenen Objekte
   Eintrags und suchte auch in Name, Titel und Schlagworten des Typs. PR 2 nimmt, wie F2 und der Auftrag sagen, nur die
   Kennung des Datensatzes und nur den `MetadataURL`. Trafen die 8 Einträge der Zählung nur über die Landing Page, trifft
   PR 2 sie nicht. Das zeigt der Prüfblock; F8 unten.
-- **Teil-Treffer der Kennung ohne UUID:** „steht im `MetadataURL`“ heißt: Die Kennung (nur Buchstaben und Ziffern)
-  ist ein Teil des `MetadataURL` (nur Buchstaben und Ziffern). Das ist der Abgleich der Zählung (`identifier`); der
-  Titelabgleich bleibt „genau gleich“.
+- **Kennung ohne UUID nur als Ganzes:** Die Zählung (`identifier`) verglich nur Buchstaben und Ziffern als Teilstring;
+  eine kürzere Kennung traf so auch den Anfang einer längeren (`…-0815` in `…-08150`). PR 2 verlangt die Kennung als
+  Ganzes (Review). Getrennte und zusammengeschriebene Kennung (`DE-EX-0815` gegen `DEEX0815`) treffen sich deshalb
+  nicht mehr. Die UUID ist ebenso begrenzt; das gilt auch für die Zählung, die das Muster teilt.
 - **`--ambiguous-first` und die Zeile „Paging je Dienst“** sind neu; ohne sie zeigte der Prüfblock die Regeln kaum.
 
 **Prüfblock `a24-regeln` (Otto, nach dem Merge; schreibt nichts):**
@@ -571,6 +576,11 @@ notiert sind; Dauer 132 s. Kurzfassung nach Ottos Auswertung (keine Adressen):
   echte Postgres der Sitzung; `paging` je Art und die Summe (`jobs/test_display_trial.py`).
 - **Nicht geprüft:** der Block `a24-regeln` unter PowerShell 5.1 (Vorprüfung: `test_local_check_script.py`) und jede
   echte Antwort eines Dienstes (`adr/0002`).
+- **Review:** Subagent `reviewer` (Opus), kein Blocker. Eingearbeitet: Kennung ohne UUID nur als Ganzes, UUID nie als
+  Stück einer Hex-Folge (je mit Test), „Entwürfe der Probe“ im Bericht, `too_many` beim Paging, Einzelheiten von
+  `type_ambiguous` im Probelauf als Verbindung, `profile` in der Auswahl des Probelaufs, ein Test mit zu langem Titel.
+  Nicht eingearbeitet: ein Test, dass `display_trial.main` die Zeile „Paging je Dienst“ druckt (braucht `ogr2ogr` und
+  `tippecanoe`; getestet sind `paging_of` und `paging_line`).
 
 ## 10. A24b — alle Typen eines Dienstes als ein Block (F4, F7)
 
