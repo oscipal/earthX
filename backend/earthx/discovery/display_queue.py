@@ -532,6 +532,12 @@ def build_display_queue(
                     else:
                         queue.tables_outside[why] += 1
                     continue
+                if scope.hosts is not None:
+                    group = [pair for pair in group if _host(pair[1].get("href")) in scope.hosts]
+                    if not group:
+                        # the check a21-import takes only the hosts it names; the others are counted, not stopped
+                        queue.tables_outside["host_not_chosen"] += 1
+                        continue
                 group = sorted(group, key=lambda pair: table_rank(pair[1]))
             state = ArtState() if row.arts is None or art is None else row.arts.get(art, ArtState())
             candidates.append(_decide(

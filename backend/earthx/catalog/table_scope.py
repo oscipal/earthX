@@ -58,17 +58,22 @@ def level_of(title: object) -> str:
 @dataclass(frozen=True, slots=True)
 class TableScope:
     """What the queue of one run knows for tables: the levels with a built set per country (``earthx_boundary_set``),
-    the country of each source (``sources/*.yaml``) and the statistics offices (:func:`publisher_name` of each)."""
+    the country of each source (``sources/*.yaml``) and the statistics offices (:func:`publisher_name` of each).
+    ``hosts`` limits the tables to those at these hosts (``None``: any host); only the check ``a21-import`` sets it,
+    with the hosts whose tables passed the check of the import in ``a21-probe`` (A21c, Otto 21.12.2026: A1)."""
 
     built: frozenset[tuple[str, str]] = frozenset()
     countries: Mapping[str, str | None] | None = None
     publishers: frozenset[str] = frozenset()
+    hosts: frozenset[str] | None = None
 
     @classmethod
     def of(
-        cls, built: Iterable[tuple[str, str]], countries: Mapping[str, str | None], publishers: Iterable[str]
+        cls, built: Iterable[tuple[str, str]], countries: Mapping[str, str | None], publishers: Iterable[str],
+        hosts: Iterable[str] | None = None,
     ) -> TableScope:
-        return cls(frozenset(built), dict(countries), frozenset(publisher_name(p) for p in publishers))
+        return cls(frozenset(built), dict(countries), frozenset(publisher_name(p) for p in publishers),
+                   None if hosts is None else frozenset(host.lower() for host in hosts))
 
     def country(self, source_id: str) -> str | None:
         return (self.countries or {}).get(source_id)

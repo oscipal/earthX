@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 
 import psycopg
@@ -55,3 +56,69 @@ def test_checks_only_needs_tables_only(capsys: pytest.CaptureFixture[str]) -> No
     with pytest.raises(SystemExit):
         main(["--checks-only"])
     assert "--checks-only goes only with --tables-only" in capsys.readouterr().err
+
+
+def _probe(tmp_path, files) -> object:
+    path = tmp_path / "a21-probe-2.json"
+    path.write_text(json.dumps({"files": files, "summary": {}}), encoding="utf-8")
+    return path
+
+
+def test_the_hosts_of_a_probe_are_those_whose_queued_tables_passed_the_check_of_the_import(tmp_path) -> None:
+    path = _probe(tmp_path, [
+        {"host": "Stat.example.org", "queue": True, "import": {"check": "ok"}},
+        {"host": "stat.example.org", "queue": True, "import": {"check": "ok"}},
+        {"host": "other.example.org", "queue": True, "import": {"check": "keys_unmatched"}},
+        {"host": "outside.example.org", "queue": False, "import": {"check": "ok"}},
+        {"host": "read.example.org", "queue": True, "outcome": "failed", "code": "no_region_key"},
+        "no table", {"host": None, "queue": True, "import": {"check": "ok"}},
+    ])
+    assert display_run.probe_hosts(path) == {"stat.example.org": 2}
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", '{"summary": {}}', '{"files": 3}'])
+def test_a_probe_of_another_shape_is_refused(tmp_path, content: str) -> None:
+    path = tmp_path / "a21-probe-2.json"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match="a21-probe-2.json"):
+        display_run.probe_hosts(path)
+
+
+def test_from_probe_goes_only_with_tables_only_and_without_checks_only(tmp_path, capsys) -> None:
+    path = _probe(tmp_path, [])
+    for argv in (["--from-probe", str(path)], ["--tables-only", "--checks-only", "--from-probe", str(path)]):
+        with pytest.raises(SystemExit):
+            main(argv)
+        assert "--from-probe goes only with --tables-only" in capsys.readouterr().err
+
+
+def test_a_probe_without_a_passed_table_ends_the_step_before_the_database(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/0 (tests)")
+    monkeypatch.setattr(display_run.psycopg, "connect", lambda *_, **__: pytest.fail("no database without a host"))
+    path = _probe(tmp_path, [{"host": "other.example.org", "queue": True, "import": {"check": "keys_unmatched"}}])
+    assert main(["--tables-only", "--from-probe", str(path)]) == 1
+    assert "names no table that passed" in capsys.readouterr().err
+
+
+def test_the_hosts_of_the_probe_go_into_the_run(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/0 (tests)")
+    seen = {}
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def run(conn, **kwargs):
+        seen.update(kwargs)
+        return DisplayRun(dry_run=True, trial=True)
+
+    monkeypatch.setattr(display_run.psycopg, "connect", lambda *_, **__: _Conn())
+    monkeypatch.setattr(display_run, "guard_pauses", lambda conn: Counter())
+    monkeypatch.setattr(display_run, "run_display", run)
+    path = _probe(tmp_path, [{"host": "stat.example.org", "queue": True, "import": {"check": "ok"}}])
+    assert main(["--tables-only", "--from-probe", str(path)]) == 0
+    assert seen["table_hosts"] == ["stat.example.org"] and seen["tables_only"] is True
+    assert "Hosts, die in der Probe bestanden: stat.example.org 1" in capsys.readouterr().out

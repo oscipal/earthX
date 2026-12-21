@@ -753,13 +753,15 @@ def run_display(
     countries: Mapping[str, str | None] | None = None,
     tables_only: bool = False,
     checks_only: bool = False,
+    table_hosts: Collection[str] | None = None,
 ) -> DisplayRun:
     """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
     the step ``info`` alone. ``countries`` names the country of each source (``sources/*.yaml``): a table goes only where
     a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes.
     ``tables_only`` (the check ``a21-import``, A21c F43) takes only tables and checks only table blocks, and stacks
     nothing: no file is written, and the next full run stacks what passed. ``checks_only`` probes no new entry: the
-    queue is counted, and only the due blocks are checked (its third step, which takes the passed imports)."""
+    queue is counted, and only the due blocks are checked (its third step, which takes the passed imports).
+    ``table_hosts`` takes tables only at these hosts (its first step, from :func:`probe_hosts`; A1, Otto 21.12.2026)."""
     if tables_only:
         profiles = {name: p for name, p in profiles.items() if p.kind is DisplayKind.TABLE}
     files = read_display_approvals(approvals)
@@ -793,7 +795,7 @@ def run_display(
         refused: dict[str, str] = {}
         listed = read_rows(conn)
         asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
-        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers)
+        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers, table_hosts)
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
                                     robots_known=known, address_of=plans.groups(), tables=tables)
@@ -1195,6 +1197,26 @@ def summary_text(run: DisplayRun) -> str:
     return "\n".join(lines)
 
 
+def probe_hosts(path: Path) -> dict[str, int]:
+    """The hosts of the tables that the queue takes and that passed the check of the import in ``a21-probe-2.json`` of
+    the check ``a21-probe`` (``files``: ``host``, ``queue``, ``import.check``), with their number; the first step of the
+    check ``a21-import`` takes tables only there (A1, Otto 21.12.2026). :class:`ValueError` for a file of another shape."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"{path.name} is not readable ({type(error).__name__})") from None
+    files = document.get("files") if isinstance(document, dict) else None
+    if not isinstance(files, list):
+        raise ValueError(f"{path.name} has no list of files of a21-probe")
+    passed: Counter[str] = Counter()
+    for item in files:
+        check = item.get("import") if isinstance(item, dict) else None
+        host = item.get("host") if isinstance(item, dict) else None
+        if isinstance(check, dict) and check.get("check") == "ok" and item.get("queue") is True and isinstance(host, str):
+            passed[host.lower()] += 1
+    return dict(sorted(passed.items()))
+
+
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m earthx.discovery.display_run",
                                      description=__doc__.splitlines()[0])
@@ -1211,11 +1233,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help="only tables and table blocks, nothing stacked (the check a21-import, A21c)")
     parser.add_argument("--checks-only", action="store_true",
                         help="with --tables-only: probe no new entry, only check the due table blocks")
+    parser.add_argument("--from-probe", type=Path, default=None,
+                        help="with --tables-only: tables only at the hosts whose tables passed in a21-probe-2.json")
     args = parser.parse_args(argv)
     if args.info_only and args.tables_only:
         parser.error("--info-only and --tables-only exclude each other")
     if args.checks_only and not args.tables_only:
         parser.error("--checks-only goes only with --tables-only")
+    if args.from_probe is not None and (not args.tables_only or args.checks_only):
+        parser.error("--from-probe goes only with --tables-only, without --checks-only")
     return args
 
 
@@ -1240,9 +1266,17 @@ def main(argv: list[str] | None = None) -> int:
         blocked = load_blocked()
         steering = load_steering(CATALOG_DIR / "onboarding.yaml", today=day)
         hosts = registry().host_limits
+        chosen = probe_hosts(args.from_probe) if args.from_probe is not None else None
     except (ValueError, ConfigError, EntryFileError) as error:
         print(f"display check failed: {error}", file=sys.stderr)
         return 1
+    if chosen is not None:
+        if not chosen:
+            print(f"display check failed: {args.from_probe.name} names no table that passed the check of the import",
+                  file=sys.stderr)
+            return 1
+        print("Tabellen nur an den Hosts, die in der Probe bestanden: "
+              + ", ".join(f"{host} {n}" for host, n in chosen.items()), flush=True)
     try:
         with psycopg.connect(autocommit=True) as conn:
             before = guard_pauses(conn)
@@ -1250,7 +1284,7 @@ def main(argv: list[str] | None = None) -> int:
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
                               info_only=args.info_only, countries=countries, tables_only=args.tables_only,
-                              checks_only=args.checks_only)
+                              checks_only=args.checks_only, table_hosts=None if chosen is None else list(chosen))
             after = guard_pauses(conn)
             run.guard = (after, after - before)
     except psycopg.Error as error:

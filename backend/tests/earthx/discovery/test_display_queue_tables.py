@@ -130,3 +130,15 @@ def test_a_pinned_table_of_a_refused_host_is_asked_and_a_changed_robots_txt_free
     pinned = _queue([_row("a", CSV)], robots_known=frozenset({"stat.example.org"}), steering=Steering(pin=("a",)))
     assert [c.row.dataset_id for c in pinned.due] == ["a"]
     assert [c.row.dataset_id for c in _queue([_row("a", CSV)]).due] == ["a"]
+
+
+def test_a_scope_of_chosen_hosts_takes_tables_only_there_and_counts_the_rest() -> None:
+    chosen = TableScope.of([("DE", "district"), ("DE", "municipality")], {"src": "DE"}, ["Statistikamt Muster"],
+                           hosts=["STAT.example.org"])
+    rows = [_row("a", CSV), _row("m", OTHER_HOST), _row("both", OTHER_HOST, XLSX), _row("w", WMS)]
+    queue = _queue(rows, tables=chosen)
+    due = {c.row.dataset_id: c.resource for c in queue.due}
+    # A map is no table and goes as ever; of an entry with tables at two hosts only the chosen host's.
+    assert due == {"a": CSV, "both": XLSX, "w": WMS}
+    assert not queue.stopped  # an unchosen host is no stop that a block would remember
+    assert queue.numbers()["tables_outside"] == {"host_not_chosen": 1}
