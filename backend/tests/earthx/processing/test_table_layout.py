@@ -3,13 +3,15 @@ file of Destatis, Bayern, Sachsen and IT.NRW, a table in the manner of the BFS, 
 
 from __future__ import annotations
 
+import csv
 import datetime
+import re
 import time
 
 import pytest
 
 from earthx.processing.table_csv import read_csv
-from earthx.processing.table_layout import Table, TableLimits
+from earthx.processing.table_layout import Table, TableLimits, genesis_frame
 from earthx.processing.vector_import import ImportFailed
 from tests.earthx.processing.tables import fixture, text
 
@@ -295,3 +297,43 @@ def test_a_name_is_cleaned_and_cut() -> None:
     data = _rows(11) + f"\n990120000000;{long};12".encode()
     names = [region.name or "" for region in read_csv(data, country="DE").regions]
     assert max(map(len, names)) <= 200 and not any(char < " " for name in names for char in name)
+
+
+def test_a_genesis_output_of_the_states_by_name_and_year_is_framed_and_read_by_name() -> None:
+    table = _read("genesis_destatis_laender_jahre.csv")
+    assert (table.layout, table.genesis, table.key_form, table.repeats) == ("wide_time", True, "none", "periods")
+    assert len(table.regions) == 12 and table.periods == ("2021", "2022", "2023", "2024") and table.duplicates == 0
+    assert [(m.name, m.unit) for m in table.measures] == [
+        ("Bevölkerung", "Anzahl"), ("männlich", "Anzahl"), ("weiblich", "Anzahl"), ("Fläche", "km²"),
+    ]
+    assert _values(table, 0, 3)[0][0] == 10051.0 and _values(table, 2, 1)[2][1] == "confidential"
+    assert all("Testdaten" not in region.name and "©" not in region.name for region in table.regions)
+
+
+@pytest.mark.parametrize("digits", ["5", "3"])
+def test_counts_with_the_length_of_a_key_after_a_column_of_names_are_no_keys(digits: str) -> None:
+    content = text("genesis_destatis_laender_jahre.csv")
+    if digits == "3":  # three digits look like a Regierungsbezirk, five like a Kreis
+        content = re.sub(r";(\d{5})(?=;)", lambda m: f";{int(m[1]) % 900 + 100}", content)
+    table = read_csv(content.encode(), country="DE")
+    assert table.key_form == "none" and len(table.regions) == 12 and table.duplicates == 0
+
+
+def test_a_column_of_keys_after_a_constant_label_stays_the_key() -> None:
+    assert _read("genesis_sachsen_kreise_flat.csv").key_form == "strict"
+
+
+@pytest.mark.parametrize(
+    ("change", "framed"),
+    [
+        (lambda rows: rows, True),
+        (lambda rows: rows[5:], False),  # no preamble
+        (lambda rows: [*rows[:-3], '"__________";"x"', *rows[-2:]], False),  # the line is not alone in its row
+        (lambda rows: [*rows, *['"Fußnote"'] * 8], False),  # more notes after the line than a foot has
+        (lambda rows: [r for r in rows if not r.startswith('"__')], False),  # no line
+    ],
+)
+def test_the_frame_of_a_genesis_output(change: object, framed: bool) -> None:
+    rows = change(text("genesis_destatis_laender_jahre.csv").splitlines())  # type: ignore[operator]
+    grid = [[cell.strip() for cell in row] for row in csv.reader(rows, delimiter=";")]
+    assert (genesis_frame(grid) is not None) == framed

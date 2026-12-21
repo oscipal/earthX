@@ -58,7 +58,7 @@ from earthx.processing.table_cells import (
 from earthx.processing.table_keys import MIN_AREAS, StatedStand, key_cell, normal_name, stated_stands
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["DEFAULT_LIMITS", "Measure", "Region", "Table", "TableLimits", "read_grid"]
+__all__ = ["DEFAULT_LIMITS", "Measure", "Region", "Table", "TableLimits", "genesis_frame", "read_grid"]
 
 _HINT = re.compile(
     r"\b(ags|ars|rs|regionalschl\w*|gemeindeschl\w*|schl\w*ssel|kennziffer|gkz|bfs|gdenr|gemeindenummer|gemeinde-?nr\w*|nuts"
@@ -73,7 +73,11 @@ _CODE_HEAD = re.compile(r"(^|[_ ])(code|schluessel|nr|nummer|id|kennziffer)$")
 _TOTAL = re.compile(r"^(insgesamt|zusammen|gesamt|total|alle|summe|ensemble|totale)\b")
 _VALUE_HEAD = re.compile(r"^(wert|value|zahlenwert|obs_value|valeur|valore)$")
 _FOOTER = re.compile(r"^(_{3,}|-{5,}|stand\s*:|©|zeichenerkl|quelle\s*:)", re.IGNORECASE)
-_GENESIS = re.compile(r"genesis|zeichenerkl|(^|\n)\s*\"?\d{5}-\d{2,4}\b")
+_GENESIS = re.compile(r"genesis|zeichenerkl|destatis|statistisches bundesamt|(^|\n)\s*\"?\d{5}-\d{2,4}\b")
+#: The line that ends the table of a GENESIS output, before the copyright and the notes (F36).
+_RULE = re.compile(r"^_{3,}$")
+#: The notes after that line at most.
+_MAX_FOOT_ROWS = 8
 _PREAMBLE_PERIOD = re.compile(r"stichtag|jahr|zeitraum|zeitpunkt|berichtszeit")
 _MAX_HEAD_ROWS = 8
 
@@ -138,6 +142,8 @@ class Table:
     symbols: tuple[tuple[str, str], ...] = ()
     #: Why a key came more than once and how it was read (F37): ``periods``, ``breakdown``, ``copy``; ``""`` for none.
     repeats: str = ""
+    #: Whether most keys stood with their name in one cell (``09162 München``): a sheet of contents looks like that (F38).
+    keys_in_name: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +197,8 @@ def _region_column(grid: Sequence[Row], country: str, width: int) -> tuple[int, 
             hinted, timed = _hints(grid, rows[0], column)
             if not hinted and (timed or country == "CH") and (repair or country == "CH"):
                 continue
+            if country == "DE" and not repair and not hinted and not _keys_plausible(grid, rows, column):
+                continue
             # a column of 4, 7 or 11 digits is far more often a count than a key that lost its zero: only where the
             # head names a key or nothing stands to its left
             leftmost = not any(_text(grid[i], k) for i in range(rows[0], rows[-1] + 1) for k in range(column))
@@ -201,6 +209,38 @@ def _region_column(grid: Sequence[Row], country: str, width: int) -> tuple[int, 
     for form in forms:
         if options[form]:
             return min(options[form])[1], form
+    return None
+
+
+def _keys_plausible(grid: Sequence[Row], rows: Sequence[int], column: int) -> bool:
+    """Whether a column of German keys that no head names is one (F36): no column to its left holds names, text in most
+    of its rows with at least :data:`MIN_AREAS` different values, as the names of a GENESIS table do before their
+    counts. A count of three or five digits has the length of a key and would be read as one otherwise, its repeats as
+    ``key_duplicate`` and its three digits as Regierungsbezirk. A constant label (the name of the statistic, a level)
+    is no name."""
+    for left in range(column):
+        texts = [t for i in rows if (t := _text(grid[i], left))
+                 and parse_cell(t, "comma").state == "text" and not _is_period(t)]
+        if len(texts) >= 0.8 * len(rows) and len(set(texts)) >= MIN_AREAS:
+            return False
+    return True
+
+
+def genesis_frame(grid: Sequence[Row]) -> int | None:
+    """The row of the line that ends a GENESIS output (F36), or ``None``: a preamble of rows with at most one cell, then
+    the table, then a line of underscores alone in its row and at most :data:`_MAX_FOOT_ROWS` rows of one cell (the
+    copyright, the notes). The rows from that line on are no part of the table."""
+    filled = [sum(1 for cell in row if str(cell).strip()) for row in grid]
+    first = next((i for i, n in enumerate(filled) if n >= 2), None)
+    if first is None or first == 0:  # no preamble
+        return None
+    for i in range(len(grid) - 1, first, -1):
+        if filled[i] == 1 and _RULE.match(_first_text(grid[i])):
+            after = filled[i + 1 :]
+            table = sum(1 for n in filled[first:i] if n >= 2)
+            return i if len(after) <= _MAX_FOOT_ROWS and all(n <= 1 for n in after) and table >= MIN_AREAS else None
+        if filled[i] >= 2:
+            return None
     return None
 
 
@@ -270,10 +310,16 @@ def read_grid(
     limits: TableLimits = DEFAULT_LIMITS,
     destatis_signs: bool | None = None,
     style: str = "comma",
+    frame: bool = True,
 ) -> Table:
     """Read a grid of cell texts into a :class:`Table` (see the module text). ``style`` is the decimal sign a column
     without a clear one falls back to (the CSV reader sets it from the delimiter). ``destatis_signs`` says that a dash
-    is zero (plan §5.4); ``None``: only for a German table with the marks of a GENESIS output."""
+    is zero (plan §5.4); ``None``: only for a German table with the marks of a GENESIS output. ``frame``: whether a GENESIS
+    output may be told by its frame (:func:`genesis_frame`; the CSV reader asks for it only with a semicolon); it is then
+    ``genesis`` and its notes are cut off."""
+    framed = genesis_frame(grid) if frame else None
+    if framed is not None:
+        grid = grid[:framed]
     width = max((len(row) for row in grid), default=0)
     if width == 0:
         raise ImportFailed("empty")
@@ -281,7 +327,7 @@ def read_grid(
         raise ImportFailed("too_large")
     located = _region_column(grid, country, width)
     if located is None:
-        return _read_named(grid, country, title, limits, destatis_signs, style, width)
+        return _read_named(grid, country, title, limits, destatis_signs, style, width, framed is not None)
     column, key_form = located
     repair = key_form == "repairable"
     keyed = [i for i, row in enumerate(grid) if key_cell(_text(row, column), country, repair=repair)]
@@ -305,7 +351,8 @@ def read_grid(
     preamble = grid[:top]
     footer = [row for row in grid[keyed[-1] + 1 :] if any(cell.strip() for cell in row)]
     context = "\n".join(" ".join(c for c in row if c.strip()) for row in [*preamble, *head, *footer])
-    genesis = bool(_GENESIS.search(plain(context))) or any("_code" in plain(_text(r, c)) for r in head for c in columns.other)
+    genesis = (framed is not None or bool(_GENESIS.search(plain(context)))
+               or any("_code" in plain(_text(r, c)) for r in head for c in columns.other))
     destatis = (country == "DE" and genesis) if destatis_signs is None else destatis_signs
     stated = stated_stands(f"{title or ''}\n{context}")
 
@@ -315,8 +362,10 @@ def read_grid(
         digits, rest = found
         return digits, digits, rest or (_text(row, name_column) if name_column is not None else "") or None
 
+    in_name = name_column is None and sum(1 for row in rows if identify(row)[2]) > len(rows) / 2
     return _build(
-        rows, identify, head, preamble, columns, country, key_form, genesis, destatis, stated, unkeyed, limits
+        rows, identify, head, preamble, columns, country, key_form, genesis, destatis, stated, unkeyed, limits,
+        keys_in_name=in_name,
     )
 
 
@@ -377,30 +426,52 @@ def _read_named(
     destatis_signs: bool | None,
     style: str,
     width: int,
+    framed: bool = False,
 ) -> Table:
-    """A table without keys (plan §3.3): the first row with two cells is the head, the first column of text that differs
-    in every row holds the names; they are matched exactly by :func:`~earthx.processing.table_keys.match_regions`."""
+    """A table without keys (plan §3.3): the first row with two cells starts the head, which goes on over the rows that
+    leave the first column empty (the head of a GENESIS output over several rows, F36); the rows after it up to a footer
+    hold the areas. The names are in the column of text that differs in every row, or else in the column of text with
+    the most names when a name comes again, as a Land does per year in a GENESIS output: the cause of that repeat (F37)
+    then tells the rows apart, or the table has no one value per area (``key_duplicate``). Names are matched exactly by
+    :func:`~earthx.processing.table_keys.match_regions`."""
     start = next((i for i, row in enumerate(grid) if sum(1 for cell in row if cell.strip()) >= 2), None)
-    rows = [row for row in grid[start + 1 :] if any(cell.strip() for cell in row)] if start is not None else []
+    if start is None:
+        raise ImportFailed("no_region_key")
+    body = start + 1
+    while body < len(grid) and body - start < _MAX_HEAD_ROWS and not _text(grid[body], 0) and any(
+        cell.strip() for cell in grid[body]
+    ):
+        body += 1
+    head = list(grid[start:body])
+    rows: list[Row] = []
+    for row in grid[body:]:
+        if _FOOTER.match(_first_text(row)):
+            break
+        if any(cell.strip() for cell in row):
+            rows.append(row)
     if len(rows) < MIN_AREAS:
         raise ImportFailed("no_region_key")
 
-    def is_name(column: int) -> bool:
-        texts = [_text(row, column) for row in rows]
-        filled = [text for text in texts if text]
-        return (
-            len(filled) >= 0.95 * len(rows)
-            and len(set(filled)) >= 0.95 * len(rows)
-            and all(parse_cell(text, style).state == "text" for text in filled)
-        )
+    def names_in(column: int) -> int:
+        """The number of different names of a column of names, else 0."""
+        filled = [_text(row, column) for row in rows if _text(row, column)]
+        if len(filled) < 0.95 * len(rows) or not all(
+            parse_cell(text, style).state == "text" and not _is_period(text) for text in filled
+        ):
+            return 0
+        return len(set(filled))
 
-    name_column = next((c for c in range(width) if is_name(c)), None)
+    counts = [names_in(c) for c in range(width)]
+    name_column = next((c for c in range(width) if counts[c] >= 0.95 * len(rows)), None)
+    if name_column is None and max(counts, default=0) >= MIN_AREAS:
+        name_column = max(range(width), key=lambda c: (counts[c], -c))
     if name_column is None:
         raise ImportFailed("no_region_key")
-    assert start is not None
     columns = _analyse(rows, [c for c in range(width) if c != name_column], style)
     preamble = grid[:start]
     context = "\n".join(" ".join(c for c in row if c.strip()) for row in preamble)
+    genesis = framed or bool(_GENESIS.search(plain(context)))
+    destatis = (country == "DE" and genesis) if destatis_signs is None else destatis_signs
 
     def identify(row: Row) -> tuple[str, str, str | None]:
         name = " ".join(_text(row, name_column).split())
@@ -409,13 +480,13 @@ def _read_named(
     return _build(
         rows,
         identify,
-        [grid[start]],
+        head,
         preamble,
         columns,
         country,
         "none",
-        False,
-        bool(destatis_signs),
+        genesis,
+        destatis,
         stated_stands(f"{title or ''}\n{context}"),
         0,
         limits,
@@ -435,6 +506,8 @@ def _build(
     stated: tuple[StatedStand, ...],
     unkeyed: int,
     limits: TableLimits,
+    *,
+    keys_in_name: bool = False,
 ) -> Table:
     other = analysis.other
     heads = _head_parts(head, other)
@@ -582,6 +655,7 @@ def _build(
         duplicates=duplicates,
         truncated=truncated,
         repeats=repeats,
+        keys_in_name=keys_in_name,
     )
 
 
