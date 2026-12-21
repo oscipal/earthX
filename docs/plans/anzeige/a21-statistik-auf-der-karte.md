@@ -2587,3 +2587,147 @@ Schluessel“, „Import-Pruefung“ und „Ruhe der Hosts … Crawl-delay ueber
 GENESIS-CSV (F36) und Blatt und Kopf der XLSX (F38), mit synthetischen Fixtures derselben Form; danach `a21-import`.
 Über Hosts mit `Crawl-delay` über 30 s entscheidet Otto nach dem Lauf.
 
+
+### 17.11 Lauf von `a21-probe` für PR 2, Regeln F36/F38 und `a21-import` (Otto, 21.12.2026)
+
+**Befund (Otto, 21.12. 18:50, 321 s):** Die Formen sind da. Gelesen 9 von 24, davon 8 mit Ebene im Titel, 2208 von
+3907 Zeilen treffen; zwei Gemeindetabellen des Statistikamts Nord bekommen eine Karte. Sechs Punkte, je mit Erklärung
+und Änderung:
+
+1. **`robots` ohne Wert** (`www.regionalstatistik.de`, `www.landesdatenbank.nrw.de`): Stufe 1 fing nur die Ruhe eines
+   Hosts ab (`HostResting`), nicht das Verbot (`RobotsDisallowed`). Das kam als Code `robots` ohne Detail, und die Zeile
+   „Ruhe der Hosts“ zählt nur Stufe 2, die diese Tabellen gar nicht erreichen. Jetzt:
+   - Stufe 1 nennt das Verbot mit seinem Wert: `disallow` mit der Art der Regel (`rule:root`, `rule:prefix`,
+     `rule:pattern`, `depth:<n>`), nie den Pfad. Eine Ruhe bleibt `robots-<status>`, `robots-unreadable`,
+     `crawl-delay-<s>` …
+   - Ein Host mit Verbot gibt seine übrigen Tabellen an seine Schicht ab, wie ein ruhender.
+   - Neue Zeilen „Ruhe der Hosts (Stufe 1)“ und „Verbot aus robots.txt“: Die zweite zählt je Host mit Verbot (jetzt
+     gesehen oder aus dem Gedächtnis des Schritts, A3b F17) die Tabellen, die die Warteschlange dort nähme.
+   - **Warteschlange:** Solange die `robots.txt`, die uns abwies, unverändert ist, nimmt sie keine Tabelle dieses Hosts
+     (`robots_host`, je Host gezählt in `tables_robots` und im Bericht des Laufs). Der `HEAD` eines Tabellen-Blocks
+     merkt sich eine Abweisung wie jeder andere Block, also bleibt nichts ewig fällig. Eine geänderte `robots.txt` gibt
+     den Host frei; ein angehefteter Eintrag (`pin`) wird trotzdem gefragt.
+   - **Grenze:** Gesperrt wird der ganze Host, auch wenn die Regel nur einen Teil des Pfads verbietet. Die Ausgabe nennt
+     die Art der Regel; ist es `rule:prefix` mit großer Tiefe, wäre eine Sperre nach Pfad die genauere Lösung (Frage für
+     A21e, falls es vorkommt).
+2. **`genesis: false` bei genesis.destatis.de:** Das Kennzeichen kam nur aus Zeichen im Vorspann (Wort „GENESIS“,
+   „Zeichenerklärung“ oder ein Tabellencode am Zeilenanfang). Die abgelehnten Dateien kamen gar nicht so weit; bei den
+   gelesenen stand keines dieser Zeichen im Vorspann (den Inhalt sieht der Lauf nicht, nur die Form). **Regel F36:** Eine
+   Datei mit `;`, einem Vorspann aus Zeilen mit höchstens einer Zelle, einer Linie aus Unterstrichen allein in ihrer
+   Zeile und danach höchstens 8 Zeilen mit höchstens einer Zelle ist eine GENESIS-Ausgabe; sie wird an der Linie
+   abgeschnitten, `genesis` ist gesetzt. Fixture `genesis_destatis_laender_jahre.csv` nach der gemessenen Form (Vorspann
+   5, zweizeiliger Kopf mit leeren ersten Zellen, Name und Jahr in den ersten Spalten, Fuß aus Linie, Copyright,
+   Zeichenerklärung).
+3. **`key_duplicate` ohne Ursache (Tabellen 4 und 25):** Der Leser nahm eine Spalte mit Zählwerten als Schlüsselspalte.
+   Zahlen mit 2, 3 oder 5 Ziffern haben die Länge eines Schlüssels. Die Namen der Gebiete standen links davon, die
+   Tabellen haben keine Schlüssel. Gleiche Zahlen wurden „doppelte Schlüssel“, und F37 fand keine Ursache, weil sich die
+   Zeilen nicht durch Zeitpunkt oder Untergliederung unterschieden, sondern durch den Namen. **Regel:** Eine
+   Schlüsselspalte ohne Kopf, der sie nennt, zählt nur, wenn links von ihr keine Spalte mit Namen steht (Text in
+   mindestens 80 % der Zeilen mit mindestens 10 verschiedenen Werten; eine gleichbleibende Beschriftung wie im
+   Flat-File von Sachsen zählt nicht). Sonst wird die Tabelle nach Namen gelesen. Wiederholt sich ein Name je Jahr, ist
+   das die Ursache `periods`, mit dem Jahr als Zeitpunkt.
+4. **`resting` bei Ländertabellen (Tabelle 4: 81 von 94, Tabelle 26: 20 von 20):** Ja, dieselbe Ursache:
+   Dreistellige Zählwerte galten als Schlüssel eines Regierungsbezirks. Die Regel aus Punkt 3 behebt beides; ein Test
+   prüft Zahlen mit 3 und mit 5 Ziffern.
+5. **XLSX des Statistikamts Nord (Daten auf Blatt 6–9):** **Regel F38:** Das Blatt mit den meisten Schlüsselzeilen
+   gewinnt, sonst das mit den meisten Namen. Ein Blatt, auf dem Schlüssel und Name in einer Zelle stehen (Verzeichnis),
+   zählt nur, wenn kein anderes Blatt eine Tabelle hat. **Abweichung:** nachrangig statt ganz ausgeschlossen, weil
+   Bayern seine Tabellen in dieser Form liefert (Fixture `genesis_bayern_gemeinden.csv`) und eine Mappe nur mit einem
+   solchen Blatt sonst nichts ergäbe. Die Datenblätter des Statistikamts Nord haben Namen in Spalte 0 und Zahlen
+   dahinter; die Regel aus Punkt 3 verhindert, dass dort eine Zahlenspalte als Schlüssel gilt.
+6. **Profil `table-file` fehlt:** Der Lauf zählt fällige Tabellen-Blöcke als `profile_missing` in „Tabellen-Importe“,
+   statt still zu warten.
+
+**Was das am Ergebnis ändert [A]:** Die gelesenen GENESIS-Tabellen ohne Schlüssel werden nach Namen zugeordnet (Länder
+und Kreise mit eindeutigem Namen); Tabellen 4, 25 und 26 sollten statt `key_duplicate` und `resting` Treffer nach Namen
+zählen. Die vier XLSX des Statistikamts Nord mit `no_region_key` lesen jetzt ein Datenblatt. Ob die Namen treffen, zeigt
+erst der Lauf.
+
+**Danach ein Lauf von `a21-probe`** (die Regeln haben sich geändert, also einmal):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-probe
+```
+
+Erwartet zusätzlich: „Ruhe der Hosts (Stufe 1)“ mit `disallow rule:… depth:…` für die beiden Hosts, „Verbot aus
+robots.txt“ mit der Zahl der Tabellen je Host; bei GENESIS-Dateien `genesis` wahr und weniger `no_region_key`; keine
+`key_duplicate` ohne Ursache.
+
+#### 17.11.1 Prüfblock `a21-import`
+
+Der ganze Weg auf Ottos lokaler Instanz, höchstens 20 Tabellen (F43). **Abweichung von `docs/lokale-pruefung.md`:** Der
+Block schreibt in die lokale Datenbank und den lokalen Objektspeicher, wie es F43 verlangt („mit Block, `values.json`
+im lokalen Objektspeicher und Prüfung §8.4“). Er wendet keine Migration an (keine in PR 2; `061` und `062` sind auf
+`main`) und nutzt nur `docker compose run --rm --no-deps`. Drei Schritte, dann eine Zählung:
+
+1. **Probe und Auftrag** (`harvest-display --tables-only --max-per-profile 20`): die Warteschlange nur mit dem Profil
+   `table-file`, höchstens 20 neue Einträge, `HEAD` über `gateway` mit Takt und `robots.txt`; Block (`display_review`,
+   unsichtbar) und Auftrag des Imports. Fällige Blöcke anderer Arten fragt er nicht. Er stapelt nichts und schreibt keine
+   Freigabedatei.
+2. **Import** (`worker`, `earthx.jobs.table_import_trial`): die wartenden Tabellen nacheinander durch den Import des
+   Workers, höchstens 20 in 20 min: Kind ohne Datenbank, Download über `gateway` auf dem Takt des Hosts, `Crawl-delay`
+   bis 30 s abgewartet, Deckel von `display/`, Upload von `values.json.gz` mit Zurücklesen. Je Tabelle eine Zeile mit
+   Host, Ende, Prüfung, Format, Satz und Stand, Treffern, Messgrößen, Zeitpunkten, Größe von Quelle und Werten, Zeit,
+   Spitze des Speichers und Details (`resting:N`, `repeats:…`).
+3. **Übernahme** (`harvest-display --tables-only --checks-only`): kein neuer Eintrag; je Tabellen-Block ein `HEAD`, dann
+   Prüfung §8.4 und Übernahme der bestandenen Importe in den Block mit Satz, Stand, Rahmen und Legende.
+4. **Zählung** (`table_import_trial --blocks`, nur lesend): Tabellen-Blöcke je Zustand von Eintrag und Block, Satz,
+   Legende und Rahmen.
+
+- **Was bleibt:** Zeilen in `earthx_display_check`, `earthx_listed_display` (Art `table`, `display_review`),
+  `earthx_table_import`, das Gedächtnis von `robots.txt`, `display/{id}/{fassung}/values.json.gz` (Regel des Buckets:
+  31 Tage). Zu sehen ist nichts: `table` ist bis A21d aus `servable_sql` ausgeschlossen (F42). Der nächste volle Lauf
+  des Schritts stapelt bestandene Blöcke von `published` wie jeden anderen Block; Otto entscheidet über den Stapel.
+- **Ausgaben** nennen Nummer im Lauf, Host, Codes und Zahlen; keine Adresse, ID, kein Titel, Schlüssel oder
+  Gebietsname. Die Zeilen des `gateway` (mit Pfaden in `harvest-display`) bleiben heraus.
+
+Aufruf aus dem Wurzelverzeichnis, nach dem Lauf von `a21-probe` oben:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-import
+```
+
+<!-- local-check:a21-import -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('a21-import.txt', 'a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Tabellen-Import: Probe und Auftrag (hoechstens 20), Import im Worker, Uebernahme in den Block; hoechstens 40 min ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'a21-import.txt'
+$start = Get-Date
+$steps = @(
+    @('Schritt 1: Probe und Auftrag', 'harvest-display', '--tables-only --max-per-profile 20 --minutes 10 --json /run/a21-import-1.json'),
+    @('Schritt 2: Import', 'worker', 'python -m earthx.jobs.table_import_trial --max-tables 20 --minutes 20 --json /run/a21-import-2.json'),
+    @('Schritt 3: Uebernahme', 'harvest-display', '--tables-only --checks-only --minutes 10 --json /run/a21-import-3.json'),
+    @('Schritt 4: Bloecke', 'worker', 'python -m earthx.jobs.table_import_trial --blocks --json /run/a21-import-4.json')
+)
+foreach ($step in $steps) {
+    [System.IO.File]::AppendAllText($log, '== ' + $step[0] + "`n", $utf8)
+    Write-Host $step[0]
+    $arguments = @('compose', 'run', '--rm', '--no-deps', '-T', '--build', '-v', "${out}:/run", $step[1]) + ($step[2] -split ' ')
+    & docker @arguments 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+        $text = "$_"
+        [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+        $text
+    }
+    if ($LASTEXITCODE -ne 0) { throw ($step[0] + " endete mit Exit-Code $LASTEXITCODE") }
+}
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+foreach ($name in @('a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: In Schritt 1 die Zeilen des Laufs mit „Tabellen-Importe: {'requested': n}“ (n höchstens 20) und „Tabellen
+nicht genommen, weil robots.txt …“; in Schritt 2 „n warten“, je Tabelle eine Zeile und „Ergebnis: …“ mit Prüfung, Formaten
+und Sätzen (`de-municipality 2025-12-31` …), Spitze unter rund 500 MB, Werte höchstens 5 MB; in Schritt 3 „Tabellen-Importe“
+mit `confirmed` und `taken`; in Schritt 4 Blöcke mit Satz und Legende für die bestandenen, ohne Satz für die
+abgelehnten. Dauer unter 40 min.
+
+**Was ich danach brauche:** `a21-import.txt` und die vier JSON. Daraus folgt, ob der ganze Weg trägt (Block mit Satz,
+`values.json.gz` im Speicher), wie lange ein Import braucht und wie viel Speicher, und was A21d für die Route
+vorfindet.
