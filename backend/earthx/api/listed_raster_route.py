@@ -25,6 +25,12 @@ process (``readers.limits``) and its caps.
 **Zoom levels** (A14a F6): from 0 to the level of the file's pixel size, which the block holds; the map draws the last
 level larger beyond it.
 
+**The header of a file read in place** (QS-6): GDAL forgets the size and the ranges of a file whose source says
+``Cache-Control: no-cache`` as soon as the tile is drawn, so each tile asked for the header again. The route tells GDAL to
+ignore that header for such a file, and :class:`~earthx.readers.source_versions.SourceVersions` keeps GDAL's memory of each
+address in step with the version of the block (``EARTHX_RASTER_IGNORE_NO_CACHE``, default on; plan
+``qs6-kopf-direkter-cogs.md`` §3). Every request GDAL makes still passes ``check_url`` and the places above.
+
 Neither the entry, the tile nor an address is logged; a log line names the class of an error.
 """
 
@@ -57,13 +63,14 @@ from earthx.catalog.listed import BlockScope, load_blocked
 from earthx.catalog.listed_raster import RasterLook, raster_look
 from earthx.catalog.sources import read_sources
 from earthx.gateway import Policy, ReadSlots, Resolver, host_of, instance_share, resolve_host
-from earthx.gateway.gdal import tile_gdal_options
+from earthx.gateway.gdal import listed_raster_gdal_options, tile_gdal_options
 from earthx.objectstore.display import signed_raster_read
 from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.results import Store
 from earthx.readers.cog import AssetPath, asset_path, listed_raster_policy, source_address
 from earthx.readers.errors import AssetRejected
 from earthx.readers.limits import process_slots
+from earthx.readers.source_versions import SourceVersions
 
 __all__ = ["HOSTS_TTL_S", "ROUTE", "URL_REUSED_S", "ListedRasters", "open_listed_rasters", "router"]
 
@@ -106,6 +113,9 @@ class ListedRasters:
     store: Store | None
     host_limits: Mapping[str, HostLimit] = field(default_factory=dict)
     instances: int = 1
+    #: The version GDAL read of each address; with it a file read in place ignores ``Cache-Control: no-cache`` (QS-6).
+    #: ``None``: it reads as before.
+    versions: SourceVersions | None = None
     #: The resolver of the process: a tile does not look up the host of its file again (M2-14).
     resolve: Resolver = resolve_host
     clock: Any = time.monotonic
@@ -165,13 +175,13 @@ class ListedRasters:
 
 def open_listed_rasters(
     pool: Any, store: Store | None, host_limits: Mapping[str, HostLimit], *, instances: int = 1,
-    resolve: Resolver = resolve_host,
+    resolve: Resolver = resolve_host, versions: SourceVersions | None = None,
 ) -> ListedRasters:
     """The raster blocks of the process: the licences, ``display_rules.yaml`` and ``blocked.yaml`` of the image."""
     terms = load_licences(read_sources()).terms
     rules = read_display_rules()
     blocked = frozenset(line.host for line in load_blocked() if line.scope is BlockScope.HOST and line.host)
-    return ListedRasters(pool, terms, rules, blocked, store, host_limits, instances, resolve)
+    return ListedRasters(pool, terms, rules, blocked, store, host_limits, instances, versions, resolve)
 
 
 def _service(request: Request) -> ListedRasters | None:
@@ -211,7 +221,10 @@ def _draw_direct(
                                  resolve=service.resolve)
     host = host_of(block.endpoint)
     counted = process_slots()
-    with rasterio.Env(**tile_gdal_options(reads.policy)):
+    if service.versions is not None:
+        # GDAL's memory of this address fits the version of the block before the tile reads it (module doc).
+        service.versions.prepare(path, block.version)
+    with rasterio.Env(**listed_raster_gdal_options(reads.policy, ignore_no_cache=service.versions is not None)):
         if counted is not None and counted.policy.allows_host(host):
             # A source of a full entry too: the counter of the process holds it, with its caps (readers.limits).
             return render_tile(path, look, tile.z, tile.x, tile.y, asked)
