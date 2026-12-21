@@ -43,12 +43,13 @@ from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.listed import BlockRule, BlockScope
 from earthx.catalog.table_scope import TableScope
-from earthx.discovery.feature_capabilities import entry_resource
+from earthx.discovery.feature_capabilities import entry_resource, service_key, service_kind
 from earthx.discovery.steering import Steering
 from earthx.gateway import host_of
 
 __all__ = ["REQUESTS_PER_ENTRY", "DisplayCandidate", "DisplayQueue", "ListedRow", "build_display_queue", "host_cap",
-           "licence_class_of", "queue_hosts", "read_rows", "table_rank", "UNRANKED"]
+           "licence_class_of", "queue_hosts", "read_rows", "service_counts", "service_entries", "table_rank",
+           "UNRANKED"]
 
 #: The requests a map service costs at first: capabilities, the overview (A3b), three tiles inside, one outside, one
 #: legend, one query of ``GetFeatureInfo`` (A13; Otto 03.12.2026: 8 instead of 7).
@@ -276,6 +277,36 @@ def _open(resource: Mapping[str, Any]) -> bool:
     return "@" not in authority and not keys & _SECRET_KEYS
 
 
+def _service_address(row: ListedRow, profiles: Mapping[str, DisplayProfile]) -> str | None:
+    """The service (:func:`~earthx.discovery.feature_capabilities.service_key`) of the first feature service of an
+    entry; ``None`` without one. Any such entry counts, open or not, on a blocked host or not: an entry the queue does
+    not take is still an entry the types of the service may belong to (F10)."""
+    for resource in row.resources:
+        profile = recognise(resource, profiles)
+        if profile is None or profile.name != SERVICE:
+            continue
+        href = str(resource.get("href") or "").strip()
+        return service_key(href, service_kind(href, format_token(resource.get("format"))) == "oapif")
+    return None
+
+
+def service_counts(
+    rows: Iterable[ListedRow], profiles: Mapping[str, DisplayProfile]
+) -> tuple[dict[str, str], Counter[str]]:
+    """The service of each entry's first feature service, and per service how many published entries have it (A24b
+    §10.1)."""
+    address = {row.dataset_id: found for row in rows if (found := _service_address(row, profiles))}
+    return address, Counter(address.values())
+
+
+def service_entries(rows: Iterable[ListedRow], profiles: Mapping[str, DisplayProfile]) -> dict[str, int]:
+    """Per entry with a feature service, how many published entries have the same service for their first one (A24b
+    §10.1): a block of all its types needs exactly one, or a ``MetadataURL`` all types share. Counted from the rows the
+    queue reads anyway; the step hands the number to the recheck of a block too (F10)."""
+    address, counts = service_counts(rows, profiles)
+    return {dataset_id: counts[found] for dataset_id, found in address.items()}
+
+
 def _blocks(line: BlockRule, row: ListedRow) -> bool:
     """A line of ``blocked.yaml`` for the entry itself, its publisher or its source; the hosts of its resources are
     checked per resource. Applied here too, so that a line works before the next ``catalog-load``."""
@@ -317,6 +348,7 @@ def _decide(
     probes: Collection[str],
     now: datetime,
     robots_known: Collection[str] = (),
+    entries: int | None = None,
 ) -> DisplayCandidate:
     cheapest = min(found, key=lambda pair: (pair[0].cost, pair[0].name))[0]
     licence_class = _class(row.license_ref, terms)
@@ -372,8 +404,8 @@ def _decide(
                 rest.append(r)
         more = tuple(rest[:TABLES_PER_ENTRY - 1])
     if profile.name == SERVICE:
-        # The keys of the entry that may name the type of the service (A24 §6.1).
-        resource = entry_resource(resource, row.title, row.keywords, row.identifier, row.links)
+        # The keys of the entry that may name the type of the service (A24 §6.1), and the entries at it (A24b §10.1).
+        resource = entry_resource(resource, row.title, row.keywords, row.identifier, row.links, entries)
     return DisplayCandidate(row, profile, licence_class, resource=resource, more=more)
 
 
@@ -472,6 +504,8 @@ def build_display_queue(
     queue = DisplayQueue()
     scope = tables or TableScope()
     ready: list[DisplayCandidate] = []
+    rows = list(rows)
+    entries = service_entries(rows, profiles)
     for row in rows:
         found = [(p, r) for r in row.resources if (p := recognise(r, profiles)) is not None]
         if row.state != "published":
@@ -497,7 +531,7 @@ def build_display_queue(
                     row, outcome=state.outcome, reason=state.reason, attempts=state.attempts,
                     checked_at=state.checked_at),
                 group, terms=terms, rules=rules, blocked=blocked, steering=steering, probes=probes, now=now,
-                robots_known=robots_known))
+                robots_known=robots_known, entries=entries.get(row.dataset_id)))
         queue.stopped.extend(c for c in candidates if c.stop)
         # A run takes one block of an entry (A23): the art checked longest ago (never checked first, then the cheaper
         # profile), so a source that never answers does not keep the other art of its entry out; the others come at

@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from earthx.catalog.display_tiles import Bounds
 
@@ -103,6 +104,7 @@ class ImportRow:
 _RESET = """
 UPDATE public.earthx_display_import
 SET profile = %(profile)s, version = %(version)s, source = %(source)s, host = %(host)s,
+    types = coalesce(%(types)s::jsonb, CASE WHEN source = %(source)s THEN types END),
     status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL, detail = NULL,
     outcome = NULL, check_reason = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
 WHERE dataset_id = %(dataset)s AND ({condition})
@@ -119,16 +121,19 @@ _SAME_AGAIN = """version = %(version)s AND (status = 'expired'
 
 def request_import(
     conn: psycopg.Connection, dataset_id: str, *, profile: str, version: str, source: str, host: str,
-    retry_days: int = 7,
+    retry_days: int = 7, types: Mapping[str, str] | None = None,
 ) -> str:
     """Ask for the import of ``version``; what happened: ``requested`` (new; a new version; files that expired; a
     transient failure past ``retry_days``), ``confirmed`` (the same version is done: the worker may extend its files) or
-    ``kept`` (it waits, runs, failed for a reason of its own, or a new version came too soon after the last one)."""
+    ``kept`` (it waits, runs, failed for a reason of its own, or a new version came too soon after the last one).
+    ``types``: the label of each type of a block of all types of a WFS (A24b, migration 062); without them a request for
+    the same source keeps the labels it has."""
     values = {"dataset": dataset_id, "profile": profile, "version": version, "source": source, "host": host,
-              "between": MIN_DAYS_BETWEEN_VERSIONS, "retry": retry_days, "transient": sorted(TRANSIENT_IMPORT)}
+              "types": Jsonb(dict(types)) if types else None, "between": MIN_DAYS_BETWEEN_VERSIONS,
+              "retry": retry_days, "transient": sorted(TRANSIENT_IMPORT)}
     inserted = conn.execute(
-        "INSERT INTO public.earthx_display_import (dataset_id, profile, version, source, host, status)"
-        " VALUES (%(dataset)s, %(profile)s, %(version)s, %(source)s, %(host)s, 'queued')"
+        "INSERT INTO public.earthx_display_import (dataset_id, profile, version, source, host, types, status)"
+        " VALUES (%(dataset)s, %(profile)s, %(version)s, %(source)s, %(host)s, %(types)s, 'queued')"
         " ON CONFLICT (dataset_id) DO NOTHING RETURNING 1",
         values,
     ).fetchone()

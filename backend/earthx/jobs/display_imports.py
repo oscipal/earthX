@@ -115,6 +115,8 @@ class Import:
     attempt: int
     #: The token of this attempt; ``attempts`` alone may come back to the same number (:func:`release`).
     claim: str
+    #: The label of each type of a block of all types of a WFS (A24b, migration 062); never logged.
+    types: dict[str, str] | None = None
 
 
 _EXPIRE_SQL = """
@@ -136,7 +138,7 @@ WHERE i.dataset_id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING i.dataset_id, i.profile, i.version, i.source, i.host, i.attempts, i.claim::text
+RETURNING i.dataset_id, i.profile, i.version, i.source, i.host, i.attempts, i.claim::text, i.types
 """
 
 

@@ -35,6 +35,7 @@ def _files(workdir: str, result: dict) -> None:
     root = Path(workdir)
     job = json.loads((root / "job.json").read_text())
     assert job["source"].startswith("https://") and job["dataset_id"]
+    assert "types" not in job or job["profile"] == "vector-service"
     (root / "data.fgb").write_bytes(b"fgb")
     (root / "tiles.pmtiles").write_bytes(TILES)
     (root / "style.json").write_text('{"version": 1}')
@@ -47,6 +48,13 @@ def succeed(workdir: str, conn: Any) -> None:
     conn.send(("progress", 0, 1, 5.0))
     conn.send(("done", {"outcome": "passed", "peak_mb": 20.0}))
     conn.close()
+
+
+def block_types(workdir: str, conn: Any) -> None:
+    """A block of all types of a WFS (A24b): ``job.json`` carries the labels of its types, a file none."""
+    job = json.loads((Path(workdir) / "job.json").read_text())
+    assert job["types"] == {"bsp:a": "Gewässer", "bsp:b": "b"}, job
+    succeed(workdir, conn)
 
 
 def check_fails(workdir: str, conn: Any) -> None:

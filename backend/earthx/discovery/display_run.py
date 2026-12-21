@@ -123,6 +123,7 @@ from earthx.discovery.display_queue import (
     licence_class_of,
     queue_hosts,
     read_rows,
+    service_entries,
 )
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
@@ -530,10 +531,10 @@ async def _check_all(
 async def _head_all(
     blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules,
     open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
-    plans: AddressPlans | None = None,
+    plans: AddressPlans | None = None, entries: Mapping[str, int] | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of the files of the due vector blocks and the probe of their feature services (A4b), one connection
-    per host 1 s apart like a probe (A4)."""
+    per host 1 s apart like a probe (A4); ``entries`` as in :func:`~earthx.discovery.display_vector.head_vectors`."""
     wanted = {name: profiles[name] for name in ("vector-file", SERVICE) if name in profiles}
     if not wanted or not blocks:
         return {}
@@ -543,7 +544,8 @@ async def _head_all(
         _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
         return await head_vectors(blocks, wanted, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
-                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold,
+                                  entries=entries)
 
 
 def _shared(plans: AddressPlans) -> dict[str, Hashable]:
@@ -830,7 +832,7 @@ def run_display(
                 # The block waits for its import (A4): the worker reads the file, the check takes its result.
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
                                            version=found.address.version, source=found.address.endpoint,
-                                           host=host)] += 1
+                                           host=host, types=dict(found.types) or None)] += 1
             if found.address.kind is DisplayKind.TABLE:
                 # The block waits for its import (A21c): the worker reads the table once, in the scheme of the country
                 # of the entry's source.
@@ -864,7 +866,7 @@ def run_display(
         rows = read_imports(conn, [block.dataset_id for block in vectors])
         heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))
                                        and b.dataset_id not in held_now], profiles, rules, open_gateway, hosts,
-                                      deadline, clock, plans))
+                                      deadline, clock, plans, service_entries(listed, profiles)))
         budget.share(_shared(plans))  # the hosts of the due blocks are resolved by now
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget,
                                                max_age_days=rules.service_max_age_days, now=started)

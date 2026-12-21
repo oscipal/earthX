@@ -27,6 +27,11 @@
   Einträge (§6.5). Neue Frage F9 nach dem nächsten Lauf.
 - **Stand 20.12.2026, nach dem dritten Lauf `a24-regeln` (15:30):** reproduziert, `wfs.geo.sh.ch` `uuid:8`; F9 entfällt
   (§6.5).
+- **Stand 20.12.2026, A24b vor dem Bau:** Auftrag von Otto (A24b, Stufe B). Drei Lücken in §10 ändern den Bau; Fragen
+  F10–F12 in §10.7, bis zu den Antworten nichts gebaut. Nächste freie Migration 062 (060 auf `main`, 061 für A21c).
+- **Stand 20.12.2026, A24b PR 1 gebaut:** Otto hat F10–F12 mit 1 beantwortet, F10 mit zwei Bedingungen (§10.8). Gebaut
+  sind Typwahl `whole`, Probe, Nachprüfung mit Zahl der Einträge, Migration 062 und der Import je Typ mit `earthx_type`
+  (§10.9); Prüfblock `a24b-block` in §10.10. PR 2 (Darstellung) folgt nach dem Merge auf einem zweiten Branch.
 - **Grundlage:** `adr/0002`; `adr/0039` §8.5; `KLAERUNGEN.md` B8 (nur über `gateway`); `docs/lokale-pruefung.md`;
   Plan A4b §4.2 (F3), §10b, §13c; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main` (baaacab).
 - **Keine Quelle abgerufen** (`adr/0002`). Die Tests laufen gegen erfundene Capabilities unter `example.org`.
@@ -914,3 +919,218 @@ weniger hinein, kein dritter PR.
 ### 10.6 Nicht in A24b
 
 - XPlan mit Filter (F3 = 1), Basel (F6) und Dienste mit mehr als 25 Typen (F5), wie §6.2.
+
+### 10.7 Lücken vor dem Bau von A24b PR 1 (20.12.2026)
+
+Auftrag von Otto vom 20.12.2026 (Kürzel A24b, Stufe B). Vor dem Bau den Code auf `main` (298cb6e) gelesen: Typwahl
+(`feature_capabilities._chosen`), Probe (`display_probe.probe_vector_service`), Nachprüfung
+(`display_vector.head_vectors`), Warteschlange, Auftrag an den Worker (`display_imports.request_import`,
+`jobs/display_import.py` `job.json`) und Import (`vector_import._service_pages`, `_merge`). Drei Lücken ändern den
+Bau; sie sind unten als F10–F12 gefragt. Bis zu den Antworten ist nichts gebaut.
+
+**Was der Code vorgibt [P]:**
+
+- Der Block eines Dienstes hat **eine** Adresse (`BlockAddress.endpoint`): heute `GetFeature` mit genau einem Typ in
+  `TYPENAMES`. Der Worker bekommt nur sie (`earthx_display_import.source` → `job.json` mit `source`, `profile`,
+  `dataset_id`) und pagt durch sie.
+- Die Nachprüfung probt den Block mit `{"href": endpoint}` allein (`display_vector.py:228`), ohne Schlüssel des
+  Eintrags und ohne die Zahl der Einträge. Eine Adresse mit mehreren Namen in `TYPENAMES` gibt heute
+  `type_ambiguous address_many` (`_chosen`).
+- OGC API Features hat keine Adresse für mehrere Collections; `items` gehört zu genau einer.
+- Der Worker kennt von einem Typ nur, was in der Adresse steht, also den Namen, nicht den Titel. `earthx_type` soll nach
+  §10.4 den Titel tragen, sonst den lokalen Namen.
+
+**Im Bau festgelegt, ohne Frage (folgt aus §10.3 und dem Code) [A]:**
+
+- **Geometrieart:** Die Probe kennt sie nicht (Capabilities nennen sie nicht, `DescribeFeatureType` je Typ sprengte die
+  3 Anfragen). Der Import liest sie je Seite mit (GeoJSON: `geometry.type`; GML: das GML-Element unter der Eigenschaft
+  eines Objekts) und endet beim ersten Typ einer anderen Art als `types_mixed`, bevor er dessen weitere Seiten holt. Kein
+  Eintrag bekommt dann einen Block; der Bericht zählt den Grund wie jeden anderen.
+- **Erkennung im Import:** Ein Auftrag mit mehreren Namen in `TYPENAMES` ist ein Block aus allen Typen. Je Typ eine
+  Zahl, dann seine Seiten, alle über **eine** Sitzung der Seiten, also auf dem Takt des Hosts für alle Typen zusammen.
+- **Doppelte Objekte** zählt der Import je Typ: Zwei Typen dürfen dieselbe Kennung `1` haben.
+- **Typ ohne Paging** (WFS 1.1 oder ohne `ImplementsResultPaging`; das gilt für den ganzen Dienst): Die Probe fragt keine
+  Zahl (§10.3), also prüft der Import je Typ. Ohne Zahl oder mit mehr als 5 000 Objekten (`PAGE_MAX`) endet er als
+  `paging_missing` ohne Download; sonst eine Antwort, und liefert sie weniger Objekte als die Zahl, ebenfalls
+  `paging_missing`.
+- **`earthx_type`** setzt der Import nach dem Anhängen der Seiten eines Typs über die Kennungen der neuen Zeilen im
+  GeoPackage (`fid`); eine gleichnamige Spalte der Quelle wird dabei überschrieben.
+- **Neue Regel `whole`** in `TYPE_RULES`; der Bericht zählt sie wie die anderen.
+
+**Fragen:**
+
+| Frage | Optionen | Empfehlung |
+|---|---|---|
+| **F10** Welche Adresse hat ein Block aus allen Typen, und wie findet die Nachprüfung ihn wieder? | 1 `GetFeature` mit allen Typnamen in `TYPENAMES`, durch Komma getrennt. Eine Adresse, die mehrere Typen nennt, wird zum Block dieser Typen, wenn es sie alle gibt und es höchstens 25 sind. Das gilt dann auch für eine Adresse aus dem Katalog (heute `address_many`), ohne die Regel „ein Eintrag oder gemeinsamer Link“ · 2 Adresse wie 1, aber nur die Nachprüfung liest sie als Block (ein Merkmal an der Ressource); eine Adresse aus dem Katalog mit mehreren Typen bleibt `address_many` | **1**: eine Regel für Probe und Nachprüfung, kein verstecktes Merkmal. Nennt der Anbieter die Typen selbst in der Adresse, sagt das mehr als ein einzelner Eintrag. Ein neuer oder entfernter Typ ändert den Block erst bei der Erneuerung bzw. gibt `type_missing`, wie heute bei einem Typ |
+| **F11** OGC API Features mit mehreren Collections in A24b? | 1 nein: A24b nur WFS; OAPIF bleibt `type_ambiguous` mit neuer Einzelheit `whole:oapif`, gezählt · 2 ja, mit einer eigenen Adressform (Liste der Collections und ihre Kennungen) und einem Import je Collection | **1**: Der Auftrag nennt WFS, es gibt keine Standardadresse für mehrere Collections, und PR 1 bleibt näher an 400 Zeilen. Die Zählung zeigt, ob OAPIF später lohnt |
+| **F12** Woher kennt der Worker den Titel eines Typs für `earthx_type`? | 1 Migration **062**: Spalte `types` (JSON, Name → Titel) in `earthx_display_import`. Die Probe gibt die Titel am Entwurf mit, der Schritt schreibt sie mit dem Auftrag, `job.json` trägt sie · 2 ohne Migration: Das Kind holt die Capabilities noch einmal (eine Anfrage mehr je Import, höchstens 526) und liest die Titel mit einem eigenen kleinen Leser in `processing` · 3 nur der lokale Name in A24b PR 1; Titel später | **1**: Der Schritt hat die Titel schon, die Obergrenze von 525 Anfragen bleibt, und es gibt keinen zweiten Leser für Capabilities. Die Legende von PR 2 zeigt dann Titel wie „Bebauungspläne“ statt `BP_Plan`. 2 lädt die Capabilities ein zweites Mal beim Anbieter, 3 verschiebt das Problem nur auf PR 2 |
+
+Nach den Antworten: Bau von A24b PR 1 auf diesem Branch, mit Prüfblock (höchstens 40 Proben, je Host eine, zuerst
+Dienste mit `type_ambiguous`; je Dienst Zeit, Spitzenspeicher, Typen, Objekte je Typ, Paging) statt der 9 Dienste aus
+§10.5.
+
+### 10.8 Antworten Otto (20.12.2026)
+
+- **F10 = 1, mit zwei Bedingungen.** (a) Die Adresse mit allen Namen in `TYPENAMES` ist nur die **Kennung** des Blocks.
+  In WFS 2.0 heißt eine Kommaliste in `TYPENAMES` innerhalb einer Abfrage Join. Der Import fragt deshalb jeden Typ
+  einzeln ab, mit eigenem Paging, und schickt die Liste nie so an den Dienst; ein Test sichert das ab. (b) Die
+  Bedingung aus §10.1 gilt weiter, auch für Adressen aus dem Katalog: ein Block nur bei genau einem Eintrag am Dienst
+  oder gemeinsamem Metadaten-Link, höchstens 25 Typen.
+- **F11 = 1:** OAPIF mit mehreren Collections nicht in A24b, gezählt als `whole:oapif`.
+- **F12 = 1:** Migration 062 mit der Spalte `types` am Import-Auftrag; landet vor dem Merge eine andere 062 auf `main`,
+  wird umnummeriert.
+- Die ohne Frage festgelegten Punkte aus §10.7 bleiben so.
+
+### 10.9 Gebaut in A24b PR 1 (20.12.2026)
+
+Draft-PR [#600](https://github.com/oscipal/earthX/pull/600), derselbe Branch wie §10.7.
+
+- **Typwahl** (`feature_capabilities._chosen`): Finden die Regeln aus A24 keinen Typ, wird der Dienst zum Block aus
+  allen Typen (Regel `whole`), wenn er höchstens 25 Typen hat (`MAX_WHOLE_TYPES`) und entweder genau ein Eintrag an ihm
+  hängt oder alle Typen denselben Metadaten-Link haben. Sonst bleibt er `type_ambiguous`. Die neue Einzelheit steht
+  **zuletzt**: `whole:types_gt_25`, `whole:shared` (mehrere Einträge, kein gemeinsamer Link), `whole:oapif` (F11),
+  `whole:crs` (die Typen haben nicht alle dasselbe `DefaultCRS`; jeder Typ antwortet in seinem eigenen, und alle Seiten
+  kommen in eine Ebene) oder `whole:labels` (Namen und Titel passen als JSON nicht in die 32 KB der Spalte `types`).
+  Eine Adresse, die mehrere Typen nennt (aus dem Katalog oder die Kennung eines Blocks), fällt unter dieselbe
+  Bedingung (F10 b). Erfüllt sie die Bedingung nicht, bleibt sie `address_many`; ein Name, den es nicht gibt, gibt
+  `type_missing`.
+- **Probe** (`display_probe.probe_vector_service`): zwei Anfragen, Capabilities und die erste Seite des **ersten**
+  Typs; keine Zahl. Die Schätzung der Seiten ist 50 je Typ mit Paging, sonst 1 je Typ, höchstens 500. Der Entwurf
+  trägt die Titel der Typen (`Draft.types`, höchstens 200 druckbare Zeichen, sonst der lokale Name). Der Schritt zählt
+  den Block unter `whole_service`.
+- **Nachprüfung:** Die Warteschlange zählt je Datensatz die Einträge an seinem Dienst (`service_entries`). Den Dienst
+  erkennt sie am Host in Kleinbuchstaben ohne Schema und Benutzer, am Pfad ohne `/` am Ende und an den übrigen
+  Parametern ohne die einer WFS-Anfrage (`service_key`). Es zählt jeder Eintrag mit einem Vektordienst, auch einer, den
+  die Warteschlange nicht nimmt (Lizenz, gesperrter Host, `http`): Auch zu ihm können die Typen gehören. Die Nachprüfung
+  gibt diese Zahl mit (`earthx:entries`). Hängt inzwischen ein
+  zweiter Eintrag ohne gemeinsamen Link am Dienst, endet der Block bei der Nachprüfung als `type_ambiguous`
+  `whole:shared`.
+- **Auftrag:** Migration **062** `display_import_types`, Spalte `types` (JSON-Objekt Name → Titel, höchstens 32 KB).
+  `request_import` schreibt sie, ein neuer Auftrag derselben Quelle ohne Titel behält sie, eine andere Quelle verwirft
+  sie. Der Worker liest sie beim Claim, `job.json` trägt sie.
+- **Import** (`vector_import.run_import`): Eine Quelle mit mehreren Namen in `TYPENAMES` wird in eine Adresse je Typ
+  zerlegt (`TYPENAMES=<ein Name>`, F10 a). Je Typ: eigene Zahl, eigenes Paging und eigene Prüfung auf Vollständigkeit
+  und Doppelte. Ein leerer Typ ist erlaubt.
+  - **Grenzen über die Summe:** 500 Seiten, 500 000 Objekte, 1 GB und eine Frist.
+  - **Takt:** alle Typen über eine Sitzung der Seiten, also gemeinsam auf dem Takt des Hosts.
+  - **Ohne Paging:** ohne Zahl oder über 5 000 Objekte `paging_missing` ohne Download. Liefert eine Antwort weniger
+    Objekte als die Zahl, ebenfalls `paging_missing`.
+  - **Geometrieart:** wird je Seite gelesen. Ein Typ einer anderen Art endet als `types_mixed`, bevor seine weiteren
+    Seiten geholt werden.
+  - **`earthx_type`:** Nach dem Anhängen eines Typs setzt der Import die Spalte über die FID der neuen Zeilen auf den
+    Titel. Eine gleichnamige Spalte der Quelle wird überschrieben. Die FID-Spalte des GeoPackage heißt beim Block
+    `earthx_fid`, denn ein GeoPackage nimmt ein ganzzahliges Feld `fid` der Quelle als FID, und zwei Typen, die beide ab 1
+    zählen, stießen zusammen. `earthx_type` fällt nie der Grenze von 100 Spalten zum Opfer.
+  - **Leerer Typ:** Er ist erlaubt, wenn der Dienst keine Zahl oder `0` nennt. Nennt er mehr, endet der Import als
+    `paging_unstable`.
+  - **Ergebnis:** `types` mit Seiten, Objekten und Zahl je Typ, nach Platz, ohne Namen.
+- **Probelauf** (`vector_service_trial_probe`, `display_trial`): Der Probelauf zählt die Einträge je Dienst wie die
+  Warteschlange. Ein Block geht unabhängig von seiner Schätzung ans Kind, und Blöcke kommen zuerst; das Kind hält ihn
+  bei 100 Seiten für alle Typen zusammen an (`too_many`). Je Dienst nennt die Zeile `types`, `type_features` und
+  `type_pages` nach Platz, ohne Typnamen.
+
+**Abweichungen von §10.3 und §10.7:**
+
+- Die Nachprüfung bekommt die Zahl der Einträge mit; §10.7 nannte sie nur als Lücke. Ohne sie könnte sie F10 b nicht
+  prüfen.
+- Die Probe fragt für einen Block keine Zahl, auch nicht für den ersten Typ; `too_many` und `paging_missing` prüft
+  erst der Import je Typ.
+- Die Einzelheiten von `type_ambiguous` haben ein Element mehr (`whole:*` zuletzt); `keys:…` und die Größe stehen
+  davor, Auswertungen, die das letzte Element lasen, lesen jetzt das vorletzte.
+- Eine Katalogadresse mit mehreren Namen, von denen einer fehlt, gibt jetzt `type_missing` statt `address_many`.
+- Neu nach dem Review: `whole:crs`, `whole:labels`, der Schlüssel des Dienstes in der Zählung und die FID-Spalte
+  `earthx_fid`. Ein Typ ohne bekanntes KBS ergibt in einem Block `whole:crs`, nicht `crs_unknown`.
+
+**Bekannte Grenzen:**
+
+- Die Titel am Auftrag schreibt der Schritt nur, wenn er einen Auftrag neu stellt oder zurücksetzt. Ändert ein Anbieter
+  nur einen Titel, bleibt die alte Beschriftung bis zur nächsten Fassung des Dienstes.
+- Zwei Adressen eines Dienstes mit verschiedenen Pfaden (etwa `/wfs` und `/ows`) zählen als zwei Dienste.
+
+**Nicht in PR 1:** Farbe je Typ, Legende und gemischte Geometriearten (PR 2, §10.2). Dienste mit gemischten
+Geometriearten enden bis dahin als `types_mixed` und werden gezählt.
+
+### 10.10 Prüfblock `a24b-block`
+
+Probe und Kind wie `a24-regeln`, ohne Upload: höchstens 40 Proben, je Host eine, zuerst Hosts mit `type_ambiguous`;
+höchstens 10 Dienste gehen ans Kind, Blöcke zuerst. Die Entwürfe mit Adressen bleiben im Container unter `/tmp`; nach
+`$out` gehen nur Zählungen ohne Adresse, Typname, Titel oder Kennung.
+
+Aufruf: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 600 -Name a24b-block`
+
+<!-- local-check:a24b-block -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('block.txt', 'block-probe.json', 'block-seiten.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+Write-Host 'Block aus allen Typen: hoechstens 40 Proben, je Host eine, zuerst Hosts mit type_ambiguous; bis 10 Dienste durch das Kind, Bloecke zuerst ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'block.txt'
+$steps = 'python -m earthx.discovery.vector_service_trial_probe --max-services 10 --max-probes 40 --min-pages 1 --max-pages 100 --ambiguous-first --seed a24b-block --drafts /tmp/service-drafts-a24b.json --json /run/block-probe.json && python -m earthx.jobs.display_trial --profile vector-service --drafts /tmp/service-drafts-a24b.json --json /run/block-seiten.json'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Block-Probelauf endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'block.txt fehlt oder ist leer' }
+foreach ($name in @('block-probe.json', 'block-seiten.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+**Erwartung [A]:**
+
+- **Proben:** bis 40, je Host eine, die Hosts mit `type_ambiguous` zuerst. In „Typ je Regel“ erscheint `whole` bei den
+  Diensten mit einem Eintrag oder gemeinsamem Link und höchstens 25 Typen (die Zählung in §7 nennt 9 solche Dienste).
+  Je Probe zeigt die Zeile `N Typen`. Der Rest bleibt `type_ambiguous` mit `whole:types_gt_25`, `whole:shared` oder
+  `whole:oapif` als letzter Einzelheit; Basel (`wfs.geo.bs.ch`) gehört zu `whole:types_gt_25` (F6).
+- **Kind:** je Block eine Zeile mit `seconds`, `peak_mb`, `types`, `type_features`, `type_pages` und `paging`.
+  - **Bestanden:** `passed` mit `paging` `complete` oder `complete_no_count`, `peak_mb` unter rund 500.
+  - **Kein Fehler des Baus**, aber bitte melden: `types_mixed` (Fall für PR 2), `paging_missing` (ein Typ ohne Paging
+    mit mehr als 5 000 Objekten) und `too_many` (der Block hat mehr als die 100 Seiten des Probelaufs).
+  - **Befund:** `gap`, `duplicates` oder `truncated` je Typ.
+- **Gibt es keinen Block,** zeigt die Ausgabe, wie viele Dienste nur geprobt wurden; dann ist der Import des Blocks
+  ungeprüft, kein Fehler. Ein zweiter Lauf mit `--seed a24b-block-2` nimmt andere Hosts.
+- **Dauer:** Proben wenige Minuten; das Kind höchstens 10 × 100 Seiten mit mindestens 1 s je Anfrage plus Werkzeuge,
+  unter 30 min.
+- Bitte `block.txt`, `block-probe.json` und `block-seiten.json` anhängen.
+
+**Ergebnis (Otto, 20.12.2026 18:11, 402 s): PR 1 reicht so.**
+
+- **Proben:** Regel `whole` 9-mal, davon 6 Dienste, die vorher `type_ambiguous` waren.
+- **Kind, 10 Dienste:**
+  - **3 Blöcke `passed`:** govconnect mit 2 Typen, nuthetal mit 2, beeskow mit 11 Typen und 55 Objekten (davon 6 Typen
+    ohne Objekt); Paging jeweils `complete`.
+  - **Richtige Abbrüche:** `paging_missing` (brandenburg, 91 454 Objekte ohne Paging) und `paging_unstable` (sg.ch,
+    Lücke bei 5 000).
+  - **Gemischte Geometrien:** `types_mixed` 2-mal, `geometry_mixed` 1-mal. Das hebt PR 2 auf (F13).
+  - **`format_error` `head:json`:** einmal, bei www.geodatenportal.sachsen-anhalt.de (F15).
+- Für PR 1 keine Änderung mehr.
+
+### 10.11 Fragen für A24b PR 2 (20.12.2026, nach `a24b-block`)
+
+Otto hat PR 2 am 20.12.2026 umrissen: Farbe je Typ, Legende, gemischte Geometrien auch im Backend. PR 2 kommt auf einem
+zweiten Branch nach dem Merge von #600, nächste freie Migration **063**. Die Fragen stehen hier, bevor der Bau beginnt.
+
+**Ohne Frage festgelegt [A]:**
+
+- **Spalte der Klassen:** Bei einem Block nimmt der Stil immer `earthx_type`. Heute wählt `choose_class_column` die
+  Spalte selbst und könnte bei einem Block eine andere nehmen oder gar keine.
+- **Farben je Typ:** Die Werte von `earthx_type` kommen aus den Objekten. Ein Typ ohne Objekt hat deshalb keine Klasse
+  im Stil, und die Farben verteilen sich nach der Zahl der Objekte, die häufigsten zuerst (wie heute in `auto_style`).
+- **Gemischt heißt Punkt, Linie und Fläche:** Eine `GeometryCollection` in einem Objekt bleibt `geometry_mixed`, denn
+  sie lässt sich keiner Art zuordnen.
+
+| Frage | Optionen | Empfehlung |
+|---|---|---|
+| **F13** Gemischte Geometrien (3 von 10 Diensten im Lauf): Wie weit hebt PR 2 sie auf? | 1 Backend und Anzeige, für Blöcke (`types_mixed`) **und** einzelne Dienste und Dateien (`geometry_mixed` bei Punkt, Linie, Fläche in einer Quelle): eine Kachelebene, Geometrieart `mixed` (Migration 063 erweitert den CHECK von `earthx_display_import.geometry`, `auto_style` schreibt `mixed`, der Stil zeichnet Kreis, Linie und Fläche je über einen Filter auf die Geometrieart), dieselben Grenzen wie bisher · 2 wie 1, aber nur für Blöcke; `geometry_mixed` bleibt ein Abbruch · 3 eine Kachelebene je Geometrieart (bis zu drei Ebenen je Block) | **1**: Otto nennt beide Codes; MapLibre und tippecanoe kennen gemischte Ebenen schon, also bleibt es bei einer Ebene, einer Route und einer Legende. 3 brächte drei Ebenen in Ebenenliste und Inspector |
+| **F14** Typen ohne Objekte (bei beeskow 6 von 11): Wie erscheinen sie? | 1 nicht in Legende und Palette, sie verbrauchen keine Farbe. Das Ergebnis des Imports zählt sie getrennt (`types_empty`), der Bericht auch, ohne Namen · 2 in der Legende ausgegraut mit „no features“ · 3 ein leerer Typ beendet den Block | **1**: So hat Otto es beschrieben. Eine Legende soll zeigen, was die Karte zeigt, und 3 nähme Blöcke wie beeskow ganz weg |
+| **F15** `format_error` `head:json` bei www.geodatenportal.sachsen-anhalt.de: Was liefert der Dienst? | 1 Der Prüfblock von PR 2 gibt die **Art** der Antwort aus, nie ihren Inhalt: Medientyp, Größe und eine von `json_invalid`, `json_no_object`, `json_feature`, `json_geometry`, `json_exception` (Schlüssel wie `exception`, `exceptions`, `error`), `json_other_type`. Danach entscheidet Otto, ob der Import diese Form als GeoJSON liest · 2 gleich auf GML zurückfallen, wenn JSON scheitert (eine Anfrage mehr je Seite und Dienst) · 3 nichts tun, der Dienst bleibt `format_error` | **1**: Ohne die Art bleibt offen, ob es eine Fehlermeldung oder GeoJSON in anderer Form ist; 2 umginge die Frage und verdoppelte im schlimmsten Fall die Anfragen beim Anbieter |
+| **F16** Palette bei mehr als 12 Typen mit Objekten: Was gilt? | 1 bis 12 Typen je eine Farbe. Ab 13 behalten die 11 häufigsten Typen ihre Farbe, der Rest teilt eine zwölfte, neutrale Farbe mit einer Legendenzeile „Other types (n)“. Der Inspector nennt den Typ weiter. Regel in `docs/ui/leitfaden.md` §7 und im Entscheidungslog · 2 die Palette auf 25 Farben erweitern · 3 ab 13 eine Farbe für die ganze Ebene (heute so in `vectorStyle.ts::parseClasses`), die Legende listet die Typen ohne Farbe | **1**: Die 12 Farben nach Okabe-Ito sind hell und dunkel unterscheidbar, 25 Farben wären es nicht. 3 verlöre die Farbe gerade dort, wo viele Typen sie brauchen. Da leere Typen keine Farbe verbrauchen (F14), betrifft es nur Blöcke mit mehr als 12 Typen mit Objekten |
