@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -261,10 +261,10 @@ Knöpfe mit Tooltip.
     `X-EarthX-Locked: cdse`.
   - **gültig** (die Kachel scheiterte aus anderem Grund) oder **nicht erreichbar:** Key bleibt; die Kachel antwortet `502`
     „the source refused the read“ ohne Auszug.
-- **Abgelaufen (H11):** hängt an Ottos Messung. Liefert ein abgelaufener Key `InvalidAccessKeyId` (Forum [S]), ist er nach
-  G4 ungültig und wird gelöscht. Liefert er einen eigenen, eindeutigen Code, wird er ebenso gelöscht (ein abgelaufener
-  S3-Key kommt nicht zurück); Audit `key_expired`. Liefert er nur `AccessDenied`, bleibt er nach G4, und nur
-  `expires_on` fängt ihn.
+- **Abgelaufen (H11 = 1, Ottos Messung 21.12.2026):** Ein abgelaufener Key liefert `SignatureDoesNotMatch` wie ein
+  gelöschter. Er gilt damit als ungültig: Zeile löschen, Audit `key_rejected`; ein eigenes Audit `key_expired` gibt es
+  nicht. Liegt ein angegebenes `expires_on` in der Vergangenheit, darf die Oberfläche „expired“ statt „rejected“ sagen
+  (PR 2, §3.9).
 - `429` und `5xx` sind keine Ablehnung des Keys (Fehlerarten aus `readers/failures.py`, Unterbrecher je Host).
 
 ### 3.9 Oberfläche (H16)
@@ -378,7 +378,7 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
 - **S6:** Prüfobjekt `eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2014/10/03/S1A_IW_GRDH_1SDV_20141003T165234_20141003T165259_002668_002F8B_76FC_COG.SAFE/manifest.safe`:
   22 250 Bytes, `GET bytes=0-0` → `206`, LastModified 2026-01-19, StorageClass `STANDARD_IA`. Unbekannter Key:
   `InvalidAccessKeyId` (aus M1). Der Pfad steht nach H4 (Ausnahme, Otto 20.12.2026) in `providers.yaml`.
-- **M-abgelaufen:** reicht Otto nach; bis dahin gilt die Tabelle aus M5-46 §4.2 (H11).
+- **M-abgelaufen:** gemessen 21.12.2026, `SignatureDoesNotMatch` wie ein gelöschter Key (H11 = 1, §9a).
 
 ### 4.2 Messblock mit PR 1
 
@@ -702,7 +702,25 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
 - **Auflage Suche:** Eine Suche wartet nie auf CDSE. Ist der Takt verbraucht, antwortet sie ohne CDSE mit dem
   bestehenden Hinweis auf eine ausgelassene Quelle. Gebaut in PR 1 (§3.10). Die Prüfung des Ergebnisraums ergab die
   Frage H20 (§7).
-- **H11:** folgt nach Ottos Messung eines abgelaufenen Keys.
+- **H11 = 1 (Ottos Messung 21.12.2026):** Ein abgelaufener CDSE-Key liefert bei `GET` mit `Range: bytes=0-0`
+  `SignatureDoesNotMatch`, wie ein gerade gelöschter Key. Abgelaufen, gelöscht und Tippfehler sind damit nicht zu
+  unterscheiden.
+  - Der Key gilt als ungültig, seine Zeile wird gelöscht (§3.8).
+  - Es gibt keinen eigenen Code, deshalb kein Audit `key_expired`; `key_rejected` genügt.
+  - Hat der Nutzer `expires_on` angegeben und liegt es in der Vergangenheit, darf die Oberfläche „expired“ statt
+    „rejected“ sagen; gebaut wird das mit der Oberfläche in PR 2.
+  - PR 1 braucht keinen Code: `readers/key_check.py` und `readers/keyed.py` werten `SignatureDoesNotMatch` schon als
+    ungültig. Eingetragen auch in `adr/0034` §6.3 und M5-46 §4.2.
+- **Nebenbefund Zeitlimit (Otto, 21.12.2026):** Ein erster Aufruf ohne Zeitlimit hing minutenlang, mit 10 s für
+  Verbindung und Lesen kam die Antwort sofort. Geprüft: `gateway` hat für beide Hosts von CDSE feste Grenzen, Verbindung
+  5 s (`Policy.connect_timeout_s`) und Lesen 15 s (`read_timeout_s`). `hosts.yaml` setzt für sie kein eigenes
+  `timeout_s`; jede Anfrage trägt die Grenzen.
+  - Die Prüfung des Keys hat zusätzlich 5 s insgesamt (`CHECK_TIMEOUT_S`); der Vergleichsweg über GDAL setzt
+    `GDAL_HTTP_CONNECTTIMEOUT` und `GDAL_HTTP_TIMEOUT` aus derselben Policy.
+  - Nichts nachzuziehen. Tests in `test_registry_policy.py` halten die Grenzen fest und prüfen, dass jede Anfrage an
+    beide Hosts sie trägt.
+  - Anmerkung außerhalb von M5-47: Die Namensauflösung (`resolve_host`, `getaddrinfo`) hat im `gateway` keine eigene
+    Grenze. Es gilt die des Systemresolvers.
 - **H20 = 1:** Ein Eintrag mit `coverage.same_as` wird nur gefragt, wenn die Suche ihn nennt. Eine Suche ohne
   `collections` lässt ihn aus, die Szenensuche ohne Datensatz (UI-13) eingeschlossen. Gebaut in PR 1
   (`_all_collection_ids`); Test

@@ -219,6 +219,12 @@ Offen bleibt der **abgelaufene** Key bei CDSE (Ottos M1 nennt unbekannt und gel�
 er nach der Tabelle gespeichert; `expires_on` fängt das für Nutzer, die das Datum angeben (`GET /keys` meldet dann
 `expired`). Messpunkt für Otto in G4.
 
+*Nachtrag Otto (21.12.2026, M5-47 H11):* Gemessen: Ein abgelaufener CDSE-Key antwortet mit `SignatureDoesNotMatch`, wie
+ein gerade gelöschter Key. Er fällt damit in die Zeile `invalid` der Tabelle: nicht speichern bzw. Zeile löschen, Audit
+`key_rejected`. Abgelaufen, gelöscht und Tippfehler sind nicht unterscheidbar; ein eigenes Audit `key_expired` gibt es
+nicht. Hat der Nutzer `expires_on` angegeben und liegt es in der Vergangenheit, darf die Oberfläche „expired“ statt
+„rejected“ sagen.
+
 ---
 
 ## 5. Prüfung in `api` und `identity` (`adr/0034` §6.3 mit Nachtrag)

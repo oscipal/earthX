@@ -322,6 +322,7 @@ Jeder weitere Anbieter kommt mit eigener kleiner Vorlage (Art, Prüfweg, Bedingu
 | **periodisch ohne Nutzer** | **keine** | Die Plattform fragt nie im Namen eines Nutzers, der nicht da ist (Datenschutz, Kontingent) |
 
 - *Nachtrag Otto (19.12.2026, für M5-46):* Meldet die Prüfung einen gespeicherten Key als ungültig (bei Gebrauch, beim Öffnen der Seite oder vor dem Job), wird seine Zeile **gelöscht**, nicht auf `invalid` gesetzt; das Audit schreibt `key_rejected` mit dem Anbieter. Das Schloss zeigt danach „Needs a key from <provider>“. Gebaut wird das mit M5-46, nicht in M5-45.
+- *Nachtrag Otto (21.12.2026, M5-47 H11):* Ein **abgelaufener** CDSE-Key antwortet am Prüfobjekt (`GET`, `Range: bytes=0-0`) mit `SignatureDoesNotMatch`, wie ein gerade gelöschter Key (Ottos Messung). Abgelaufen, gelöscht und Tippfehler sind damit nicht zu unterscheiden. Ein abgelaufener Key gilt als ungültig, seine Zeile wird gelöscht. Es gibt keinen eigenen Code und deshalb kein Audit `key_expired`; `key_rejected` genügt. Hat der Nutzer `expires_on` angegeben und liegt es in der Vergangenheit, darf die Oberfläche „expired“ statt „rejected“ sagen.
 - Höchstens eine Prüfung je Key und 10 min; höchstens 5 Eingaben je Sitzung und Stunde und je IP und Stunde (Prüforakel, §9 T6).
 - Auslegung von „laufend“: bei jedem Gebrauch und spätestens alle 6 h, solange die Seite offen ist. Ein täglicher Lauf über alle Keys ist F5 Option 2.
 
