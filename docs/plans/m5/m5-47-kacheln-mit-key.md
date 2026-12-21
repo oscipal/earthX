@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -519,7 +519,7 @@ seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
 | PR | Inhalt | Richtwert [A] |
 |---|---|---|
 | **PR 1** (dieser Branch, im selben Draft-PR wie der Plan) | Eintrag, `providers.yaml`, `hosts.yaml`, Dialekt; `KeyedAsset`, TPS, Kopfcache, Grenze je Key, `access` mit `credential`; Sperre für `W3` in `tiler` und `api`; Messwerkzeug und Block | Code ~500, Tests ~600 |
-| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
+| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Filter der Warnung `SRC_METHOD` (H21), Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
 
 Beide über dem Richtwert 400; die Tests machen den Großteil aus. Mit PR 1 erscheint der Eintrag mit Schloss und „Source“;
 ein gespeicherter Key wird am echten Prüfobjekt geprüft, Kacheln gibt es erst mit PR 2.
@@ -758,6 +758,9 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   Folgen in §9.1. Gebaut: Nachfüllen des Kopfs (§3.6); im Messwerkzeug je Weg fehlertolerante Kacheln, `/vsicurl/`
   ohne `HEAD`, Probe des Kopfs, S3-Code und Fall je Antwort in `parallel` mit Gegenprobe nacheinander, Status und Wort
   in `filter` mit Takt, Warnungen gezählt (§4.2). Der dritte Lauf folgt mit einem neuen Key.
+- **H21 = 1 (Otto, 21.12.2026):** Genau die Meldung „… warp options does not support option SRC_METHOD“ wird mit PR 2
+  im `tiler` und in `api` herausgefiltert (fester Text, nur diese eine Meldung). Test: Diese Meldung erscheint nicht
+  mehr im Log, andere Warnungen von GDAL kommen weiter durch. TPS ist davon nicht berührt (§9.1).
 
 **Folgen für PR 1 aus den Messpunkten:**
 
