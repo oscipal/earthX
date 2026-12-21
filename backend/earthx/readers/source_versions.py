@@ -14,12 +14,14 @@ exactly that address (``rasterio.cache.invalidate``) where
   took the new version); or
 * the entry is older than its lifetime (the source may have replaced the file since the last run).
 
-So a new version never reads the header or the ranges of an old one, and a file the source replaced between two runs is
-read in its old state for no longer than the lifetime. The process holds at most ``files`` addresses (the least recently
+So a new version does not read the header or the ranges of an old one, except for a tile that is reading at the very
+moment another thread clears the address (what GDAL writes back for it is bounded by the lifetime), and a file the source
+replaced between two runs is read in its old state for no longer than the lifetime. The process holds at most ``files`` addresses (the least recently
 used goes first; an address it forgot is new again and cleared). It keeps no byte of a file, only the address, the
 version and the time; the addresses are never logged, counted by name or put into a message.
 
-Only the tiler uses this. The worker core, the crop, the copies and the jobs read as before and never ignore the header.
+Only the tiler (and its check, ``api.listed_raster_check``) uses this. The worker core, the crop, the copies and the jobs
+read as before and never ignore the header.
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ __all__ = [
     "source_versions_from_env",
 ]
 
-#: The switch (QS-6 F2): ``on`` (the default) or ``off``; also ``1``/``0`` and ``true``/``false``.
+#: The switch (QS-6 F2): ``on`` (the default) or ``off``; also ``1``/``0``, ``true``/``false`` and ``yes``/``no``.
 IGNORE_NO_CACHE_ENV = "EARTHX_RASTER_IGNORE_NO_CACHE"
 #: How long an address stays in the process before GDAL's memory of it is cleared again, in seconds (F3: 3600).
 TTL_ENV = "EARTHX_RASTER_SOURCE_TTL_S"

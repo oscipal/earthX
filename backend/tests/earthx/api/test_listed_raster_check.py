@@ -21,7 +21,7 @@ from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.catalog.listed_raster import RasterLook
 from earthx.readers.cog import AssetPath
-from earthx.readers.source_versions import SourceVersions
+from earthx.readers.source_versions import SourceStats, SourceVersions
 
 ENTRY, HOST = "secret-entry-id", "files.example.org"
 BOUNDS = (7.40, 46.926, 7.464, 46.99)
@@ -121,7 +121,7 @@ def test_the_measure_names_neither_entry_nor_address(tmp_path: Path, monkeypatch
     monkeypatch.setattr(SourceVersions, "prepare", lambda self, path, version: "hit")
     lines = asyncio.run(_measure(service, [ENTRY, "direct-entry"]))
     text = "\n".join(lines)
-    assert "laut Umgebung: aus" in text and "Speicher der Fassungen: aus" in text
+    assert "laut Umgebung (EARTHX_RASTER_IGNORE_NO_CACHE, EARTHX_RASTER_SOURCE_FILES): aus" in text and "Speicher der Fassungen: aus" in text
     assert "Vergleich mit und ohne Schalter" in text and text.count("mit Schalter (an)") == 1
     assert text.count("ohne Schalter (aus)") == 1 and "Größe" in text and "Bereiche" in text
     assert "Bereichs-Cache von GDAL: 256 MB je Prozess" in text
@@ -160,8 +160,18 @@ def test_the_measure_reports_the_memory_it_was_given(tmp_path: Path, monkeypatch
     service = ListedRasters(_Pool(), MappingProxyType({}), DisplayRules(paid_offer=False), frozenset(), None,
                             versions=versions, resolve=lambda host, port: ("192.0.2.7",))
     text = "\n".join(asyncio.run(_measure(service, ["direct-entry"])))
-    assert "laut Umgebung: an" in text
+    assert "FILES): an" in text
     assert service.versions is versions and calls, "the comparison runs with and without the memory, then puts it back"
-    assert "Trefferquote" in text
+    assert "Trefferquote –" in text, "the stub counts nothing; the arithmetic is tested on its own"
     for secret in ("direct-entry", "secret/path", str(path), "192.0.2.7"):
         assert secret not in text, secret
+
+
+def test_the_memory_line_gives_the_hit_rate_and_the_counts_and_no_address() -> None:
+    from earthx.api.listed_raster_check import _memory
+
+    line = "\n".join(_memory(SourceStats(hits=3, new=1, changed=0, expired=0, evicted=2, files=5)))
+    assert "4 Aufrufe, Trefferquote 75 %, 3 Treffer, neu 1, geändert 0, abgelaufen 0, verdrängt 2, 5 Adressen" in line
+    assert "Bereichs-Cache von GDAL: 256 MB je Prozess" in line
+    off = "\n".join(_memory(None))
+    assert off.startswith("Speicher der Fassungen: aus")

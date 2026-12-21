@@ -157,6 +157,7 @@ def test_threads_that_prepare_at_once_leave_a_consistent_count() -> None:
         thread.join()
     stats = rig.versions.stats()
     assert stats.calls == 6 * 50 * 16 and stats.files <= 8
+    assert stats.evicted == stats.new - stats.files, "every address that came in and is not held now was pushed out"
 
 
 # --- the environment of the tiler ---------------------------------------------------------------------------------

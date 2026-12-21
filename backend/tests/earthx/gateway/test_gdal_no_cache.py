@@ -164,6 +164,20 @@ def test_only_the_value_no_cache_makes_gdal_forget(cog_bytes: bytes, value: str)
         assert _tile(served, options) > 0 and _tile(served, options) == 0
 
 
+def test_the_option_holds_only_in_the_thread_that_sets_it(no_cache_server: CountingServer) -> None:
+    """``rasterio.Env`` sets options for the thread when it is not the main one: a copy or a full entry read in another
+    thread of the same process still honours ``no-cache``."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ignoring = listed_raster_gdal_options(POLICY, ignore_no_cache=True)
+    plain = tile_gdal_options(POLICY)
+    with ThreadPoolExecutor(2) as pool:
+        assert pool.submit(_tile, no_cache_server, plain).result() > 0
+        assert pool.submit(_tile, no_cache_server, plain).result() > 0, "a thread without the option asks again"
+        assert pool.submit(_tile, no_cache_server, ignoring).result() > 0
+        assert pool.submit(_tile, no_cache_server, ignoring).result() == 0, "a thread with it keeps what it read"
+
+
 def test_without_the_option_nothing_else_changes() -> None:
     assert listed_raster_gdal_options(POLICY, ignore_no_cache=False) == tile_gdal_options(POLICY)
     on = listed_raster_gdal_options(POLICY, ignore_no_cache=True)
@@ -201,7 +215,8 @@ def test_the_size_of_the_cache_is_256_mb_unless_the_environment_says_more_or_les
 def test_a_bad_cache_size_stops_the_start_and_names_the_variable(value: str) -> None:
     with pytest.raises(ValueError, match=TILER_CURL_CACHE_ENV) as raised:
         tiler_curl_cache_bytes({TILER_CURL_CACHE_ENV: value})
-    assert f"'{value}'" not in str(raised.value)
+    assert str(raised.value).startswith(f"{TILER_CURL_CACHE_ENV}:")
+    assert not value.isalpha() or value not in str(raised.value), "words of the value do not come back"
 
 
 def test_the_profiles_of_the_tiler_take_the_size_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

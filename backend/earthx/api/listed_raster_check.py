@@ -52,7 +52,7 @@ from earthx.gateway import CachingResolver, host_of
 from earthx.gateway.gdal import counting_gdal_lines, tiler_curl_cache_bytes
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
-from earthx.readers.source_versions import SourceVersions, source_versions_from_env
+from earthx.readers.source_versions import SourceStats, SourceVersions, source_versions_from_env
 
 __all__ = ["HostTally", "center_tile", "main", "view_tiles", "zooms_of"]
 
@@ -180,7 +180,8 @@ async def _measure(service: ListedRasters, picked: Sequence[str]) -> list[str]:
     lines: list[str] = []
     hosts: dict[str, HostTally] = defaultdict(HostTally)
     in_place: list[tuple[int, str, BlockAddress]] = []
-    lines.append("Schalter EARTHX_RASTER_IGNORE_NO_CACHE laut Umgebung: " + ("an" if service.versions is not None else "aus"))
+    lines.append("Übergehen von no-cache laut Umgebung (EARTHX_RASTER_IGNORE_NO_CACHE, EARTHX_RASTER_SOURCE_FILES): "
+                 + ("an" if service.versions is not None else "aus"))
     for number, dataset_id in enumerate(picked, start=1):
         found = await service.block(dataset_id)
         if not isinstance(found, tuple):
@@ -217,7 +218,7 @@ def _says_no_cache(host: str, tally: HostTally) -> str:
 
 async def _compare(request: Any, service: ListedRasters, entries: Sequence[tuple[int, str, BlockAddress]]) -> list[str]:
     """For each entry read in place, the tile at a middle level cold and warm with the switch on and off, each time from an
-    empty memory of GDAL (the process of this check only). The memory the check read is put back afterwards."""
+    empty memory of GDAL (the process of this check only). The memory of the service is put back afterwards, emptied."""
     if not entries:
         return []
     configured = service.versions
@@ -233,7 +234,7 @@ async def _compare(request: Any, service: ListedRasters, entries: Sequence[tuple
                 forced.clear()
                 kalt = await _tile(request, dataset_id, tile)
                 warm = await _tile(request, dataset_id, tile)
-                lines.append(f"  sample {number} {label}: kalt {kalt.requests} Anfragen ({kalt.sizes} Größe), warm"
+                lines.append(f"  sample {number} {label}: kalt {kalt.requests} Anfragen ({kalt.sizes} Größe, {kalt.requests - kalt.sizes} Bereiche), warm"
                              f" {warm.requests} Anfragen ({warm.sizes} Größe, {warm.requests - warm.sizes} Bereiche),"
                              f" {warm.seconds:.2f} s warm")
     finally:
@@ -242,7 +243,7 @@ async def _compare(request: Any, service: ListedRasters, entries: Sequence[tuple
     return lines
 
 
-def _memory(stats: Any) -> list[str]:
+def _memory(stats: SourceStats | None) -> list[str]:
     """What the memory of the versions did, as numbers; the size of GDAL's cache that the process uses."""
     cache = f"Bereichs-Cache von GDAL: {tiler_curl_cache_bytes() // (1024 * 1024)} MB je Prozess"
     if stats is None:
