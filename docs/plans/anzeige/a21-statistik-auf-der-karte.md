@@ -2690,15 +2690,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- local-check:a21-import -->
 ```powershell
 $ErrorActionPreference = 'Continue'
-foreach ($name in @('a21-import.txt', 'a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json', 'dauer.txt')) {
+foreach ($name in @('a21-import.txt', 'a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json', 'a21-probe-2.json', 'dauer.txt')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
-Write-Host 'Tabellen-Import: Probe und Auftrag (hoechstens 20), Import im Worker, Uebernahme in den Block; hoechstens 40 min ...'
+# A1: die Hosts der Tabellen, die in a21-probe (gleicher PR) die Pruefung des Imports bestanden
+$probeOut = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'a21-import$', 'a21-probe')
+$probe = Join-Path $probeOut 'a21-probe-2.json'
+if (-not (Test-Path -LiteralPath $probe)) { throw 'a21-probe-2.json des Laufs a21-probe fehlt; erst a21-probe laufen lassen' }
+Copy-Item -LiteralPath $probe -Destination (Join-Path $out 'a21-probe-2.json')
+Write-Host 'Tabellen-Import: Probe und Auftrag (hoechstens 20, nur Hosts mit bestandener Probe), Import im Worker, Uebernahme in den Block; hoechstens 40 min ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'a21-import.txt'
 $start = Get-Date
 $steps = @(
-    @('Schritt 1: Probe und Auftrag', 'harvest-display', '--tables-only --max-per-profile 20 --minutes 10 --json /run/a21-import-1.json'),
+    @('Schritt 1: Probe und Auftrag', 'harvest-display', '--tables-only --from-probe /run/a21-probe-2.json --max-per-profile 20 --minutes 10 --json /run/a21-import-1.json'),
     @('Schritt 2: Import', 'worker', 'python -m earthx.jobs.table_import_trial --max-tables 20 --minutes 20 --json /run/a21-import-2.json'),
     @('Schritt 3: Uebernahme', 'harvest-display', '--tables-only --checks-only --minutes 10 --json /run/a21-import-3.json'),
     @('Schritt 4: Bloecke', 'worker', 'python -m earthx.jobs.table_import_trial --blocks --json /run/a21-import-4.json')
@@ -2722,7 +2727,8 @@ Get-Content (Join-Path $out 'dauer.txt')
 ```
 <!-- /local-check -->
 
-Erwartet: In Schritt 1 die Zeilen des Laufs mit „Tabellen-Importe: {'requested': n}“ (n höchstens 20) und „Tabellen
+Erwartet: In Schritt 1 zuerst „Tabellen nur an den Hosts, die in der Probe bestanden: …“, dann die Zeilen des Laufs mit
+„Tabellen-Importe: {'requested': n}“ (n höchstens 20) und „Tabellen
 nicht genommen, weil robots.txt …“; in Schritt 2 „n warten“, je Tabelle eine Zeile und „Ergebnis: …“ mit Prüfung, Formaten
 und Sätzen (`de-municipality 2025-12-31` …), Spitze unter rund 500 MB, Werte höchstens 5 MB; in Schritt 3 „Tabellen-Importe“
 mit `confirmed` und `taken`; in Schritt 4 Blöcke mit Satz und Legende für die bestandenen, ohne Satz für die
@@ -2731,3 +2737,82 @@ abgelehnten. Dauer unter 40 min.
 **Was ich danach brauche:** `a21-import.txt` und die vier JSON. Daraus folgt, ob der ganze Weg trägt (Block mit Satz,
 `values.json.gz` im Speicher), wie lange ein Import braucht und wie viel Speicher, und was A21d für die Route
 vorfindet.
+
+### 17.12 Lauf von `a21-import` (Otto, 21.12.2026 20:21 und 20:28) und was sich danach geändert hat
+
+**Befund:** Die Probe ist gut: GENESIS wird gelesen, 5 Karten, 4 Prüfungen `ok`, `robots` ist überall ein Verbot für
+alles. Der Import scheitert aber fünfmal: 4× `keys_unmatched` bei `geoserver.digitale-mrn.de`, 1× `no_region_key`. Vor
+dem Merge fehlt der Erfolgsweg. Sechs Punkte, je mit Erklärung und Änderung:
+
+1. **A1 Erfolgsweg:** Die Warteschlange nahm die Tabellen in ihrer eigenen Reihenfolge, und die ersten waren die der
+   Metropolregion. Jetzt nimmt Schritt 1 nur Tabellen der Hosts, deren Tabellen in `a21-probe-2.json` die Prüfung des
+   Imports bestanden haben und in der Warteschlange liegen (`--from-probe`). Die Tabellen anderer Hosts zählt der Lauf
+   als `host_not_chosen` unter „Tabellen außerhalb“. Er hält sie nicht als Stopp fest, damit sich kein Block an sie
+   erinnert. Der Block kopiert `a21-probe-2.json` aus dem Ordner von `a21-probe` desselben PR nach `$out`. Fehlt die
+   Datei, bricht er ab. Höchstens 20 Tabellen, Takt und `robots.txt` wie bisher; die Blöcke bleiben unsichtbar.
+   **Grenze:** Der Filter wählt Hosts, nicht Tabellen. Die Ausgabe der Probe nennt mit Absicht keine Kennung. Die
+   Warteschlange kann deshalb andere Tabellen desselben Hosts nehmen als die Probe. Bei den Gemeindetabellen des
+   Statistikamts Nord bestanden 2 von 8. Mit A4 und A5 sollten es mehr werden. Ob es mindestens 2 werden, zeigt erst der
+   Lauf.
+2. **A2 Metropolregion (291 Gebiete, 0 Treffer, kein Satz):** Die neuen Ausgaben von 20:21 und 20:28 liegen mir nicht
+   vor. Was im Code feststeht:
+   - „0 Treffer“ und „kein Satz“ sind bei einer abgelehnten Tabelle nicht gemessen. Ohne Zuordnung schreibt der Import
+     immer 0 und keinen Satz, gleich was die Schlüssel getroffen haben.
+   - `keys_unmatched` und nicht `too_few_areas` heißt: Mindestens 10 verschiedene Schlüssel haben die Länge einer gebauten
+     Ebene (2, 5, 8 oder 12 Ziffern, oder eine Ziffer weniger mit verlorener Null). Kein Satz hält davon mindestens 90 %.
+   - Was die Schlüssel sind, zeigt der nächste Lauf: Das Ergebnis jedes Imports nennt jetzt als Details die Form
+     (`form:strict|repairable|none`), die drei häufigsten Längen mit Anzahl (`keylen:8:290`) und je Ebene den besten
+     Anteil eines Satzes in Prozent (`share:municipality:0`), ohne einen Schlüssel.
+   - Steht dort eine Länge von 8 oder 12 Ziffern mit einem Anteil nahe 0, sind es eigene Kennungen der Metropolregion.
+     Dann ist `keys_unmatched` richtig und bleibt so.
+3. **A3 dieselbe Datei für zwei Einträge:** Zeigen zwei Einträge auf dieselbe Adresse, haben sie dieselbe Fassung (aus
+   Adresse und Merkmalen des `HEAD`). Ist der Import des einen `done`, übernimmt der andere dessen Ergebnis (Detail
+   `reused`, gleicher Zeitpunkt der Prüfung). Ist er bestanden, kopiert der Worker `values.json.gz` im Speicher unter das
+   Präfix des anderen Eintrags und liest es zurück. Geladen wird die Datei nur einmal. Neu geladen wird, wenn die Datei des
+   Zwillings fehlt oder sein Import mit einem Code endete (etwa ein Abruf, der scheiterte).
+4. **A4 Statistikamt Nord, Tabellen 13/15/31/32:**
+   - **Warum `no_region_key`:** Eine Spalte gilt erst ab 10 verschiedenen Schlüsseln als Schlüsselspalte (`MIN_AREAS`,
+     §5.2). Mit 8 Schlüsseln las der Leser das Blatt nach Namen, und das scheiterte an weniger als 10 Zeilen. Dazu meldete
+     die Mappe den Code ihres ersten abgelehnten Blatts, also des Deckblatts.
+   - **Neu:** Hat ein Raster keine Schlüsselspalte, aber eine Spalte mit 3 bis 9 verschiedenen Schlüsseln, heißt das
+     `too_few_areas`. Haben alle diese Schlüssel die Länge einer ruhenden Ebene (3 Ziffern für den Regierungsbezirk,
+     9 für den Gemeindeverband), heißt es `level_resting`. Gezählt wird wie bei einer Schlüsselspalte: ganz links und
+     fast jede Zelle mit Ziffern dazwischen ein Schlüssel. Wenige kleine Zahlen zwischen den Werten zählen also nicht.
+   - Eine Mappe ohne Tabelle meldet jetzt den Code ihres aussagekräftigsten Blatts: wenige Schlüssel vor anderen Codes,
+     vor `no_region_key` und `empty`.
+   - **Hamburger Bezirke:** Hamburg hat 7 Bezirke. 8 Schlüssel passen zu den Bezirken mit einer Zeile für Hamburg. Die
+     Bezirke haben aber keinen Schlüssel einer ruhenden Ebene, also wird das `too_few_areas`, nicht `level_resting`. Was
+     es ist, zeigt der nächste Lauf.
+5. **A5 `values_constant` (Tabelle 23):** Die Regel galt nur für die erste Messgröße im neuesten Zeitpunkt. War diese
+   gleich für alle Gebiete, fiel die ganze Tabelle. Jetzt gilt sie je Messgröße:
+   - Eine Messgröße mit einem einzigen Wert über alle Gebiete und Zeitpunkte fällt allein weg und wird gezählt (Detail
+     `constant:<n>`).
+   - Voreinstellung der Karte ist die erste Messgröße, die sich im neuesten Zeitpunkt unterscheidet. Sonst bleibt die
+     Reihenfolge, „Insgesamt“ einer Untergliederung zuerst.
+   - `values_constant` heißt es nur noch, wenn keine Messgröße bleibt oder auch die Voreinstellung im neuesten Zeitpunkt
+     überall gleich ist.
+6. **A6 `key_duplicate` bei Tabelle 2 (61 253) und 16 (360):** Ändert sich eine Textspalte innerhalb jeder Gruppe
+   doppelter Schlüssel, ohne sie allein zu trennen, ist die Tabelle eine Langform mit mehr als einer weiteren Dimension
+   (Ursache `dimensions`). Die Zuordnung lehnt sie als `extra_dimension` ab, nicht als `key_duplicate`. Das Lesen folgt in
+   A21d/e. Ohne eine solche Spalte bleibt es `key_duplicate`.
+
+Gebiete als Spalten (GENESIS 24/26) und ältere Grenzsätze (Stand 2023) bleiben bei A21d/e.
+
+**Ein neuer Lauf von `a21-probe` ist für `a21-import` nicht nötig.** Die Regeln haben sich geändert:
+- A4 und A6 benennen Ablehnungen genauer.
+- A5 lässt mehr Tabellen bestehen.
+
+Keine Änderung macht aus einem Host mit bestandener Tabelle einen ohne. Die Datei von 20:21 nennt also weiter die
+richtigen Hosts. Die neuen Codes zeigt dann der Lauf von `a21-import` selbst (Details der Importe). Ein Lauf von
+`a21-probe` zeigte sie nur für die Stichprobe.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-import
+```
+
+Erwartet: Wie in §17.11.1, und dazu:
+- Schritt 1 nennt die Hosts der Probe.
+- Mindestens 2 Importe `passed`.
+- In Schritt 4 Blöcke mit Satz, Stand, Legende und Rahmen.
+- Die Details der Importe mit `form`, `keylen` und `share`, bei zwei Einträgen derselben Adresse `reused`.
+
