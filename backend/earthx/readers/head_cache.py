@@ -22,7 +22,17 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 
-__all__ = ["HEAD_CACHE_BYTES", "HEAD_MAX_BYTES", "HEAD_TTL_S", "Head", "HeadCache", "header_end"]
+__all__ = [
+    "HEAD_CACHE_BYTES",
+    "HEAD_MAX_BYTES",
+    "HEAD_TTL_S",
+    "LAYOUT_REASONS",
+    "Head",
+    "HeadCache",
+    "HeaderLayout",
+    "header_end",
+    "header_layout",
+]
 
 HEAD_TTL_S = 300.0
 HEAD_MAX_BYTES = 512 * 1024
@@ -34,6 +44,8 @@ _OFFSET_TAGS = frozenset({273, 324})
 _TYPE_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
 _OFFSET_LETTERS = {3: "H", 4: "I", 16: "Q"}
 _MAX_IFDS = 64
+#: Why a prefix gives no head (:attr:`HeaderLayout.reason`): fixed words, for the measuring tool too.
+LAYOUT_REASONS = frozenset({"found", "no_tiff", "short", "data_first", "no_data", "unknown_type", "offset_type", "no_end"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,20 +57,43 @@ class Head:
     data: bytes
 
 
+@dataclass(frozen=True, slots=True)
+class HeaderLayout:
+    """What ``prefix`` tells of the header of a TIFF: ``end``, where its first data block begins, once every IFD and
+    every value it points at lies in ``prefix`` before that block; else ``None`` and the ``reason`` (one of
+    :data:`LAYOUT_REASONS`). For ``short``, ``needed`` is the end of the bytes the next missing piece lies in: a
+    prefix up to there may hold the header, or show the next piece missing."""
+
+    end: int | None
+    reason: str
+    needed: int | None = None
+
+
 def header_end(prefix: bytes) -> int | None:
     """Where the first data block of the TIFF starting with ``prefix`` begins, if the file is laid out header first (as
     a COG is) and every IFD and every value it points at lies inside ``prefix`` before that block; else ``None``, and
     nothing is kept."""
+    return header_layout(prefix).end
+
+
+def header_layout(prefix: bytes) -> HeaderLayout:
+    """:func:`header_end` with the reason why not, and how far a prefix must reach for the next piece."""
     try:
-        return _header_end(prefix)
+        return _header_layout(prefix)
     except (struct.error, IndexError, ValueError):
-        return None
+        return HeaderLayout(None, "no_tiff")
 
 
-def _header_end(prefix: bytes) -> int | None:
+def _short(needed: int) -> HeaderLayout:
+    return HeaderLayout(None, "short", needed)
+
+
+def _header_layout(prefix: bytes) -> HeaderLayout:
+    if len(prefix) < 16:
+        return _short(16) if prefix[:2] in (b"II", b"MM", b"I", b"M", b"") else HeaderLayout(None, "no_tiff")
     order = {b"II": "<", b"MM": ">"}.get(prefix[:2])
     if order is None:
-        return None
+        return HeaderLayout(None, "no_tiff")
     (version,) = struct.unpack(order + "H", prefix[2:4])
     if version == 42:
         offset_format, count_format, value_count_format, entry_size, inline = "I", "H", "I", 12, 4
@@ -67,42 +102,46 @@ def _header_end(prefix: bytes) -> int | None:
         offset_format, count_format, value_count_format, entry_size, inline = "Q", "Q", "Q", 20, 8
         (ifd,) = struct.unpack(order + "Q", prefix[8:16])
     else:
-        return None
+        return HeaderLayout(None, "no_tiff")
     count_size, offset_size = struct.calcsize(count_format), struct.calcsize(offset_format)
     value_count_size = struct.calcsize(value_count_format)
     first: int | None = None
     structures = 0
     for _ in range(_MAX_IFDS):
         if ifd == 0:
-            return first if first is not None and structures <= first else None
+            if first is None:
+                return HeaderLayout(None, "no_data")
+            return HeaderLayout(first, "found") if structures <= first else HeaderLayout(None, "data_first")
+        if ifd + count_size > len(prefix):
+            return _short(ifd + count_size)
         (entries,) = struct.unpack(order + count_format, prefix[ifd : ifd + count_size])
         end = ifd + count_size + entries * entry_size + offset_size
         if end > len(prefix):
-            return None
+            return _short(end)
         structures = max(structures, end)
         for index in range(entries):
             at = ifd + count_size + index * entry_size
             tag, kind = struct.unpack(order + "HH", prefix[at : at + 4])
             if kind not in _TYPE_SIZES:
-                return None
+                return HeaderLayout(None, "unknown_type")
             (count,) = struct.unpack(order + value_count_format, prefix[at + 4 : at + 4 + value_count_size])
             size = _TYPE_SIZES[kind] * count
             values_at = at + 4 + value_count_size
             if size > inline:
                 (values_at,) = struct.unpack(order + offset_format, prefix[values_at : values_at + offset_size])
                 if values_at + size > len(prefix):
-                    return None
+                    return _short(values_at + size)
                 structures = max(structures, values_at + size)
             if tag not in _OFFSET_TAGS:
                 continue
             if kind not in _OFFSET_LETTERS:
-                return None
+                return HeaderLayout(None, "offset_type")
             raw = prefix[values_at : values_at + size]
             offsets = [value for value in struct.unpack(f"{order}{count}{_OFFSET_LETTERS[kind]}", raw) if value]
             if offsets:
                 first = min(offsets) if first is None else min(first, *offsets)
         (ifd,) = struct.unpack(order + offset_format, prefix[end - offset_size : end])
-    return None
+    return HeaderLayout(None, "no_end")
 
 
 class HeadCache:

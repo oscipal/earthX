@@ -49,7 +49,7 @@ from earthx.gateway import Gateway, GatewayError, UpstreamError
 from earthx.gateway.sigv4 import S3Signing
 from earthx.readers.credential import Credential, in_use, s3_signing
 from earthx.readers.failures import source_failure_kind
-from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_end
+from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
 from earthx.readers.key_limits import KeyLimits
 
 __all__ = [
@@ -71,6 +71,8 @@ MERGE_GAP_BYTES = 16 * 1024
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 #: How long a read waits for one request (or one set of ranges) before it gives up.
 REQUEST_TIMEOUT_S = 60.0
+#: The most requests that fill a head GDAL did not read without a gap (each at least doubles it, up to the cap).
+HEAD_FILL_REQUESTS = 4
 #: The S3 codes that say the key itself is not accepted (Otto's measurement M1, 19.12.2026; plan §4.2).
 INVALID_KEY_CODES = frozenset({"InvalidAccessKeyId", "SignatureDoesNotMatch"})
 #: GDAL's options for a keyed read, set per read with ``rasterio.Env``, never for the process (plan §3.3).
@@ -155,11 +157,11 @@ class _Fetch:
         self.failure = self.failure or kind
         raise KeyedReadFailed(kind)
 
-    async def range(self, start: int, end: int) -> bytes:
-        """Bytes ``start`` to ``end`` (inclusive) of the file, exactly."""
+    async def range(self, start: int, end: int, *, if_match: str | None = None) -> bytes:
+        """Bytes ``start`` to ``end`` (inclusive) of the file, exactly; of the file of ``if_match`` where given."""
         headers = {"Range": f"bytes={start}-{end}"}
-        if self._if_match is not None:
-            headers["If-Match"] = self._if_match
+        if if_match or self._if_match:
+            headers["If-Match"] = if_match or self._if_match
         try:
             async with self._place():
                 response = await self._gateway.get(
@@ -210,6 +212,31 @@ class _Fetch:
 
     async def ranges(self, spans: list[tuple[int, int]]) -> list[bytes]:
         return list(await asyncio.gather(*(self.range(start, end) for start, end in spans)))
+
+    def fill(self, size: int) -> Head | None:
+        """The head of the file, from the bytes kept from 0 on; where GDAL read the header with gaps (its first request
+        is :data:`CHUNK_BYTES`, the rest of a header lies where its IFDs point), the missing bytes are fetched, of the
+        file of the first ``ETag`` only, in at most :data:`HEAD_FILL_REQUESTS` requests. ``None`` where the file has no
+        head to keep: no ``ETag``, no TIFF laid out header first, a header over :data:`HEAD_MAX_BYTES`, or a request
+        that failed. A failure here is no failure of the read (M5-47 plan §3.6; Otto's run 2, 21.12.2026)."""
+        if self.prefix is None or not self.etag:
+            return None
+        layout = header_layout(bytes(self.prefix))
+        for _ in range(HEAD_FILL_REQUESTS):
+            have = len(self.prefix)
+            if layout.reason != "short" or layout.needed is None or layout.needed > min(size, HEAD_MAX_BYTES):
+                break
+            until = min(size, HEAD_MAX_BYTES, max(layout.needed, 2 * have))
+            future = asyncio.run_coroutine_threadsafe(self.range(have, until - 1, if_match=self.etag), self._loop)
+            try:
+                future.result(timeout=REQUEST_TIMEOUT_S)
+            except Exception:  # noqa: BLE001 - no head then; the read itself goes on
+                future.cancel()
+                return None
+            layout = header_layout(bytes(self.prefix))
+        if layout.end is None or layout.end > len(self.prefix):
+            return None
+        return Head(size, self.etag, bytes(self.prefix[: layout.end]))
 
 
 def _spans(start: int, end: int) -> Iterator[tuple[int, int]]:
@@ -372,10 +399,10 @@ def _open(
         except (KeyedReadFailed, RasterioError, GatewayError) as error:
             kind = fetch.failure or (error.kind if isinstance(error, KeyedReadFailed) else "unreadable")
         else:
-            if heads is not None and head is None and fetch.etag and fetch.prefix is not None:
-                end = header_end(bytes(fetch.prefix))
-                if end is not None and end <= len(fetch.prefix):
-                    heads.put(url, Head(size, fetch.etag, bytes(fetch.prefix[:end])))
+            if heads is not None and head is None:
+                filled = fetch.fill(size)
+                if filled is not None:
+                    heads.put(url, filled)
             return dataset, fetch, head
         if kind != "changed" or head is None:
             break

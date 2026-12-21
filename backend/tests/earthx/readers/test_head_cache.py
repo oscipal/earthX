@@ -9,7 +9,7 @@ import pytest
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
-from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_end
+from earthx.readers.head_cache import HEAD_MAX_BYTES, LAYOUT_REASONS, Head, HeadCache, header_end, header_layout
 from tests.earthx.readers.keyed_support import random_cog
 
 
@@ -85,6 +85,47 @@ class TestWhereTheDataBegins:
         entry = struct.pack("<HHII", 324, 2, 1, 7)
         prefix = b"II*\x00" + struct.pack("<I", 8) + struct.pack("<H", 1) + entry + struct.pack("<I", 0)
         assert header_end(prefix) is None
+
+
+class TestWhyNot:
+    """The reason and the reach of :func:`header_layout`: what the open fills and what the measuring tool reports."""
+
+    def test_a_whole_header_is_found_where_header_end_finds_it(self) -> None:
+        data = _cog("NO")
+        assert header_layout(data).reason == "found" and header_layout(data).end == header_end(data)
+
+    def test_a_cut_header_is_short_and_names_how_far_the_next_piece_reaches(self) -> None:
+        data = _cog("NO")
+        end = header_end(data)
+        assert end is not None
+        prefix = data[:40]
+        for _ in range(16):
+            layout = header_layout(prefix)
+            if layout.reason != "short":
+                break
+            assert layout.needed is not None and layout.needed > len(prefix)
+            prefix = data[: layout.needed]
+        assert header_layout(prefix).reason == "found" and len(prefix) <= end
+
+    def test_an_ifd_after_the_data_is_data_first(self) -> None:
+        entry = struct.pack("<HHII", 324, 4, 1, 16)
+        prefix = b"II*\x00" + struct.pack("<I", 32) + b"\x00" * 24 + struct.pack("<H", 1) + entry + struct.pack("<I", 0)
+        assert header_layout(prefix).reason == "data_first"
+
+    @pytest.mark.parametrize(
+        ("prefix", "reason"),
+        [
+            (b"PK\x03\x04" + b"\x00" * 60, "no_tiff"),
+            (b"II\x2a\x00" + struct.pack("<I", 8) + struct.pack("<H", 1) + struct.pack("<HHII", 999, 99, 1, 0) + b"\0" * 4, "unknown_type"),
+            (b"II\x2a\x00" + struct.pack("<I", 8) + struct.pack("<H", 1) + struct.pack("<HHII", 324, 2, 1, 7) + b"\0" * 4, "offset_type"),
+            (b"II\x2a\x00" + struct.pack("<I", 8) + struct.pack("<H", 0) + struct.pack("<I", 0) + b"\0" * 4, "no_data"),
+            (b"II\x2a\x00" + struct.pack("<I", 8) + struct.pack("<H", 0) + struct.pack("<I", 8) + b"\0" * 4, "no_end"),
+        ],
+        ids=["zip", "unknown-type", "offset-type", "no-data", "loop"],
+    )
+    def test_every_other_reason_is_one_word_of_the_list(self, prefix: bytes, reason: str) -> None:
+        layout = header_layout(prefix)
+        assert layout.reason == reason and layout.end is None and reason in LAYOUT_REASONS
 
 
 class Clock:

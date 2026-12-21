@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import logging
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import httpx
 import morecantile
 import numpy
 import pytest
@@ -24,9 +25,9 @@ from earthx.access.tiles import open_asset
 from earthx.readers.cog import AssetPath, CogReader, KeyedAsset, keyed_asset
 from earthx.readers.credential import Credential
 from earthx.readers.errors import AssetRejected
-from earthx.readers.head_cache import Head, HeadCache
+from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
 from earthx.readers.key_limits import KeyLimits
-from earthx.readers.keyed import CHUNK_BYTES, KeyedReadFailed, KeyedVia
+from earthx.readers.keyed import CHUNK_BYTES, HEAD_FILL_REQUESTS, KeyedReadFailed, KeyedVia
 from earthx.readers.zarr_reader import ZarrAsset
 from tests.canaries import found_in
 from tests.earthx.readers import mini_gcp
@@ -54,6 +55,35 @@ def scene(tmp_path_factory: pytest.TempPathFactory) -> Path:
             plain, directory / "scene.tif", driver="COG", BLOCKSIZE=32, COMPRESS="ZSTD", OVERVIEWS="FORCE_USE_EXISTING"
         )
     return directory / "scene.tif"
+
+
+def scene_with_note(directory: Path, note_bytes: int) -> bytes:
+    """``mini_gcp`` as a COG whose header carries a note of ``note_bytes``: like the header of a GRD COG of CDSE, which
+    is longer than GDAL's first request (Otto's run 2, 21.12.2026)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        plain = mini_gcp.build_mini_gcp(directory / "plain.tif")
+        with rasterio.open(plain, "r+") as dataset:
+            dataset.update_tags(NOTE="n" * note_bytes)
+        rasterio.shutil.copy(plain, directory / "scene.tif", driver="COG", BLOCKSIZE=32, COMPRESS="ZSTD")
+    return (directory / "scene.tif").read_bytes()
+
+
+@pytest.fixture(scope="module")
+def long_scene(tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    return scene_with_note(tmp_path_factory.mktemp("keyed-long"), 40_000)
+
+
+class Refusing(httpx.AsyncBaseTransport):
+    """The S3 fixture, but ``refuse`` requests are answered ``503``."""
+
+    def __init__(self, s3: S3Fixture, refuse: Callable[[httpx.Request], bool]) -> None:
+        self._s3, self._refuse = s3.transport(), refuse
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self._refuse(request):
+            return httpx.Response(503, content=b"<Error><Code>SlowDown</Code></Error>")
+        return await self._s3.handle_async_request(request)
 
 
 @pytest.fixture
@@ -170,6 +200,54 @@ class TestTheHeadCache:
         statuses = [seen.status for seen in s3.seen]
         assert statuses[0] == 412 and statuses.count(412) == 1
         assert heads.get(URL) is not None and heads.get(URL).etag != '"an-older-file"'
+
+    def test_a_header_longer_than_the_first_request_is_filled_and_kept_whole(self, long_scene: bytes) -> None:
+        """GDAL reads a header longer than :data:`CHUNK_BYTES` where its IFDs point, with gaps; the open fetches the
+        bytes between, of the file of the first ``ETag``, and keeps the header up to the first block."""
+        s3 = S3Fixture(secrets={KEY_A: SECRET_A})
+        s3.put(KEY_HOST, SCENE, long_scene, KEY_A)
+        end = header_layout(long_scene).end
+        assert end is not None and CHUNK_BYTES < end < HEAD_MAX_BYTES
+        heads = HeadCache()
+        with via(s3, heads=heads) as through, warnings.catch_warnings():
+            warnings.simplefilter("ignore", NotGeoreferencedWarning)
+            with CogReader(asset(through), credential=credential(), account="account-a") as reader:
+                tile_at(reader, mini_gcp.gcps()[0])
+            fills = [seen for seen in s3.seen if "if-match" in seen.headers]
+            first = len(s3.seen)
+            with CogReader(asset(through), credential=credential(), account="account-a") as reader:
+                again = tile_at(reader, mini_gcp.gcps()[0])
+        cached = heads.get(URL)
+        assert cached is not None and cached.data == long_scene[:end] and cached.size == len(long_scene)
+        assert 1 <= len(fills) <= HEAD_FILL_REQUESTS and all(seen.status == 206 for seen in fills)
+        assert all(seen.headers["if-match"] == cached.etag for seen in fills)
+        assert all(seen.headers.get("range") != f"bytes=0-{CHUNK_BYTES - 1}" for seen in s3.seen[first:])
+        assert again.any()
+
+    def test_a_failed_fill_keeps_no_head_and_the_tile_is_read(self, long_scene: bytes) -> None:
+        s3 = S3Fixture(secrets={KEY_A: SECRET_A})
+        s3.put(KEY_HOST, SCENE, long_scene, KEY_A)
+        heads = HeadCache()
+        refusing = Refusing(s3, lambda request: "if-match" in request.headers)
+        with gateway_on_loop(refusing) as (gateway, loop), warnings.catch_warnings():
+            warnings.simplefilter("ignore", NotGeoreferencedWarning)
+            through = KeyedVia(gateway, loop, heads, KeyLimits({PROVIDER: 2}))
+            with CogReader(asset(through), credential=credential(), account="account-a") as reader:
+                assert tile_at(reader, mini_gcp.gcps()[0]).any()
+        assert len(heads) == 0
+
+    def test_a_header_over_the_cap_is_not_fetched_to_the_end_and_not_kept(self, tmp_path: Path) -> None:
+        data = scene_with_note(tmp_path, HEAD_MAX_BYTES + 1024)
+        s3 = S3Fixture(secrets={KEY_A: SECRET_A})
+        s3.put(KEY_HOST, SCENE, data, KEY_A)
+        heads = HeadCache()
+        with via(s3, heads=heads) as through, warnings.catch_warnings():
+            warnings.simplefilter("ignore", NotGeoreferencedWarning)
+            with CogReader(asset(through), credential=credential(), account="account-a") as reader:
+                assert tile_at(reader, mini_gcp.gcps()[0]).any()
+        fills = [seen for seen in s3.seen if "if-match" in seen.headers]
+        assert len(heads) == 0 and len(fills) <= HEAD_FILL_REQUESTS
+        assert sum(seen.sent_bytes for seen in fills) <= HEAD_MAX_BYTES
 
     def test_a_refused_key_leaves_the_cache_as_it_was(self, s3: S3Fixture) -> None:
         heads = HeadCache()
