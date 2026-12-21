@@ -12,8 +12,10 @@ OOXML reads like the usual one. Nothing in the workbook is run or evaluated:
   through the signs and number styles of :mod:`earthx.processing.table_cells` like a CSV cell.
 * **Merged cells:** the text of a merged range of at most :data:`_MAX_MERGE_CELLS` cells is put into each of its cells
   (a head over several columns). A number is not copied: it is one value.
-* **Sheets:** the visible sheets in order, at most :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`; the first
-  with a key column wins, else the first that reads by names, else the failure of the first.
+* **Sheets** (A21c F38): the visible sheets in order, at most
+  :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`; the one with the most key rows wins (a cover and a list
+  of contents before the data do not), else the one with the most names; a sheet whose keys stand with their names in
+  one cell, as a list of contents does, only where no other sheet holds a table; else the failure of the first.
 
 **Limits** against bombs (plan §5.5, like A4), checked while reading:
 
@@ -381,7 +383,8 @@ def read_xlsx(
     Germany, else to a point."""
     style = "comma" if country == "DE" else "point"
     first: ImportFailed | None = None
-    named: Table | None = None
+    keyed: list[Table] = []
+    named: list[Table] = []
     for grid in _grids(data, limits):
         try:
             table = read_grid(grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style)
@@ -392,11 +395,15 @@ def read_xlsx(
                 raise
             first = first or failed
             continue
-        if table.key_form != "none":
-            return table
-        named = named or table
-    if named is not None:
-        return named
+        (keyed if table.key_form != "none" else named).append(table)
+    # F38: the sheet with the most key rows, else the sheet with the most names. A sheet whose keys stand with their
+    # names in one cell, as on a sheet of contents, does not count while another sheet holds a table. The first sheet
+    # wins a tie.
+    contents = [t for t in keyed if t.keys_in_name]
+    keyed = [t for t in keyed if not t.keys_in_name]
+    for tables in (keyed, named, contents):
+        if tables:
+            return max(tables, key=lambda t: (len(t.regions), -tables.index(t)))
     raise first or ImportFailed("empty")
 
 
