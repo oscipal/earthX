@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -234,6 +234,12 @@ Knöpfe mit Tooltip.
   geändert; der Eintrag fällt weg, das Öffnen beginnt einmal neu. Ob CDSE `If-Match` mit `Range` achtet, misst der Block;
   wenn nicht, gilt H8 Option 2.
 - **Lebensdauer 5 min, gesamt 64 MB**, LRU, je Prozess; kein Teilen über Prozesse, nichts auf Platte.
+- **Nachfüllen (Lauf 2, 21.12.2026):** GDAL liest einen Kopf, der länger ist als die erste Anfrage (16 KiB), dort, wohin
+  die IFDs zeigen, also mit Lücken; lückenlos von 0 an lagen nur die ersten 16 KiB, und es wurde nie etwas gespeichert.
+  Nach dem Öffnen holt `_Fetch.fill` die fehlenden Bytes nach: `header_layout` sagt, bis wohin das nächste fehlende Stück
+  reicht, jede Anfrage holt mindestens doppelt so viel wie vorhanden, höchstens bis 512 KiB, höchstens 4 Anfragen, jede
+  mit `If-Match` des ersten ETags. Scheitert sie, bleibt der Cache leer und die Kachel wird trotzdem gelesen. Die
+  Zusatzanfragen fallen je Datei höchstens einmal in 5 min an (Tests in `test_keyed_reader.py::TestTheHeadCache`).
 - **Kontingent:** Ein Treffer verbraucht nichts beim Anbieter; jede Lücke liest mit dem Key des Fragenden (`adr/0034`
   §7.3, T7). Test mit zwei Fangwert-Keys: der zweite Nutzer bekommt den Kopf aus dem Cache, jede Bereichsanfrage trägt
   seine eigene Signatur.
@@ -398,15 +404,27 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
 - **Ausgabe:** feste Namen und Zahlen, ein Fehler nur mit seiner Art. Key, Pfade, Hosts, ETags und Item-IDs stehen weder
   in der Ausgabe noch in `messung.json` noch in einer Logzeile (Test `test_measure_keyed.py` mit Fangwerten). Die
   Zeilen von GDAL und `gateway` werden nur gezählt.
-- **Schritte:** `check` (Key am Prüfobjekt); `head` (Pixel, GCPs, Übersichten, Bytes bis zum ersten Datenblock, MB je
-  Datei); `etag` (`If-Match` richtig und falsch: erwartet `206` und `412`); `tiles` (je Datei z5, z8, z10, z12, z14 in
-  der Mitte der GCPs, Median aus fünf, Anfragen, KiB, ms für (a) `opener_cold` ohne, (b) `opener_head` mit Kopfcache,
-  (c) `vsicurl`; dazu je Weg die erste Kachel einer Datei, kalt); `tps` (Bau des `WarpedVRT`, Abstand des GCP-Polynoms
-  zum TPS in Metern auf einem Gitter 20 × 20); `redirects` (Antworten, Weiterleitungen, andere Hosts als Zahl);
-  `filter` (Suche mit `sat:orbit_state` gegen ohne: engt die Query-Erweiterung ein?); `stretch` (DN-Perzentile 2/50/98
-  der gröbsten Übersicht je Datei); `parallel` (1 bis 8 Bereiche zu 4 MiB gleichzeitig mit einem Key, die Grenze des
-  `gateway` für den Speicher nur in diesem Schritt aufgehoben: Status und längste Zeit; M4).
-- **Last:** rund 800 Bereichsanfragen und 200–300 MB vom Speicher, 4 Suchen im Katalog, Dauer rund 10–15 min.
+- **Schritte:** `check` (Key am Prüfobjekt); `head` (Pixel, GCPs, Übersichten; aus einer Probe der ersten 512 KiB
+  Antwort, MB je Datei, ob ein ETag kommt, Lage des Kopfs als festes Wort mit `header_bytes` bzw. `needed_bytes`; dazu
+  `head_bytes`, was der Kopfcache nach einem kalten Öffnen hält); `etag` (`If-Match` richtig und falsch: erwartet `206`
+  und `412 PreconditionFailed`); `tiles` (je Datei z5, z8, z10, z12, z14 in der Mitte der GCPs, Median aus fünf,
+  Anfragen, KiB, ms für (a) `opener_cold` ohne, (b) `opener_head` mit Kopfcache, (c) `vsicurl`; dazu je Weg die erste
+  Kachel einer Datei, kalt; eine gescheiterte Kachel zählt in ihrer Zeile unter `failed`, bei GDAL mit dem HTTP-Status
+  aus dessen Meldung, die anderen Wege laufen weiter; `statuses` zählt Antworten des Speichers an den Opener außer
+  `206`); `tps` (Bau des `WarpedVRT`, Abstand des GCP-Polynoms zum TPS in Metern auf einem Gitter 20 × 20);
+  `redirects` (Antworten, Weiterleitungen, andere Hosts als Zahl); `filter` (Suche mit `sat:orbit_state` gegen ohne:
+  engt die Query-Erweiterung ein? Vor jeder Suche 5 s Abstand, nach einem `429` die Pause des Dialekts (30 s) und ein
+  zweiter Versuch; ein Fehler mit Status und dem Wort aus dem Feld `error` der Antwort, etwa `WAF`); `stretch`
+  (DN-Perzentile 2/50/98 der gröbsten Übersicht je Datei); `parallel` (zuerst je 4 Bereiche zu 16 KiB und zu 4 MiB
+  nacheinander, eine Sekunde Abstand, als Gegenprobe ohne Gleichzeitigkeit; dann 1 bis 8 Bereiche zu 4 MiB gleichzeitig
+  mit einem Key, die Grenze des `gateway` für den Speicher nur in diesem Schritt aufgehoben; je Antwort Status und
+  S3-Code aus dem XML, etwa `403 AccessDenied`, und ein Fall: `ok`, `signature` (Key oder Signatur:
+  `SignatureDoesNotMatch`, `InvalidAccessKeyId`, `RequestTimeTooSkewed`, …), `limit` (`429`, `503`, `SlowDown`, …),
+  `denied` (`AccessDenied`: ein Recht oder eine Grenze, die CDSE nicht benennt), `other`, `no_answer`; längste Zeit;
+  M4); `gdal_warnings` (je Schritt die Warnungen von GDAL und rasterio nach Art, bekannte mit festem Namen, dazu
+  Python-Warnungen nach Kategorie; gezählt, keine Zeile ausgegeben).
+- **Last:** rund 800 Bereichsanfragen und 200–300 MB vom Speicher, 4 Suchen im Katalog (bei einem `429` bis zu zwei
+  mehr), Dauer rund 12–17 min.
 - Ergebnis: Otto gibt `lauf.txt` und `messung.json` zurück, ich trage sie in §9 ein. Liegt `opener_head` warm um mehr
   als das Doppelte über `vsicurl`, entscheidet Otto über den Ausweg (M5-46 G1 Option 2), bevor PR 2 Kacheln baut.
 
@@ -668,6 +686,13 @@ Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
 
 ---
 
+**H21 — Die Warnung `SRC_METHOD` im Log des `tiler`?** (§9.1) Sie entsteht bei jedem `WarpedVRT` über GCPs, also bei
+jeder Kachel eines GCP-Eintrags, und sagt nichts Falsches über das Ergebnis.
+1. In `readers/cog.py` genau diese eine Meldung beim Bau des VRT herausfiltern (fester Text, nur diese Art); alle
+   anderen Warnungen von GDAL bleiben, Test dazu. Mit PR 2 **(Empfehlung)**
+2. So lassen
+3. Warten, bis rasterio Transformer-Optionen getrennt annimmt
+
 ## 8. Nicht in M5-47
 
 Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
@@ -729,6 +754,11 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   ValueError“ ab, ohne weitere Ausgabe. Seitdem nennt ein Abbruch seinen Schritt (§4.2), die Ursache zeigt der nächste
   Lauf.
 
+- **Messblock, zweiter Lauf (Otto, 21.12.2026, Stand `193988eb`):** Er lief durch, die Kernmessung fehlte. Befund und
+  Folgen in §9.1. Gebaut: Nachfüllen des Kopfs (§3.6); im Messwerkzeug je Weg fehlertolerante Kacheln, `/vsicurl/`
+  ohne `HEAD`, Probe des Kopfs, S3-Code und Fall je Antwort in `parallel` mit Gegenprobe nacheinander, Status und Wort
+  in `filter` mit Takt, Warnungen gezählt (§4.2). Der dritte Lauf folgt mit einem neuen Key.
+
 **Folgen für PR 1 aus den Messpunkten:**
 
 - Assets: Daten `vv`, `vh`, `hh`, `hv`; Hilfs-Assets `safe_manifest`, `schema-*`, `thumbnail`. `Product` und die
@@ -765,7 +795,34 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
 
 ## 9. Messergebnisse
 
-Leer bis zu Ottos Messpunkten (§4.1) und dem Messblock (§4.2).
+Die Messpunkte von Hand stehen in §4.1 und §9a.
+
+### 9.1 Messblock, zweiter Lauf (Otto, 21.12.2026, Stand `193988eb`)
+
+| Schritt | Ergebnis | Befund und Folge |
+|---|---|---|
+| `check` | `valid` | |
+| `head` | 6 Übersichten, 210 bzw. 273 GCPs, Pixel wie gemessen; `head_bytes` und `file_mb` leer | Kein Kopf gespeichert: GDAL liest einen Kopf über 16 KiB mit Lücken (§3.6, Nachfüllen). `file_mb` kam nur aus dem Cache; jetzt aus einer eigenen Probe |
+| `etag` | `no head cached` | Folge von `head` |
+| `tiles` | `RasterioIOError` | Mit großer Wahrscheinlichkeit der Vergleichsweg `vsicurl`: Fehler des Openers kämen als `KeyedReadFailed` mit Art. GDAL fragt die Größe einer Datei mit `HEAD`, die Signatur deckt nur `GET`; CDSE lehnt ab. Jetzt `CPL_VSIL_CURL_USE_HEAD=NO`, und ein Fehler bricht nur seine Zeile ab |
+| `tps` | Polynom gegen TPS: Median 105,9 m, größter 869,8 m; Bau des VRT 8,4 ms | TPS greift (siehe unten) |
+| `redirects` | 16 Antworten, 0 umgeleitet, 0 fremde Hosts | |
+| `filter` | `UpstreamError` | Ohne Status nicht zu deuten; jetzt Status und Wort, mit Takt |
+| `stretch` | p2/p50/p98 = 139/200/361 und 74/150/243 | Zwei Szenen, deutlich verschiedene Helligkeit |
+| `parallel` | fast nur `403`, auch bei einer Anfrage allein; längste Zeit 151–1140 ms | Siehe unten |
+| Log | rund 150 × `CPLE_NotSupported in warp options does not support option SRC_METHOD` | Siehe unten; jetzt je Schritt gezählt |
+
+- **`403` in `parallel`:** Innerhalb einer Runde gehen alle Anfragen an dieselbe Datei, gleich groß, gleich signiert;
+  nur Datum und Offset unterscheiden sich. Dass in derselben Runde einige `206` und andere `403` bekommen, spricht gegen
+  einen Fehler unserer Signatur, die dann für alle gälte. Dass schon eine einzelne Anfrage `403` bekam, spricht gegen
+  eine Grenze nur der Gleichzeitigkeit. Offen bleibt eine Grenze von CDSE für Rate oder Menge, die mit `403` antwortet.
+  Der dritte Lauf zeigt den S3-Code jeder Antwort und die Gegenprobe nacheinander; erst dann wird entschieden.
+- **`SRC_METHOD`:** rasterio 1.5 legt jede Option eines `WarpedVRT` in die Warp-Optionen und, wo GDAL sie als Option
+  des Transformers kennt, zusätzlich dorthin (`rasterio/_warp.pyx`). GDAL prüft die Warp-Optionen und warnt; der
+  Transformer nimmt `GCP_TPS`. Ein eigener Weg nur in die Transformer-Optionen fehlt in rasterio. Test
+  `test_gcp_tps.py::test_the_spline_reaches_the_transformer_though_gdal_warns_about_the_warp_options`: mit der Option
+  liegt jeder GCP auf seinem Pixel, ohne sie verfehlt das Polynom von GDAL. Dieselbe Warnung schreibt heute jede Kachel
+  eines GCP-Eintrags ins Log des `tiler`, auch beim anonymen Sentinel-1 GRD; dazu H21.
 
 ## 10. Quellen der Recherche
 
