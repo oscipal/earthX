@@ -335,7 +335,8 @@ class DisplayRun:
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``, ``moved``, ``taken`` into a
-    #: block, ``refused`` by the table of blocks; ``store_full``: tables the worker holds back while ``display/`` is full.
+    #: block, ``refused`` by the table of blocks; ``store_full``: tables the worker holds back while ``display/`` is full;
+    #: ``profile_missing``: due table blocks no one asks for, because the display profiles have no ``table-file``.
     tables: Counter[str] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
@@ -579,17 +580,24 @@ TABLE_HEAD_BYTES = 64 * 1024
 async def _head_table_all(
     blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules, open_gateway: OpenGateway,
     hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], plans: AddressPlans | None = None,
+    refused: dict[str, str] | None = None,
 ) -> dict[str, Draft | Note]:
-    """The ``HEAD`` of the tables of the due table blocks, one connection per host 1 s apart like a probe (A21c, F32)."""
+    """The ``HEAD`` of the tables of the due table blocks, one connection per host 1 s apart like a probe (A21c, F32);
+    a refusal of robots.txt is kept in ``refused`` like that of any other block (A3b F17), so the block is not asked
+    again while that robots.txt stands."""
     profile = profiles.get("table-file")
     if profile is None or not blocks:
         return {}
     policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=TABLE_HEAD_BYTES)
     async with open_gateway(policy) as gateway:
         _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
-        return await head_tables(blocks, profile, labelled("file", gateway_fetch(gateway, "file")), deadline=deadline,
-                                 clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
-                                 max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+        found = await head_tables(blocks, profile, labelled("file", gateway_fetch(gateway, "file")), deadline=deadline,
+                                  clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+        hosts_of = {block.dataset_id: block.host for block in blocks}
+        for dataset_id, answer in found.items():
+            _note_refusal(refused, gateway, hosts_of[dataset_id], answer)
+        return found
 
 
 async def _info_all(
@@ -902,9 +910,12 @@ def run_display(
         # Table blocks: one HEAD each, then the verdict of their import (A21c PR 2, §8.4, F32).
         table_blocks = [block for block in blocks if block.address.kind is DisplayKind.TABLE]
         table_rows = read_table_imports(conn, [block.dataset_id for block in table_blocks])
+        if table_blocks and "table-file" not in profiles:
+            # Without the profile no table is asked for: the blocks stay due, and the run says so (A21c §17.11).
+            run.tables["profile_missing"] = len(table_blocks)
         table_heads = asyncio.run(_head_table_all(
             [b for b in table_blocks if table_needs_head(b, table_rows.get(b.dataset_id))], profiles, rules,
-            open_gateway, hosts, deadline, clock, plans))
+            open_gateway, hosts, deadline, clock, plans, refused))
         table_checks, table_takes, table_actions = check_tables(
             conn, table_blocks, table_heads, table_rows, built=built_sets(conn), country=tables.country,
             retry_days=rules.retry_days)
@@ -1120,6 +1131,8 @@ def summary_text(run: DisplayRun) -> str:
                  f" mit Block: {run.queue.get('with_block', 0)}")
     lines.append(f"  Tabellen verborgener Einträge (not_geodata) nicht genommen je Grund:"
                  f" {run.queue.get('tables_outside') or 'keine'}")
+    lines.append(f"  Tabellen nicht genommen, weil robots.txt des Hosts uns abwies (je Host):"
+                 f" {run.queue.get('tables_robots') or 'keine'}")
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
     lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]

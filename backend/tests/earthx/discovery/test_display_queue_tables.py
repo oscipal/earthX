@@ -47,9 +47,11 @@ def _row(dataset_id: str, *resources: dict, **values: object) -> ListedRow:
     return ListedRow(dataset_id, resources=tuple(resources), **fields)
 
 
-def _queue(rows, tables: TableScope | None = SCOPE):
+def _queue(rows, tables: TableScope | None = SCOPE, robots_known: frozenset[str] = frozenset(),
+           steering: Steering | None = None):
     return build_display_queue(rows, profiles=PROFILES, terms=TERMS, rules=DisplayRules(paid_offer=False), blocked=(),
-                               steering=Steering(), probes=frozenset(PROFILES), now=NOW, tables=tables)
+                               steering=steering or Steering(), probes=frozenset(PROFILES), now=NOW, tables=tables,
+                               robots_known=robots_known)
 
 
 def test_a_published_table_with_a_level_of_a_built_set_is_due() -> None:
@@ -110,3 +112,21 @@ def test_the_hosts_to_plan_of_a_hidden_entry_are_those_of_its_tables() -> None:
     hidden = _row("o", CSV, WMS, state="not_geodata")
     assert queue_hosts([hidden], profiles=PROFILES) == {"stat.example.org"}
     assert queue_hosts([_row("p", CSV, WMS)], profiles=PROFILES) == {"stat.example.org", "maps.example.org"}
+
+
+def test_no_table_of_a_host_whose_robots_txt_refused_us_while_it_stands() -> None:
+    hidden = _row("h", CSV, state="not_geodata", publisher="Statistikamt Muster")
+    rows = [_row("a", CSV), _row("b", XLSX), _row("m", OTHER_HOST), _row("w", WMS), hidden]
+    queue = _queue(rows, robots_known=frozenset({"stat.example.org", "maps.example.org"}))
+    # Never refused itself, still left out: the tables of the host would only be refused and stay due (F39).
+    assert {c.row.dataset_id: c.stop for c in queue.stopped} == {"a": "robots_host", "b": "robots_host",
+                                                                 "h": "robots_host"}
+    assert sorted(c.row.dataset_id for c in queue.due) == ["m", "w"]  # another host; a map waits for its own refusal
+    assert queue.numbers()["tables_robots"] == {"stat.example.org": 3}
+    assert "t1.csv" not in str(queue.numbers())
+
+
+def test_a_pinned_table_of_a_refused_host_is_asked_and_a_changed_robots_txt_frees_the_host() -> None:
+    pinned = _queue([_row("a", CSV)], robots_known=frozenset({"stat.example.org"}), steering=Steering(pin=("a",)))
+    assert [c.row.dataset_id for c in pinned.due] == ["a"]
+    assert [c.row.dataset_id for c in _queue([_row("a", CSV)]).due] == ["a"]

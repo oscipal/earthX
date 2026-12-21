@@ -26,7 +26,7 @@ from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.catalog.table_imports import built_levels, request_table_import
 from earthx.discovery.display_run import run_display, run_numbers, summary_text
 from earthx.discovery.steering import Steering
-from earthx.gateway import GatewayResponse
+from earthx.gateway import GatewayResponse, RobotsDisallowed
 from tests.integration.listed_rows import insert_row
 
 OFFICE = "Statistikamt Muster"
@@ -53,6 +53,9 @@ class _Tables:
     status: int = 200
     content_type: str = "text/csv"
     asked: list[str] = field(default_factory=list)
+    #: Tables the robots.txt of their host refuses, and the fingerprint of each host's robots.txt (A3b F17).
+    refuse: set[str] = field(default_factory=set)
+    robots: dict[str, str] = field(default_factory=dict)
 
 
 def _open(tables: _Tables) -> Callable:
@@ -62,6 +65,8 @@ def _open(tables: _Tables) -> Callable:
             async def head(self, url: str, **_: object) -> GatewayResponse:
                 assert url.split("/")[2] in policy.allowed_hosts
                 tables.asked.append(url.rsplit("/", 1)[-1])
+                if url.rsplit("/", 1)[-1] in tables.refuse:
+                    raise RobotsDisallowed(host=url.split("/")[2], rule=("rule:root", "depth:0"))
                 return GatewayResponse(tables.status, {"etag": '"t1"', "content-type": tables.content_type,
                                                        "content-length": "4000"}, b"")
 
@@ -70,6 +75,12 @@ def _open(tables: _Tables) -> Callable:
 
             def crawl_delay(self, host: str) -> None:
                 return None
+
+            def robots_fingerprint(self, host: str) -> str | None:
+                return tables.robots.get(host)
+
+            async def read_robots(self, host: str) -> str | None:
+                return tables.robots.get(host)
 
         yield _Gateway()
 
@@ -102,8 +113,8 @@ def _entry(conn: psycopg.Connection, dataset_id: str, *, title: str = "Einwohner
     )
 
 
-def _run(conn: psycopg.Connection, tmp_path: Path, tables: _Tables, countries=COUNTRIES):
-    return run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(), hosts={},
+def _run(conn: psycopg.Connection, tmp_path: Path, tables: _Tables, countries=COUNTRIES, profiles=PROFILES):
+    return run_display(conn, rules=RULES, profiles=profiles, terms=TERMS, blocked=(), steering=Steering(), hosts={},
                        approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(tables), countries=countries)
 
 
@@ -364,3 +375,37 @@ def test_the_table_shows_only_with_its_set(conn) -> None:
         with conn.transaction():
             conn.execute(insert, ("table", "display_review", "de-municipality", None))
     conn.execute(insert, ("table", "display_visible", "de-municipality", "2025-12-31"))
+
+
+def test_a_refusal_of_robots_txt_is_remembered_and_its_host_gives_no_table_while_it_stands(conn, tmp_path, built) -> None:
+    """F39: the block of a table its host's robots.txt refused is not asked again, and the queue takes no other table
+    of that host, while that robots.txt stands; nothing stays due forever."""
+    _entry(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    _done(conn, "t-pub")
+    conn.execute("UPDATE public.earthx_table_import SET checked_at = now() - interval '40 days'")
+    shut = _Tables(refuse={"t-pub.csv"}, robots={"stat.example.org": "a" * 64})
+    _run(conn, tmp_path, shut)
+    assert shut.asked == ["t-pub.csv"] and _check(conn, "t-pub") == ("unchecked", "robots")
+    assert dict(conn.execute("SELECT host, fingerprint FROM public.earthx_display_robots").fetchall()) == shut.robots
+
+    _entry(conn, "t-new")
+    again = _Tables(refuse={"t-pub.csv", "t-new.csv"}, robots=shut.robots)
+    run = _run(conn, tmp_path, again)
+    assert again.asked == [], "neither the refused block nor a new table of the host"
+    assert run.robots_held == {"stat.example.org": 1} and run.queue["tables_robots"] == {"stat.example.org": 1}
+    assert ["robots_host", "table-file", 1] in run.queue["stops"]
+    assert "robots.txt des Hosts uns abwies (je Host): {'stat.example.org': 1}" in summary_text(run)
+
+    opened = _Tables(robots={"stat.example.org": "b" * 64})  # a changed robots.txt: the host is asked again
+    _run(conn, tmp_path, opened)
+    assert sorted(opened.asked) == ["t-new.csv", "t-pub.csv"]
+
+
+def test_without_the_table_profile_the_due_table_blocks_are_a_note(conn, tmp_path, built) -> None:
+    _entry(conn, "t-pub")
+    _run(conn, tmp_path, _Tables())
+    tables = _Tables()
+    run = _run(conn, tmp_path, tables, profiles={k: v for k, v in PROFILES.items() if k != "table-file"})
+    assert tables.asked == [] and run_numbers(run)["tables"] == {"profile_missing": 1}
+    assert "Tabellen-Importe: {'profile_missing': 1}" in summary_text(run)
