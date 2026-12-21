@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON, H22–H25 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2), H26/H27 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -272,6 +272,10 @@ Knöpfe mit Tooltip.
   nicht. Liegt ein angegebenes `expires_on` in der Vergangenheit, darf die Oberfläche „expired“ statt „rejected“ sagen
   (PR 2, §3.9).
 - `429` und `5xx` sind keine Ablehnung des Keys (Fehlerarten aus `readers/failures.py`, Unterbrecher je Host).
+- **Abgelöst durch H24 (Otto, 21.12.2026), gebaut mit PR 2:** Die Ablehnung an einer Kachel folgt §3.11. Eine einzelne
+  `403` wird einmal über eine neue Verbindung wiederholt; danach startet die Prüfung nach H23. Bleibt es ein Fehler,
+  antwortet die Kachel `502`, und der Key wird nicht gesperrt. `403` mit `X-EarthX-Locked` gibt es nur noch, wenn
+  die Prüfung den Key gelöscht hat oder keiner gespeichert ist.
 
 ### 3.9 Oberfläche (H16)
 
@@ -338,6 +342,69 @@ Nur das Nötige, UI-14 bleibt außen vor:
   `coverage.same_as` wird nur gefragt, wenn die Suche ihn nennt; gebaut in PR 1.
 
 ---
+
+### 3.11 Bestätigung von Keys (H22–H24, Otto 21.12.2026; gebaut mit PR 2)
+
+**Annahme (je einmal gemessen, Otto 19.12. und 21.12.2026):** Bei CDSE antwortet ein **unbekannter** Key mit
+`InvalidAccessKeyId`, ein **gelöschter oder abgelaufener** mit `SignatureDoesNotMatch`. Ein frischer Key bekommt hinter
+dem Load Balancer von CDSE eine Zeit lang gemischt `206` und `InvalidAccessKeyId` (§9.2). Darum gilt
+`InvalidAccessKeyId` als „noch nicht oder gerade nicht bekannt“, `SignatureDoesNotMatch` als „abgelehnt“. Damit die
+Annahme überprüfbar bleibt, schreibt jedes Audit `key_rejected` den S3-Code, der zur Ablehnung führte
+(`InvalidAccessKeyId` oder `SignatureDoesNotMatch`, nichts sonst aus der Antwort).
+
+**Eine Prüfung** besteht aus bis zu 5 Versuchen am Prüfobjekt, jeder über eine neue Verbindung (keine wiederverwendete
+Verbindung des Pools; dieselbe Adresse genügt, Ottos Befund: DNS nennt nur eine). Sie endet beim ersten `206` oder beim
+ersten `SignatureDoesNotMatch`. Ergebnis:
+
+| Versuche | Ergebnis der Prüfung |
+|---|---|
+| ein `206` (auch nach `InvalidAccessKeyId`, „gemischt“) | `confirmed` |
+| ein `SignatureDoesNotMatch` | `rejected` |
+| alle `InvalidAccessKeyId` | `unknown_to_provider` |
+| alle `429`, `5xx`, Zeitüberschreitung, `AccessDenied`, `404` usw. | `unavailable` wie bisher (M5-46 §4.2) |
+| `InvalidAccessKeyId` und `unavailable` gemischt, ohne `206` | offen, H26 |
+
+**Bei `PUT /keys` (H22 = 1):**
+
+- `confirmed`: speichern, bestätigt, kein Hinweis.
+- `rejected`: nicht speichern, `422` „Key rejected by <provider>“, Audit `key_rejected` mit Code.
+- `unknown_to_provider`: speichern als **unbestätigt**; Hinweis in der Oberfläche: „Key saved, but the provider has not
+  confirmed it yet. New keys can take a while to become active.“
+- `unavailable`: nicht speichern, `503` wie bisher.
+- Der erste `206` bei normaler Nutzung (Kachel, Statistik, Prüfung) bestätigt einen unbestätigten Key, einmal.
+
+**Bei einem gespeicherten Key (H23 = 1):**
+
+- **Bestätigter Key:** gelöscht erst nach mindestens 3 Prüfungen über mindestens 30 Minuten, deren Ergebnis jedes Mal
+  `rejected` war, und zwar mit **allen** Versuchen `SignatureDoesNotMatch`. Ein `206` dazwischen setzt den Zähler zurück.
+  Ist ein angegebenes `expires_on` vorbei, wird beim ersten `rejected` sofort gelöscht (H11). `InvalidAccessKeyId`
+  allein löscht einen bestätigten Key nie; er gilt dann als „derzeit nicht nutzbar“ (Textvorschlag für die Oberfläche:
+  „The provider does not accept this key at the moment.“).
+- **Unbestätigter Key:** gelöscht, wenn er 24 Stunden nach dem Anlegen noch keinen `206` hatte. Geprüft bei der
+  nächsten Nutzung oder Prüfung, ohne eigenen Hintergrundjob (`adr/0034` §6.3: keine Prüfung ohne den Nutzer); Audit
+  `key_rejected` mit Code `InvalidAccessKeyId`. Was ein `SignatureDoesNotMatch` an einem unbestätigten gespeicherten
+  Key bewirkt, ist offen: H27.
+- Die Sperre von höchstens einer Prüfung je Key und 10 Minuten bleibt (G5). Drei Prüfungen brauchen damit mindestens
+  20 Minuten; die 30 Minuten zählen ab der ersten Ablehnung.
+
+**An einer Kachel (H24 = 1):** Eine `403` mit `InvalidAccessKeyId` oder `SignatureDoesNotMatch` an einer
+Bereichsanfrage wird einmal über eine neue Verbindung wiederholt, innerhalb der Grenze je Key. `206` heißt weiterlesen
+(und bestätigt einen unbestätigten Key). Sonst startet die Prüfung nach H23. Bleibt es danach ein Fehler, antwortet die
+Kachel `502`, und der Key wird nicht gesperrt; das Schloss geht nur zu, wenn die Prüfung ihn gelöscht hat.
+
+**Was PR 2 dafür braucht:**
+
+- `gateway`: eine Anfrage über eine neue Verbindung (ohne Wiederverwendung aus dem Pool), für die Prüfung und die
+  Wiederholung an der Kachel; Allowlist, gepinnte Adresse und Logzeile wie bei jeder Anfrage.
+- Migration: an `identity.user_key` `confirmed_at`, `rejected_since`, `rejections`; vorhandene Zeilen gelten als
+  bestätigt (`confirmed_at = checked_at`, sie hatten beim `PUT` einen `206`). An `identity.audit` die Spalte `code`, nur
+  bei `key_rejected`, nur mit den beiden Codes (Prüfung in der Datenbank).
+- `readers/key_check.py`: die Prüfung mit Versuchen und dem neuen Ergebnis; `identity/keys.py`: Zustände, Zähler,
+  Löschen, Audit mit Code; `api`: Hinweise in `GET /keys` und `PUT /keys`; Oberfläche: die beiden Texte.
+- Tests: jede Zeile der Tabelle; gemischt `InvalidAccessKeyId`/`206` bestätigt; `SignatureDoesNotMatch` beim dritten
+  Versuch lehnt ab; drei Ablehnungen in weniger als 30 Minuten löschen nicht; `expires_on` vorbei löscht sofort; 24 h
+  ohne `206` löschen bei der nächsten Nutzung; der erste `206` an einer Kachel bestätigt; Kachel mit Wiederholung
+  `206`; Kachel mit bleibendem Fehler `502` ohne Sperre; Fangwerte in Audit und Log.
 
 ## 4. Messung bei Otto
 
@@ -521,7 +588,7 @@ seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
 | PR | Inhalt | Richtwert [A] |
 |---|---|---|
 | **PR 1** (dieser Branch, im selben Draft-PR wie der Plan) | Eintrag, `providers.yaml`, `hosts.yaml`, Dialekt; `KeyedAsset`, TPS, Kopfcache, Grenze je Key, `access` mit `credential`; Sperre für `W3` in `tiler` und `api`; Messwerkzeug und Block | Code ~500, Tests ~600 |
-| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Filter der Warnung `SRC_METHOD` (H21), Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
+| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Filter der Warnung `SRC_METHOD` (H21), Bestätigung von Keys mit Migration (H22–H24, §3.11), Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
 
 Beide über dem Richtwert 400; die Tests machen den Großteil aus. Mit PR 1 erscheint der Eintrag mit Schloss und „Source“;
 ein gespeicherter Key wird am echten Prüfobjekt geprüft, Kacheln gibt es erst mit PR 2.
@@ -733,6 +800,17 @@ jeder Kachel eines GCP-Eintrags, und sagt nichts Falsches über das Ergebnis.
 2. Nur die Nummer je Antwort zählen, ohne gezielte Gegenprobe
 3. Nicht messen; Ottos Beobachtung der DNS-Antworten genügt
 
+**H26 — `PUT /keys`: `InvalidAccessKeyId` und „nicht erreichbar“ gemischt, ohne `206`?** (§3.11) Beispiel: drei
+Versuche `InvalidAccessKeyId`, zwei `503`.
+1. Wie „alle `InvalidAccessKeyId`“: speichern als unbestätigt, mit demselben Hinweis. Nur wenn kein Versuch eine
+   Antwort zum Key gab (alle „nicht erreichbar“), `503` und nicht speichern **(Empfehlung)**
+2. `503`, nicht speichern; der Nutzer gibt den Key später neu ein
+
+**H27 — `SignatureDoesNotMatch` an einem gespeicherten, noch unbestätigten Key?** (§3.11) Ein solcher Key hatte nie
+einen `206`; die Regel mit 3 Prüfungen über 30 Minuten gilt nach H23 für bestätigte Keys.
+1. Sofort löschen wie bei `PUT` (H22), Audit `key_rejected` mit Code **(Empfehlung)**
+2. Dieselbe Regel wie für bestätigte Keys (3 Prüfungen über 30 Minuten)
+
 ## 8. Nicht in M5-47
 
 Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
@@ -808,6 +886,24 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   Filter kamen 50 Treffer. Der Dialekt `cdse-stac-v1` schreibt die Bedingungen jetzt mit `filter-lang: cql2-json`
   (`stac_api.cql2_json`, Tests in `test_cdse_stac.py`); der Schritt `filter` des Messwerkzeugs prüft jeden Suchfilter
   einzeln (§4.2). Gebaut in PR 1.
+- **Nachmessung zu Lauf 3 (Otto, 21.12.2026):** Nur eine Adresse im DNS, auch gezielt gemischt; Ursache hinter dem Load
+  Balancer von CDSE (§9.2). Die Anfrage an eine andere oder gewählte Adresse entfällt in H22 und H24.
+- **Annahme zu den Codes (Otto, 21.12.2026):** Unbekannter Key `InvalidAccessKeyId`, gelöschter oder abgelaufener Key
+  `SignatureDoesNotMatch`; je einmal gemessen. Das Audit `key_rejected` schreibt den Code (§3.11; Spalte mit der
+  Migration aus H23 in PR 2).
+- **H22 = 1 mit Änderungen (Otto, 21.12.2026):** bis zu 5 Versuche, jeder über eine neue Verbindung; ein `206` genügt;
+  ein `SignatureDoesNotMatch` lehnt sofort ab; alle `InvalidAccessKeyId`: speichern als unbestätigt mit Hinweis „Key
+  saved, but the provider has not confirmed it yet. New keys can take a while to become active.“; der erste `206` bei
+  normaler Nutzung bestätigt; gemischt heißt bestätigt, ohne Hinweis. PR 2, §3.11.
+- **H23 = 1 mit Änderungen (Otto, 21.12.2026):** Ein bestätigter Key wird erst nach mindestens 3 Prüfungen über
+  mindestens 30 Minuten gelöscht, bei denen jedes Mal alle Versuche `SignatureDoesNotMatch` ergeben; `expires_on` vorbei
+  löscht sofort. `InvalidAccessKeyId` allein löscht einen bestätigten Key nie („derzeit nicht nutzbar“). Ein
+  unbestätigter Key wird gelöscht, wenn er 24 h nach dem Anlegen noch keinen `206` hatte, geprüft bei der nächsten
+  Nutzung oder Prüfung ohne Hintergrundjob, Audit `key_rejected`. Migration und Nachträge in `adr/0034` §6.3 und M5-46
+  §4.2 (eingetragen). PR 2, §3.11.
+- **H24 = 1 (Otto, 21.12.2026):** einmal über eine neue Verbindung wiederholen, danach die Prüfung nach H23; bleibt es
+  ein Fehler, antwortet die Kachel `502`, der Key wird nicht gesperrt. PR 2, §3.8, §3.11.
+- **H25 = 3 (Otto, 21.12.2026):** keine Messung je Adresse; das Messwerkzeug zählt je Schritt die Codes wie bisher.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
@@ -886,16 +982,20 @@ Die Messpunkte von Hand stehen in §4.1 und §9a.
 | `filter` | Query-Erweiterung mit `sat:orbit_state`: `400`; ohne Filter 50 Treffer | Seitdem CQL2 JSON (§9a) |
 
 Lauf 2 zeigte dasselbe Bild mit einem 3 Minuten alten Key (die `403` aus §9.1 tragen dort noch keinen Code).
-**Vermutung (Otto):** CDSE verteilt `eodata` per DNS auf zwei Betreiber (CloudFerro, OTC), und ein neuer Key ist dort
-nicht gleichzeitig bekannt. Ein gelöschter Key wirkt umgekehrt noch eine Weile nach (`SignatureDoesNotMatch`). Dazu
-passt, dass `gateway` mit der ersten Adresse der Namensauflösung verbindet (`CheckedUrl.address`): je nach
-Reihenfolge der DNS-Antwort landet eine Anfrage beim einen oder beim anderen Betreiber. Belegt ist das nicht; H25 misst
-es. Otto misst, wie lange ein neuer Key braucht, bis er überall gilt.
+**Vermutung (Otto, zuerst):** CDSE verteilt `eodata` per DNS auf zwei Betreiber (CloudFerro, OTC), und ein neuer Key
+ist dort nicht gleichzeitig bekannt. Ein gelöschter Key wirkt umgekehrt noch eine Weile nach (`SignatureDoesNotMatch`).
+
+**Nachmessung (Otto, 21.12.2026):** DNS nennt für `eodata.dataspace.copernicus.eu` nur **eine** Adresse. Gezielt an diese
+Adresse geschickt, bleibt das Ergebnis gemischt (1 von 5 Anfragen `206`). 15–20 Minuten nach dem Anlegen des Keys kamen
+nur 0–3 von 10 Anfragen mit `206` zurück. Die Ursache liegt hinter dem Load Balancer von CDSE: verzögerte Verteilung
+des Keys oder die zeitweise Störung, die im CDSE-Forum wiederholt gemeldet wird. Eine Anfrage an eine gewählte Adresse
+hilft nicht; eine neue Verbindung je Versuch genügt (§3.11). Lauf 4 misst Otto, sobald der Key bei 10 von 10 Anfragen
+`206` liefert.
 
 **Folgen:** Eine einzelne Antwort `InvalidAccessKeyId` sagt bei CDSE nicht sicher, dass ein Key ungültig ist. Davon
 hängen ab: die Prüfung bei `PUT /keys` (H22), das Löschen gespeicherter Keys nach `adr/0034` §6.3 und M5-46 §4.2 (H23),
-die Ablehnung an einer Kachel (§3.8, H24) und die Messung selbst (H25). Bis zu Ottos Antworten bleibt PR 1 bei der
-Prüfung mit einer Antwort.
+die Ablehnung an einer Kachel (§3.8, H24) und die Messung selbst (H25). Entschieden in §9a, Regeln in §3.11, gebaut
+mit PR 2. PR 1 bleibt bei der Prüfung mit einer Antwort.
 
 ## 10. Quellen der Recherche
 

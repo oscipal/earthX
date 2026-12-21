@@ -225,6 +225,14 @@ ein gerade gelöschter Key. Er fällt damit in die Zeile `invalid` der Tabelle: 
 nicht. Hat der Nutzer `expires_on` angegeben und liegt es in der Vergangenheit, darf die Oberfläche „expired“ statt
 „rejected“ sagen.
 
+
+*Nachtrag Otto (21.12.2026, M5-47 H22–H24; Umsetzung mit M5-47 PR 2):* Die Zeile `invalid` der Tabelle gilt nicht mehr
+für eine einzelne Antwort. Eine Prüfung sind bis zu 5 Versuche über je eine neue Verbindung. `InvalidAccessKeyId` heißt
+„noch nicht oder gerade nicht bekannt“: bei `PUT` speichern als unbestätigt, bei einem bestätigten Key nie löschen.
+`SignatureDoesNotMatch` lehnt bei `PUT` sofort ab; einen bestätigten gespeicherten Key löscht es erst nach mindestens
+3 Prüfungen über mindestens 30 min mit nur dieser Antwort, bei vergangenem `expires_on` sofort. Ein unbestätigter Key
+ohne `206` binnen 24 h wird bei der nächsten Nutzung oder Prüfung gelöscht. Das Audit `key_rejected` trägt den Code.
+Einzelheiten: Plan M5-47 §3.11.
 ---
 
 ## 5. Prüfung in `api` und `identity` (`adr/0034` §6.3 mit Nachtrag)
