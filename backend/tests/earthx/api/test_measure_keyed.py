@@ -20,6 +20,7 @@ import rasterio
 import rasterio.shutil
 from rasterio.errors import NotGeoreferencedWarning, RasterioIOError
 
+from earthx.adapters import stac_api
 from earthx.api import measure_keyed
 from earthx.api.measure_keyed import (
     FILTER_GAP_S,
@@ -64,6 +65,12 @@ def cog(directory: Path, note_bytes: int = 0) -> bytes:
     return (directory / "scene.tif").read_bytes()
 
 
+@pytest.fixture(autouse=True)
+def no_pause_of_an_earlier_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The dialect's pause after a 429 holds for the process; a test of another module must not leave it here."""
+    monkeypatch.setattr(stac_api, "_PAUSED_UNTIL", {})
+
+
 @pytest.fixture(scope="module")
 def scene(tmp_path_factory: pytest.TempPathFactory) -> bytes:
     return cog(tmp_path_factory.mktemp("measure"))
@@ -84,13 +91,17 @@ class Sources(httpx.AsyncBaseTransport):
         *,
         catalogue: httpx.Response | None = None,
         refuse: Callable[[httpx.Request], httpx.Response | None] = lambda request: None,
+        searches: list[dict[str, Any]] | None = None,
     ) -> None:
         self._s3 = s3.transport()
         self._catalogue = catalogue
         self._refuse = refuse
+        self._searches = searches
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.headers["host"] == CATALOGUE:
+            if self._searches is not None and request.method == "POST":
+                self._searches.append(json.loads(request.content))
             if self._catalogue is not None:
                 return httpx.Response(self._catalogue.status_code, content=self._catalogue.content)
             return httpx.Response(200, json=PAGE)
@@ -154,7 +165,11 @@ def test_every_step_runs_and_the_output_names_nothing_but_numbers(
     for row in results["parallel"]["at_once"] + results["parallel"]["one_after_another"]:
         assert set(row["outcomes"]) <= {"206", "416 InvalidRange"} and row["cases"].get("ok", 0) >= 1
     assert [row["kib"] for row in results["parallel"]["one_after_another"]] == [16, 4096]
-    assert results["filter"]["without"] and results["filter"]["ascending_only"]
+    assert results["filter"]["without"] == {"items": len(PAGE["features"])}
+    assert set(results["filter"]) == {"without", *(f.property for f in ENTRY.search_filters)}
+    for search_filter in ENTRY.search_filters:
+        row = results["filter"][search_filter.property]
+        assert row["condition"] and row["items"] == len(PAGE["features"]) and 0 <= row["matching"] <= row["items"]
     names_nothing(results, s3, caplog)
 
 
@@ -230,6 +245,27 @@ class TestRunTwo:
         assert results["gdal_warnings"]["tiles"][SRC_METHOD_WARNING] > 0
         assert "does not support option" not in caplog.text
         names_nothing(results, s3, caplog)
+
+
+class TestTheFilterStep:
+    """Run 3 (21.12.2026): the query extension answered 400; every search filter goes as CQL2 JSON and is checked."""
+
+    def test_each_search_filter_is_asked_alone_as_cql2_json(self, scene: bytes) -> None:
+        bodies: list[dict[str, Any]] = []
+        measure(scene, searches=bodies)
+        assert len(bodies) == 1 + len(ENTRY.search_filters)
+        assert "filter" not in bodies[0] and all("query" not in body for body in bodies)
+        assert all(body["filter-lang"] == "cql2-json" for body in bodies[1:])
+
+    def test_a_value_some_but_not_all_items_have_is_chosen_and_a_range_is_its_lower_half(self) -> None:
+        from earthx.api.measure_keyed import _probe_condition
+
+        items = [{"properties": {"sat:orbit_state": state}} for state in ("ascending", "descending", "descending")]
+        orbit = next(f for f in ENTRY.search_filters if f.property == "sat:orbit_state")
+        assert _probe_condition(orbit, items).values == ("ascending",)
+        relative = next(f for f in ENTRY.search_filters if f.property == "sat:relative_orbit")
+        condition = _probe_condition(relative, [])
+        assert (condition.minimum, condition.maximum) == (1.0, 88)
 
 
 class TestTheCases:

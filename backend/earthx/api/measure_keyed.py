@@ -29,7 +29,8 @@ What it measures, each step on its own, a failed step leaving the others:
   once with one key, the gateway's own cap of the store lifted for this step only: answers as status and S3 code
   (``403 AccessDenied``), sorted into cases (``ok``, ``signature``, ``limit``, ``denied``, ``other``, ``no_answer``) and
   the longest wait (M4: what happens from the 5th connection on, and whether a refusal needs several at once at all).
-* ``filter``: a search with ``sat:orbit_state`` against one without, in the query extension: does it narrow (§9a)?
+* ``filter``: a search without a condition, then one per search filter of the entry, written as CQL2 JSON (Otto,
+  21.12.2026; the query extension answered 400): how many items, and how many hold the condition (§9a)?
   Five seconds before each search (the catalogue allows one request a second, S5); a ``429`` waits the dialect's pause
   and asks once more. A failure is its status and the word of the source's ``error`` field.
 * ``stretch``: 2nd, 50th and 98th percentile of the DN of each file's coarsest overview (two scenes, one stretch?).
@@ -67,8 +68,8 @@ from earthx.adapters import ADAPTER_SPECS, SearchParams, search_items
 from earthx.adapters.stac_api import dialect_of
 from earthx.api.dependencies import policy_from_registry
 from earthx.catalog.datasets import registry as dataset_registry
-from earthx.catalog.registry import DatasetConfig, DatasetRegistry, rewrite_href
-from earthx.catalog.search_filters import ValuesCondition
+from earthx.catalog.registry import DatasetConfig, DatasetRegistry, SearchFilter, rewrite_href
+from earthx.catalog.search_filters import Condition, RangeCondition, ValuesCondition
 from earthx.gateway import (
     Gateway,
     Policy,
@@ -289,6 +290,43 @@ def _kind(error: BaseException) -> str:
         found = _GDAL_STATUS.search(str(error))
         return type(error).__name__ + (f" {found[1]}" if found else "")
     return type(error).__name__
+
+
+def _probe_condition(search_filter: SearchFilter, items: Sequence[dict[str, Any]]) -> Condition:
+    """A condition on ``search_filter`` that should narrow ``items``: the first of its values that some but not all of
+    them have (else its first value); for a range, its lower half."""
+    if search_filter.values:
+        values = [choice.value for choice in search_filter.values]
+        for value in values:
+            holding = sum(_holds(item, search_filter.property, ValuesCondition((value,))) for item in items)
+            if 0 < holding < len(items):
+                return ValuesCondition((value,))
+        return ValuesCondition((values[0],))
+    low, high = search_filter.minimum, search_filter.maximum
+    if low is None or high is None:
+        return RangeCondition(low, high)
+    middle = (low + high) / 2
+    return RangeCondition(low, math.floor(middle) if search_filter.integer else middle)
+
+
+def _holds(item: dict[str, Any], name: str, condition: Condition) -> bool:
+    value = item.get("properties", {}).get(name)
+    if isinstance(condition, RangeCondition):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        return (condition.minimum is None or value >= condition.minimum) and (
+            condition.maximum is None or value <= condition.maximum
+        )
+    listed = value if isinstance(value, list) else [value]
+    return any(str(entry) in condition.values for entry in listed)
+
+
+def _condition_text(condition: Condition) -> str:
+    """The condition as fixed text: values of the registry or the bounds, nothing of a source."""
+    if isinstance(condition, ValuesCondition):
+        return " or ".join(condition.values)
+    low, high = (("" if bound is None else f"{bound:g}") for bound in (condition.minimum, condition.maximum))
+    return f"{low}..{high}"
 
 
 def case_of(answer: ProbeAnswer) -> str:
@@ -582,19 +620,25 @@ class Measurement:
         }
 
     def filter(self) -> dict[str, Any]:
-        found = {}
-        for name, params in (
-            ("without", SearchParams(limit=50)),
-            ("ascending_only", SearchParams(limit=50, conditions={"sat:orbit_state": ValuesCondition(("ascending",))})),
-        ):
+        """One search without a condition, then one per search filter of the entry: how many items came and how many of
+        them hold the condition (all of them: the source narrows; Otto, 21.12.2026: CQL2 JSON)."""
+        self.sleep(FILTER_GAP_S)
+        found: dict[str, Any] = {"without": self._search(SearchParams(limit=50))}
+        plain = self._last_items
+        for search_filter in self.entry.search_filters:
+            condition = _probe_condition(search_filter, plain)
             self.sleep(FILTER_GAP_S)
-            found[name] = self._search(params)
+            row = self._search(SearchParams(limit=50, conditions={search_filter.property: condition}))
+            if "items" in row:
+                row["matching"] = sum(_holds(item, search_filter.property, condition) for item in self._last_items)
+            found[search_filter.property] = {"condition": _condition_text(condition), **row}
         return found
 
     def _search(self, params: SearchParams) -> dict[str, Any]:
-        """The orbit states of one search; a ``429`` waits the dialect's pause and asks once more."""
+        """How many items one search gave; a ``429`` waits the dialect's pause and asks once more."""
         pause = dialect_of(self.entry).rate_limit_pause_s
         refused: dict[str, Any] | None = None
+        self._last_items: list[dict[str, Any]] = []
         while True:
             try:
                 page = self._wait(search_items(self.entry, params, adapters=ADAPTER_SPECS, gateway=self.gateway))
@@ -605,11 +649,9 @@ class Measurement:
                     self.sleep(pause + 1)
                     continue
                 return answer if refused is None else {**answer, "before": refused}
-            states: dict[str, int] = {}
-            for item in page.items:
-                state = str(item.get("properties", {}).get("sat:orbit_state"))
-                states[state] = states.get(state, 0) + 1
-            return states if refused is None else {"states": states, "before": refused}
+            self._last_items = list(page.items)
+            counted: dict[str, Any] = {"items": len(self._last_items)}
+            return counted if refused is None else {**counted, "before": refused}
 
     def stretch(self) -> list[dict[str, Any]]:
         rows = []
