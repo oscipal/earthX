@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON, H22–H25 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -412,8 +412,10 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
   Kachel einer Datei, kalt; eine gescheiterte Kachel zählt in ihrer Zeile unter `failed`, bei GDAL mit dem HTTP-Status
   aus dessen Meldung, die anderen Wege laufen weiter; `statuses` zählt Antworten des Speichers an den Opener außer
   `206`); `tps` (Bau des `WarpedVRT`, Abstand des GCP-Polynoms zum TPS in Metern auf einem Gitter 20 × 20);
-  `redirects` (Antworten, Weiterleitungen, andere Hosts als Zahl); `filter` (Suche mit `sat:orbit_state` gegen ohne:
-  engt die Query-Erweiterung ein? Vor jeder Suche 5 s Abstand, nach einem `429` die Pause des Dialekts (30 s) und ein
+  `redirects` (Antworten, Weiterleitungen, andere Hosts als Zahl); `filter` (eine Suche ohne Bedingung, dann je Suchfilter
+  des Eintrags eine mit einer Bedingung als CQL2 JSON: Anzahl Items und wie viele davon die Bedingung erfüllen; alle
+  heißt, CDSE engt ein. Gewählt wird ein Wert, den manche, aber nicht alle Items der Suche ohne Bedingung haben, bei
+  einem Bereich die untere Hälfte. Vor jeder Suche 5 s Abstand, nach einem `429` die Pause des Dialekts (30 s) und ein
   zweiter Versuch; ein Fehler mit Status und dem Wort aus dem Feld `error` der Antwort, etwa `WAF`); `stretch`
   (DN-Perzentile 2/50/98 der gröbsten Übersicht je Datei); `parallel` (zuerst je 4 Bereiche zu 16 KiB und zu 4 MiB
   nacheinander, eine Sekunde Abstand, als Gegenprobe ohne Gleichzeitigkeit; dann 1 bis 8 Bereiche zu 4 MiB gleichzeitig
@@ -423,7 +425,7 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
   `denied` (`AccessDenied`: ein Recht oder eine Grenze, die CDSE nicht benennt), `other`, `no_answer`; längste Zeit;
   M4); `gdal_warnings` (je Schritt die Warnungen von GDAL und rasterio nach Art, bekannte mit festem Namen, dazu
   Python-Warnungen nach Kategorie; gezählt, keine Zeile ausgegeben).
-- **Last:** rund 800 Bereichsanfragen und 200–300 MB vom Speicher, 4 Suchen im Katalog (bei einem `429` bis zu zwei
+- **Last:** rund 800 Bereichsanfragen und 200–300 MB vom Speicher, 5 Suchen im Katalog (bei einem `429` je eine
   mehr), Dauer rund 12–17 min.
 - Ergebnis: Otto gibt `lauf.txt` und `messung.json` zurück, ich trage sie in §9 ein. Liegt `opener_head` warm um mehr
   als das Doppelte über `vsicurl`, entscheidet Otto über den Ausweg (M5-46 G1 Option 2), bevor PR 2 Kacheln baut.
@@ -693,6 +695,44 @@ jeder Kachel eines GCP-Eintrags, und sagt nichts Falsches über das Ergebnis.
 2. So lassen
 3. Warten, bis rasterio Transformer-Optionen getrennt annimmt
 
+**H22 — `PUT /keys`: Ein frisch eingegebener Key bekommt `InvalidAccessKeyId`?** (§9.2)
+1. Bis zu drei Versuche, eine Sekunde auseinander, jeder über eine neue Verbindung nach neuer Namensauflösung und,
+   wo die Auflösung mehrere Adressen nennt, an eine andere als der vorige. Ein `206` genügt: gültig. Gemischt: gültig,
+   die Oberfläche sagt „Key accepted; it may take a few minutes until it works everywhere“. Ungültig nur, wenn alle
+   Versuche ablehnen (`InvalidAccessKeyId` oder `SignatureDoesNotMatch`). `429`, `5xx` und keine Antwort bleiben
+   „nicht erreichbar“ wie bisher. Braucht im `gateway` eine Anfrage über eine neue Verbindung an eine gewählte Adresse
+   der Prüfung (`check_url` bleibt davor). Mit PR 2 **(Empfehlung)**
+2. Wie 1, aber bei „alle lehnen ab“ zunächst „wird geprüft“ und eine zweite Runde nach einigen Minuten, bevor die
+   Oberfläche „rejected“ sagt
+3. So lassen: eine Antwort entscheidet
+
+**H23 — Gespeicherte Keys: wann löschen?** (`adr/0034` §6.3, M5-46 §4.2; §9.2)
+1. Eine Ablehnung löscht nicht mehr sofort. Die Zeile merkt sich den Zeitpunkt der ersten Ablehnung; gelöscht wird
+   erst, wenn jede Prüfung nach H22 (alle Versuche lehnen ab) über mindestens 30 Minuten mindestens dreimal abgelehnt
+   hat, mit der bestehenden Sperre von höchstens einer Prüfung je Key und 10 Minuten. Bis dahin gilt der Key als
+   „wird geprüft“, Kacheln mit ihm antworten wie bei einer Ablehnung, aber ohne Löschen. Liegt ein angegebenes
+   `expires_on` in der Vergangenheit, wird bei der ersten Ablehnung gelöscht (H11). Die 30 Minuten passe ich an Ottos
+   Messung der Ausbreitung an. Braucht eine Spalte (Migration), Nachträge in `adr/0034` §6.3 und M5-46 §4.2. Mit PR 2
+   **(Empfehlung)**
+2. Löschen nach der ersten Prüfung, bei der alle Versuche nach H22 ablehnen, ohne Zeitfenster
+3. Nie selbst löschen: als abgelehnt markieren und dem Nutzer zeigen
+
+**H24 — Kachel: eine einzelne `403` an einer Bereichsanfrage?** (§3.8, §9.2)
+1. Bei `InvalidAccessKeyId` oder `SignatureDoesNotMatch` einmal über eine neue Verbindung, nach neuer Auflösung und
+   wo möglich an eine andere Adresse, wiederholen, innerhalb der Grenze je Key. Kommt dann `206`, läuft die Kachel
+   weiter, und das Log zählt den Fall (eine Zahl, keine Adresse). Lehnt auch der zweite Versuch ab, startet die
+   Prüfung nach §3.8 (mit H22). Derselbe Weg im `gateway` wie H22. Mit PR 2 **(Empfehlung)**
+2. Keine Wiederholung; die Prüfung startet sofort (sie versucht nach H22 ohnehin mehrfach)
+3. Wiederholung ohne neue Verbindung
+
+**H25 — Messung: hängt die Ablehnung an der Adresse?** (§9.2)
+1. Das Messwerkzeug zählt je Antwort die Nummer der Adresse, über die sie kam (1, 2, … in sortierter Reihenfolge der
+   aufgelösten Adressen), nie die Adresse selbst; dazu je Adresse eine gezielte Gegenprobe (4 Bereiche nacheinander nur
+   über diese Adresse). Gebaut über einen eigenen Resolver des Werkzeugs, der nur Adressen aus der echten Auflösung
+   zurückgibt; am `gateway` ändert sich nichts. Im selben PR 1, vor dem vierten Lauf **(Empfehlung)**
+2. Nur die Nummer je Antwort zählen, ohne gezielte Gegenprobe
+3. Nicht messen; Ottos Beobachtung der DNS-Antworten genügt
+
 ## 8. Nicht in M5-47
 
 Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
@@ -761,6 +801,13 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
 - **H21 = 1 (Otto, 21.12.2026):** Genau die Meldung „… warp options does not support option SRC_METHOD“ wird mit PR 2
   im `tiler` und in `api` herausgefiltert (fester Text, nur diese eine Meldung). Test: Diese Meldung erscheint nicht
   mehr im Log, andere Warnungen von GDAL kommen weiter durch. TPS ist davon nicht berührt (§9.1).
+- **Messblock, dritter Lauf (Otto, 21.12.2026 19:55, Stand `03102e97`):** Befund in §9.2. Ein frischer Key wird bei
+  CDSE nicht überall zugleich angenommen; Folgen als H22–H25 (§7), noch nicht gebaut. Otto misst, wie lange es dauert,
+  bis ein neuer Key überall gilt.
+- **Suchfilter als CQL2 JSON (Otto, 21.12.2026):** Die Query-Erweiterung antwortete mit `sat:orbit_state` `400`, ohne
+  Filter kamen 50 Treffer. Der Dialekt `cdse-stac-v1` schreibt die Bedingungen jetzt mit `filter-lang: cql2-json`
+  (`stac_api.cql2_json`, Tests in `test_cdse_stac.py`); der Schritt `filter` des Messwerkzeugs prüft jeden Suchfilter
+  einzeln (§4.2). Gebaut in PR 1.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
@@ -774,8 +821,10 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   `proj:epsg` (`null` bei reiner GCP-Verortung) um.
 - Paging: `rel=next` mit `POST` und `token` im Body, nacheinander, ohne `numberMatched`.
 - Suchfilter wie beim anonymen Eintrag (`sat:orbit_state`, `sat:relative_orbit`, `sar:instrument_mode`,
-  `sar:polarizations`), geschrieben in der Query-Erweiterung wie bei Earth Search (S3 nennt beide); ob `in` bei CDSE
-  wirklich einengt, prüft der Messblock (§4.2).
+  `sar:polarizations`). Zuerst in der Query-Erweiterung wie bei Earth Search geschrieben; die antwortete in Lauf 3 mit
+  `400`. Seitdem als CQL2 JSON (Otto, 21.12.2026, §9a): `=` und `or` für Werte, `>=` und `<=` für Bereiche, `and`
+  zwischen Eigenschaften, `a_overlaps` für `sar:polarizations` (eine Liste). Ob CDSE jede dieser Formen einengt, prüft
+  der Messblock je Suchfilter (§4.2).
 - Coverage nach H3 Option 2: die des anonymen Eintrags `sentinel-1-grd`, mit Satz in `limitations`.
 - Gruppierung je Überflug über `eopf:datatake_id` statt `s1:datatake_id`.
 
@@ -826,6 +875,27 @@ Die Messpunkte von Hand stehen in §4.1 und §9a.
   `test_gcp_tps.py::test_the_spline_reaches_the_transformer_though_gdal_warns_about_the_warp_options`: mit der Option
   liegt jeder GCP auf seinem Pixel, ohne sie verfehlt das Polynom von GDAL. Dieselbe Warnung schreibt heute jede Kachel
   eines GCP-Eintrags ins Log des `tiler`, auch beim anonymen Sentinel-1 GRD; dazu H21.
+
+### 9.2 Messblock, dritter Lauf (Otto, 21.12.2026 19:55, Stand `03102e97`)
+
+| Schritt | Ergebnis | Befund und Folge |
+|---|---|---|
+| `check` | `invalid_key_id` | Ein frischer Key, eine einzelne Antwort `InvalidAccessKeyId` |
+| `head`, `etag`, `tiles`, `tps`, `stretch` | fehlen | Folge von `check`: der Key wurde an diesen Anfragen abgelehnt |
+| `parallel` | Mit **einem** frischen Key gemischt `206` und `403 InvalidAccessKeyId`: gleichzeitig 2 → 1/1, gleichzeitig 8 → 3/5; nacheinander 4 × `403` | Kein Fehler unserer Signatur (sonst `SignatureDoesNotMatch` und kein `206`) und keine Grenze der Gleichzeitigkeit (auch nacheinander) |
+| `filter` | Query-Erweiterung mit `sat:orbit_state`: `400`; ohne Filter 50 Treffer | Seitdem CQL2 JSON (§9a) |
+
+Lauf 2 zeigte dasselbe Bild mit einem 3 Minuten alten Key (die `403` aus §9.1 tragen dort noch keinen Code).
+**Vermutung (Otto):** CDSE verteilt `eodata` per DNS auf zwei Betreiber (CloudFerro, OTC), und ein neuer Key ist dort
+nicht gleichzeitig bekannt. Ein gelöschter Key wirkt umgekehrt noch eine Weile nach (`SignatureDoesNotMatch`). Dazu
+passt, dass `gateway` mit der ersten Adresse der Namensauflösung verbindet (`CheckedUrl.address`): je nach
+Reihenfolge der DNS-Antwort landet eine Anfrage beim einen oder beim anderen Betreiber. Belegt ist das nicht; H25 misst
+es. Otto misst, wie lange ein neuer Key braucht, bis er überall gilt.
+
+**Folgen:** Eine einzelne Antwort `InvalidAccessKeyId` sagt bei CDSE nicht sicher, dass ein Key ungültig ist. Davon
+hängen ab: die Prüfung bei `PUT /keys` (H22), das Löschen gespeicherter Keys nach `adr/0034` §6.3 und M5-46 §4.2 (H23),
+die Ablehnung an einer Kachel (§3.8, H24) und die Messung selbst (H25). Bis zu Ottos Antworten bleibt PR 1 bei der
+Prüfung mit einer Antwort.
 
 ## 10. Quellen der Recherche
 
