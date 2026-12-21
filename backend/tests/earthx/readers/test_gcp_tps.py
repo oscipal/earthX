@@ -8,6 +8,7 @@ so a test that passes with the spline would fail with rio-tiler's own placing.
 from __future__ import annotations
 
 import json
+import logging
 import warnings
 from contextlib import contextmanager
 from dataclasses import replace
@@ -28,7 +29,7 @@ from earthx.processing import failure_kind, run
 from earthx.processing.operators import REGISTRY as OPERATORS
 from earthx.processing.recipe import ResolvedAssetModel, recipe_from_data, recipe_hash
 from earthx.readers import GeoreferenceMismatch, source_failure_kind
-from earthx.readers.cog import AssetPath, CogReader, warp_options
+from earthx.readers.cog import AssetPath, CogReader, _gcp_vrt_options, warp_options
 from tests.catalog.entries import SENTINEL_2_L2A
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 from tests.earthx.processing import sources
@@ -89,6 +90,24 @@ class TestTheReaderPlacesByTheSpline:
             vrt = WarpedVRT(src, src_crs=crs, src_transform=rio_transform.from_gcps(gcps), nodata=0, src_nodata=0)
             with vrt:
                 assert max(misses(vrt)) > 1
+
+    def test_the_spline_reaches_the_transformer_though_gdal_warns_about_the_warp_options(
+        self, gcp_file: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Otto's run 2 (21.12.2026): ``CPLE_NotSupported in warp options does not support option SRC_METHOD``.
+        rasterio 1.5 puts every option of a ``WarpedVRT`` into the warp options and, where GDAL names it a transformer
+        option, into the transformer options too; GDAL checks the warp options and warns. The transformer takes the
+        spline: with the reader's options every GCP lands on its pixel, without ``SRC_METHOD`` GDAL's polynomial
+        misses."""
+        caplog.set_level(logging.WARNING, logger="rasterio")
+        with rasterio.open(gcp_file) as src:
+            options = _gcp_vrt_options(src)
+            with WarpedVRT(src, crs=src.gcps[1], **options) as spline:
+                assert max(misses(spline)) <= 1
+            assert any("SRC_METHOD" in record.getMessage() for record in caplog.records)
+            del options["SRC_METHOD"]
+            with WarpedVRT(src, crs=src.gcps[1], **options) as polynomial:
+                assert max(misses(polynomial)) > 1
 
     def test_the_grid_is_the_gcps_crs_and_carries_no_gcps_any_more(self, gcp_file: Path) -> None:
         with tps_reader(gcp_file) as reader:
