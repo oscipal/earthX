@@ -17,7 +17,7 @@ from earthx.catalog.display_profiles import DISPLAY_PROFILES_DIR
 from earthx.catalog.table_scope import TableScope
 from earthx.discovery import table_trial_probe as probe
 from earthx.discovery.display_probe import Draft, Note
-from earthx.gateway import GatewayResponse, HostResting
+from earthx.gateway import GatewayResponse, HostResting, RobotsDisallowed
 
 SCOPE = TableScope.of([("DE", "district"), ("DE", "municipality"), ("DE", "state")], {"de": "DE", "ch": "CH"},
                       ["Statistikamt Muster"])
@@ -191,6 +191,30 @@ def test_a_resting_host_gives_up_its_tables_to_others_of_the_same_stratum() -> N
     assert sum(1 for p in probed if p.code == "draft") == 4
     assert probe.head_counts(probed)["rest.example.org"]["resting"] == {"robots-503": 1}
     assert len({p.picked.number for p in probed}) == len(probed)
+
+
+def test_a_host_whose_robots_txt_refuses_gives_up_its_tables_and_says_which_rule() -> None:
+    items = ([_candidate(i, host="shut.example.org") for i in range(4)]
+             + [_candidate(10 + i, host=f"ok{i}.example.org") for i in range(8)])
+    answers: dict[str, GatewayResponse | Exception] = {
+        f"t{n}.csv": GatewayResponse(200, {"content-type": "text/csv"}, b"") for n in range(20)}
+    for n in range(4):
+        answers[f"t{n}.csv"] = RobotsDisallowed(host="shut.example.org", rule=("rule:prefix", "depth:2"))
+    probed = asyncio.run(probe.probe_sample(probe.Sampler(items, SCOPE, "a21", total=4), _open(answers, []), {},
+                                            deadline=float("inf")))
+    refused = [p for p in probed if p.code == "robots"]
+    assert len(refused) == 1 and refused[0].summary()["detail"] == ["disallow", "rule:prefix", "depth:2"]
+    assert sum(1 for p in probed if p.code == "draft") == 4
+    assert probe.head_counts(probed)["shut.example.org"]["resting"] == {"disallow rule:prefix depth:2": 1}
+    assert "t0" not in json.dumps([p.summary() for p in probed])
+
+
+def test_the_tables_the_queue_would_take_are_counted_per_refused_host() -> None:
+    items = [_candidate(1, host="shut.example.org"), _candidate(2, host="shut.example.org"),
+             _candidate(3, host="shut.example.org", title="Einwohner"),  # no level in the title: not taken anyway
+             _candidate(4, host="open.example.org")]
+    assert probe.robots_hosts(items, SCOPE, {"shut.example.org", "gone.example.org"}) == {
+        "gone.example.org": 0, "shut.example.org": 2}
 
 
 def test_a_host_whose_first_answer_is_a_page_keeps_two_tables() -> None:
