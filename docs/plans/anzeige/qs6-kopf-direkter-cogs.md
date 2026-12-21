@@ -7,7 +7,8 @@
 - **Teil 2:** F-A14b-3 (Otto, 20.12.2026, Antwort 1): Erkennt eine Nachprüfung bei einem direkt gelesenen Raster eine
   neue Fassung, bleibt der Block verborgen, bis die neue Fassung geprüft ist, längstens 7 Tage; danach endet er wie
   heute. Nicht für Kopien aus `display/`.
-- **Stand 21.12.2026:** Nur dieser Plan, noch kein Bau. Die Fragen F1–F5 in §9 warten auf Otto.
+- **Stand 21.12.2026:** Otto hat F1–F5 mit 1 beantwortet (§9), F2 mit einer Bedingung: Das Übergehen ist ein Schalter des
+  `tiler`. PR 1 (Kopf-Speicher, Prüfblock) ist gebaut, PR 2 (F-A14b-3, Migration 064) folgt nach dem Merge von PR 1.
 - **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachtrag M5-46) und B9; Plan A14 (`a14-raster-dateien.md` §3.2, §10b,
   Auslegung A3, F-A14b-3); `adr/0002`; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main`
   (11aa2fd).
@@ -30,7 +31,8 @@ gelesen (mit Pfad), **S** aus einer Quelle (§10), **A** eigene Ableitung.
 - **Vorschlag Teil 1 (F1 = 1):** Für direkte Raster übergeht GDAL `no-cache`. Dafür kommt der Schlüssel mit der
   Fassung dazu: Je Prozess merkt sich der `tiler` je Adresse die Fassung des Blocks und den Zeitpunkt. Bei einer neuen
   Fassung oder nach Ablauf der Laufzeit leert er den Speicher von GDAL für genau diese Adresse
-  (`rasterio.cache.invalidate`), bevor die Kachel liest. Größe und Laufzeit werden Konfiguration. Die Anfragen stellt
+  (`rasterio.cache.invalidate`), bevor die Kachel liest. Größe, Laufzeit, Zahl der Dateien und der Schalter sind
+  Umgebungsvariablen des `tiler` (§3.1). Die Anfragen stellt
   GDAL wie heute, mit Prüfung der Adresse und Plätzen je Host und Adresse über `gateway`. Umfang etwa 300 Zeilen mit
   Tests.
 - **Alternative (F1 = 2):** Ein Opener über `gateway.Gateway.get` mit eigenem Speicher, wie `readers/keyed.py`. Er prüft
@@ -161,11 +163,17 @@ beim Schließen weiter. d) bringt gegenüber a) nichts.
   `expired`, `evicted`) haben keinen Bezug zu Adresse oder Eintrag.
 - **Route:** `_draw_direct` ruft `service.versions.prepare(block.endpoint, block.version)` und liest mit
   `listed_raster_gdal_options`. Plätze und `check_url` bleiben wie heute.
-- **`tiler`:** Der Lifespan legt `SourceVersions` aus der Umgebung an; ohne Lifespan gibt es keinen Speicher und die
-  Kachel liest wie heute. Größe des Bereichs-Caches: `TILER_CURL_CACHE_BYTES` wird aus
-  `EARTHX_TILER_CURL_CACHE_MB` gelesen (Vorgabe 256). Er gilt für den ganzen Prozess, auch für Kopien und volle
-  Einträge; GDAL liest ihn einmal je Prozess. Laufzeit `EARTHX_RASTER_SOURCE_TTL_S`, Zahl der Dateien
-  `EARTHX_RASTER_SOURCE_FILES` (F3). Compose-Dateien und Tests der Compose-Konfiguration bekommen die Werte.
+- **`tiler`:** Der Lifespan legt `SourceVersions` aus der Umgebung an (F2, F3); eine falsche Angabe stoppt den Start und
+  nennt nur den Namen der Variable. Ohne Speicher liest die Kachel wie heute.
+
+  | Variable | Vorgabe | Bedeutung |
+  |---|---|---|
+  | `EARTHX_RASTER_IGNORE_NO_CACHE` | `on` | Schalter (F2): `on`/`off` (auch `1`/`0`, `true`/`false`); `off` liest wie vor QS-6 |
+  | `EARTHX_TILER_CURL_CACHE_MB` | 256 | Bereichs-Cache von GDAL je Prozess; gilt für den ganzen Prozess, auch für Kopien und volle Einträge; GDAL liest ihn einmal je Prozess |
+  | `EARTHX_RASTER_SOURCE_TTL_S` | 3600 | Laufzeit eines Eintrags |
+  | `EARTHX_RASTER_SOURCE_FILES` | 512 | höchstens so viele Adressen; 0 schaltet den Speicher und damit das Übergehen aus |
+
+  Das Übergehen gilt nur, wo der Speicher ist: Ohne Fassung je Adresse würde es die Lücke aus §3.3 öffnen.
 - **Worker-Kern:** unberührt. Er setzt weder die Option noch einen Speicher und bleibt zustandslos (B9).
 
 ### 3.2 Was bleibt, wie es ist
@@ -185,7 +193,8 @@ beim Schließen weiter. d) bringt gegenüber a) nichts.
   (Teil 2). Heute ist diese Lücke bei Quellen ohne `no-cache` unbegrenzt (A14 §11). Die Laufzeit begrenzt sie jetzt. Sie
   ganz zu schließen, geht nur mit c), wo jede Antwort geprüft wird (F1 = 2).
 - **`no-cache` übergehen:** Die Quelle bittet, Gespeichertes vor Gebrauch neu zu prüfen. Geprüft wird hier je Lauf mit
-  `HEAD` und je Prozess nach der Laufzeit, nicht je Kachel (F2).
+  `HEAD` und je Prozess nach der Laufzeit, nicht je Kachel (F2). Der Schalter `EARTHX_RASTER_IGNORE_NO_CACHE=off`
+  nimmt das ohne Code zurück. Das Übergehen macht nie mehr Anfragen, nur weniger.
 - **Ein LRU für alles:** Kopf und Kachelbytes teilen sich den Bereichs-Cache mit Kopien und vollen Einträgen. Bei viel
   Last verdrängen Kacheln einen Kopf. Der Prüfblock zeigt die Trefferquote.
 - **Zähler „Treffer“:** zählt, ob der Schlüssel passt, nicht ob GDAL die Bytes noch hat. Wie viele Anfragen wirklich
@@ -260,9 +269,11 @@ gibt zusätzlich aus:
 
 - je Kachel der Stichprobe (kalt und warm) die **Anfragen an der Quelle** getrennt in Größe (`GetFileSize`) und Bereiche,
   dazu KB und Sekunden; je Ansicht (12 Kacheln zugleich) dasselbe in Summe;
-- je direkter Stichprobe einmal **mit** und einmal **ohne** Übergehen von `no-cache` die warme Kachel der mittleren
-  Stufe, nur als Zahlen. Unterscheiden sie sich, sendet die Quelle `no-cache`, und das ist die Ursache. Der Block
-  liest dafür keinen Header;
+- je Host, ob die Quelle `Cache-Control: no-cache` sendet (ja/nein). GDAL schreibt die Kopfzeilen mit
+  `CPL_CURL_VERBOSE` in seine Debug-Zeilen; der Zähler erkennt genau diese Zeile und behält nur das Ergebnis, keine
+  Anfrage mehr als sonst;
+- je direkter Stichprobe die Kachel der mittleren Stufe **mit** und **ohne** Übergehen (Schalter), je kalt und warm,
+  getrennt nach Größe und Bereichen;
 - am Ende den **Speicher**: Treffer, `new`, `changed`, `expired`, `evicted`, die Trefferquote in Prozent (Treffer durch
   alle `prepare`) und die Größe des Bereichs-Caches, die der Prozess nutzt;
 - je Host die Zahl der Adressen und der erlaubten Plätze wie heute.
@@ -324,6 +335,10 @@ Beide als Draft, Merge-Commit, gemergt nur von Otto. Die PRs hängen nicht vonei
 ---
 
 ## 9. Fragen an Otto
+
+*Antworten von Otto, 21.12.2026: F1–F5 = 1; F2 mit der Bedingung, dass das Übergehen ein Schalter des `tiler` ist
+(Umgebungsvariable, Vorgabe an) und alle Anfragen im `gateway` mit Takt bleiben; F5 mit der Prüfung vor dem Merge, ob
+064 frei ist; der Prüfblock gibt je Host aus, ob die Quelle `no-cache` sendet.*
 
 **F1 — Welcher Weg für den Kopf-Speicher?**
 1. GDAL übergeht `no-cache` nur im Kachelweg direkter Raster; der `tiler` merkt sich je Adresse Fassung und Zeitpunkt und
