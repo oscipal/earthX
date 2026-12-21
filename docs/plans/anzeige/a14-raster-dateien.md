@@ -1297,6 +1297,17 @@ mit den Einträgen, die für A22 zählen, je Weg, Format und Look; je Stichprobe
 warm schneller als kalt; je Host höchstens so viele Anfragen je Kachel, wie eine Kachel braucht (COG mit Übersichten:
 wenige). Bitte `raster-kacheln.txt` anhängen.
 
+**Nachtrag QS-6 (21.12.2026, PR [#603](https://github.com/oscipal/earthX/pull/603)):** Derselbe Block, erweitert um die
+Zeilen aus `docs/plans/anzeige/qs6-kopf-direkter-cogs.md` §5: je Host „sendet no-cache: ja/nein“; je Kachel die Anfragen
+an der Quelle kalt und warm, getrennt nach Größe und Bereichen; je direkter Stichprobe der Vergleich mit und ohne
+Schalter (`EARTHX_RASTER_IGNORE_NO_CACHE`); am Ende der Speicher mit Treffern, Trefferquote und der Größe des Caches von
+GDAL. Keine Adresse, Kennung oder Kopfzeile in der Ausgabe. Erwartet: Sendet ge.ch `no-cache`, steht die warme Kachel
+mit Schalter bei 0 Anfragen und ohne ihn bei 4–5; warm im Lauf selbst 0 bis höchstens 1–2 Bereiche.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 603 -Name a14b-raster
+```
+
 ---
 
 ## 11. Risiken und Grenzen

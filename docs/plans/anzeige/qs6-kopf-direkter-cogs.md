@@ -8,7 +8,8 @@
   neue Fassung, bleibt der Block verborgen, bis die neue Fassung geprüft ist, längstens 7 Tage; danach endet er wie
   heute. Nicht für Kopien aus `display/`.
 - **Stand 21.12.2026:** Otto hat F1–F5 mit 1 beantwortet (§9), F2 mit einer Bedingung: Das Übergehen ist ein Schalter des
-  `tiler`. PR 1 (Kopf-Speicher, Prüfblock) ist gebaut, PR 2 (F-A14b-3, Migration 064) folgt nach dem Merge von PR 1.
+  `tiler`. PR 1 (Kopf-Speicher, Prüfblock; Draft-PR [#603](https://github.com/oscipal/earthX/pull/603)) ist gebaut, PR 2
+  (F-A14b-3, Migration 064) folgt auf eigenem Branch nach dem Merge von PR 1.
 - **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachtrag M5-46) und B9; Plan A14 (`a14-raster-dateien.md` §3.2, §10b,
   Auslegung A3, F-A14b-3); `adr/0002`; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main`
   (11aa2fd).
