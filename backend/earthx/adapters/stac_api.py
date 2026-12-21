@@ -16,7 +16,7 @@ therefore code, not registry data. adr/0011 §3.2 B2 found three such places:
 * **the page marker** — the field of the ``next`` link's body that carries it
   (``next`` at Earth Search, ``cursor`` at the FSDI of swisstopo, M5-08 plan §2);
 * **the conditions** of a dataset's search filters — how they go on the wire, if the
-  source takes them at all (Earth Search: the STAC query extension, DS-02);
+  source takes them at all (Earth Search: the STAC query extension, DS-02; CDSE: CQL2 JSON, M5-47);
 * **the normalisation** an item needs before it looks like ours.
 
 Rule I stays in front of all of it: the caller hands in our own registry entry, looked
@@ -140,6 +140,36 @@ def query_extension(conditions: FilterConditions) -> dict[str, dict[str, Any]]:
     return query
 
 
+#: Properties of CDSE whose value is a list; a condition on them holds where one listed value is among the chosen.
+CDSE_ARRAY_PROPERTIES = frozenset({"sar:polarizations"})
+
+
+def cql2_json(conditions: FilterConditions, *, arrays: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The conditions as a CQL2 JSON filter (M5-47, Otto 21.12.2026: the query extension answered 400 at CDSE).
+
+    Basic CQL2 for a single value (``=``, ``or`` of several, ``>=`` and ``<=`` for a range, ``and`` between the
+    properties); a property in ``arrays`` holds a list, so its values go in ``a_overlaps`` of the class Array
+    Functions. Which classes CDSE answers beyond ``filter`` the measuring block checks per search filter (plan §4.2).
+    """
+    parts: list[dict[str, Any]] = []
+    for name, condition in conditions.items():
+        found = {"property": name}
+        if isinstance(condition, RangeCondition):
+            parts.extend(
+                {"op": operator, "args": [found, bound]}
+                for operator, bound in ((">=", condition.minimum), ("<=", condition.maximum))
+                if bound is not None
+            )
+        elif name in arrays:
+            parts.append({"op": "a_overlaps", "args": [found, list(condition.values)]})
+        else:
+            equal = [{"op": "=", "args": [found, value]} for value in condition.values]
+            parts.append(equal[0] if len(equal) == 1 else {"op": "or", "args": equal})
+    if not parts:
+        return {}
+    return {"filter-lang": "cql2-json", "filter": parts[0] if len(parts) == 1 else {"op": "and", "args": parts}}
+
+
 def with_core_bands_on_assets(item: Item) -> Item:
     """The item with the core field ``bands`` mirrored from ``eo:bands`` on every asset (M4-23).
 
@@ -241,10 +271,10 @@ CDSE = StacDialect(
     kind=AdapterKind.CDSE_STAC_V1,
     # The `next` link is a POST link whose body carries the marker as `token` (M5-47 S3).
     marker_field="token",
-    # Filter (CQL2), query, sort and fields, no aggregation (M5-47 S3). The conditions go in the query extension as at
-    # Earth Search; the measuring block checks that they narrow.
+    # Filter (CQL2), query, sort and fields, no aggregation (M5-47 S3). The query extension answered 400 to a condition
+    # on `sat:orbit_state` (measuring block, run 3, 21.12.2026); the conditions go as CQL2 JSON (Otto, 21.12.2026).
     filters=FilterSupport(intersects=True, ids=True, cql2=True, query=True),
-    write_conditions=lambda conditions: {"query": query_extension(conditions)},
+    write_conditions=lambda conditions: cql2_json(conditions, arrays=CDSE_ARRAY_PROPERTIES),
     normalize_item=cdse_item,
     # The 7th request within a few seconds answered 429 without Retry-After (M5-47 S5).
     rate_limit_pause_s=30.0,

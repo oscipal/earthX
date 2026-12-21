@@ -15,9 +15,17 @@ import httpx
 import pytest
 
 from earthx.adapters import SearchParams, stac_api
-from earthx.adapters.stac_api import CDSE, StacDialect, dialect_of, get_item, search_items
+from earthx.adapters.stac_api import (
+    CDSE,
+    CDSE_ARRAY_PROPERTIES,
+    StacDialect,
+    cql2_json,
+    dialect_of,
+    get_item,
+    search_items,
+)
 from earthx.catalog.registry import AdapterKind
-from earthx.catalog.search_filters import ValuesCondition
+from earthx.catalog.search_filters import RangeCondition, ValuesCondition
 from earthx.gateway import Policy, UpstreamError
 from earthx.gateway.client import Gateway
 from tests.catalog.entries import REGISTRY
@@ -163,12 +171,66 @@ class TestThePages:
             page = await search_items(ENTRY, SearchParams(limit=1), gateway=gateway)
         assert page.matched is None
 
-    async def test_conditions_go_in_the_query_extension(self) -> None:
+    async def test_conditions_go_as_cql2_json_and_never_in_the_query_extension(self) -> None:
+        """The query extension answered 400 to a condition on ``sat:orbit_state`` (run 3, 21.12.2026)."""
         source = Source(_ok())
-        conditions = {"sar:polarizations": ValuesCondition(("VH",))}
+        conditions = {"sat:orbit_state": ValuesCondition(("ascending",))}
         async with source.gateway() as gateway:
             await search_items(ENTRY, SearchParams(limit=1, conditions=conditions), gateway=gateway)
-        assert source.bodies[0]["query"] == {"sar:polarizations": {"in": ["VH"]}}
+        body = source.bodies[0]
+        assert "query" not in body and body["filter-lang"] == "cql2-json"
+        assert body["filter"] == {"op": "=", "args": [{"property": "sat:orbit_state"}, "ascending"]}
+
+    async def test_the_next_page_keeps_the_filter(self) -> None:
+        source = Source(_ok(), _ok({**PAGE, "links": []}))
+        conditions = {"sat:orbit_state": ValuesCondition(("ascending",))}
+        async with source.gateway() as gateway:
+            first = await search_items(ENTRY, SearchParams(limit=1, conditions=conditions), gateway=gateway)
+            await search_items(
+                ENTRY, SearchParams(limit=1, conditions=conditions, page_token=first.next_page_token), gateway=gateway
+            )
+        assert source.bodies[1]["filter"] == source.bodies[0]["filter"]
+
+
+class TestTheCql2Filter:
+    def test_several_values_are_an_or_of_equals(self) -> None:
+        written = cql2_json({"sar:instrument_mode": ValuesCondition(("EW", "IW"))})
+        assert written["filter"] == {
+            "op": "or",
+            "args": [
+                {"op": "=", "args": [{"property": "sar:instrument_mode"}, "EW"]},
+                {"op": "=", "args": [{"property": "sar:instrument_mode"}, "IW"]},
+            ],
+        }
+
+    def test_a_range_names_only_its_bounds(self) -> None:
+        assert cql2_json({"sat:relative_orbit": RangeCondition(10, None)})["filter"] == {
+            "op": ">=", "args": [{"property": "sat:relative_orbit"}, 10],
+        }
+        both = cql2_json({"sat:relative_orbit": RangeCondition(10, 20)})["filter"]
+        assert both["op"] == "and" and [part["op"] for part in both["args"]] == [">=", "<="]
+
+    def test_a_list_property_overlaps_the_chosen_values(self) -> None:
+        written = cql2_json({"sar:polarizations": ValuesCondition(("HH", "HV"))}, arrays=CDSE_ARRAY_PROPERTIES)
+        assert written["filter"] == {"op": "a_overlaps", "args": [{"property": "sar:polarizations"}, ["HH", "HV"]]}
+
+    def test_conditions_on_several_properties_must_all_hold(self) -> None:
+        written = cql2_json(
+            {"sat:orbit_state": ValuesCondition(("descending",)), "sat:relative_orbit": RangeCondition(None, 44)}
+        )
+        assert written["filter"]["op"] == "and" and len(written["filter"]["args"]) == 2
+
+    def test_no_condition_writes_nothing(self) -> None:
+        assert cql2_json({}) == {} and cql2_json({"sat:relative_orbit": RangeCondition(None, None)}) == {}
+
+    def test_every_filter_of_the_entry_can_be_written(self) -> None:
+        for search_filter in ENTRY.search_filters:
+            if search_filter.values:
+                condition = ValuesCondition((search_filter.values[0].value,))
+            else:
+                condition = RangeCondition(search_filter.minimum, search_filter.maximum)
+            written = CDSE.write_conditions({search_filter.property: condition})
+            assert set(written) == {"filter-lang", "filter"}
 
 
 class TestTheRateLimit:
