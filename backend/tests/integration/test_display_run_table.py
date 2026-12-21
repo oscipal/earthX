@@ -113,9 +113,11 @@ def _entry(conn: psycopg.Connection, dataset_id: str, *, title: str = "Einwohner
     )
 
 
-def _run(conn: psycopg.Connection, tmp_path: Path, tables: _Tables, countries=COUNTRIES, profiles=PROFILES):
+def _run(conn: psycopg.Connection, tmp_path: Path, tables: _Tables, countries=COUNTRIES, profiles=PROFILES,
+         tables_only: bool = False, checks_only: bool = False):
     return run_display(conn, rules=RULES, profiles=profiles, terms=TERMS, blocked=(), steering=Steering(), hosts={},
-                       approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(tables), countries=countries)
+                       approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(tables), countries=countries,
+                       tables_only=tables_only, checks_only=checks_only)
 
 
 def _import(conn: psycopg.Connection, dataset_id: str) -> tuple | None:
@@ -409,3 +411,25 @@ def test_without_the_table_profile_the_due_table_blocks_are_a_note(conn, tmp_pat
     run = _run(conn, tmp_path, tables, profiles={k: v for k, v in PROFILES.items() if k != "table-file"})
     assert tables.asked == [] and run_numbers(run)["tables"] == {"profile_missing": 1}
     assert "Tabellen-Importe: {'profile_missing': 1}" in summary_text(run)
+
+
+def test_a_run_of_tables_only_asks_no_map_and_stacks_nothing(conn, tmp_path, built) -> None:
+    """The check a21-import (F43): tables and table blocks only; what passed waits unstacked for the next full run."""
+    _entry(conn, "t-pub")
+    _entry(conn, "m-pub", resources=[{"format": "WMS", "href": "https://maps.example.org/wms?service=WMS"}])
+    tables = _Tables()
+    first = _run(conn, tmp_path, tables, tables_only=True)
+    assert tables.asked == ["t-pub.csv"] and run_numbers(first)["tables"] == {"requested": 1}
+    assert _block(conn, "m-pub") is None
+    _done(conn, "t-pub")
+    _entry(conn, "t-new")
+    later = _Tables()
+    second = _run(conn, tmp_path, later, tables_only=True, checks_only=True)
+    assert later.asked == ["t-pub.csv"], "the third step checks the block and takes no new table"
+    assert _block(conn, "t-new") is None and second.queue["later"] == {"table-file": 1}
+    assert run_numbers(second)["tables"] == {"confirmed": 1, "taken": 1} and _check(conn, "t-pub") == ("passed", "ok")
+    assert not second.stack and second.decision is None and list(tmp_path.iterdir()) == []
+    assert conn.execute("SELECT count(*) FROM public.earthx_display_check WHERE batch IS NOT NULL").fetchone() == (0,)
+    # The next full run stacks it.
+    full = _run(conn, tmp_path, _Tables())
+    assert full.stack == {"src-1": 1}

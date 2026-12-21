@@ -43,3 +43,15 @@ def test_the_numbers_of_a_run_hold_counts_and_hosts_but_no_entry() -> None:
     numbers = run_numbers(run)
     assert "src.secret-entry" not in str(numbers) and "src.secret-entry" not in summary_text(run)
     assert numbers["missed"] == [["maps.example.org", "map-wms", "empty", 2]]
+
+
+def test_info_only_and_tables_only_exclude_each_other(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--info-only", "--tables-only"])
+    assert "exclude each other" in capsys.readouterr().err
+
+
+def test_checks_only_needs_tables_only(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--checks-only"])
+    assert "--checks-only goes only with --tables-only" in capsys.readouterr().err

@@ -751,10 +751,17 @@ def run_display(
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
     countries: Mapping[str, str | None] | None = None,
+    tables_only: bool = False,
+    checks_only: bool = False,
 ) -> DisplayRun:
     """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
     the step ``info`` alone. ``countries`` names the country of each source (``sources/*.yaml``): a table goes only where
-    a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes."""
+    a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes.
+    ``tables_only`` (the check ``a21-import``, A21c F43) takes only tables and checks only table blocks, and stacks
+    nothing: no file is written, and the next full run stacks what passed. ``checks_only`` probes no new entry: the
+    queue is counted, and only the due blocks are checked (its third step, which takes the passed imports)."""
+    if tables_only:
+        profiles = {name: p for name, p in profiles.items() if p.kind is DisplayKind.TABLE}
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
     open_gateway = _counted(open_gateway, run.load)
@@ -790,6 +797,9 @@ def run_display(
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
                                     robots_known=known, address_of=plans.groups(), tables=tables)
+        if checks_only:
+            queue.later.extend(queue.due)
+            queue.due.clear()
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
@@ -866,6 +876,8 @@ def run_display(
 
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
                             blocked_hosts=blocked_hosts, held=held_by_robots)
+        if tables_only:
+            blocks = [b for b in blocks if b.address.kind is DisplayKind.TABLE]
         run.robots_held = Counter(b.host for b in blocks if held_by_robots(b))
         blocks = [b for b in blocks if not held_by_robots(b)]
         run.due = len(blocks)
@@ -963,6 +975,8 @@ def run_display(
                         started, plans)
             _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
                           max_per_profile, plans)
+        if tables_only:
+            return run
         stack = stack_rows(conn, started, revoked=revoked, blocked_hosts=blocked_hosts)
         if stack:
             known_hosts, known_profiles = visible_hosts_and_profiles(conn)
@@ -1193,7 +1207,16 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help="at most this many entries per profile in this run (below per_run of the profile)")
     parser.add_argument("--info-only", action="store_true",
                         help="only the step info: ask the visible map services for GetFeatureInfo (A13)")
-    return parser.parse_args(argv)
+    parser.add_argument("--tables-only", action="store_true",
+                        help="only tables and table blocks, nothing stacked (the check a21-import, A21c)")
+    parser.add_argument("--checks-only", action="store_true",
+                        help="with --tables-only: probe no new entry, only check the due table blocks")
+    args = parser.parse_args(argv)
+    if args.info_only and args.tables_only:
+        parser.error("--info-only and --tables-only exclude each other")
+    if args.checks_only and not args.tables_only:
+        parser.error("--checks-only goes only with --tables-only")
+    return args
 
 
 @stoppable
@@ -1226,7 +1249,8 @@ def main(argv: list[str] | None = None) -> int:
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
-                              info_only=args.info_only, countries=countries)
+                              info_only=args.info_only, countries=countries, tables_only=args.tables_only,
+                              checks_only=args.checks_only)
             after = guard_pauses(conn)
             run.guard = (after, after - before)
     except psycopg.Error as error:
