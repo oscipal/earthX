@@ -459,13 +459,42 @@ def test_a_shapefile_in_a_zip_in_another_crs_comes_out_in_degrees(tmp_path: Path
     [
         (_collection([]), "no_features"),
         (_collection([{"type": "Feature", "geometry": {"type": "Point", "coordinates": [8, 49]}, "properties": {}},
-                      {"type": "Feature", "geometry": _polygon(8, 49), "properties": {}}]), "geometry_mixed"),
+                      {"type": "Feature", "properties": {}, "geometry": {
+                          "type": "GeometryCollection", "geometries": [_polygon(8, 49)]}}]), "geometry_mixed"),
         (_collection([{"type": "Feature", "geometry": _polygon(500000, 5400000, 10), "properties": {}}]), "crs_unknown"),
     ],
 )
 def test_data_the_map_cannot_show_stays_listed(tmp_path: Path, collection: dict, code: str) -> None:
     with pytest.raises(ImportFailed, match=code):
         run_import(_job(tmp_path / "w"), fetch=_fetching(json.dumps(collection).encode()))
+
+
+@needs_tools
+def test_points_lines_and_areas_in_one_file_are_one_layer_of_mixed_geometry(tmp_path: Path) -> None:
+    # A24b F13: one layer of tiles with all three kinds, each written to tippecanoe from a file of its own.
+    line = {"type": "LineString", "coordinates": [[8.0, 49.0], [8.02, 49.01]]}
+    features = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [8.0 + i / 100, 49.0]},
+                 "properties": {"art": "a"}} for i in range(3)]
+    features += [{"type": "Feature", "geometry": line, "properties": {"art": "b"}},
+                 {"type": "Feature", "geometry": _polygon(8.03, 49.0), "properties": {"art": "b"}}]
+    workdir = _job(tmp_path / "w")
+    result = run_import(workdir, fetch=_fetching(json.dumps(_collection(features)).encode()))
+    assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 5, "mixed")
+    style = json.loads((workdir / STYLE_NAME).read_text(encoding="utf-8"))
+    assert style["geometry"] == "mixed" and style["classes"]["column"] == "art"
+    kinds = subprocess.run(["ogrinfo", "-q", "-oo", "ZOOM_LEVEL=14", "-al", str(workdir / TILES_NAME)],
+                           check=True, capture_output=True, text=True).stdout
+    assert all(kind in kinds for kind in ("POINT", "LINESTRING", "POLYGON"))
+    assert not list(workdir.glob("part-*")), "the files per kind go once the tiles are written"
+
+
+@needs_tools
+def test_a_layer_of_any_geometry_with_one_kind_is_written_as_that_kind(tmp_path: Path) -> None:
+    source = tmp_path / "in.gpkg"
+    subprocess.run(["ogr2ogr", "-f", "GPKG", "-nlt", "GEOMETRY", str(source), "/vsistdin/", "-nln", "flaechen"],
+                   input=json.dumps(_collection(_fields(5))).encode(), check=True, capture_output=True)
+    result = run_import(_job(tmp_path / "w"), fetch=_fetching(source.read_bytes()))
+    assert (result["outcome"], result["geometry"]) == ("passed", "polygon")
 
 
 @needs_tools

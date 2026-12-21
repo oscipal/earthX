@@ -171,12 +171,12 @@ def test_a_draft_of_a_block_hands_its_labels_to_the_job_and_a_type_without_pages
     class _Importer:
         def child(self, workdir: Path, beat: object, turns: object) -> dict:
             seen.append(json.loads((workdir / "job.json").read_text()))
-            raise display_trial.Failed("types_mixed", ("pages:3", "read:3"))
+            raise display_trial.Failed("format_error", ("head:json", "json:exception"))
 
     outcome = display_trial._one(_Importer(), tmp_path, "a.example.org", "https://a.example.org/w",  # type: ignore[arg-type]
                                  "vector-service", {"bsp:a": "A"})
     assert seen[0]["types"] == {"bsp:a": "A"} and seen[0]["max_pages"] == display_trial.MAX_PAGES
-    assert outcome["code"] == "types_mixed" and display_trial.paging_of(outcome) == "other"
+    assert outcome["code"] == "format_error" and display_trial.paging_of(outcome) == "other"
     assert display_trial.paging_of({"code": "paging_missing", "detail": ["matched:9000"]}) == "paging_missing"
 
 

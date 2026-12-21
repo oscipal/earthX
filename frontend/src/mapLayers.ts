@@ -26,7 +26,7 @@ import { footprintSelectionFor, hitsOverviewsOf } from './overviewHits';
 import { overviewRasterOf } from './overviewSubstitute';
 import { tileSizeOf } from './tileSize';
 import type { AppliedRender, Bbox, DownloadedInfo, StacItem, TimeStepGroup } from './types';
-import { colourPaint, opacityPaint, vectorColoursOf, vectorLayerSpecs, type VectorStyle } from './vectorStyle';
+import { colourPaint, opacityPaint, vectorColoursOf, vectorLayerSpecs, vectorParts, type VectorStyle } from './vectorStyle';
 import { storedRescale, type BandScaling } from './viewMeasure';
 
 const AOI_SRC = 'aoi-src';
@@ -1214,10 +1214,15 @@ const boxAround = (point: { x: number; y: number }, reach: number): [[number, nu
 // order the tile wrote them. `null` where there is none. A point or a line is found within `CLICK_REACH`; an area, with its outline, only
 // where it is (within `CLICK_REACH.area`). Of several hits the topmost layer answers, as before.
 export function vectorFeatureAt(map: MapLibreMap, point: { x: number; y: number }): { layerId: string; properties: Record<string, unknown> } | null {
-  const shown = [...placedOverlays.values()].filter((p) => p.vector && p.visible);
-  const ids = shown.flatMap((p) => p.parts);
+  const placed = [...placedOverlays.entries()].filter(([, p]) => p.vector && p.visible);
+  const ids = placed.flatMap(([, p]) => p.parts);
   if (ids.length === 0) return null;
-  const areaIds = shown.filter((p) => p.vector?.geometry === 'polygon').flatMap((p) => p.parts);
+  // The parts that draw areas: those of a polygon layer, and the fill and outline of a layer of mixed geometry (A24b F13).
+  const areaIds = placed.flatMap(([lyrId, p]) =>
+    vectorParts(p.vector!, lyrId)
+      .filter((part) => part.area && p.parts.includes(part.id))
+      .map((part) => part.id),
+  );
   const near = boxAround(point, CLICK_REACH.area);
   let hits: ReturnType<MapLibreMap['queryRenderedFeatures']>;
   if (areaIds.length === ids.length) {

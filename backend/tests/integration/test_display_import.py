@@ -88,12 +88,24 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
-    # The column of 062 (A24b) lies on this table: back first, so that both come again.
+    # The column of 062 and the check of 063 (A24b) lie on this table: back first, so that all come again.
+    conn.execute((MIGRATIONS_DIR / "down" / "063_display_import_mixed.sql").read_text(encoding="utf-8"))
     conn.execute((MIGRATIONS_DIR / "down" / "062_display_import_types.sql").read_text(encoding="utf-8"))
     conn.execute((MIGRATIONS_DIR / "down" / "044_display_import.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_display_import')").fetchone()[0] is None
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '044'").fetchone() is None
-    assert apply_migrations(conn) == ("044", "062")
+    assert apply_migrations(conn) == ("044", "062", "063")
+    assert conn.execute(_SHAPE).fetchone() == shape
+
+
+def test_mixed_geometry_goes_back_and_forth_and_its_imports_go_with_it(conn: psycopg.Connection, entry: str) -> None:
+    shape = conn.execute(_SHAPE).fetchone()
+    _request(conn, entry, geometry="mixed")
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute("UPDATE public.earthx_display_import SET geometry = 'collection'")
+    conn.execute((MIGRATIONS_DIR / "down" / "063_display_import_mixed.sql").read_text(encoding="utf-8"))
+    assert conn.execute("SELECT count(*) FROM public.earthx_display_import").fetchone()[0] == 0
+    assert apply_migrations(conn) == ("063",)
     assert conn.execute(_SHAPE).fetchone() == shape
 
 

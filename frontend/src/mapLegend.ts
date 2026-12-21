@@ -80,7 +80,14 @@ function datasetUnit(dataset: DatasetOption | undefined, asset: string, tileUrl:
 function vectorLegend(layer: MapLayer): LegendEntry | null {
   const style = styleOfLayer(layer);
   if (!style || !layer.vector?.legend) return null;
-  const rows = style.classes ? style.classes.values.map((row) => ({ label: row.value, colour: row.colour })) : [{ label: layerShownName(layer), colour: style.colour }];
+  const classes = style.classes;
+  const rows = classes
+    ? [
+        ...classes.values.map((row) => ({ label: row.value, colour: row.colour })),
+        // The types of a block beyond its eleven largest share one colour and one row (A24b F16).
+        ...(classes.other ? [{ label: `Other types (${classes.other.count})`, colour: classes.other.colour }] : []),
+      ]
+    : [{ label: layerShownName(layer), colour: style.colour }];
   return { id: layer.id, title: layerShownName(layer), content: { kind: 'vector', geometry: style.geometry, rows } };
 }
 
