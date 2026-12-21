@@ -258,3 +258,69 @@ def test_validate_accepts_twelve_values_and_edge_lengths() -> None:
     document = _with(VALID_CLASSES, layer="x" * 64)
     document["classes"] = {"column": "c" * 128, "values": _n_values(12)}
     assert validate_style(document) == []
+
+
+# --- A24b PR 2: mixed geometry and the colours of a block of all types (F13, F16) -------------------------------------
+
+
+def test_mixed_geometry_is_a_style_of_its_own() -> None:
+    style = auto_style("d1", "mixed", [], 10)
+    assert style["geometry"] == "mixed" and validate_style(style) == []
+
+
+def _types(count: int, each: int = 5) -> ColumnValues:
+    return ColumnValues("earthx_type", {f"Typ {i:02d}": each for i in range(count)})
+
+
+def test_a_block_is_coloured_by_its_types_whatever_the_other_columns() -> None:
+    other = ColumnValues("art", {"a": 10, "b": 15})
+    style = auto_style("d1", "point", [_types(3), other], 15, class_column="earthx_type")
+    assert style["classes"]["column"] == "earthx_type" and "other" not in style["classes"]
+    assert auto_style("d1", "point", [_types(1), other], 5, class_column="earthx_type")["classes"] is None, \
+        "one type with features is one colour, not the classes of another column"
+    assert validate_style(style) == []
+
+
+@pytest.mark.parametrize("count", [12, 13, 25])
+def test_from_thirteen_types_the_eleven_largest_keep_their_colour_and_the_rest_share_the_twelfth(count: int) -> None:
+    larger = {"Typ 05": 9, **({"Typ 20": 7} if count > 20 else {})}
+    column = ColumnValues("earthx_type", {**_types(count).counts, **larger})
+    style = auto_style("d1", "mixed", [column], 200, class_column="earthx_type")
+    start = start_colour("d1")
+    values = [row["value"] for row in style["classes"]["values"]]
+    colours = [row["colour"] for row in style["classes"]["values"]]
+    if count == 12:
+        assert len(values) == 12 and "other" not in style["classes"]
+    else:
+        assert len(values) == 11 and style["classes"]["other"] == {"colour": (start + 11) % PALETTE_SIZE,
+                                                                  "count": count - 11}
+    assert values[:2] == (["Typ 05", "Typ 20"] if count > 20 else ["Typ 05", "Typ 00"])
+    assert colours == [(start + i) % PALETTE_SIZE for i in range(len(values))]
+    assert validate_style(style) == []
+
+
+def test_the_colours_of_a_block_change_only_where_the_order_of_its_largest_types_changes() -> None:
+    before = auto_style("d1", "point", [ColumnValues("earthx_type", {**_types(14).counts, "Typ 13": 4})], 70,
+                        class_column="earthx_type")
+    after = auto_style("d1", "point", [ColumnValues("earthx_type", {**_types(14).counts, "Typ 13": 1})], 70,
+                       class_column="earthx_type")
+    assert before["classes"] == after["classes"], "a count among the shared rest moves no colour"
+    moved = auto_style("d1", "point", [ColumnValues("earthx_type", {**_types(14).counts, "Typ 13": 9})], 70,
+                       class_column="earthx_type")
+    assert moved["classes"]["values"][0]["value"] == "Typ 13"
+
+
+@pytest.mark.parametrize("other", [
+    [], {"colour": 1}, {"colour": 12, "count": 3}, {"colour": 1, "count": 1}, {"colour": 1, "count": True},
+    {"colour": 1, "count": 3, "name": "x"},
+])
+def test_validate_rejects_a_bad_shared_colour(other: object) -> None:
+    style = auto_style("d1", "point", [_types(14)], 70, class_column="earthx_type")
+    style["classes"]["other"] = other
+    assert validate_style(style) != []
+
+
+def test_validate_rejects_a_shared_colour_beside_fewer_than_eleven_types() -> None:
+    style = auto_style("d1", "point", [_types(5)], 25, class_column="earthx_type")
+    style["classes"]["other"] = {"colour": 1, "count": 3}
+    assert any("11 entries" in problem for problem in validate_style(style))

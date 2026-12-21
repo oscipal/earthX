@@ -23,7 +23,6 @@ from earthx.processing.vector_import import (
     ImportFailed,
     ImportLimits,
     _block_types,
-    _read_page,
     _type_source,
     run_import,
 )
@@ -197,13 +196,15 @@ def test_a_type_that_names_features_but_sends_none_is_a_gap(tmp_path: Path) -> N
     assert failed.value.code == "paging_unstable" and "matched:2" in failed.value.detail
 
 
+@needs_tools
 @pytest.mark.parametrize("kind", ["Polygon", "LineString"])
-def test_a_type_of_another_kind_of_geometry_ends_the_block_at_its_first_page(tmp_path: Path, kind: str) -> None:
+def test_types_of_other_kinds_of_geometry_are_one_layer_of_mixed_geometry(tmp_path: Path, kind: str) -> None:
+    # A24b F13: no longer types_mixed; points and the areas or lines of the other type in one layer.
     session = _two_types(rivers=kind)
-    with pytest.raises(ImportFailed) as failed:
-        run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
-    assert failed.value.code == "types_mixed" and failed.value.detail == ("pages:3", "read:3")
-    assert sum(_type_of(url) == "bsp:rivers" and "STARTINDEX" in url.upper() for url in session.asked) == 1
+    result = run_import(_job(tmp_path), fetch=_no_file, pages=lambda url: session)
+    assert (result["outcome"], result["geometry"]) == ("passed", "mixed")
+    style = json.loads((tmp_path / "style.json").read_text())
+    assert style["geometry"] == "mixed" and style["classes"]["column"] == TYPE_COLUMN
 
 
 @pytest.mark.parametrize(("hits", "answer", "code", "downloads"), [
@@ -220,21 +221,6 @@ def test_a_type_without_pages_needs_a_number_that_one_answer_holds(
         run_import(_job(tmp_path, UNPAGED), fetch=_no_file, pages=lambda url: session)
     assert failed.value.code == code
     assert sum("RESULTTYPE" not in url.upper() for url in session.asked) == downloads
-
-
-def test_the_kind_of_geometry_of_a_gml_page_is_read_from_its_geometries_not_its_boxes(tmp_path: Path) -> None:
-    page = tmp_path / "page.gml"
-    page.write_bytes(
-        b'<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"'
-        b' xmlns:b="https://example.org/b"><wfs:member><b:t gml:id="t.1"><gml:boundedBy><gml:Envelope>'
-        b"<gml:lowerCorner>1 2</gml:lowerCorner></gml:Envelope></gml:boundedBy><b:geom><gml:MultiSurface/></b:geom>"
-        b'</b:t></wfs:member><wfs:member><b:t gml:id="t.2"><b:geom><gml:Polygon/></b:geom><b:other><b:Point/></b:other>'
-        b"</b:t></wfs:member></wfs:FeatureCollection>")
-    assert _read_page(page).families == {"polygon"}
-    page.write_bytes(b'{"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": ["x"]}},'
-                     b' {"type": "Feature", "geometry": null}, {"type": "Feature", "geometry": {"type": "MultiPoint"}}]}')
-    page = page.rename(tmp_path / "page.json")
-    assert _read_page(page).families == {"point"}
 
 
 # --- The column earthx_type (§10.4) ----------------------------------------------------------------------------------
@@ -255,7 +241,7 @@ def test_a_block_is_one_layer_whose_features_name_their_type(tmp_path: Path) -> 
                         fetch=_no_file, pages=lambda url: session)
     assert (result["outcome"], result["features"], result["geometry"]) == ("passed", 7, "point")
     assert result["types"] == [{"pages": 2, "read": 3, "matched": 3}, {"pages": 3, "read": 4, "matched": None}]
-    assert result["detail"] == ["pages:5", "read:7"]
+    assert result["detail"] == ["pages:5", "read:7", "types_empty:0"]
     assert sorted(_types_of(tmp_path)) == sorted(
         [(str(i), "Straßen 'alt'") for i in range(3)] + [(str(i), "rivers") for i in range(4)]), \
         "a label that is no printable text is the local name"
@@ -307,3 +293,39 @@ def test_the_type_of_each_feature_never_falls_to_the_limit_of_columns(tmp_path: 
     with out.open(encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
     assert sorted(row[TYPE_COLUMN] for row in rows) == ["rivers", "roads"] and len(rows[0]) == 2
+
+
+@needs_tools
+def test_a_type_without_features_is_counted_apart_and_takes_no_colour(tmp_path: Path) -> None:
+    # A24b F14: the empty type stays part of the block, out of legend and palette, counted without its name.
+    source = BLOCK.replace("TYPENAMES=bsp%3Aroads%2Cbsp%3Arivers", "TYPENAMES=bsp%3Aroads%2Cbsp%3Alakes%2Cbsp%3Arivers")
+    session = _Types({("bsp:roads", "0"): _points(0, 2), ("bsp:roads", "2"): _points(2, 0),
+                      ("bsp:lakes", "0"): _points(0, 0), ("bsp:rivers", "0"): _points(0, 1, n=1)},
+                     {"bsp:roads": 2, "bsp:lakes": 0, "bsp:rivers": 1})
+    result = run_import(_job(tmp_path, source, types={"bsp:lakes": "Seen"}), fetch=_no_file, pages=lambda url: session)
+    assert result["outcome"] == "passed" and "types_empty:1" in result["detail"]
+    style = json.loads((tmp_path / "style.json").read_text())
+    assert [row["value"] for row in style["classes"]["values"]] == ["roads", "rivers"]
+    assert "Seen" not in json.dumps(result)
+
+
+@needs_tools
+def test_a_block_of_more_than_twelve_types_shares_the_twelfth_colour(tmp_path: Path) -> None:
+    # A24b F16: the eleven types with the most features keep their colour, the rest share one, by count then by label.
+    names = [f"bsp:t{i:02d}" for i in range(14)]
+    source = BLOCK.replace("bsp%3Aroads%2Cbsp%3Arivers", "%2C".join(name.replace(":", "%3A") for name in names))
+    session = _Types({(name, "0"): _points(0, 1 if i < 11 else 2, n=i) for i, name in enumerate(names)}
+                     | {(name, "2"): _points(2, 0, n=i) for i, name in enumerate(names)},
+                     dict.fromkeys(names, None))
+    session.hits = {name: (1 if i < 11 else 2) for i, name in enumerate(names)}
+    run_import(_job(tmp_path, source), fetch=_no_file, pages=lambda url: session)
+    classes = json.loads((tmp_path / "style.json").read_text())["classes"]
+    assert [row["value"] for row in classes["values"]] == ["t11", "t12", "t13", *[f"t{i:02d}" for i in range(8)]]
+    assert classes["other"]["count"] == 3
+
+
+def test_the_types_of_a_block_are_counted_up_to_the_limit_of_the_probe() -> None:
+    from earthx.discovery.feature_capabilities import MAX_WHOLE_TYPES
+    from earthx.processing.vector_import import MAX_BLOCK_TYPES
+
+    assert MAX_BLOCK_TYPES == MAX_WHOLE_TYPES

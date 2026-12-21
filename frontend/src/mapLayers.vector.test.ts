@@ -228,6 +228,18 @@ describe('the reach of a click', () => {
     syncLayers(on.map, [withStyle('V1', CLASSES), withStyle('P1', POINTS)]);
     expect(vectorFeatureAt(on.map, { x: 100, y: 50 })?.layerId).toBe('V1');
   });
+
+  it('of a layer of mixed geometry widens for its points and lines, but not for its areas (A24b F13)', () => {
+    touch(false);
+    const MIXED = { version: 1, layer: 'data', geometry: 'mixed', colour: 3, classes: null };
+    const id = lyr('M1');
+    const parts = [id, `${id}-line`, `${id}-lines`, `${id}-points`];
+    const beside = mapWith({ [id]: 4, [`${id}-points`]: 5 }, { [id]: { kind: 'area' }, [`${id}-points`]: { kind: 'point' } });
+    syncLayers(beside.map, [withStyle('M1', MIXED)]);
+    expect(vectorFeatureAt(beside.map, { x: 100, y: 50 })).toEqual({ layerId: 'M1', properties: { kind: 'point' } });
+    expect(beside.query).toHaveBeenCalledWith([[95, 45], [105, 55]], { layers: parts });
+    expect(beside.query).toHaveBeenCalledWith([[97, 47], [103, 53]], { layers: [id, `${id}-line`] });
+  });
 });
 
 // A12b: a map image that stays whole (K5) carries the outline of the AOI as a line over its picture.
