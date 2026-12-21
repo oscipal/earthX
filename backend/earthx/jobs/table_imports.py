@@ -37,6 +37,7 @@ __all__ = [
     "mark_extended",
     "release",
     "to_extend",
+    "twin",
 ]
 
 _LEASE_LOST = "lease_lost"
@@ -158,6 +159,36 @@ def finish_failed(conn: psycopg.Connection, job: TableImport, code: str, detail:
         {"status": "queued" if again else "failed", "code": code, "again": again, "retry_after": RETRY_AFTER,
          "detail": list(detail) or None},
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Twin:
+    """A closed import of another entry with the same address and version (A3): its numbers and when it read the file."""
+
+    dataset_id: str
+    version: str
+    result: Mapping[str, object]
+    checked_at: datetime
+
+
+def twin(conn: psycopg.Connection, job: TableImport) -> Twin | None:
+    """The newest import of another entry that read the same address in the same version and closed with a result
+    (``done``, passed or failed its check), or ``None``: the file need not be fetched a second time (A3, Otto
+    21.12.2026). An import that ended with a code is no twin; its table is fetched again."""
+    row = conn.execute(
+        f"""
+        SELECT dataset_id, version, checked_at, detail, {", ".join(DONE_FIELDS)} FROM public.earthx_table_import
+        WHERE source = %(source)s AND version = %(version)s AND dataset_id <> %(dataset)s AND status = 'done'
+        ORDER BY checked_at DESC, dataset_id LIMIT 1
+        """,
+        {"source": job.source, "version": job.version, "dataset": job.dataset_id},
+    ).fetchone()
+    if row is None:
+        return None
+    dataset_id, version, checked_at, detail, *numbers = row
+    result: dict[str, object] = dict(zip(DONE_FIELDS, numbers, strict=True))
+    result["detail"] = [item for item in (detail or []) if item != "reused"] + ["reused"]
+    return Twin(dataset_id, version, result, checked_at)
 
 
 def release(conn: psycopg.Connection, job: TableImport, reason: str | None = None) -> bool:

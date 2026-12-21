@@ -19,6 +19,10 @@ without a word). Its state is the row of `earthx_table_import` (:mod:`earthx.job
 4. the row closes as ``done`` with the outcome of the check and its numbers (a failed check uploads nothing and is
    ``done`` all the same), or with a code (a table the reader cannot read, a fetch that failed).
 
+**One address, one download** (A3, Otto 21.12.2026): where another entry's import of the same address and version is
+``done``, steps 1–3 fall away: its result is taken over (detail ``reused``) and a passed one's file of values is copied
+within the store and read back; only when that file is gone is the table fetched.
+
 **The cap** (F11 of A4b: one cap for all of ``display/``): before it claims, the thread adds up what lies under
 ``display/``; at the cap the table goes back as ``store_full`` without using up an attempt, as for the vector import.
 
@@ -52,6 +56,7 @@ from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import FailedConnects, HostTurns
 from earthx.objectstore.display import (
     TABLE_FILES,
+    artifact_prefix,
     delete_artifact,
     display_bytes,
     extend_artifact,
@@ -260,6 +265,10 @@ class TableImporter:
     def _attempt(self, conn: psycopg.Connection, job: table_imports.TableImport, workdir: Path, started: float) -> str:
         beat = self._beater(conn, job)
         try:
+            if (twin := table_imports.twin(conn, job)) is not None and (
+                ended := self._reuse(conn, job, twin, workdir, started, beat)
+            ) is not None:
+                return ended
             write_sets(conn, job.country, workdir / SETS_NAME)
             (workdir / JOB_NAME).write_text(
                 json.dumps({"source": job.source, "country": job.country, "version": job.version,
@@ -299,6 +308,37 @@ class TableImporter:
             LOGGER.error("table import failed", extra={"error": type(error).__name__})
             table_imports.finish_failed(conn, job, "unknown")
             return "unknown"
+
+    def _reuse(
+        self, conn: psycopg.Connection, job: table_imports.TableImport, twin: table_imports.Twin, workdir: Path,
+        started: float, beat: Callable[[], None],
+    ) -> str | None:
+        """Close ``job`` with the result of ``twin``, the import of another entry with the same address and version
+        (A3): a passed one copies its file of values within the store and reads it back, so the table is fetched once.
+        ``None`` where the twin's file is gone: the table is then imported as ever."""
+        row = {**twin.result, "seconds": round(time.monotonic() - started, 1)}
+        passed = row["outcome"] == "passed"
+        if passed:
+            try:
+                size = sum(n for key, n in self._store.s3.list_sizes(artifact_prefix(twin.dataset_id, twin.version))
+                           if key.rsplit("/", 1)[-1] == VALUES_NAME)
+                data = read_range(self._store, twin.dataset_id, twin.version, VALUES_NAME, 0, size) if size else b""
+            except (ObjectStoreError, ResultNotFound):
+                data = b""
+            if not data:
+                return None
+            (workdir / VALUES_NAME).write_bytes(data)
+            self._publish(conn, job, workdir, twin.checked_at, beat)
+        try:
+            finished = table_imports.finish_done(conn, job, row, checked_at=twin.checked_at)
+        except (psycopg.errors.CheckViolation, ValueError):
+            if passed:
+                self._forget(conn, job)
+            raise Failed("unknown") from None
+        if not finished:
+            return "lease_lost"
+        LOGGER.info("table import reused", extra={"outcome": row["outcome"]})
+        return "passed" if passed else "failed_check"
 
     def _publish(
         self, conn: psycopg.Connection, job: table_imports.TableImport, workdir: Path, read_at: datetime,

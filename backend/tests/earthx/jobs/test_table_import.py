@@ -161,6 +161,55 @@ def test_a_failed_check_uploads_nothing_and_is_done_with_its_reason(
     assert _names(store) == []
 
 
+def _second(db: psycopg.Connection, source: str = SOURCE, version: str = "v0001") -> None:
+    insert_row(db, "entry-b")
+    assert request_table_import(db, "entry-b", version=version, source=source, host="stat.example.org",
+                                country="DE") == "requested"
+
+
+def _row_of(db: psycopg.Connection, dataset_id: str) -> dict:
+    cursor = db.execute("SELECT * FROM public.earthx_table_import WHERE dataset_id = %s", (dataset_id,))
+    return dict(zip([c.name for c in cursor.description], cursor.fetchone(), strict=True))
+
+
+def test_a_second_entry_of_the_same_address_and_version_takes_the_first_result_without_a_download(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    _second(db)
+    assert _run(db, store, tmp_path, "succeed") == "passed"
+    # A3: the stand-in child of the second would fail; it is never started, the file is copied within the store.
+    assert _run(db, store, tmp_path, "unreadable") == "passed"
+    first, second = _row_of(db, "entry-a"), _row_of(db, "entry-b")
+    assert (second["status"], second["outcome"], second["boundary_set"], second["matched"]) == (
+        "done", "passed", first["boundary_set"], first["matched"])
+    assert second["detail"] == [*first["detail"], "reused"] and second["checked_at"] == first["checked_at"]
+    assert read_range(store, "entry-b", "v0001", "values.json.gz", 0, 10) == read_range(
+        store, "entry-a", "v0001", "values.json.gz", 0, 10)
+
+
+def test_a_failed_check_is_taken_over_and_a_code_or_another_version_is_fetched_again(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    _second(db)
+    assert _run(db, store, tmp_path, "check_fails") == "failed_check"
+    assert _run(db, store, tmp_path, "succeed") == "failed_check"  # taken over, not fetched
+    assert _row_of(db, "entry-b")["detail"] == ["reused"] and _names(store) == []
+    db.execute("DELETE FROM public.earthx_listed_entry WHERE dataset_id = 'entry-b'")
+    _second(db, version="v0002")
+    assert _run(db, store, tmp_path, "succeed") == "passed"  # another version: its own download
+    assert "reused" not in (_row_of(db, "entry-b")["detail"] or [])
+
+
+def test_a_twin_whose_file_is_gone_is_fetched_again(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    _second(db)
+    assert _run(db, store, tmp_path, "succeed") == "passed"
+    store.s3.delete_objects([key for key in display_keys(store) if "/entry-a/" in key])
+    assert _run(db, store, tmp_path, "check_fails") == "failed_check"  # its own child ran
+    assert "reused" not in (_row_of(db, "entry-b")["detail"] or [])
+
+
 def test_a_table_the_reader_cannot_read_fails_with_its_code(
     db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
 ) -> None:
