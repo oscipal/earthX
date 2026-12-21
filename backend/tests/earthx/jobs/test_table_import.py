@@ -215,12 +215,28 @@ def test_a_shutdown_during_the_upload_deletes_it_and_gives_the_table_back_withou
     assert _names(store) == []
 
 
+def test_the_shape_of_the_keys_and_the_constant_measures_are_details_without_a_key() -> None:
+    result = {**table_targets.RESULT, "outcome": "failed", "check_reason": "keys_unmatched", "repeats": "",
+              "measures_constant": 2, "key_form": "strict", "key_lengths": [[8, 290], [2, 1]],
+              "key_shares": {"municipality": 0, "state": 100}}
+    row = table_import.result_row(result, seconds=1.0, peak_mb=1.0)
+    assert row["detail"] == ["resting:2", "constant:2", "form:strict", "keylen:8:290", "keylen:2:1",
+                             "share:municipality:0", "share:state:100"]
+    assert all(table_imports.is_result_detail(item) for item in row["detail"])
+
+
+@pytest.mark.parametrize("item", ["keylen:8:1e3", "share:de-municipality:5", "form:other", "constant:-1",
+                                  "keylen:08226000:1", "reused:x"])
+def test_a_shape_detail_of_another_form_is_no_detail(item: str) -> None:
+    assert not table_imports.is_result_detail(item)
+
+
 def test_a_cause_of_repeats_the_table_does_not_know_is_left_out_not_failed() -> None:
     row = table_import.result_row({**table_targets.RESULT, "repeats": "regrouped"}, seconds=1.0, peak_mb=1.0)
     assert row["detail"] == ["resting:2"]
 
 
-@pytest.mark.parametrize("cause", ["periods", "breakdown", "copy"])
+@pytest.mark.parametrize("cause", ["periods", "breakdown", "copy", "dimensions"])
 def test_every_cause_the_layout_gives_is_a_detail_the_table_takes(cause: str) -> None:
     import inspect
 

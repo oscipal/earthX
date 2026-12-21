@@ -40,8 +40,13 @@ __all__ = [
 ]
 
 _LEASE_LOST = "lease_lost"
-#: The details of a closed import: rows of a level that rests and the cause of repeated keys; never a key or a name.
-_RESULT_DETAIL = re.compile(r"^(resting:[0-9]{1,9}|repeats:(periods|breakdown|copy))$")
+#: The details of a closed import: rows of a level that rests, the cause of repeated keys, the measures dropped as
+#: constant, the shape of the keys (form, length and number, best share per level in percent) and an import taken from
+#: another entry with the same address and version; never a key or a name.
+_RESULT_DETAIL = re.compile(
+    r"^(resting:[0-9]{1,9}|repeats:(periods|breakdown|copy|dimensions)|constant:[0-9]{1,3}"
+    r"|form:(strict|repairable|none)|keylen:[0-9]{1,2}:[0-9]{1,9}|share:[a-z_]{2,32}:[0-9]{1,3}|reused)$"
+)
 #: The numbers of a closed import, as the columns of migration 061 name them.
 DONE_FIELDS = (
     "outcome", "check_reason", "format", "boundary_set", "boundary_stand", "regions", "matched", "rows_other_level",

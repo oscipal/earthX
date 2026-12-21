@@ -107,13 +107,19 @@ def write_sets(conn: psycopg.Connection, country: str, path: Path) -> int:
 
 def result_row(result: Mapping[str, Any], *, seconds: float, peak_mb: float) -> dict[str, Any]:
     """The numbers of the core's ``result.json`` as the columns of `earthx_table_import`, with the rows of a level that
-    rests and the cause of repeated keys as details (F37, F40)."""
+    rests, the cause of repeated keys, the measures dropped as constant and the shape of the keys as details (F37, F40,
+    A2, A5)."""
     bounds = result.get("bounds") or (None, None, None, None)
     detail = []
     if result.get("rows_resting"):
         detail.append(f"resting:{int(result['rows_resting'])}")
-    if result.get("repeats") and table_imports.is_result_detail(cause := f"repeats:{result['repeats']}"):
-        detail.append(cause)  # a cause the table does not know yet is left out, not a failed import
+    found = [f"repeats:{result['repeats']}" if result.get("repeats") else "",
+             f"constant:{int(result['measures_constant'])}" if result.get("measures_constant") else "",
+             f"form:{result['key_form']}" if result.get("key_form") else ""]
+    found += [f"keylen:{int(n)}:{int(count)}" for n, count in result.get("key_lengths") or ()]
+    found += [f"share:{level}:{int(share)}" for level, share in (result.get("key_shares") or {}).items()]
+    # what the table does not know yet is left out, not a failed import
+    detail += [item for item in found if item and table_imports.is_result_detail(item)]
     return {
         "outcome": result["outcome"], "check_reason": result["check_reason"], "format": result["format"],
         "boundary_set": result.get("boundary_set"), "boundary_stand": result.get("boundary_stand"),

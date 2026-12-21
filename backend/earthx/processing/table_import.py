@@ -8,7 +8,8 @@ and writes into the work directory:
 * ``values.json.gz`` (gzip, only for a passed check): the set and stand, the measures with unit, kind and their classes
   (quantiles, natural breaks, equal intervals over all periods; for a count also per km², plan §6.3), the periods, the
   default measure and period, the area of each key in km², and per measure and period each key's value, state and mark;
-* ``result.json``: the outcome of the check and its numbers (codes and counts only, no key, name or address).
+* ``result.json``: the outcome of the check and its numbers (codes and counts only, no key, name or address), with the
+  shape of the keys (:func:`key_shape`: form, lengths, share per level) also for a table that matched nothing.
 
 **Steps:** read (A21b: :func:`~earthx.processing.table_formats.read_table`, in the scheme of the source's country), match
 (:func:`~earthx.processing.table_keys.match_regions`), drop the measures with fewer than :data:`MIN_AREAS` areas with a
@@ -16,8 +17,10 @@ value in every period (§5.2), classes (§6.1) and density (§6.3), and the chec
 
 * **Keys:** what the match demands (90 % of the rows of one level, no key twice, :data:`MIN_AREAS` areas); rows of a
   level that rests are no miss (F40);
-* **Values:** the default measure (the first that stays) has a value for at least half of the matched areas in the
-  newest period (``values_sparse``) and not one value for all (``values_constant``);
+* **Values:** a measure with one value for every area in every period says nothing on a map and is dropped by itself
+  (``measures_constant``; Otto 21.12.2026: A5); the default measure (the first that stays) has a value for at least
+  half of the matched areas in the newest period (``values_sparse``) and not one value for all of them there
+  (``values_constant``, also where every measure was constant);
 * **Sample:** three areas, drawn with the version as seed, have in the written ``values.json.gz`` the value of their row
   in the table (``sample_differs``).
 
@@ -32,6 +35,7 @@ import json
 import random
 import resource
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +58,7 @@ __all__ = [
     "build_values",
     "check_matched",
     "check_values",
+    "key_shape",
     "read_area_sets",
     "run_table_import",
 ]
@@ -100,18 +105,27 @@ def read_area_sets(path: Path) -> tuple[list[BoundaryKeys], dict[tuple[str, str]
     return sets, areas
 
 
-def _kept_measures(table: Table, match: Match) -> list[int]:
-    """The measures with at least :data:`MIN_AREAS` matched areas with a value in some period (plan §5.2)."""
-    kept = []
+def _kept_measures(table: Table, match: Match) -> tuple[list[int], int]:
+    """The measures with at least :data:`MIN_AREAS` matched areas with a value in some period (plan §5.2) and more than
+    one value over all areas and periods (A5), and the number of those dropped as constant."""
+    kept: list[int] = []
+    constant = 0
     for m in range(len(table.measures)):
-        best = max(
-            (sum(1 for key, cell in zip(match.keys, table.columns.get((m, p), ()), strict=False)
-                 if key is not None and cell.has_value) for p in range(len(table.periods))),
-            default=0,
-        )
-        if best >= MIN_AREAS:
-            kept.append(m)
-    return kept
+        best = 0
+        values: set[float] = set()
+        for p in range(len(table.periods)):
+            found = [cell.value for key, cell in zip(match.keys, table.columns.get((m, p), ()), strict=False)
+                     if key is not None and cell.has_value]
+            best = max(best, len(found))
+            if len(values) < 2:
+                values.update(found)
+        if best < MIN_AREAS:
+            continue
+        if len(values) < 2:
+            constant += 1
+            continue
+        kept.append(m)
+    return kept, constant
 
 
 def _cells(table: Table, match: Match, m: int, p: int) -> dict[str, list[Any]]:
@@ -165,10 +179,24 @@ def build_values(table: Table, match: Match, areas: Mapping[str, Area], measures
     }
 
 
-def check_values(document: Mapping[str, Any], matched: int) -> str:
-    """``ok``, or why the default measure is no map (plan §8.4): ``values_sparse`` or ``values_constant``."""
+def key_shape(table: Table, match: Match) -> dict[str, Any]:
+    """What the keys of a table are, without a key (A2, Otto 21.12.2026): their form (``strict``, ``repairable``,
+    ``none`` for names), the three most frequent lengths with their number, and per level of the built sets the best
+    share of the rows of that level that a set holds, in percent (what the match compared, also where it found none)."""
+    lengths = Counter(len(region.key) for region in table.regions if region.key)
+    best: dict[str, int] = {}
+    for name, share in match.shares.items():
+        level = name.split("@", 1)[0].split("-", 1)[-1]
+        best[level] = max(best.get(level, 0), int(share * 100))
+    return {"key_form": table.key_form, "key_lengths": [[n, count] for n, count in lengths.most_common(3)],
+            "key_shares": dict(sorted(best.items()))}
+
+
+def check_values(document: Mapping[str, Any], matched: int, constant: int = 0) -> str:
+    """``ok``, or why the default measure is no map (plan §8.4): ``values_sparse`` or ``values_constant``. Without a
+    measure left it is ``values_constant`` where ``constant`` measures were dropped as constant, else ``values_sparse``."""
     if not document["measures"]:
-        return "values_sparse"
+        return "values_constant" if constant else "values_sparse"
     newest = document["values"][0][document["default"]["period"]]
     valued = [cell[0] for cell in newest.values() if cell[0] is not None]
     if len(valued) < max(MIN_AREAS, MIN_VALUED_SHARE * matched):
@@ -219,10 +247,17 @@ def check_matched(
     """The check of §8.4 for a matched table: ``ok`` or why not, and the numbers it adds (set, stand, extent, the
     measures kept). Leaves ``values.json.gz`` in ``workdir`` only for ``ok``; the trial ``a21-probe`` runs it too."""
     own = areas.get((match.set_id or "", match.stand or ""), {})
-    measures = _kept_measures(table, match)
-    found: dict[str, Any] = {"boundary_set": match.set_id, "boundary_stand": match.stand, "bounds": _bounds(match, own)}
+    measures, constant = _kept_measures(table, match)
+    # The default is the first measure that differs between areas in the newest period, so that one constant there does
+    # not take the map of the others (A5); the order stays otherwise, ``Insgesamt`` of a breakdown first.
+    newest = len(table.periods) - 1
+    measures.sort(key=lambda m: len({cell.value for key, cell in zip(match.keys, table.columns.get((m, newest), ()),
+                                                                      strict=False) if key is not None
+                                     and cell.has_value}) < 2)
+    found: dict[str, Any] = {"boundary_set": match.set_id, "boundary_stand": match.stand, "bounds": _bounds(match, own),
+                             "measures_constant": constant}
     document = build_values(table, match, own, measures)
-    reason = check_values(document, match.matched)
+    reason = check_values(document, match.matched, constant)
     if reason == "ok" and found["bounds"] is None:
         reason = "no_extent"
     if reason == "ok":
@@ -268,7 +303,7 @@ def run_table_import(
         "format": fmt, "source_bytes": size, "regions": len(table.regions), "measures": len(table.measures),
         "periods": len(table.periods), "repeats": table.repeats, "boundary_set": None, "boundary_stand": None,
         "matched": match.matched, "rows_other_level": match.rows_other_level, "rows_resting": match.rows_resting,
-        "bounds": None,
+        "bounds": None, **key_shape(table, match),
     }
     if not match.ok:
         result = _result("failed", match.note or "keys_unmatched", **numbers)

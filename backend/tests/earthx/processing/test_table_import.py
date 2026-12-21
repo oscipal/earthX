@@ -92,9 +92,33 @@ def test_the_default_measure_needs_varied_values_for_most_areas(tmp_path: Path, 
     assert result["check_reason"] == reason and (tmp_path / VALUES_NAME).exists() == (reason == "ok")
 
 
+def test_a_constant_measure_is_dropped_by_itself_and_the_others_make_the_map(tmp_path: Path) -> None:
+    rows = ["Kreis;Name;Anteil (%);Einwohner;Kennzahl (%)"] + [f"99{i:03d};K {i};7;{1000 * i};3" for i in range(1, 13)]
+    result = _run(tmp_path, "\n".join(rows).encode(), districts("2023-12-31"))
+    assert (result["check_reason"], result["measures"], result["measures_constant"]) == ("ok", 1, 2)
+    assert [m["name"] for m in _values(tmp_path)["measures"]] == ["Einwohner"]
+
+
+def test_a_measure_constant_only_in_the_newest_period_stays_but_is_not_the_default(tmp_path: Path) -> None:
+    head = "Kreis;Name;Quote 2022 (%);Quote 2023 (%);Einwohner 2022;Einwohner 2023"
+    rows = [head] + [f"99{i:03d};K {i};{i};5;{900 * i};{1000 * i}" for i in range(1, 13)]
+    result = _run(tmp_path, "\n".join(rows).encode(), districts("2023-12-31"))
+    assert (result["check_reason"], result["measures"], result["measures_constant"]) == ("ok", 2, 0)
+    assert [m["name"] for m in _values(tmp_path)["measures"]] == ["Einwohner", "Quote"]
+
+
+def test_a_table_of_constant_measures_only_is_values_constant(tmp_path: Path) -> None:
+    rows = ["Kreis;Name;Anteil (%);Kennzahl (%)"] + [f"99{i:03d};K {i};7;3" for i in range(1, 13)]
+    result = _run(tmp_path, "\n".join(rows).encode(), districts("2023-12-31"))
+    assert (result["check_reason"], result["measures_constant"]) == ("values_constant", 2)
+    assert not (tmp_path / VALUES_NAME).exists()
+
+
 def test_a_table_that_does_not_match_fails_with_the_note_of_the_match(tmp_path: Path) -> None:
     result = _run(tmp_path, _table([str(i) for i in range(1, 13)]), districts("2023-12-31", drop=4))
     assert (result["outcome"], result["check_reason"]) == ("failed", "keys_unmatched")
+    # A2: what the keys are, without a key: form, lengths, the best share per level of the built sets
+    assert (result["key_form"], result["key_lengths"], result["key_shares"]) == ("strict", [[5, 12]], {"district": 66})
     assert not (tmp_path / VALUES_NAME).exists()
     assert _run(tmp_path, _table([str(i) for i in range(1, 13)]))["check_reason"] == "no_boundaries"
 
