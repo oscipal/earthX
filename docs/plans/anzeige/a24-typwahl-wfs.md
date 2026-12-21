@@ -1244,6 +1244,31 @@ Get-Content (Join-Path $out 'dauer.txt')
 - **Dauer:** wie `a24b-block`, rund 7 min.
 - Bitte `mixed.txt`, `mixed-probe.json` und `mixed-seiten.json` anhängen.
 
+#### Ergebnis `a24b-mixed` (Otto, 21.12.2026, 430 s)
+
+- `passed` 6: plis-bb und rietz-neuendorf mit `geometry mixed`, beeskow mit `types_empty:5`. Die Abbrüche sind richtig.
+- **F15 entschieden:** sachsen-anhalt liefert `json:invalid` (`application/json`, rund 1,4 MB). Der Import liest kein
+  GeoJSON dieser Form, es bleibt `format_error`.
+- **Geprüft: `json:invalid` kommt nicht aus einem gekürzten Lesen.** `_read_page` liest nur die ersten 1 024 Bytes, um
+  JSON von GML zu unterscheiden; `_read_json` parst danach die ganze Datei (`json.loads` über alle Bytes). Die Datei ist
+  die ganze Antwort:
+  - Das Gateway kürzt nie. Eine Antwort über der Grenze (64 MB je Seite) endet als `too_large`, eine abgebrochene
+    Verbindung als `unreachable`; beides vor dem Lesen.
+  - 1,4 MB liegen weit unter der Grenze.
+  Die ganze Antwort ist also kein gültiges JSON. `json:invalid` umfasst drei Fälle, die der Import nicht trennt:
+  - ein Syntaxfehler;
+  - eine Kodierung außer UTF-8/16/32;
+  - eine zu tiefe Verschachtelung.
+  Ein `json:truncated` gibt es deshalb nicht.
+
+**Ausrollen:** Migration 063 läuft vor dem neuen Worker, lokal und auf dem Server.
+- **Lokal:** Mit `docker compose up -d --build` wartet `worker` auf `catalog-load` (`depends_on`,
+  `service_completed_successfully`, `docker-compose.yml`), und `catalog-load` wendet die Migrationen an. Scheitert
+  `catalog-load`, startet der neue Worker nicht.
+- **Server:** In `compose.prod.yaml` gilt dieselbe Abhängigkeit. `deploy/release.sh` führt zudem `catalog-load` vor dem
+  Start der Dienste aus.
+- Ein eigener Befehl ist nicht nötig.
+
 #### Browser-Prüfung (nach dem Merge und einem Harvest mit Importen)
 
 Für jeden Punkt hell und dunkel, in 1440 × 900 und unter 900 px Breite (Leitfaden §9):
