@@ -14,7 +14,13 @@ in place asks its source, through the same route, policy and places as the tiler
   its address. Then the tile at the middle at the first, a middle and the last level, cold and then warm, with status,
   seconds, KB and requests;
 * per host (the store as ``store``): tiles, requests in all and per tile at most, the addresses its name resolves to and
-  the places its policy allows.
+  the places its policy allows, and whether its source sends ``Cache-Control: no-cache`` (QS-6: GDAL logs the header of a
+  response with ``CPL_CURL_VERBOSE``; the counter keeps only whether that line came, never the line);
+* every number of requests splits into those that ask for the size of the file and those that read ranges;
+* for each entry read in place, the tile at a middle level cold and warm with the switch of QS-6 on (the tiler ignores
+  ``no-cache`` and keeps GDAL's memory of the address by the version of the block) and off (as before), each time from an
+  empty memory of GDAL; and at the end what that memory did: hits, clearings by reason, the rate of hits, the size of GDAL's
+  cache.
 
 **No id, address, extent or URL** is printed; an entry of the sample is ``sample <n>``, an error names its class only.
 """
@@ -33,6 +39,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import morecantile
+import rasterio.cache
 
 from earthx.api.dependencies import cache_pool
 from earthx.api.listed_raster_route import ListedRasters, listed_raster_tile, open_listed_rasters
@@ -42,9 +49,10 @@ from earthx.catalog.display_store import RASTER_READY
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.catalog.listed_raster import RasterLook
 from earthx.gateway import CachingResolver, host_of
-from earthx.gateway.gdal import counting_gdal_lines
+from earthx.gateway.gdal import counting_gdal_lines, tiler_curl_cache_bytes
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
+from earthx.readers.source_versions import SourceVersions, source_versions_from_env
 
 __all__ = ["HostTally", "center_tile", "main", "view_tiles", "zooms_of"]
 
@@ -87,12 +95,34 @@ class HostTally:
     requests: int = 0
     most: int = 0
     statuses: dict[int, int] = field(default_factory=lambda: defaultdict(int))
+    #: Whether a response of the source said ``Cache-Control: no-cache``; ``None`` where no tile asked the source.
+    no_cache: bool | None = None
 
-    def add(self, status: int, requests: int) -> None:
+    def add(self, status: int, requests: int, no_cache: bool | None = None) -> None:
         self.tiles += 1
         self.requests += requests
         self.most = max(self.most, requests)
         self.statuses[status] += 1
+        if no_cache is not None:
+            self.no_cache = bool(self.no_cache) or no_cache
+
+
+@dataclass(frozen=True, slots=True)
+class Measured:
+    """One tile: the status, the seconds, the bytes, the requests of GDAL and how many of them asked for the size."""
+
+    status: int
+    seconds: float
+    size: int
+    requests: int
+    sizes: int
+    #: Whether the source said ``no-cache``; ``None`` where the tile made no request.
+    no_cache: bool | None
+
+    @property
+    def text(self) -> str:
+        return (f"{self.status}, {self.seconds:.2f} s, {self.size / 1024:.1f} KB, {self.requests} Anfragen"
+                f" ({self.sizes} Größe, {self.requests - self.sizes} Bereiche)")
 
 
 _COUNTS = """
@@ -149,6 +179,8 @@ async def _measure(service: ListedRasters, picked: Sequence[str]) -> list[str]:
     request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(earthx_listed_rasters=service)))
     lines: list[str] = []
     hosts: dict[str, HostTally] = defaultdict(HostTally)
+    in_place: list[tuple[int, str, BlockAddress]] = []
+    lines.append("Schalter EARTHX_RASTER_IGNORE_NO_CACHE laut Umgebung: " + ("an" if service.versions is not None else "aus"))
     for number, dataset_id in enumerate(picked, start=1):
         found = await service.block(dataset_id)
         if not isinstance(found, tuple):
@@ -161,21 +193,71 @@ async def _measure(service: ListedRasters, picked: Sequence[str]) -> list[str]:
         for z in zooms_of(block):
             tile = center_tile(block, z)
             for warmth in ("kalt", "warm"):
-                status, seconds, size, requests = await _tile(request, dataset_id, tile)
-                hosts[host].add(status, requests)
-                lines.append(f"  z{z} {warmth}: {status}, {seconds:.2f} s, {size / 1024:.1f} KB, {requests} Anfragen")
+                done = await _tile(request, dataset_id, tile)
+                hosts[host].add(done.status, done.requests, None if look.mode == "convert" else done.no_cache)
+                lines.append(f"  z{z} {warmth}: {done.text}")
+        if look.mode != "convert":
+            in_place.append((number, dataset_id, block))
     lines.append("Anfragen je Host (Kacheln einzeln, ohne die Ansichten):")
     for host, tally in sorted(hosts.items()):
         lines.append(f"  {host}: {tally.tiles} Kacheln, {tally.requests} Anfragen, höchstens {tally.most} je Kachel,"
-                     f" Status {dict(sorted(tally.statuses.items()))}{_places(service, host)}")
+                     f" Status {dict(sorted(tally.statuses.items()))}{_places(service, host)}{_says_no_cache(host, tally)}")
+    # What the memory did for the tiles above, before the comparison below changes it.
+    stats = service.versions.stats() if service.versions is not None else None
+    lines += await _compare(request, service, in_place)
+    lines += _memory(stats)
     return lines
+
+
+def _says_no_cache(host: str, tally: HostTally) -> str:
+    if host == STORE or tally.no_cache is None:
+        return ""
+    return ", sendet no-cache: " + ("ja" if tally.no_cache else "nein")
+
+
+async def _compare(request: Any, service: ListedRasters, entries: Sequence[tuple[int, str, BlockAddress]]) -> list[str]:
+    """For each entry read in place, the tile at a middle level cold and warm with the switch on and off, each time from an
+    empty memory of GDAL (the process of this check only). The memory the check read is put back afterwards."""
+    if not entries:
+        return []
+    configured = service.versions
+    forced = configured or SourceVersions()
+    lines = ["Vergleich mit und ohne Schalter (Kachel in der Mitte, mittlere Stufe, aus leerem Speicher von GDAL):"]
+    try:
+        for number, dataset_id, block in entries:
+            zooms = zooms_of(block)
+            tile = center_tile(block, zooms[len(zooms) // 2])
+            for label, versions in (("mit Schalter (an)", forced), ("ohne Schalter (aus)", None)):
+                service.versions = versions
+                rasterio.cache.invalidate_all()
+                forced.clear()
+                kalt = await _tile(request, dataset_id, tile)
+                warm = await _tile(request, dataset_id, tile)
+                lines.append(f"  sample {number} {label}: kalt {kalt.requests} Anfragen ({kalt.sizes} Größe), warm"
+                             f" {warm.requests} Anfragen ({warm.sizes} Größe, {warm.requests - warm.sizes} Bereiche),"
+                             f" {warm.seconds:.2f} s warm")
+    finally:
+        service.versions = configured
+        rasterio.cache.invalidate_all()
+    return lines
+
+
+def _memory(stats: Any) -> list[str]:
+    """What the memory of the versions did, as numbers; the size of GDAL's cache that the process uses."""
+    cache = f"Bereichs-Cache von GDAL: {tiler_curl_cache_bytes() // (1024 * 1024)} MB je Prozess"
+    if stats is None:
+        return [f"Speicher der Fassungen: aus (Schalter aus oder 0 Dateien); {cache}"]
+    rate = "–" if stats.hit_rate is None else f"{100 * stats.hit_rate:.0f} %"
+    return [f"Speicher der Fassungen (ohne den Vergleich): {stats.calls} Aufrufe, Trefferquote {rate}, {stats.hits} Treffer,"
+            f" neu {stats.new}, geändert {stats.changed}, abgelaufen {stats.expired}, verdrängt {stats.evicted},"
+            f" {stats.files} Adressen; {cache}"]
 
 
 async def _view(request: Any, dataset_id: str, block: BlockAddress) -> str:
     """The tiles of a view asked at once: seconds until the last, statuses and the requests of all of them."""
     zooms = zooms_of(block)
     tiles = view_tiles(block, zooms[len(zooms) // 2])
-    with counting_gdal_lines() as counter:
+    with rasterio.Env(CPL_CURL_VERBOSE="YES"), counting_gdal_lines() as counter:
         started = time.perf_counter()
         answers = await asyncio.gather(*(_answer(request, dataset_id, tile) for tile in tiles))
         seconds = time.perf_counter() - started
@@ -184,7 +266,8 @@ async def _view(request: Any, dataset_id: str, block: BlockAddress) -> str:
         statuses[status] += 1
     size = sum(length for _, length in answers)
     return (f"  Ansicht z{tiles[0][0]}, {len(tiles)} Kacheln zugleich: {seconds:.2f} s, {size / 1024:.1f} KB,"
-            f" {counter.requests} Anfragen, Status {dict(sorted(statuses.items()))}")
+            f" {counter.requests} Anfragen ({counter.size_requests} Größe, {counter.requests - counter.size_requests}"
+            f" Bereiche), Status {dict(sorted(statuses.items()))}")
 
 
 async def _answer(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> tuple[int, int]:
@@ -197,18 +280,22 @@ async def _answer(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> 
     return response.status_code, len(response.body)
 
 
-async def _tile(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> tuple[int, float, int, int]:
+async def _tile(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> Measured:
     z, x, y = tile
-    with counting_gdal_lines() as counter:
+    # ``CPL_CURL_VERBOSE`` makes GDAL log the headers of each response; the counter reads them and keeps only whether
+    # ``Cache-Control: no-cache`` came. Set in the thread of the loop, it holds for the threads of the route (main thread).
+    with rasterio.Env(CPL_CURL_VERBOSE="YES"), counting_gdal_lines() as counter:
         started = time.perf_counter()
         try:
             response = await listed_raster_tile(request, dataset_id, z, x, y, bidx=None, rescale=None,
                                                 colormap_name=None)
         except Exception as error:  # noqa: BLE001 — the class only, never the text: it may name the address
             print(f"  Fehler: {type(error).__name__}", file=sys.stderr)
-            return 0, time.perf_counter() - started, 0, counter.requests
+            return Measured(0, time.perf_counter() - started, 0, counter.requests, counter.size_requests,
+                            counter.no_cache if counter.requests else None)
         seconds = time.perf_counter() - started
-    return response.status_code, seconds, len(response.body), counter.requests
+    return Measured(response.status_code, seconds, len(response.body), counter.requests, counter.size_requests,
+                    counter.no_cache if counter.requests else None)
 
 
 def _described(look: RasterLook) -> str:
@@ -237,7 +324,8 @@ async def run(per_way: int) -> list[str]:
     registry = dataset_registry()
     async with cache_pool() as pool:
         # The whole cap of a host: the check reads one tile at a time, so it never holds more than one place of it.
-        service = open_listed_rasters(pool, _store(), registry.host_limits, resolve=CachingResolver())
+        service = open_listed_rasters(pool, _store(), registry.host_limits, resolve=CachingResolver(),
+                                      versions=source_versions_from_env())
         lines = await _counts(service)
         if service.store is None:
             lines.append("Kopien: dieser Prozess hat keinen Schlüssel für den Objektspeicher (503)")
