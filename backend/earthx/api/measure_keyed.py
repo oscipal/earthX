@@ -14,18 +14,27 @@ name addresses) and the gateway's lines are counted, never kept.
 What it measures, each step on its own, a failed step leaving the others:
 
 * ``check``: the key at the check object of ``providers.yaml``.
-* ``head``: per file its size and the bytes up to the first data block (what the head cache keeps).
+* ``head``: per file its size, whether an ``ETag`` comes, how its header lies in the first 512 KiB (a fixed word and
+  numbers, ``readers.head_cache.header_layout``) and the bytes the head cache keeps after a cold open.
 * ``etag``: a range with ``If-Match`` of the right and of a wrong ``ETag`` (H8).
 * ``tiles``: per file and zoom (z5, z8, z10, z12, z14, at the middle of the GCPs) the median of five tiles of
   (a) the opener without head cache, (b) the opener with it, (c) ``/vsicurl/`` signed through ``GDAL_HTTP_HEADERS``
-  (H15 = 1: GDAL gets a signature per path, never the secret); requests, bytes, ms. ``first`` rows: the first tile of
-  each way on a file, cold.
+  (H15 = 1: GDAL gets a signature per path, never the secret, and asks the size with a ``GET``, not a ``HEAD``);
+  requests, bytes, ms. ``first`` rows: the first tile of each way on a file, cold. A failed tile counts in its row
+  (``failed``: kind, for GDAL with the HTTP status of its error) and the others go on; ``statuses`` counts the answers
+  of the store to the opener other than ``206``.
 * ``tps``: the build of the ``WarpedVRT`` with the spline, and how far GDAL's GCP polynomial lies from it (H9).
 * ``redirects``: answers of the store that sent the read elsewhere, and hosts other than the store (M4).
-* ``parallel``: 1 to 8 ranges of 4 MiB at once with one key, the gateway's own cap of the store lifted for this step
-  only: statuses and the longest wait (M4: what happens from the 5th connection on).
+* ``parallel``: first ranges of 16 KiB and of 4 MiB one after another, a second apart; then 1 to 8 ranges of 4 MiB at
+  once with one key, the gateway's own cap of the store lifted for this step only: answers as status and S3 code
+  (``403 AccessDenied``), sorted into cases (``ok``, ``signature``, ``limit``, ``denied``, ``other``, ``no_answer``) and
+  the longest wait (M4: what happens from the 5th connection on, and whether a refusal needs several at once at all).
 * ``filter``: a search with ``sat:orbit_state`` against one without, in the query extension: does it narrow (§9a)?
+  Five seconds before each search (the catalogue allows one request a second, S5); a ``429`` waits the dialect's pause
+  and asks once more. A failure is its status and the word of the source's ``error`` field.
 * ``stretch``: 2nd, 50th and 98th percentile of the DN of each file's coarsest overview (two scenes, one stretch?).
+* ``gdal_warnings``: per step the warnings of GDAL and rasterio by kind (``CPLE_…``, a known one with a fixed label) and
+  Python's by category, each kind counted, never a line printed (Otto's run 2: 150 lines of one warning).
 """
 
 from __future__ import annotations
@@ -35,11 +44,13 @@ import asyncio
 import json
 import logging
 import math
+import re
 import statistics
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+import warnings
+from collections.abc import Callable, Coroutine, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -48,10 +59,12 @@ from typing import Any
 import morecantile
 import numpy as np
 import rasterio
+from rasterio.errors import RasterioError
 from rasterio.transform import GCPTransformer
 from rasterio.vrt import WarpedVRT
 
 from earthx.adapters import ADAPTER_SPECS, SearchParams, search_items
+from earthx.adapters.stac_api import dialect_of
 from earthx.api.dependencies import policy_from_registry
 from earthx.catalog.datasets import registry as dataset_registry
 from earthx.catalog.registry import DatasetConfig, DatasetRegistry, rewrite_href
@@ -60,6 +73,7 @@ from earthx.gateway import (
     Gateway,
     Policy,
     Resolver,
+    UpstreamError,
     check_url,
     host_of,
     resolve_host,
@@ -69,22 +83,39 @@ from earthx.gateway.gdal import counting_gdal_lines, tile_gdal_options
 from earthx.logging import configure_logging
 from earthx.readers.cog import CogReader, asset_path, keyed_asset
 from earthx.readers.credential import Credential
-from earthx.readers.head_cache import HeadCache
+from earthx.readers.head_cache import HEAD_MAX_BYTES, HeadCache
 from earthx.readers.key_check import check_key
 from earthx.readers.key_limits import KeyLimits
-from earthx.readers.keyed import KeyedReadFailed, KeyedVia
-from earthx.readers.keyed_probe import range_outcome, signed_gdal_headers
+from earthx.readers.keyed import CHUNK_BYTES, INVALID_KEY_CODES, KeyedReadFailed, KeyedVia
+from earthx.readers.keyed_probe import ProbeAnswer, range_answer, signed_gdal_headers
 
 DATASET = "sentinel-1-grd-cdse"
 ZOOMS = (5, 8, 10, 12, 14)
 REPEATS = 5
 PARALLEL = range(1, 9)
 PARALLEL_BYTES = 4 * 1024 * 1024
+ONE_AFTER_ANOTHER = 4
+FILTER_GAP_S = 5.0
 GRID = 20
 WAYS = ("opener_cold", "opener_head", "vsicurl")
 TMS = morecantile.tms.get("WebMercatorQuad")
 _GATEWAY_LOGGER = "earthx.gateway"
 _ACCOUNT = "measure"
+#: S3 codes of a request whose signature or key the store does not take; and of a store that holds back.
+SIGNATURE_CODES = INVALID_KEY_CODES | {
+    "AuthorizationHeaderMalformed", "ExpiredToken", "IncompleteSignature", "RequestTimeTooSkewed",
+}
+LIMIT_CODES = frozenset({
+    "QuotaExceeded", "RequestLimitExceeded", "ServiceUnavailable", "SlowDown", "Throttling", "TooManyRequests",
+})
+#: The HTTP status in the text of a ``/vsicurl/`` error of GDAL: three digits, nothing else of the text.
+_GDAL_STATUS = re.compile(r"HTTP response code: (\d{3})")
+_CPLE = re.compile(r"(CPLE_[A-Za-z]+) in ")
+#: Warnings whose text is known and fixed, by a label of their own.
+_KNOWN_WARNINGS = ((re.compile(r"warp options does not support option SRC_METHOD"), "SRC_METHOD in warp options"),)
+#: A word of a catalogue's error answer (``{"error": "WAF"}``); anything else of the answer stays out.
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+_PAUSED = "paused after the source's rate limit"
 
 
 class CannotMeasure(Exception):
@@ -179,6 +210,56 @@ def gateway_lines() -> Iterator[GatewayLines]:
         logger.propagate = saved[1]
 
 
+def warning_kind(message: str) -> str:
+    """The kind of a warning of GDAL or rasterio: its ``CPLE_`` code, for a known text with its label."""
+    found = _CPLE.match(message)
+    kind = found[1] if found else "other"
+    for pattern, label in _KNOWN_WARNINGS:
+        if pattern.search(message):
+            return f"{kind}: {label}"
+    return kind
+
+
+class Warnings(logging.Handler):
+    """The warnings of GDAL and rasterio counted by kind per step; never the line, which may name a path."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.step = "start"
+        self.counts: dict[str, dict[str, int]] = {}
+        self._lock = threading.Lock()
+
+    def count(self, kind: str) -> None:
+        with self._lock:
+            per_step = self.counts.setdefault(self.step, {})
+            per_step[kind] = per_step.get(kind, 0) + 1
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            kind = warning_kind(record.getMessage())
+        except Exception:  # noqa: BLE001 - a record that cannot be formatted still counts
+            kind = "other"
+        self.count(kind)
+
+
+@contextmanager
+def counted_warnings() -> Iterator[Warnings]:
+    """GDAL's and rasterio's warnings into a :class:`Warnings` and nowhere else while the measurement runs."""
+    logger = logging.getLogger("rasterio")
+    saved = logger.level, logger.propagate
+    counted = Warnings()
+    if logger.getEffectiveLevel() > logging.WARNING:
+        logger.setLevel(logging.WARNING)
+    logger.propagate = False
+    logger.addHandler(counted)
+    try:
+        yield counted
+    finally:
+        logger.removeHandler(counted)
+        logger.setLevel(saved[0])
+        logger.propagate = saved[1]
+
+
 @contextmanager
 def gateway_on_loop(
     policy: Policy, build_gateway: Callable[[Policy], Gateway] = Gateway
@@ -201,7 +282,55 @@ def gateway_on_loop(
 
 
 def _kind(error: BaseException) -> str:
-    return error.kind if isinstance(error, KeyedReadFailed) else type(error).__name__
+    """The kind of a failure; for GDAL's with the HTTP status of its text, the only part of it that is kept."""
+    if isinstance(error, KeyedReadFailed):
+        return error.kind
+    if isinstance(error, RasterioError):
+        found = _GDAL_STATUS.search(str(error))
+        return type(error).__name__ + (f" {found[1]}" if found else "")
+    return type(error).__name__
+
+
+def case_of(answer: ProbeAnswer) -> str:
+    """Whose refusal an answer is: ``ok``, ``signature`` (the key or the signature), ``limit`` (the store holds back),
+    ``denied`` (``AccessDenied``: a right, or a limit the store does not name), ``other`` or ``no_answer``."""
+    if answer.status is None:
+        return "no_answer"
+    if 200 <= answer.status < 300:
+        return "ok"
+    if answer.code in SIGNATURE_CODES:
+        return "signature"
+    if answer.status in (429, 503) or answer.code in LIMIT_CODES:
+        return "limit"
+    if answer.code == "AccessDenied":
+        return "denied"
+    return "other"
+
+
+def _tally(answers: Sequence[ProbeAnswer]) -> dict[str, dict[str, int]]:
+    outcomes: dict[str, int] = {}
+    cases: dict[str, int] = {}
+    for answer in answers:
+        outcomes[answer.label] = outcomes.get(answer.label, 0) + 1
+        cases[case_of(answer)] = cases.get(case_of(answer), 0) + 1
+    return {"outcomes": outcomes, "cases": cases}
+
+
+def _error_word(error: UpstreamError) -> dict[str, Any]:
+    """Of a catalogue's error answer only the word of its ``error`` or ``code`` field, if it is one."""
+    if error.excerpt == _PAUSED:
+        return {"paused": True}
+    try:
+        body = json.loads(error.excerpt)
+    except ValueError:
+        return {}
+    if not isinstance(body, dict):
+        return {}
+    for field in ("error", "code"):
+        value = body.get(field)
+        if isinstance(value, str) and _WORD.fullmatch(value):
+            return {"error": value}
+    return {}
 
 
 def _median(values: Sequence[float]) -> float:
@@ -221,8 +350,10 @@ class Measurement:
         build_gateway: Callable[[Policy], Gateway] = Gateway,
         ways: Sequence[str] = WAYS,
         resolve: Resolver = resolve_host,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.build_gateway = build_gateway
+        self.sleep = sleep
         self.resolve = resolve
         self.ways = tuple(ways)
         with stage("entry", CannotMeasure):
@@ -242,28 +373,36 @@ class Measurement:
         self.results: dict[str, Any] = {}
 
     def run(self) -> dict[str, Any]:
-        with stage("gateway"), gateway_lines() as lines, gateway_on_loop(self.policy, self.build_gateway) as (gateway, loop):
-            self.lines, self.gateway, self.loop = lines, gateway, loop
-            for name, step in (
-                ("check", self.check),
-                ("head", self.head),
-                ("etag", self.etag),
-                ("tiles", self.tiles),
-                ("tps", self.tps),
-                ("redirects", self.redirects),
-                ("filter", self.filter),
-                ("stretch", self.stretch),
-            ):
-                self._step(name, step)
-        self._step("parallel", self.parallel)
+        with stage("gateway"), counted_warnings() as counted:
+            self.counted = counted
+            with gateway_lines() as lines, gateway_on_loop(self.policy, self.build_gateway) as (gateway, loop):
+                self.lines, self.gateway, self.loop = lines, gateway, loop
+                for name, step in (
+                    ("check", self.check),
+                    ("head", self.head),
+                    ("etag", self.etag),
+                    ("tiles", self.tiles),
+                    ("tps", self.tps),
+                    ("redirects", self.redirects),
+                    ("filter", self.filter),
+                    ("stretch", self.stretch),
+                ):
+                    self._step(name, step)
+            self._step("parallel", self.parallel)
+        self.results["gdal_warnings"] = counted.counts
         return self.results
 
     def _step(self, name: str, step: Callable[[], Any]) -> None:
         started = time.monotonic()
-        try:
-            self.results[name] = step()
-        except Exception as error:  # noqa: BLE001 - the kind only: a source's or the driver's text can name an address
-            self.results[name] = {"failed": _kind(error)}
+        self.counted.step = name
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                self.results[name] = step()
+            except Exception as error:  # noqa: BLE001 - the kind only: a source's or the driver's text can name an address
+                self.results[name] = {"failed": _kind(error)}
+        for warning in caught:
+            self.counted.count(warning.category.__name__)
         print(f"{name}: done in {time.monotonic() - started:.0f} s", file=sys.stderr)
 
     def _wait(self, coroutine: Any) -> Any:
@@ -289,20 +428,33 @@ class Measurement:
         )
         return {"state": result.state.value, "reason": result.reason}
 
+    def _probe(
+        self, index: int, headers: dict[str, str], first_bytes: int, gateway: Gateway | None = None
+    ) -> Coroutine[Any, Any, ProbeAnswer]:
+        return range_answer(
+            self.credential, self.urls[index], region=self.provider.s3_region, gateway=gateway or self.gateway,
+            headers=headers, first_bytes=first_bytes,
+        )
+
     def head(self) -> list[dict[str, Any]]:
         rows = []
         for index in range(len(self.urls)):
+            probe = self._wait(self._probe(index, {"Range": f"bytes=0-{HEAD_MAX_BYTES - 1}"}, HEAD_MAX_BYTES))
             heads = HeadCache()
-            with self._keyed(index, heads):
-                pass
-            cached = heads.get(self.urls[index])
-            with self._keyed(index) as reader:
+            with self._keyed(index, heads) as reader:
                 size = reader.raw.width, reader.raw.height
                 gcps = len(reader.raw.gcps[0])
                 levels = len(reader.raw.overviews(1))
+            cached = heads.get(self.urls[index])
+            layout = probe.layout
             rows.append({
                 "file": index, "pixels": list(size), "gcps": gcps, "overviews": levels,
-                "head_bytes": len(cached.data) if cached else None, "file_mb": round(cached.size / 2**20, 1) if cached else None,
+                "answer": probe.label, "etag": probe.etag,
+                "file_mb": round(probe.size / 2**20, 1) if probe.size else None,
+                "header": layout.reason if layout else None,
+                "header_bytes": layout.end if layout else None,
+                "needed_bytes": layout.needed if layout else None,
+                "head_bytes": len(cached.data) if cached else None,
             })
         return rows
 
@@ -314,10 +466,7 @@ class Measurement:
         if cached is None:
             return {"failed": "no head cached"}
         return {
-            name: self._wait(range_outcome(
-                self.credential, self.urls[0], region=self.provider.s3_region, gateway=self.gateway,
-                headers={"Range": "bytes=0-0", "If-Match": value}, first_bytes=1,
-            ))
+            name: self._wait(self._probe(0, {"Range": "bytes=0-0", "If-Match": value}, 1)).label
             for name, value in (("right", cached.etag), ("wrong", '"00000000000000000000000000000000"'))
         }
 
@@ -335,7 +484,10 @@ class Measurement:
         signed = signed_gdal_headers(
             self.credential, self.provider.s3_region, checked.host, "/" + checked.url.split("://", 1)[1].partition("/")[2]
         )
-        options = {**tile_gdal_options(self.policy), "CPL_DEBUG": "ON", "GDAL_HTTP_HEADERS": signed}
+        # The signature is one of a GET: GDAL asks the size with a GET as well, never with a HEAD it would not cover.
+        options = {
+            **tile_gdal_options(self.policy), "CPL_DEBUG": "ON", "CPL_VSIL_CURL_USE_HEAD": "NO", "GDAL_HTTP_HEADERS": signed,
+        }
         return path, options
 
     def _one_tile(self, way: str, index: int, tile: morecantile.Tile, heads: HeadCache) -> tuple[int, int, float]:
@@ -359,24 +511,46 @@ class Measurement:
             if type(error).__name__ != "TileOutsideBounds":
                 raise
 
+    def _samples(self, way: str, index: int, tile: morecantile.Tile, heads: HeadCache, count: int) -> dict[str, Any]:
+        """``count`` tiles of one way: the medians of those read, the kinds of those failed and the store's answers
+        to the opener other than ``206``."""
+        samples: list[tuple[int, int, float]] = []
+        failed: dict[str, int] = {}
+        statuses: dict[str, int] = {}
+        for _ in range(count):
+            mark = self.lines.mark()
+            try:
+                samples.append(self._one_tile(way, index, tile, heads))
+            except Exception as error:  # noqa: BLE001 - the kind only, and the other ways go on
+                failed[_kind(error)] = failed.get(_kind(error), 0) + 1
+            for host, status, _, _ in self.lines.since(mark):
+                if host == self.store and status != 206:
+                    statuses[str(status)] = statuses.get(str(status), 0) + 1
+        row: dict[str, Any] = {}
+        if samples:
+            row.update(
+                requests=_median([s[0] for s in samples]), kib=round(_median([s[1] for s in samples]) / 1024),
+                ms=round(_median([s[2] for s in samples])),
+            )
+        if failed:
+            row["failed"] = failed
+        if statuses:
+            row["statuses"] = statuses
+        return row
+
     def tiles(self) -> list[dict[str, Any]]:
         rows = []
         for index in range(len(self.urls)):
             lon, lat = self._middle(index)
             heads = HeadCache()
             for way in self.ways:
-                requests, sent, millis = self._one_tile(way, index, TMS.tile(lon, lat, ZOOMS[0]), heads)
-                rows.append({"file": index, "zoom": ZOOMS[0], "way": way, "first": True, "requests": requests,
-                             "kib": round(sent / 1024), "ms": round(millis)})
+                row = self._samples(way, index, TMS.tile(lon, lat, ZOOMS[0]), heads, 1)
+                rows.append({"file": index, "zoom": ZOOMS[0], "way": way, "first": True, **row})
             for zoom in ZOOMS:
                 tile = TMS.tile(lon, lat, zoom)
                 for way in self.ways:
-                    samples = [self._one_tile(way, index, tile, heads) for _ in range(REPEATS)]
-                    rows.append({
-                        "file": index, "zoom": zoom, "way": way, "first": False,
-                        "requests": _median([s[0] for s in samples]), "kib": round(_median([s[1] for s in samples]) / 1024),
-                        "ms": round(_median([s[2] for s in samples])),
-                    })
+                    rows.append({"file": index, "zoom": zoom, "way": way, "first": False,
+                                 **self._samples(way, index, tile, heads, REPEATS)})
         return rows
 
     def tps(self) -> dict[str, Any]:
@@ -408,21 +582,34 @@ class Measurement:
         }
 
     def filter(self) -> dict[str, Any]:
-        plain = self._wait(search_items(self.entry, SearchParams(limit=50), adapters=ADAPTER_SPECS, gateway=self.gateway))
-        narrowed = self._wait(search_items(
-            self.entry,
-            SearchParams(limit=50, conditions={"sat:orbit_state": ValuesCondition(("ascending",))}),
-            adapters=ADAPTER_SPECS, gateway=self.gateway,
-        ))
+        found = {}
+        for name, params in (
+            ("without", SearchParams(limit=50)),
+            ("ascending_only", SearchParams(limit=50, conditions={"sat:orbit_state": ValuesCondition(("ascending",))})),
+        ):
+            self.sleep(FILTER_GAP_S)
+            found[name] = self._search(params)
+        return found
 
-        def states(items: list[dict[str, Any]]) -> dict[str, int]:
-            found: dict[str, int] = {}
-            for item in items:
+    def _search(self, params: SearchParams) -> dict[str, Any]:
+        """The orbit states of one search; a ``429`` waits the dialect's pause and asks once more."""
+        pause = dialect_of(self.entry).rate_limit_pause_s
+        refused: dict[str, Any] | None = None
+        while True:
+            try:
+                page = self._wait(search_items(self.entry, params, adapters=ADAPTER_SPECS, gateway=self.gateway))
+            except UpstreamError as error:
+                answer = {"failed": "UpstreamError", "status": error.status_code, **_error_word(error)}
+                if error.status_code == 429 and pause is not None and refused is None:
+                    refused = answer
+                    self.sleep(pause + 1)
+                    continue
+                return answer if refused is None else {**answer, "before": refused}
+            states: dict[str, int] = {}
+            for item in page.items:
                 state = str(item.get("properties", {}).get("sat:orbit_state"))
-                found[state] = found.get(state, 0) + 1
-            return found
-
-        return {"without": states(list(plain.items)), "ascending_only": states(list(narrowed.items))}
+                states[state] = states.get(state, 0) + 1
+            return states if refused is None else {"states": states, "before": refused}
 
     def stretch(self) -> list[dict[str, Any]]:
         rows = []
@@ -436,31 +623,36 @@ class Measurement:
             rows.append({"file": index, "p2": round(p2), "p50": round(p50), "p98": round(p98)})
         return rows
 
-    def parallel(self) -> list[dict[str, Any]]:
+    def parallel(self) -> dict[str, list[dict[str, Any]]]:
         open_policy = replace(self.policy, host_connections={**self.policy.host_connections, self.store: max(PARALLEL)})
+        sequential = []
         rows = []
         with gateway_on_loop(open_policy, self.build_gateway) as (gateway, loop):
 
-            async def one(offset: int) -> tuple[str, float]:
+            async def one(offset: int, size: int) -> tuple[ProbeAnswer, float]:
                 started = time.monotonic()
-                start = offset * PARALLEL_BYTES
-                outcome = await range_outcome(
-                    self.credential, self.urls[0], region=self.provider.s3_region, gateway=gateway,
-                    headers={"Range": f"bytes={start}-{start + PARALLEL_BYTES - 1}"}, first_bytes=PARALLEL_BYTES,
-                )
-                return outcome, (time.monotonic() - started) * 1000
+                start = offset * size
+                answer = await self._probe(0, {"Range": f"bytes={start}-{start + size - 1}"}, size, gateway)
+                return answer, (time.monotonic() - started) * 1000
 
-            async def together(count: int) -> list[tuple[str, float]]:
-                return list(await asyncio.gather(*(one(offset) for offset in range(count))))
+            async def together(count: int) -> list[tuple[ProbeAnswer, float]]:
+                return list(await asyncio.gather(*(one(offset, PARALLEL_BYTES) for offset in range(count))))
 
+            # One after another first: a refusal here needs no second connection (signature, rate or quota).
+            for size in (CHUNK_BYTES, PARALLEL_BYTES):
+                answers = []
+                for offset in range(ONE_AFTER_ANOTHER):
+                    answers.append(asyncio.run_coroutine_threadsafe(one(offset, size), loop).result(timeout=300))
+                    self.sleep(1)
+                sequential.append({"kib": size // 1024, **_tally([a for a, _ in answers]),
+                                   "max_ms": round(max(ms for _, ms in answers))})
+            self.sleep(2)
             for count in PARALLEL:
                 answers = asyncio.run_coroutine_threadsafe(together(count), loop).result(timeout=300)
-                outcomes: dict[str, int] = {}
-                for outcome, _ in answers:
-                    outcomes[outcome] = outcomes.get(outcome, 0) + 1
-                rows.append({"at_once": count, "outcomes": outcomes, "max_ms": round(max(ms for _, ms in answers))})
-                time.sleep(2)
-        return rows
+                rows.append({"at_once": count, **_tally([a for a, _ in answers]),
+                             "max_ms": round(max(ms for _, ms in answers))})
+                self.sleep(2)
+        return {"one_after_another": sequential, "at_once": rows}
 
 
 def render(results: dict[str, Any]) -> str:

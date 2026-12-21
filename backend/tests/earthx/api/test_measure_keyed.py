@@ -10,18 +10,30 @@ from __future__ import annotations
 import json
 import logging
 import warnings
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 import rasterio
 import rasterio.shutil
-from rasterio.errors import NotGeoreferencedWarning
+from rasterio.errors import NotGeoreferencedWarning, RasterioIOError
 
 from earthx.api import measure_keyed
-from earthx.api.measure_keyed import CannotMeasure, Measurement, read_key_file, render
+from earthx.api.measure_keyed import (
+    FILTER_GAP_S,
+    CannotMeasure,
+    Measurement,
+    case_of,
+    read_key_file,
+    render,
+    warning_kind,
+)
 from earthx.gateway import Gateway, Policy
 from earthx.readers.credential import Credential
+from earthx.readers.head_cache import header_layout
+from earthx.readers.keyed_probe import ProbeAnswer
 from tests.canaries import found_in
 from tests.catalog.entries import REGISTRY
 from tests.earthx.readers import mini_gcp
@@ -35,32 +47,60 @@ PAGE = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "cdse" / "
 KEY = "AKIAFANGWERTMESSUNG1"
 SECRET = "fangwert/messung+secret000000000000000"
 FILES = [f"s3://eodata/synthetic-{n}/measurement/scene-{n}-vv-cog.tiff" for n in (1, 2)]
+RESOLVE = lambda host, port: ("93.184.216.34",)  # noqa: E731 - one fixed address for every host of the test
+SRC_METHOD_WARNING = "CPLE_NotSupported: SRC_METHOD in warp options"
 
 
-@pytest.fixture(scope="module")
-def scene(tmp_path_factory: pytest.TempPathFactory) -> bytes:
-    directory = tmp_path_factory.mktemp("measure")
+def cog(directory: Path, note_bytes: int = 0) -> bytes:
+    """``mini_gcp`` as a COG; with a note in its header, a header longer than the opener's first request (Otto's run 2,
+    21.12.2026: the head of a GRD COG of CDSE was never cached)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", NotGeoreferencedWarning)
         plain = mini_gcp.build_mini_gcp(directory / "plain.tif")
+        if note_bytes:
+            with rasterio.open(plain, "r+") as dataset:
+                dataset.update_tags(NOTE="n" * note_bytes)
         rasterio.shutil.copy(plain, directory / "scene.tif", driver="COG", BLOCKSIZE=32, COMPRESS="ZSTD")
     return (directory / "scene.tif").read_bytes()
 
 
+@pytest.fixture(scope="module")
+def scene(tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    return cog(tmp_path_factory.mktemp("measure"))
+
+
+@pytest.fixture(scope="module")
+def long_scene(tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    return cog(tmp_path_factory.mktemp("measure-long"), 40_000)
+
+
 class Sources(httpx.AsyncBaseTransport):
-    def __init__(self, s3: S3Fixture) -> None:
+    """The catalogue answers ``catalogue`` (the synthetic page by default), the store is the S3 fixture; ``refuse``
+    answers a request of the store instead, if it gives an answer."""
+
+    def __init__(
+        self,
+        s3: S3Fixture,
+        *,
+        catalogue: httpx.Response | None = None,
+        refuse: Callable[[httpx.Request], httpx.Response | None] = lambda request: None,
+    ) -> None:
         self._s3 = s3.transport()
+        self._catalogue = catalogue
+        self._refuse = refuse
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.headers["host"] == CATALOGUE:
+            if self._catalogue is not None:
+                return httpx.Response(self._catalogue.status_code, content=self._catalogue.content)
             return httpx.Response(200, json=PAGE)
-        return await self._s3.handle_async_request(request)
+        refused = self._refuse(request)
+        return refused if refused is not None else await self._s3.handle_async_request(request)
 
 
-def test_every_step_runs_and_the_output_names_nothing_but_numbers(
-    scene: bytes, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG)
+def measure(
+    scene: bytes, *, sleeps: list[float] | None = None, **sources: Any
+) -> tuple[dict[str, Any], S3Fixture]:
     s3 = S3Fixture(region=PROVIDER.s3_region, secrets={KEY: SECRET})
     for href in FILES:
         s3.put(STORE, "/" + href.removeprefix("s3://"), scene, KEY)
@@ -70,31 +110,155 @@ def test_every_step_runs_and_the_output_names_nothing_but_numbers(
         return None
 
     def build(policy: Policy) -> Gateway:
-        return Gateway(policy, transport=Sources(s3), resolve=lambda host, port: ("93.184.216.34",), sleep=no_sleep)
+        return Gateway(policy, transport=Sources(s3, **sources), resolve=RESOLVE, sleep=no_sleep)
 
     credential = Credential("cdse", "s3", {"access_key_id": KEY, "secret_access_key": SECRET})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", NotGeoreferencedWarning)
         results = Measurement(
-            REGISTRY, credential, FILES, build_gateway=build, ways=("opener_cold", "opener_head"),
-            resolve=lambda host, port: ("93.184.216.34",),
+            REGISTRY, credential, FILES, build_gateway=build, ways=("opener_cold", "opener_head"), resolve=RESOLVE,
+            sleep=(sleeps if sleeps is not None else []).append,
         ).run()
+    return results, s3
 
-    assert set(results) == {"check", "head", "etag", "tiles", "tps", "redirects", "filter", "stretch", "parallel"}
-    assert not [(name, value) for name, value in results.items() if isinstance(value, dict) and "failed" in value]
-    assert results["check"]["state"] == "valid"
-    assert results["etag"] == {"right": "206", "wrong": "412"}
-    assert all(row["head_bytes"] and row["gcps"] == len(mini_gcp.gcps()) for row in results["head"])
-    assert {row["way"] for row in results["tiles"]} == {"opener_cold", "opener_head"}
-    assert len(results["tiles"]) == len(FILES) * 2 * (1 + 5)
-    assert all(row["requests"] >= 1 and row["kib"] >= 0 for row in results["tiles"])
-    assert results["redirects"]["redirected"] == 0 and results["redirects"]["other_hosts"] == 0
-    assert [row["at_once"] for row in results["parallel"]] == list(range(1, 9))
-    assert results["filter"]["without"] and results["filter"]["ascending_only"]
 
+def names_nothing(results: dict[str, Any], s3: S3Fixture, caplog: pytest.LogCaptureFixture) -> None:
     text = render(results) + json.dumps(results) + caplog.text
     etags = {seen.headers.get("if-match") for seen in s3.seen} - {None}
     assert found_in(text, (KEY, SECRET, STORE, "synthetic-1", "scene-2", *etags)) == []
+
+
+def test_every_step_runs_and_the_output_names_nothing_but_numbers(
+    scene: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    results, s3 = measure(scene)
+
+    assert set(results) == {
+        "check", "head", "etag", "tiles", "tps", "redirects", "filter", "stretch", "parallel", "gdal_warnings",
+    }
+    assert not [(name, value) for name, value in results.items() if isinstance(value, dict) and "failed" in value]
+    assert results["check"]["state"] == "valid"
+    assert results["etag"] == {"right": "206", "wrong": "412 PreconditionFailed"}
+    for row in results["head"]:
+        assert row["gcps"] == len(mini_gcp.gcps()) and row["answer"] == "206" and row["etag"] is True
+        assert row["header"] == "found" and row["head_bytes"] == row["header_bytes"] > 0
+        assert row["file_mb"] == round(len(scene) / 2**20, 1)
+    assert {row["way"] for row in results["tiles"]} == {"opener_cold", "opener_head"}
+    assert len(results["tiles"]) == len(FILES) * 2 * (1 + 5)
+    assert all(row["requests"] >= 1 and row["kib"] >= 0 and "failed" not in row for row in results["tiles"])
+    assert results["redirects"]["redirected"] == 0 and results["redirects"]["other_hosts"] == 0
+    assert [row["at_once"] for row in results["parallel"]["at_once"]] == list(range(1, 9))
+    # The scene is a few KiB: a range behind its end is 416, the first one is read.
+    assert results["parallel"]["at_once"][0]["outcomes"] == {"206": 1}
+    for row in results["parallel"]["at_once"] + results["parallel"]["one_after_another"]:
+        assert set(row["outcomes"]) <= {"206", "416 InvalidRange"} and row["cases"].get("ok", 0) >= 1
+    assert [row["kib"] for row in results["parallel"]["one_after_another"]] == [16, 4096]
+    assert results["filter"]["without"] and results["filter"]["ascending_only"]
+    names_nothing(results, s3, caplog)
+
+
+class TestRunTwo:
+    """Otto's run 2 (21.12.2026): no head cached, the tiles a bare ``RasterioIOError``, ``parallel`` almost only ``403``,
+    ``filter`` a bare ``UpstreamError`` and 150 lines of one GDAL warning."""
+
+    def test_a_header_longer_than_the_first_request_is_cached_whole(
+        self, long_scene: bytes, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        results, s3 = measure(long_scene)
+        end = header_layout(long_scene).end
+        assert end is not None and end > 16 * 1024
+        assert all(row["head_bytes"] == row["header_bytes"] == end for row in results["head"])
+        assert results["etag"] == {"right": "206", "wrong": "412 PreconditionFailed"}
+        names_nothing(results, s3, caplog)
+
+    def test_refusals_of_the_store_are_told_apart_by_their_code_and_name_nothing(
+        self, scene: bytes, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Ranges of 4 MiB are refused: an S3 code says whose refusal it is; the message (with the canaries) stays out."""
+        caplog.set_level(logging.DEBUG)
+        codes = iter(["AccessDenied", "SignatureDoesNotMatch", "SlowDown"] * 20)
+
+        def refuse(request: httpx.Request) -> httpx.Response | None:
+            start, _, end = request.headers.get("range", "bytes=0-0").removeprefix("bytes=").partition("-")
+            if int(end) - int(start) + 1 < 4 * 1024 * 1024:
+                return None
+            body = f"<Error><Code>{next(codes)}</Code><Message>{KEY} {SECRET} {STORE}</Message></Error>"
+            return httpx.Response(403, content=body.encode())
+
+        results, s3 = measure(scene, refuse=refuse)
+        rows = results["parallel"]["at_once"]
+        seen = {label for row in rows for label in row["outcomes"]}
+        assert seen == {"403 AccessDenied", "403 SignatureDoesNotMatch", "403 SlowDown"}
+        assert {case for row in rows for case in row["cases"]} == {"denied", "signature", "limit"}
+        small, large = results["parallel"]["one_after_another"]
+        assert small["cases"].get("ok", 0) >= 1 and not {"denied", "signature", "limit"} & set(small["cases"])
+        assert "ok" not in large["cases"]
+        names_nothing(results, s3, caplog)
+
+    def test_a_tile_gdal_cannot_read_names_the_status_and_nothing_of_the_text(self) -> None:
+        from earthx.api.measure_keyed import _kind
+
+        error = RasterioIOError(f"/vsicurl/https://{STORE}/eodata/{KEY}.tiff: HTTP response code: 403 {SECRET}")
+        assert _kind(error) == "RasterioIOError 403"
+        assert _kind(RasterioIOError(f"{STORE} {KEY}")) == "RasterioIOError"
+
+    def test_the_comparison_way_asks_the_size_with_the_get_it_is_signed_for(self, scene: bytes) -> None:
+        credential = Credential("cdse", "s3", {"access_key_id": KEY, "secret_access_key": SECRET})
+        _, options = Measurement(REGISTRY, credential, FILES, resolve=RESOLVE)._vsicurl(0)
+        assert options["CPL_VSIL_CURL_USE_HEAD"] == "NO"
+        assert found_in(options["GDAL_HTTP_HEADERS"], (SECRET,)) == []
+
+    def test_a_refused_search_names_its_status_and_the_word_of_the_source_and_waits_its_turn(
+        self, scene: bytes, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG)
+        waf = httpx.Response(429, json={"error": "WAF", "message": f"Rate limit exceeded {KEY} {STORE}"})
+        sleeps: list[float] = []
+        results, s3 = measure(scene, catalogue=waf, sleeps=sleeps)
+        without = results["filter"]["without"]
+        assert without["status"] == 429 and without["failed"] == "UpstreamError"
+        assert without["before"] == {"failed": "UpstreamError", "status": 429, "error": "WAF"}
+        assert FILTER_GAP_S in sleeps and 31.0 in sleeps
+        names_nothing(results, s3, caplog)
+
+    def test_gdal_warnings_are_counted_per_step_and_never_printed(
+        self, scene: bytes, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG)
+        results, s3 = measure(scene)
+        assert results["gdal_warnings"]["tiles"][SRC_METHOD_WARNING] > 0
+        assert "does not support option" not in caplog.text
+        names_nothing(results, s3, caplog)
+
+
+class TestTheCases:
+    @pytest.mark.parametrize(
+        ("answer", "case"),
+        [
+            (ProbeAnswer(206), "ok"),
+            (ProbeAnswer(403, code="SignatureDoesNotMatch"), "signature"),
+            (ProbeAnswer(403, code="RequestTimeTooSkewed"), "signature"),
+            (ProbeAnswer(503, code="SlowDown"), "limit"),
+            (ProbeAnswer(429), "limit"),
+            (ProbeAnswer(403, code="AccessDenied"), "denied"),
+            (ProbeAnswer(403), "other"),
+            (ProbeAnswer(None, kind="UpstreamTimeout"), "no_answer"),
+        ],
+    )
+    def test_each_answer_has_one_case(self, answer: ProbeAnswer, case: str) -> None:
+        assert case_of(answer) == case
+
+    @pytest.mark.parametrize(
+        ("message", "kind"),
+        [
+            ("CPLE_NotSupported in warp options does not support option SRC_METHOD", SRC_METHOD_WARNING),
+            (f"CPLE_AppDefined in /vsicurl/https://{STORE}/{KEY}", "CPLE_AppDefined"),
+            (f"something about {STORE}", "other"),
+        ],
+    )
+    def test_a_warning_is_its_code_or_a_fixed_label(self, message: str, kind: str) -> None:
+        assert warning_kind(message) == kind
 
 
 class TestTheKeyFile:
