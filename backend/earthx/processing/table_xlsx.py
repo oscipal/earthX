@@ -370,6 +370,10 @@ def _sheets(book: _Book) -> list[str]:
     return sheets
 
 
+#: The order of the codes of the sheets of a workbook without a table: the most telling first.
+_TELLS = {"level_resting": 0, "too_few_areas": 0, "no_region_key": 2, "empty": 3}
+
+
 def read_xlsx(
     data: bytes,
     *,
@@ -382,7 +386,7 @@ def read_xlsx(
     :func:`~earthx.processing.table_csv.read_csv`; text numbers without a clear decimal sign fall back to a comma in
     Germany, else to a point."""
     style = "comma" if country == "DE" else "point"
-    first: ImportFailed | None = None
+    failures: list[ImportFailed] = []
     keyed: list[Table] = []
     named: list[Table] = []
     for grid in _grids(data, limits):
@@ -393,7 +397,7 @@ def read_xlsx(
         except ImportFailed as failed:
             if failed.code == "too_large":
                 raise
-            first = first or failed
+            failures.append(failed)
             continue
         (keyed if table.key_form != "none" else named).append(table)
     # F38: the sheet with the most key rows, else the sheet with the most names. A sheet whose keys stand with their
@@ -404,7 +408,9 @@ def read_xlsx(
     for tables in (keyed, named, contents):
         if tables:
             return max(tables, key=lambda t: (len(t.regions), -tables.index(t)))
-    raise first or ImportFailed("empty")
+    # The sheet that tells most why there is no table: few keys before any other code, a sheet without keys last, the
+    # first sheet on a tie (A4: a cover sheet before a sheet of eight keys).
+    raise min(failures, key=lambda f: (_TELLS.get(f.code, 1), failures.index(f)), default=ImportFailed("empty"))
 
 
 def sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[list[Row]]:

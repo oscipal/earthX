@@ -318,3 +318,11 @@ def test_a_list_of_contents_alone_is_still_read() -> None:
 
 def test_a_workbook_of_cover_and_notes_only_has_no_region_key() -> None:
     assert _code(workbook([("Deckblatt", _cover()), ("Hinweise", [["Erläuterungen"], ["Zeichen: . = unbekannt"]])])) == "no_region_key"
+
+
+def test_a_workbook_without_a_table_says_what_its_most_telling_sheet_says() -> None:
+    # A4: a cover sheet, a sheet of eight keys; the code is that of the keys, not of the cover in front.
+    cover = [["Statistischer Bericht"], ["Hamburg und Schleswig-Holstein"]]
+    few = [["Bezirk", "Einwohner"], *[[f"99{i:03d}", 1000 * i] for i in range(1, 9)]]
+    assert _code(workbook([("Titel", cover), ("Tabelle", few)])) == "too_few_areas"
+    assert _code(workbook([("Titel", cover), ("Inhalt", cover)])) == "no_region_key"

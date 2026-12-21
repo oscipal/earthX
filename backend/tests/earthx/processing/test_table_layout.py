@@ -11,9 +11,10 @@ import time
 import pytest
 
 from earthx.processing.table_csv import read_csv
+from earthx.processing.table_keys import match_regions
 from earthx.processing.table_layout import Table, TableLimits, genesis_frame
 from earthx.processing.vector_import import ImportFailed
-from tests.earthx.processing.tables import fixture, text
+from tests.earthx.processing.tables import districts, fixture, text
 
 
 def _read(name: str, country: str = "DE", **kwargs: object) -> Table:
@@ -154,6 +155,17 @@ def test_a_breakdown_without_a_total_is_never_summed_up() -> None:
     assert failed.value.code == "key_breakdown"
 
 
+def test_repeats_that_a_column_tells_apart_only_with_another_are_an_extra_dimension() -> None:
+    # A6: a long table with two further dimensions; refused as extra_dimension, read only in A21d/e.
+    rows = ["Kreis;Name;Geschlecht;Alter;Einwohner"]
+    for i in range(1, 13):
+        rows += [f"99{i:03d};Kreis {i};{sex};{age};{1000 * i + n}"
+                 for n, (sex, age) in enumerate([(s, a) for s in ("männlich", "weiblich") for a in ("jung", "alt")])]
+    table = read_csv("\n".join(rows).encode(), country="DE")
+    assert table.repeats == "dimensions" and table.duplicates > 0
+    assert match_regions(table, [districts()]).note == "extra_dimension"
+
+
 def test_a_column_of_periods_that_tells_repeats_apart_is_the_time() -> None:
     rows = ["Kreis;Name;Stand;Einwohner"]
     for i in range(1, 13):
@@ -165,6 +177,17 @@ def test_a_column_of_periods_that_tells_repeats_apart_is_the_time() -> None:
 def test_a_table_of_the_sum_row_alone_or_with_few_areas_has_no_region_key() -> None:
     assert _code(b"Land;Einwohner\nDG;Deutschland;83.000.000\n") == "no_region_key"
     rows = ["Kreis;Wert"] + [f"99{i:03d};{i}" for i in range(1, 6)]
+    # A4: a few keys are fewer areas than a map needs, not a table without keys.
+    assert _code("\n".join(rows).encode()) == "too_few_areas"
+
+
+def test_a_few_keys_of_a_level_that_rests_say_so() -> None:
+    rows = ["Bezirk;Wert"] + [f"09{i};{100 * i}" for i in range(1, 8)]
+    assert _code("\n".join(rows).encode()) == "level_resting"
+
+
+def test_a_few_small_numbers_among_values_are_no_keys() -> None:
+    rows = ["Merkmal;Wert"] + [f"Merkmal {i};{10 + 3 * i}" for i in range(1, 6)]
     assert _code("\n".join(rows).encode()) == "no_region_key"
 
 

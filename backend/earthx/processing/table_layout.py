@@ -28,8 +28,10 @@ cells; beyond them ``too_large``.
 column that tells the repeats apart and holds periods becomes the time column (``periods``); one that holds other words is
 a breakdown (``breakdown``: sex, age …) and becomes part of the measures, ``Insgesamt`` (``zusammen``, ``total`` …) first,
 the default of the map; a breakdown without such a total is ``key_breakdown``, never summed up. Repeats with the same
-cells are one row (``copy``). Any other repeat counts as ``duplicates``, and the match refuses the table
-(``key_duplicate``): it has no one value for that area.
+cells are one row (``copy``). Any other repeat counts as ``duplicates``, and the match refuses the table: it has no
+one value for that area. Where text columns differ within every repeat, the table is long with more than one further
+dimension (``dimensions``; the match says ``extra_dimension``, Otto 21.12.2026: A6, read only in A21d/e), else
+``key_duplicate``.
 
 Pure functions, no I/O (B9).
 """
@@ -55,7 +57,14 @@ from earthx.processing.table_cells import (
     split_unit,
     value_kind,
 )
-from earthx.processing.table_keys import MIN_AREAS, StatedStand, key_cell, normal_name, stated_stands
+from earthx.processing.table_keys import (
+    MIN_AREAS,
+    RESTING_LENGTHS,
+    StatedStand,
+    key_cell,
+    normal_name,
+    stated_stands,
+)
 from earthx.processing.vector_import import ImportFailed
 
 __all__ = ["DEFAULT_LIMITS", "Measure", "Region", "Table", "TableLimits", "genesis_frame", "read_grid"]
@@ -212,6 +221,31 @@ def _region_column(grid: Sequence[Row], country: str, width: int) -> tuple[int, 
     return None
 
 
+def _few_keys(grid: Sequence[Row], country: str, width: int) -> str | None:
+    """Why a grid without a column of keys has some all the same (A4, Otto 21.12.2026): a column of at least three and
+    fewer than :data:`MIN_AREAS` different keys is ``level_resting`` where they all have the length of a level that
+    rests (Regierungsbezirk, Gemeindeverband: A21f), else ``too_few_areas``; ``None`` where no column has three."""
+    best: set[str] = set()
+    for column in range(width):
+        rows = [i for i, row in enumerate(grid) if key_cell(_text(row, column), country) is not None]
+        if not rows:
+            continue
+        # as for a column of keys: nearly every cell with a digit between the first and the last key is one, and
+        # nothing stands to its left, so that a few small numbers among the values are no keys
+        span = [_text(grid[i], column) for i in range(rows[0], rows[-1] + 1)]
+        if len(rows) / sum(1 for cell in span if re.search(r"\d", cell)) < 0.9 or any(
+            _text(grid[i], k) for i in rows for k in range(column)
+        ):
+            continue
+        keys = {found[0] for i in rows if (found := key_cell(_text(grid[i], column), country)) is not None}
+        if len(keys) > len(best):
+            best = keys
+    if not 3 <= len(best) < MIN_AREAS:
+        return None
+    resting = country == "DE" and all(len(key) in RESTING_LENGTHS for key in best)
+    return "level_resting" if resting else "too_few_areas"
+
+
 def _keys_plausible(grid: Sequence[Row], rows: Sequence[int], column: int) -> bool:
     """Whether a column of German keys that no head names is one (F36): no column to its left holds names, text in most
     of its rows with at least :data:`MIN_AREAS` different values, as the names of a GENESIS table do before their
@@ -327,7 +361,12 @@ def read_grid(
         raise ImportFailed("too_large")
     located = _region_column(grid, country, width)
     if located is None:
-        return _read_named(grid, country, title, limits, destatis_signs, style, width, framed is not None)
+        try:
+            return _read_named(grid, country, title, limits, destatis_signs, style, width, framed is not None)
+        except ImportFailed as failed:
+            if failed.code != "no_region_key" or (few := _few_keys(grid, country, width)) is None:
+                raise
+            raise ImportFailed(few) from None
     column, key_form = located
     repair = key_form == "repairable"
     keyed = [i for i, row in enumerate(grid) if key_cell(_text(row, column), country, repair=repair)]
@@ -669,7 +708,8 @@ def _repeats(
 ) -> tuple[int | None, int | None, str, str]:
     """The cause of rows that repeat a key for one measure and period (F37): the time column (perhaps a column of
     periods that tells them apart), the column of a breakdown and its total, and the cause (``periods``, ``breakdown``,
-    ``copy`` or ``""``). ``key_breakdown`` for a breakdown without a total."""
+    ``copy``, ``dimensions`` where a column differs within every repeat but none tells them apart alone, or ``""``).
+    ``key_breakdown`` for a breakdown without a total."""
     groups: defaultdict[tuple[str, str, str], list[Row]] = defaultdict(list)
     for row in rows:
         label = _text(row, label_column) if label_column is not None else ""
@@ -691,6 +731,8 @@ def _repeats(
         return time_column, telling, total, "breakdown"
     if all(len({tuple(_text(row, c) for c in value_columns) for row in group}) == 1 for group in clashes):
         return time_column, None, "", "copy"
+    if any(all(len({_text(row, c) for row in group}) > 1 for group in clashes) for c in candidates):
+        return time_column, None, "", "dimensions"
     return time_column, None, "", ""
 
 

@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "MIN_AREAS",
+    "RESTING_LENGTHS",
     "BoundaryKeys",
     "Match",
     "StatedStand",
@@ -58,6 +59,8 @@ NAME_SHARE = 0.95
 _DE_STRICT = frozenset({2, 3, 5, 8, 9, 12})
 #: The lengths of a German key of a level that rests: Regierungsbezirk and Gemeindeverband (A21f).
 _RESTING = frozenset({3, 9})
+#: The lengths of a German key of a level that rests (Regierungsbezirk, Gemeindeverband; A21f).
+RESTING_LENGTHS = _RESTING
 #: A German key whose leading zero Excel took: one digit short of a valid length. A state number of one digit is not put
 #: back: a column of 1 to 9 is far more often a count than a state.
 _DE_REPAIR = {4: 5, 7: 8, 11: 12}
@@ -188,7 +191,7 @@ class BoundaryKeys:
 @dataclass(frozen=True, slots=True)
 class Match:
     """The outcome of :func:`match_regions`. ``note`` is ``None`` for a match, else the reason there is no map
-    (``no_region_key``, ``key_duplicate``, ``no_boundaries``, ``stand_unclear``, ``stand_missing``, ``too_few_areas``,
+    (``no_region_key``, ``key_duplicate``, ``extra_dimension``, ``no_boundaries``, ``stand_unclear``, ``stand_missing``, ``too_few_areas``,
     ``names_ambiguous``, ``keys_unmatched``). ``keys`` is the boundary key of each region of the table, ``None`` for a row
     of another level or without a hit. ``wanted`` is the reference date a table names that no set holds."""
 
@@ -303,7 +306,8 @@ def match_regions(table: Table, sets: Sequence[BoundaryKeys]) -> Match:
     if not table.regions or (table.key_form == "none" and not any(region.name for region in table.regions)):
         return Match("no_region_key")
     if table.duplicates:
-        return Match("key_duplicate")
+        # a long table with more than one further dimension, which A21d/e reads (A6, Otto 21.12.2026)
+        return Match("extra_dimension" if table.repeats == "dimensions" else "key_duplicate")
     own = [boundary for boundary in sets if boundary.country == table.country and boundary.keys]
     if not own:
         return Match("no_boundaries")
