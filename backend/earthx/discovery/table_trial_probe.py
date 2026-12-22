@@ -272,6 +272,8 @@ class Picked:
     country: str
     #: The level the title names (``none`` where it names none), handed to stage 2 for the count of misses.
     level: str = "none"
+    #: The entry, only in the drafts (B2): the check ``a21-import`` takes exactly the tables that passed.
+    dataset_id: str = ""
 
     @property
     def queue(self) -> bool:
@@ -343,7 +345,7 @@ class Sampler:
                 self._genesis[host] += stratum == "genesis"
                 self._number += 1
                 drawn.append(Picked(self._number, stratum, host, str(resource.get("href")).strip(), country,
-                                    level_of(candidate.title)))
+                                    level_of(candidate.title), candidate.dataset_id))
         return drawn
 
     def release(self, picked: Picked) -> None:
@@ -545,7 +547,7 @@ def drafts_of(probed: Iterable[Probed], hosts: Mapping[str, HostLimit]) -> list[
     return [{"number": item.picked.number, "stratum": item.picked.stratum, "host": item.picked.host,
              "country": item.picked.country, "size": item.size,
              "spacing": max(_spacing(item.picked.host, hosts), item.crawl_delay or 0.0),
-             "marks": list(item.marks), "href": item.picked.href,
+             "marks": list(item.marks), "href": item.picked.href, "dataset_id": item.picked.dataset_id,
              "level": None if item.picked.level == "none" else item.picked.level, "queue": item.picked.queue}
             for item in probed if isinstance(item.found, Draft)]
 

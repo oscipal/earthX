@@ -132,13 +132,15 @@ def test_a_pinned_table_of_a_refused_host_is_asked_and_a_changed_robots_txt_free
     assert [c.row.dataset_id for c in _queue([_row("a", CSV)]).due] == ["a"]
 
 
-def test_a_scope_of_chosen_hosts_takes_tables_only_there_and_counts_the_rest() -> None:
+def test_a_scope_of_chosen_tables_takes_exactly_those_by_their_address() -> None:
     chosen = TableScope.of([("DE", "district"), ("DE", "municipality")], {"src": "DE"}, ["Statistikamt Muster"],
-                           hosts=["STAT.example.org"])
-    rows = [_row("a", CSV), _row("m", OTHER_HOST), _row("both", OTHER_HOST, XLSX), _row("w", WMS)]
+                           chosen={"a": CSV["href"], "both": XLSX["href"], "gone": "https://stat.example.org/old.csv",
+                                   "with": CSV["href"]})
+    rows = [_row("a", CSV, XLSX), _row("m", OTHER_HOST), _row("both", CSV, XLSX), _row("gone", CSV), _row("w", WMS),
+            _row("with", CSV, arts={"table": ArtState(has_block=True)})]
     queue = _queue(rows, tables=chosen)
-    due = {c.row.dataset_id: c.resource for c in queue.due}
-    # A map is no table and goes as ever; of an entry with tables at two hosts only the chosen host's.
-    assert due == {"a": CSV, "both": XLSX, "w": WMS}
-    assert not queue.stopped  # an unchosen host is no stop that a block would remember
-    assert queue.numbers()["tables_outside"] == {"host_not_chosen": 1}
+    due = {c.row.dataset_id: (c.resource, c.more) for c in queue.due}
+    # Of an entry its chosen table alone, no other of its host after it; a map is no table and goes as ever.
+    assert due == {"a": (CSV, ()), "both": (XLSX, ()), "w": (WMS, ())}
+    assert not queue.stopped  # an entry not chosen is no stop that a block would remember
+    assert queue.numbers()["tables_outside"] == {"chosen_gone": 1, "chosen_with_block": 1, "not_chosen": 1}

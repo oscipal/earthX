@@ -19,7 +19,8 @@ from earthx.processing.vector_import import ImportFailed
 
 HREF = "https://stat.example.org/tables/secret-path.csv?id=7"
 DRAFT = {"number": 3, "stratum": "genesis", "host": "stat.example.org", "country": "DE", "spacing": 1.5, "size": 900,
-         "marks": ["etag"], "href": HREF, "level": "district", "queue": True}
+         "marks": ["etag"], "href": HREF, "level": "district", "queue": True,
+         "dataset_id": "src.entry-3"}
 SERIES = "Kreis;Jahr;Wert\r\n" + "".join(f"99{i:03d};{year};{i}\r\n" for year in (2020, 2022) for i in range(1, 13))
 
 
@@ -39,7 +40,8 @@ def test_the_drafts_are_read_once_and_deleted(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "change",
     [{"href": "http://stat.example.org/t.csv"}, {"country": "de"}, {"country": None}, {"level": "Kreise!"}, {"queue": "yes"}, {"spacing": 0.5}, {"spacing": True},
-     {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"}],
+     {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"},
+     {"dataset_id": ""}, {"dataset_id": None}, {"dataset_id": "x" * 301}],
 )
 def test_a_broken_draft_is_refused_and_the_file_still_deleted(tmp_path: Path, change: dict) -> None:
     path = _drafts(tmp_path, [{**DRAFT, **change}])
@@ -270,3 +272,35 @@ def test_a_database_that_cannot_be_reached_leaves_only_reading_without_its_addre
     assert trial._sets(False, ["DE"], tmp_path) is None
     shown = capsys.readouterr().out
     assert "OperationalError" in shown and "10.0.0.9" not in shown
+
+
+def test_the_kept_drafts_carry_the_check_of_each_table_and_the_output_none_of_them(tmp_path: Path, capsys) -> None:
+    other = {**DRAFT, "number": 4, "dataset_id": "src.entry-4", "href": "https://stat.example.org/u.csv"}
+    files = [{"number": 3, "outcome": "read", "import": {"check": "ok"}},
+             {"number": 4, "outcome": "failed", "code": "layout_unknown"}]
+    kept = trial.kept_drafts([trial.Draft(**DRAFT), trial.Draft(**other)], files)
+    assert kept == {"drafts": [
+        {"number": 3, "dataset_id": "src.entry-3", "href": HREF, "host": "stat.example.org", "queue": True,
+         "check": "ok"},
+        {"number": 4, "dataset_id": "src.entry-4", "href": "https://stat.example.org/u.csv",
+         "host": "stat.example.org", "queue": True, "check": None}]}
+
+
+def test_main_keeps_the_drafts_only_in_its_own_file_readable_by_its_owner(tmp_path: Path, monkeypatch, capsys) -> None:
+    import os
+
+    def run_drafts(drafts, *_, **__):
+        return [{"number": d["number"], "stratum": d["stratum"], "queue": d["queue"], "host": d["host"],
+                 "marks": d["marks"], "outcome": "skipped", "import": {"check": "ok"}} for d in drafts]
+
+    monkeypatch.setattr(trial, "run_drafts", run_drafts)
+    out, kept = tmp_path / "a21-probe-2.json", tmp_path / "table-drafts.json"
+    argv = ["--drafts", str(_drafts(tmp_path, [DRAFT])), "--no-boundaries", "--json", str(out), "--keep-drafts",
+            str(kept)]
+    assert trial.main(argv) == 0
+    assert json.loads(kept.read_text())["drafts"][0]["dataset_id"] == "src.entry-3"
+    assert os.stat(kept).st_mode & 0o777 == 0o600
+    text = capsys.readouterr().out
+    assert "nicht weitergeben): 1 bestanden" in text
+    for shown in (text, out.read_text()):
+        assert "src.entry-3" not in shown and HREF not in shown

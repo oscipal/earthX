@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -46,7 +47,8 @@ from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
 from earthx.processing.table_trial import JOB_NAME
 
-__all__ = ["FILE_SECONDS", "MAX_TABLES", "TOTAL_SECONDS", "Draft", "crawl_delays", "interleave", "main", "read_drafts",
+__all__ = ["FILE_SECONDS", "MAX_TABLES", "TOTAL_SECONDS", "Draft", "crawl_delays", "interleave", "kept_drafts", "main",
+           "read_drafts",
            "summarize"]
 
 #: The tables of one trial at most (F34), the seconds of one table (plan §5.5) and of the whole check (F34).
@@ -74,6 +76,8 @@ class Draft(TypedDict):
     href: str
     level: str | None
     queue: bool
+    #: The entry (B2): only in the drafts kept for the check ``a21-import``, never in the output.
+    dataset_id: str
 
 
 def read_drafts(path: Path) -> tuple[float, list[Draft]]:
@@ -92,9 +96,9 @@ def read_drafts(path: Path) -> tuple[float, list[Draft]]:
     for item in document["drafts"][:MAX_TABLES]:
         if not isinstance(item, dict):
             raise ValueError("a draft is no object")
-        number, stratum, host, country, spacing, size, marks, href, level, queue = (
+        number, stratum, host, country, spacing, size, marks, href, level, queue, dataset_id = (
             item.get(key) for key in ("number", "stratum", "host", "country", "spacing", "size", "marks", "href",
-                                      "level", "queue"))
+                                      "level", "queue", "dataset_id"))
         if not (isinstance(number, int) and not isinstance(number, bool) and number > 0
                 and isinstance(stratum, str) and _CODE.fullmatch(stratum)
                 and isinstance(host, str) and _HOST.fullmatch(host)
@@ -104,10 +108,12 @@ def read_drafts(path: Path) -> tuple[float, list[Draft]]:
                 and isinstance(marks, list) and all(isinstance(m, str) for m in marks)
                 and isinstance(href, str) and href.startswith("https://")
                 and (level is None or (isinstance(level, str) and _CODE.fullmatch(level)))
-                and isinstance(queue, bool)):
-            raise ValueError("a draft lacks number, stratum, host, country, spacing, size, marks, address, level or queue")
+                and isinstance(queue, bool)
+                and isinstance(dataset_id, str) and 0 < len(dataset_id) <= 300):
+            raise ValueError("a draft lacks number, stratum, host, country, spacing, size, marks, address, level, queue"
+                             " or entry")
         drafts.append(Draft(number=number, stratum=stratum, host=host, country=country, spacing=float(spacing),
-                            size=size, marks=list(marks), href=href, level=level, queue=queue))
+                            size=size, marks=list(marks), href=href, level=level, queue=queue, dataset_id=dataset_id))
     return float(started), drafts
 
 
@@ -268,7 +274,26 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--drafts", type=Path, required=True, help="the drafts of earthx.discovery.table_trial_probe")
     parser.add_argument("--json", type=Path, default=None, help="also write the results as JSON")
     parser.add_argument("--no-boundaries", action="store_true", help="only read, no database")
+    parser.add_argument("--keep-drafts", type=Path, default=None,
+                        help="also write the drafts with the check of each (entries and addresses: not for sending)")
     return parser.parse_args(argv)
+
+
+def kept_drafts(drafts: Sequence[Draft], files: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """The drafts with the check of the import of each (``check``: its reason, ``None`` for a table not read), for the
+    check ``a21-import`` (B2, Otto 22.12.2026): it takes exactly those that passed. Entries and addresses: the file stays
+    in the output folder, readable by its owner only, and goes to no one."""
+    checks = {item["number"]: (item.get("import") or {}).get("check") for item in files}
+    return {"drafts": [{"number": d["number"], "dataset_id": d["dataset_id"], "href": d["href"], "host": d["host"],
+                        "queue": d["queue"], "check": checks.get(d["number"])} for d in drafts]}
+
+
+def _write_private(path: Path, text: str) -> None:
+    """``text`` into ``path``, readable by this user only."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    os.fchmod(descriptor, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(text)
 
 
 def _sets(no_boundaries: bool, countries: Sequence[str], root: Path) -> dict[str, Path] | None:
@@ -372,6 +397,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.json is not None:
         args.json.write_text(json.dumps({"files": files, "summary": summary}, indent=1, ensure_ascii=False),
                              encoding="utf-8")
+    if args.keep_drafts is not None:
+        kept = kept_drafts(drafts, files)
+        _write_private(args.keep_drafts, json.dumps(kept))
+        passed = sum(1 for d in kept["drafts"] if d["check"] == "ok" and d["queue"])
+        print(f"Entwuerfe fuer a21-import behalten ({args.keep_drafts.name}, nicht weitergeben): {passed} bestanden",
+              flush=True)
     return 0
 
 

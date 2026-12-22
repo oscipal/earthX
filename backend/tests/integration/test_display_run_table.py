@@ -117,10 +117,10 @@ def _entry(conn: psycopg.Connection, dataset_id: str, *, title: str = "Einwohner
 
 
 def _run(conn: psycopg.Connection, tmp_path: Path, tables: _Tables, countries=COUNTRIES, profiles=PROFILES,
-         tables_only: bool = False, checks_only: bool = False):
+         tables_only: bool = False, checks_only: bool = False, chosen=None):
     return run_display(conn, rules=RULES, profiles=profiles, terms=TERMS, blocked=(), steering=Steering(), hosts={},
                        approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(tables), countries=countries,
-                       tables_only=tables_only, checks_only=checks_only)
+                       tables_only=tables_only, checks_only=checks_only, chosen=chosen)
 
 
 def _import(conn: psycopg.Connection, dataset_id: str) -> tuple | None:
@@ -461,3 +461,17 @@ def test_the_bound_of_the_check_is_that_of_the_gateway() -> None:
 
     assert TABLE_CHECK_CRAWL_DELAY_S == MAX_CRAWL_DELAY_S
 
+
+def test_the_chosen_tables_go_by_their_address_and_wait_for_no_earlier_note(conn, tmp_path, built) -> None:
+    """B2: exactly the tables that passed in the probe, also an entry an earlier run noted."""
+    _entry(conn, "t-pub")
+    _entry(conn, "t-two", resources=[{"format": "CSV", "href": "https://stat.example.org/first.csv"},
+                                     {"format": "CSV", "href": "https://stat.example.org/t-two.csv"}])
+    _entry(conn, "t-not")
+    _run(conn, tmp_path, _Tables(delay=2.0))  # notes all three as crawl_delay
+    tables = _Tables(delay=2.0)
+    run = _run(conn, tmp_path, tables, tables_only=True,
+               chosen={"t-pub": "https://stat.example.org/t-pub.csv", "t-two": "https://stat.example.org/t-two.csv"})
+    assert sorted(tables.asked) == ["t-pub.csv", "t-two.csv"], "the chosen address of t-two, not its first"
+    assert run_numbers(run)["tables"] == {"requested": 2} and _import(conn, "t-not") is None
+    assert run.queue["tables_outside"] == {"not_chosen": 1}

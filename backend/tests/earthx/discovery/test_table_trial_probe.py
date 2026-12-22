@@ -111,6 +111,7 @@ def test_the_sample_keeps_its_strata_and_limits_and_repeats_itself() -> None:
     assert not any(p.host == "lib.example.org" for p in picked)
     assert not any(p.host == "bfs.example.org" for p in picked)
     assert probe.pick_sample(items, SCOPE, "a21") == picked
+    assert all(p.dataset_id == f"e{p.href.rsplit('/', 1)[-1].strip('t').split('.')[0]}" for p in picked)
     assert probe.pick_sample(items, SCOPE, "other") != picked
 
 
@@ -140,8 +141,8 @@ def _open(answers: dict[str, GatewayResponse | Exception], seen: list, delays: d
 
 
 def test_the_head_of_each_table_is_judged_and_its_marks_counted_per_host() -> None:
-    picked = [probe.Picked(1, "genesis", "stat.example.org", "https://stat.example.org/a.csv", "DE"),
-              probe.Picked(2, "general", "stat.example.org", "https://stat.example.org/b.csv", "DE"),
+    picked = [probe.Picked(1, "genesis", "stat.example.org", "https://stat.example.org/a.csv", "DE", dataset_id="src.e1"),
+              probe.Picked(2, "general", "stat.example.org", "https://stat.example.org/b.csv", "DE", dataset_id="src.e2"),
               probe.Picked(3, "general", "page.example.org", "https://page.example.org/c.csv", "DE")]
     answers = {"a.csv": GatewayResponse(200, {"etag": '"1"', "content-length": "100", "content-type": "text/csv"}, b""),
                "b.csv": GatewayResponse(200, {"content-type": "text/csv"}, b""),
@@ -158,6 +159,9 @@ def test_the_head_of_each_table_is_judged_and_its_marks_counted_per_host() -> No
     assert heads["page.example.org"]["status"] == {"200": 1}
     drafts = probe.drafts_of(probed, {})
     assert [(d["number"], d["spacing"], d["size"]) for d in drafts] == [(1, 1.0, 100), (2, 1.0, None)]
+    # The entry goes into the drafts for a21-import (B2), never into what the output shows.
+    assert [d["dataset_id"] for d in drafts] == ["src.e1", "src.e2"]
+    assert "src.e1" not in json.dumps([p.summary() for p in probed])
     summaries = json.dumps([p.summary() for p in probed])
     assert "a.csv" not in summaries and probed[2].summary()["detail"] == ["html"]
 

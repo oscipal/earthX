@@ -756,7 +756,7 @@ def run_display(
     countries: Mapping[str, str | None] | None = None,
     tables_only: bool = False,
     checks_only: bool = False,
-    table_hosts: Collection[str] | None = None,
+    chosen: Mapping[str, str] | None = None,
 ) -> DisplayRun:
     """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
     the step ``info`` alone. ``countries`` names the country of each source (``sources/*.yaml``): a table goes only where
@@ -802,7 +802,10 @@ def run_display(
         refused: dict[str, str] = {}
         listed = read_rows(conn)
         asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
-        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers, table_hosts)
+        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers, chosen)
+        if chosen:
+            # the tables the check names wait for no note of an earlier run; robots.txt and the spacing still hold
+            steering = replace(steering, pin=tuple(dict.fromkeys([*steering.pin, *sorted(chosen)])))
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
                                     robots_known=known, address_of=plans.groups(), tables=tables)
@@ -1204,24 +1207,26 @@ def summary_text(run: DisplayRun) -> str:
     return "\n".join(lines)
 
 
-def probe_hosts(path: Path) -> dict[str, int]:
-    """The hosts of the tables that the queue takes and that passed the check of the import in ``a21-probe-2.json`` of
-    the check ``a21-probe`` (``files``: ``host``, ``queue``, ``import.check``), with their number; the first step of the
-    check ``a21-import`` takes tables only there (A1, Otto 21.12.2026). :class:`ValueError` for a file of another shape."""
+def chosen_drafts(path: Path) -> dict[str, str]:
+    """The entries whose table passed the check of the import in ``table-drafts.json`` of the check ``a21-probe``
+    (``drafts``: ``dataset_id``, ``href``, ``queue``, ``check``), each with the address of that table; the first step of
+    the check ``a21-import`` takes exactly these (B2, Otto 22.12.2026). :class:`ValueError` for a file of another shape;
+    the message names no entry and no address."""
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(f"{path.name} is not readable ({type(error).__name__})") from None
-    files = document.get("files") if isinstance(document, dict) else None
-    if not isinstance(files, list):
-        raise ValueError(f"{path.name} has no list of files of a21-probe")
-    passed: Counter[str] = Counter()
-    for item in files:
-        check = item.get("import") if isinstance(item, dict) else None
-        host = item.get("host") if isinstance(item, dict) else None
-        if isinstance(check, dict) and check.get("check") == "ok" and item.get("queue") is True and isinstance(host, str):
-            passed[host.lower()] += 1
-    return dict(sorted(passed.items()))
+    drafts = document.get("drafts") if isinstance(document, dict) else None
+    if not isinstance(drafts, list):
+        raise ValueError(f"{path.name} has no list of drafts of a21-probe")
+    chosen: dict[str, str] = {}
+    for item in drafts:
+        if not isinstance(item, dict) or item.get("check") != "ok" or item.get("queue") is not True:
+            continue
+        dataset_id, href = item.get("dataset_id"), str(item.get("href") or "").strip()
+        if isinstance(dataset_id, str) and dataset_id and href.startswith("https://"):
+            chosen[dataset_id] = href
+    return chosen
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -1240,15 +1245,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help="only tables and table blocks, nothing stacked (the check a21-import, A21c)")
     parser.add_argument("--checks-only", action="store_true",
                         help="with --tables-only: probe no new entry, only check the due table blocks")
-    parser.add_argument("--from-probe", type=Path, default=None,
-                        help="with --tables-only: tables only at the hosts whose tables passed in a21-probe-2.json")
+    parser.add_argument("--from-drafts", type=Path, default=None,
+                        help="with --tables-only: exactly the tables that passed in table-drafts.json of a21-probe")
     args = parser.parse_args(argv)
     if args.info_only and args.tables_only:
         parser.error("--info-only and --tables-only exclude each other")
     if args.checks_only and not args.tables_only:
         parser.error("--checks-only goes only with --tables-only")
-    if args.from_probe is not None and (not args.tables_only or args.checks_only):
-        parser.error("--from-probe goes only with --tables-only, without --checks-only")
+    if args.from_drafts is not None and (not args.tables_only or args.checks_only):
+        parser.error("--from-drafts goes only with --tables-only, without --checks-only")
     return args
 
 
@@ -1273,17 +1278,18 @@ def main(argv: list[str] | None = None) -> int:
         blocked = load_blocked()
         steering = load_steering(CATALOG_DIR / "onboarding.yaml", today=day)
         hosts = registry().host_limits
-        chosen = probe_hosts(args.from_probe) if args.from_probe is not None else None
+        chosen = chosen_drafts(args.from_drafts) if args.from_drafts is not None else None
     except (ValueError, ConfigError, EntryFileError) as error:
         print(f"display check failed: {error}", file=sys.stderr)
         return 1
     if chosen is not None:
         if not chosen:
-            print(f"display check failed: {args.from_probe.name} names no table that passed the check of the import",
+            print(f"display check failed: {args.from_drafts.name} names no table that passed the check of the import",
                   file=sys.stderr)
             return 1
-        print("Tabellen nur an den Hosts, die in der Probe bestanden: "
-              + ", ".join(f"{host} {n}" for host, n in chosen.items()), flush=True)
+        by_host = Counter(_host(href) for href in chosen.values())
+        print(f"Genau die {len(chosen)} Tabellen, die in der Probe bestanden: "
+              + ", ".join(f"{host} {n}" for host, n in sorted(by_host.items())), flush=True)
     try:
         with psycopg.connect(autocommit=True) as conn:
             before = guard_pauses(conn)
@@ -1291,7 +1297,7 @@ def main(argv: list[str] | None = None) -> int:
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
                               info_only=args.info_only, countries=countries, tables_only=args.tables_only,
-                              checks_only=args.checks_only, table_hosts=None if chosen is None else list(chosen))
+                              checks_only=args.checks_only, chosen=chosen)
             after = guard_pauses(conn)
             run.guard = (after, after - before)
     except psycopg.Error as error:

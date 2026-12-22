@@ -524,6 +524,8 @@ def build_display_queue(
         for art, group in _by_art(row, found):
             if row.has_block_of(art):
                 queue.with_block += 1
+                if scope.chosen is not None and row.dataset_id in scope.chosen and group[0][0].kind is DisplayKind.TABLE:
+                    queue.tables_outside["chosen_with_block"] += 1
                 continue
             if group[0][0].kind is DisplayKind.TABLE:
                 if (why := scope.stop(row.state, row.source_id, row.publisher, row.title)) is not None:
@@ -532,11 +534,13 @@ def build_display_queue(
                     else:
                         queue.tables_outside[why] += 1
                     continue
-                if scope.hosts is not None:
-                    group = [pair for pair in group if _host(pair[1].get("href")) in scope.hosts]
+                if scope.chosen is not None:
+                    # the check a21-import takes only the tables it names, each by its address; the others are
+                    # counted, not stopped, so that no block remembers them (B2)
+                    href = scope.chosen.get(row.dataset_id)
+                    group = [pair for pair in group if str(pair[1].get("href") or "").strip() == href]
                     if not group:
-                        # the check a21-import takes only the hosts it names; the others are counted, not stopped
-                        queue.tables_outside["host_not_chosen"] += 1
+                        queue.tables_outside["not_chosen" if href is None else "chosen_gone"] += 1
                         continue
                 group = sorted(group, key=lambda pair: table_rank(pair[1]))
             state = ArtState() if row.arts is None or art is None else row.arts.get(art, ArtState())
