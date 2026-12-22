@@ -20,8 +20,10 @@ import numpy
 import pytest
 import rasterio
 from rasterio import transform as rio_transform
+from rasterio.enums import Resampling
 from rasterio.errors import NotGeoreferencedWarning
 from rasterio.vrt import WarpedVRT
+from rasterio.warp import transform as warp_points
 
 from earthx.access.radar import gcp_key
 from earthx.catalog.registry import ConfigError, DataFormat, Georeferencing
@@ -161,6 +163,106 @@ class TestTheReaderPlacesByTheSpline:
         first = run(recipe_from_data(gcp_recipe(), OPERATORS), workdir=tmp_path / "a", progress=lambda *_: None)
         second = run(recipe_from_data(gcp_recipe(), OPERATORS), workdir=tmp_path / "b", progress=lambda *_: None)
         assert Path(first.path).read_bytes() == Path(second.path).read_bytes()
+
+
+#: A larger scene with a bend of 40 pixels and three overviews: wide enough apart that a polynomial misses on every
+#: overview by more than the spline's bound (Otto, run 4, H28: a tile reads an overview, not the full file).
+BENT_SIZE = 240
+BENT_BEND = 40.0
+BENT_OVERVIEWS = (2, 4, 8)
+TMS = morecantile.tms.get("WebMercatorQuad")
+
+
+@pytest.fixture(scope="module")
+def bent_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        return mini_gcp.build_mini_gcp(
+            tmp_path_factory.mktemp("bent") / "bent.tif", size=BENT_SIZE, bend=BENT_BEND, overviews=BENT_OVERVIEWS
+        )
+
+
+def bound(source_pixels_per_pixel: float) -> float:
+    """How far the spline may place a pixel, in source pixels: one and a half of the pixels read, plus two for the
+    spline between the GCPs."""
+    return 1.5 * max(source_pixels_per_pixel, 1.0) + 2
+
+
+def worst_miss(values: numpy.ndarray, lons: numpy.ndarray, lats: numpy.ndarray) -> float:
+    """The largest distance, in source pixels, between where a pixel is shown and where its source pixel lies."""
+    rows, cols = numpy.divmod(values.astype(int) - 1, BENT_SIZE)
+    truth = numpy.array(
+        [
+            mini_gcp.position(row + 0.5, col + 0.5, size=BENT_SIZE, bend=BENT_BEND)
+            for row, col in zip(rows, cols, strict=True)
+        ]
+    )
+    return float(
+        numpy.maximum(abs(truth[:, 0] - lons) / mini_gcp.STEP_LON, abs(truth[:, 1] - lats) / mini_gcp.STEP_LAT).max()
+    )
+
+
+def overview_miss(dataset: Any, factor: int) -> float:
+    """Every pixel of ``dataset`` read at ``1 / factor`` of its size, which GDAL takes from an overview."""
+    height, width = dataset.height // factor, dataset.width // factor
+    band = dataset.read(1, out_shape=(height, width), resampling=Resampling.nearest)
+    grid = dataset.transform * dataset.transform.scale(dataset.width / width, dataset.height / height)
+    rows, cols = numpy.nonzero(band)
+    lons, lats = rio_transform.xy(grid, rows, cols)
+    return worst_miss(band[rows, cols], numpy.asarray(lons), numpy.asarray(lats))
+
+
+def tile_miss(reader: CogReader, zoom: int) -> tuple[float, float]:
+    """The worst miss of the tile at the middle of the scene and the source pixels per pixel of the tile."""
+    middle = mini_gcp.position(BENT_SIZE / 2, BENT_SIZE / 2, size=BENT_SIZE, bend=BENT_BEND)
+    tile = TMS.tile(*middle, zoom)
+    image = reader.tile(tile.x, tile.y, tile.z, resampling_method="nearest", reproject_method="nearest")
+    west, south, east, north = TMS.xy_bounds(tile)
+    band = image.data[0]
+    rows, cols = numpy.nonzero((image.mask > 0) & (band != mini_gcp.NODATA))
+    xs = west + (cols + 0.5) * (east - west) / image.width
+    ys = north - (rows + 0.5) * (north - south) / image.height
+    lons, lats = warp_points("EPSG:3857", "EPSG:4326", xs, ys)
+    geographic = TMS.bounds(tile)
+    per_pixel = (geographic.right - geographic.left) / image.width / mini_gcp.STEP_LON
+    return worst_miss(band[rows, cols], numpy.asarray(lons), numpy.asarray(lats)), per_pixel
+
+
+class TestTheSplineHoldsOnEveryOverview:
+    """H28 (Otto, run 4, 22.12.2026): GDAL warns that the warp options do not support ``SRC_METHOD``; do the tiles
+    lie by the spline all the same? A warped file builds its own overviews from those of the source, each with a
+    transformer like the first; these tests read every one of them, and tiles from z10 to z16, and check every pixel
+    against where its source pixel lies, not only the GCPs."""
+
+    @pytest.mark.parametrize("factor", (1, *BENT_OVERVIEWS))
+    def test_every_overview_of_the_warped_file_lies_by_the_spline_and_the_polynomial_misses(
+        self, bent_file: Path, factor: int
+    ) -> None:
+        with rasterio.open(bent_file) as src:
+            options = _gcp_vrt_options(src)
+            with WarpedVRT(src, crs=src.gcps[1], **options) as spline:
+                assert spline.overviews(1) == list(BENT_OVERVIEWS)
+                assert overview_miss(spline, factor) <= bound(factor)
+            del options["SRC_METHOD"]
+            with WarpedVRT(src, crs=src.gcps[1], **options) as polynomial:
+                assert overview_miss(polynomial, factor) > bound(factor)
+
+    @pytest.mark.parametrize("zoom", (10, 11, 12, 13, 14, 15, 16))
+    def test_a_tile_at_every_zoom_lies_by_the_spline(self, bent_file: Path, zoom: int) -> None:
+        with tps_reader(bent_file) as reader:
+            miss, per_pixel = tile_miss(reader, zoom)
+        assert miss <= bound(per_pixel)
+
+    @pytest.mark.parametrize("zoom", (10, 11, 12, 13, 14, 15, 16))
+    def test_the_same_tile_without_the_spline_misses(
+        self, bent_file: Path, zoom: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The counter test: the reader with GDAL's polynomial places the same tile outside the bound, so the test
+        above can tell the two apart at every zoom."""
+        monkeypatch.setattr("earthx.readers.cog.warp_options", lambda georeferencing: {})
+        with tps_reader(bent_file) as reader:
+            miss, per_pixel = tile_miss(reader, zoom)
+        assert miss > bound(per_pixel)
 
 
 class TestAFileThatDisagreesIsNotRead:

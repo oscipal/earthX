@@ -40,40 +40,43 @@ GCP_SPACING = 16
 GCP_CRS = CRS.from_epsg(4326)
 
 
-def position(row: float, col: float) -> tuple[float, float]:
+def position(row: float, col: float, *, size: int = SIZE, bend: float = BEND_PIXELS) -> tuple[float, float]:
     """Longitude and latitude of the pixel position ``row``, ``col``: a grid with a bend, not an affine map."""
-    bend = BEND_PIXELS * math.sin(math.pi * row / SIZE) * math.sin(math.pi * col / SIZE)
+    bend = bend * math.sin(math.pi * row / size) * math.sin(math.pi * col / size)
     lon = ORIGIN_LON + (col + bend) * STEP_LON
     lat = ORIGIN_LAT - (row + 0.5 * bend) * STEP_LAT
     return lon, lat
 
 
-def gcps() -> list[GroundControlPoint]:
+def gcps(*, size: int = SIZE, bend: float = BEND_PIXELS) -> list[GroundControlPoint]:
     """GCPs at pixel centres on a regular grid, each at its exact :func:`position`."""
-    last = SIZE - 1
-    grid = [(row, col) for row in range(0, SIZE, GCP_SPACING) for col in range(0, SIZE, GCP_SPACING)]
+    last = size - 1
+    grid = [(row, col) for row in range(0, size, GCP_SPACING) for col in range(0, size, GCP_SPACING)]
     places = grid + [(0, last), (last, 0), (last, last)]
     points = []
     for row, col in places:
-        lon, lat = position(row + 0.5, col + 0.5)
+        lon, lat = position(row + 0.5, col + 0.5, size=size, bend=bend)
         points.append(GroundControlPoint(row=row + 0.5, col=col + 0.5, x=lon, y=lat, z=0.0))
     return points
 
 
-def source_pixel(value: int) -> tuple[int, int]:
+def source_pixel(value: int, *, size: int = SIZE) -> tuple[int, int]:
     """Row and column of the source pixel that carries ``value``."""
-    return divmod(int(value) - 1, SIZE)
+    return divmod(int(value) - 1, size)
 
 
-def build_mini_gcp(path: Path) -> Path:
-    """Write the tiled, overviewed GCP file to ``path`` and return it."""
-    data = (numpy.arange(SIZE * SIZE, dtype="uint16") + 1).reshape(1, SIZE, SIZE)
+def build_mini_gcp(
+    path: Path, *, size: int = SIZE, bend: float = BEND_PIXELS, overviews: tuple[int, ...] = (2, 4)
+) -> Path:
+    """Write the tiled, overviewed GCP file to ``path`` and return it; ``size`` at most 255, so every value fits
+    ``uint16``."""
+    data = (numpy.arange(size * size, dtype="uint16") + 1).reshape(1, size, size)
     profile = {
         "driver": "GTiff",
         "dtype": "uint16",
         "count": 1,
-        "height": SIZE,
-        "width": SIZE,
+        "height": size,
+        "width": size,
         "nodata": NODATA,
         "tiled": True,
         "blockxsize": 32,
@@ -81,6 +84,6 @@ def build_mini_gcp(path: Path) -> Path:
     }
     with rasterio.open(path, "w", **profile) as dst:
         dst.write(data)
-        dst.gcps = (gcps(), GCP_CRS)
-        dst.build_overviews([2, 4], rasterio.enums.Resampling.nearest)
+        dst.gcps = (gcps(size=size, bend=bend), GCP_CRS)
+        dst.build_overviews(list(overviews), rasterio.enums.Resampling.nearest)
     return path
