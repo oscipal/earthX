@@ -14,8 +14,8 @@ in place asks its source, through the same route, policy and places as the tiler
   its address. Then the tile at the middle at the first, a middle and the last level, cold and then warm, with status,
   seconds, KB and requests;
 * per host (the store as ``store``): tiles, requests in all and per tile at most, the addresses its name resolves to and
-  the places its policy allows, and whether its source sends ``Cache-Control: no-cache`` (QS-6: GDAL logs the header of a
-  response with ``CPL_CURL_VERBOSE``; the counter keeps only whether that line came, never the line);
+  the places its policy allows, and whether its source sends ``Cache-Control: no-cache`` (QS-6: one ``HEAD`` per host
+  through the gateway, with the policy and the places of the tiler; only the answer yes or no is kept, never a header);
 * every number of requests splits into those that ask for the size of the file and those that read ranges;
 * for each entry read in place, the tile at a middle level cold and warm with the switch of QS-6 on (the tiler ignores
   ``no-cache`` and keeps GDAL's memory of the address by the version of the block) and off (as before), each time from an
@@ -23,6 +23,8 @@ in place asks its source, through the same route, policy and places as the tiler
   cache.
 
 **No id, address, extent or URL** is printed; an entry of the sample is ``sample <n>``, an error names its class only.
+Nothing here sets ``CPL_CURL_VERBOSE``: libcurl would write the headers, cookies and signed URLs of every request raw to
+standard error. The requests are counted from GDAL's debug lines, which go to a counter and nowhere else.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ from earthx.catalog.display_checks import servable_sql
 from earthx.catalog.display_store import RASTER_READY
 from earthx.catalog.display_tiles import BlockAddress
 from earthx.catalog.listed_raster import RasterLook
-from earthx.gateway import CachingResolver, host_of
+from earthx.gateway import CachingResolver, Gateway, host_of
 from earthx.gateway.gdal import counting_gdal_lines, tiler_curl_cache_bytes
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
@@ -95,16 +97,15 @@ class HostTally:
     requests: int = 0
     most: int = 0
     statuses: dict[int, int] = field(default_factory=lambda: defaultdict(int))
-    #: Whether a response of the source said ``Cache-Control: no-cache``; ``None`` where no tile asked the source.
+    #: Whether the source answered a ``HEAD`` with ``Cache-Control: no-cache``; ``None`` where that was not asked or
+    #: failed.
     no_cache: bool | None = None
 
-    def add(self, status: int, requests: int, no_cache: bool | None = None) -> None:
+    def add(self, status: int, requests: int) -> None:
         self.tiles += 1
         self.requests += requests
         self.most = max(self.most, requests)
         self.statuses[status] += 1
-        if no_cache is not None:
-            self.no_cache = bool(self.no_cache) or no_cache
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,8 +117,6 @@ class Measured:
     size: int
     requests: int
     sizes: int
-    #: Whether the source said ``no-cache``; ``None`` where the tile made no request.
-    no_cache: bool | None
 
     @property
     def text(self) -> str:
@@ -195,10 +194,12 @@ async def _measure(service: ListedRasters, picked: Sequence[str]) -> list[str]:
             tile = center_tile(block, z)
             for warmth in ("kalt", "warm"):
                 done = await _tile(request, dataset_id, tile)
-                hosts[host].add(done.status, done.requests, None if look.mode == "convert" else done.no_cache)
+                hosts[host].add(done.status, done.requests)
                 lines.append(f"  z{z} {warmth}: {done.text}")
         if look.mode != "convert":
             in_place.append((number, dataset_id, block))
+            if hosts[host].no_cache is None:
+                hosts[host].no_cache = await _sends_no_cache(service, host, block.endpoint)
     lines.append("Anfragen je Host (Kacheln einzeln, ohne die Ansichten):")
     for host, tally in sorted(hosts.items()):
         lines.append(f"  {host}: {tally.tiles} Kacheln, {tally.requests} Anfragen, höchstens {tally.most} je Kachel,"
@@ -214,6 +215,25 @@ def _says_no_cache(host: str, tally: HostTally) -> str:
     if host == STORE or tally.no_cache is None:
         return ""
     return ", sendet no-cache: " + ("ja" if tally.no_cache else "nein")
+
+
+async def _sends_no_cache(service: ListedRasters, host: str, endpoint: str) -> bool | None:
+    """Whether the source answers a ``HEAD`` of the file with ``Cache-Control: no-cache``, the value GDAL acts on.
+
+    One request through the gateway, with the policy and the places of the tiler (spacing, cap, ``check_url`` on every
+    hop); only the yes or no is kept. ``None`` where the host is not served or the request failed (the class is printed).
+    """
+    reads = await service.reads(host)
+    if reads is None:
+        return None
+    try:
+        async with Gateway(reads.policy, resolve=service.resolve, slots=reads.slots) as gateway:
+            answer = await gateway.head(endpoint, within=reads.policy)
+    except Exception as error:  # noqa: BLE001 — the class only, never the text: it may name the address
+        print(f"  Fehler bei der Kopfzeilen-Anfrage: {type(error).__name__}", file=sys.stderr)
+        return None
+    return any(name.lower() == "cache-control" and value.strip().lower() == "no-cache"
+               for name, value in answer.headers.items())
 
 
 async def _compare(request: Any, service: ListedRasters, entries: Sequence[tuple[int, str, BlockAddress]]) -> list[str]:
@@ -258,7 +278,7 @@ async def _view(request: Any, dataset_id: str, block: BlockAddress) -> str:
     """The tiles of a view asked at once: seconds until the last, statuses and the requests of all of them."""
     zooms = zooms_of(block)
     tiles = view_tiles(block, zooms[len(zooms) // 2])
-    with rasterio.Env(CPL_CURL_VERBOSE="YES"), counting_gdal_lines() as counter:
+    with counting_gdal_lines() as counter:
         started = time.perf_counter()
         answers = await asyncio.gather(*(_answer(request, dataset_id, tile) for tile in tiles))
         seconds = time.perf_counter() - started
@@ -283,20 +303,16 @@ async def _answer(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> 
 
 async def _tile(request: Any, dataset_id: str, tile: tuple[int, int, int]) -> Measured:
     z, x, y = tile
-    # ``CPL_CURL_VERBOSE`` makes GDAL log the headers of each response; the counter reads them and keeps only whether
-    # ``Cache-Control: no-cache`` came. Set in the thread of the loop, it holds for the threads of the route (main thread).
-    with rasterio.Env(CPL_CURL_VERBOSE="YES"), counting_gdal_lines() as counter:
+    with counting_gdal_lines() as counter:
         started = time.perf_counter()
         try:
             response = await listed_raster_tile(request, dataset_id, z, x, y, bidx=None, rescale=None,
                                                 colormap_name=None)
         except Exception as error:  # noqa: BLE001 — the class only, never the text: it may name the address
             print(f"  Fehler: {type(error).__name__}", file=sys.stderr)
-            return Measured(0, time.perf_counter() - started, 0, counter.requests, counter.size_requests,
-                            counter.no_cache if counter.requests else None)
+            return Measured(0, time.perf_counter() - started, 0, counter.requests, counter.size_requests)
         seconds = time.perf_counter() - started
-    return Measured(response.status_code, seconds, len(response.body), counter.requests, counter.size_requests,
-                    counter.no_cache if counter.requests else None)
+    return Measured(response.status_code, seconds, len(response.body), counter.requests, counter.size_requests)
 
 
 def _described(look: RasterLook) -> str:

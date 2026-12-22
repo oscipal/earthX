@@ -270,9 +270,11 @@ gibt zusätzlich aus:
 
 - je Kachel der Stichprobe (kalt und warm) die **Anfragen an der Quelle** getrennt in Größe (`GetFileSize`) und Bereiche,
   dazu KB und Sekunden; je Ansicht (12 Kacheln zugleich) dasselbe in Summe;
-- je Host, ob die Quelle `Cache-Control: no-cache` sendet (ja/nein). GDAL schreibt die Kopfzeilen mit
-  `CPL_CURL_VERBOSE` in seine Debug-Zeilen; der Zähler erkennt genau diese Zeile und behält nur das Ergebnis, keine
-  Anfrage mehr als sonst;
+- je Host, ob die Quelle `Cache-Control: no-cache` sendet (ja/nein): eine einzige `HEAD`-Anfrage je Host über `gateway`
+  mit Policy und Plätzen des `tiler`; nur Ja/Nein bleibt, nie eine Kopfzeile. `CPL_CURL_VERBOSE` setzt das Werkzeug nicht
+  (Otto, 22.12.: libcurl schriebe sonst signierte URLs, Kennungen und Cookies roh nach stderr); die Anfragen der Kacheln
+  zählt es aus den Debug-Zeilen von GDAL, die nur an den Zähler gehen. Ein Test prüft die Ausgabe auf solche Muster, ein
+  zweiter, dass kein Code unter `earthx` die Option einschaltet;
 - je direkter Stichprobe die Kachel der mittleren Stufe **mit** und **ohne** Übergehen (Schalter), je kalt und warm,
   getrennt nach Größe und Bereichen;
 - am Ende den **Speicher**: Treffer, `new`, `changed`, `expired`, `evicted`, die Trefferquote in Prozent (Treffer durch
