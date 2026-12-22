@@ -179,6 +179,7 @@ from earthx.readers.reference_store import (
     SourceChanged,
     configure_chunk_cache,
 )
+from earthx.readers.source_versions import SourceVersions, source_versions_from_env
 from earthx.readers.zarr_reader import ZarrAsset, ZarrAssetError, close_shared_gateways
 
 LOGGER = logging.getLogger("earthx.api.tiler")
@@ -2423,6 +2424,8 @@ def area_statistics_cache(request: Request) -> PooledStatsCache | None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     user_agent_from_env()  # M5-18 §3.1: a bad EARTHX_USER_AGENT stops the start
+    # QS-6: the same for the switch and the limits of the memory of raster files read in place, with or without a database.
+    versions = source_versions_from_env()
     async with (
         cache_pool() as pool,
         Gateway(app.state.earthx_policy, resolve=app.state.earthx_resolver, slots=app.state.earthx_read_slots) as gateway,
@@ -2445,7 +2448,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.earthx_mosaic_selections = None if pool is None else SelectionStore(pool)
         app.state.earthx_results = _result_sources()
         app.state.earthx_overviews = _overview_sources()
-        app.state.earthx_listed_rasters = _listed_rasters(app, pool)
+        app.state.earthx_listed_rasters = _listed_rasters(app, pool, versions)
         # The chunks of NetCDF references (adr/0029 A2): a view of one time step asks for the same chunk once per
         # tile, so the serving process keeps them, as GDAL keeps its `/vsicurl/` blocks (plan M5-11 F6). At the start
         # of serving, not when the module is imported, so that no other process that imports it keeps any.
@@ -2473,7 +2476,7 @@ def _result_sources() -> ResultSources | None:
         return None
 
 
-def _listed_rasters(app: FastAPI, pool) -> ListedRasters | None:
+def _listed_rasters(app: FastAPI, pool, versions: SourceVersions | None) -> ListedRasters | None:
     """The raster blocks of listed entries (A14b), or ``None`` without a database: they live in the catalogue.
 
     Without the `S3_*` environment the copies answer ``503``; files read in place are served as before.
@@ -2487,7 +2490,7 @@ def _listed_rasters(app: FastAPI, pool) -> ListedRasters | None:
         store = None
     registry = app.state.earthx_registry
     return open_listed_rasters(pool, store, registry.host_limits, instances=source_instances_from_env(),
-                               resolve=app.state.earthx_resolver)
+                               resolve=app.state.earthx_resolver, versions=versions)
 
 
 def _overview_sources() -> overview_tiles.OverviewSources | None:
