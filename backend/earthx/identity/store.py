@@ -177,7 +177,7 @@ async def audit(
     conn: AsyncConnection, account_id: str, event: str, provider: str | None = None, *, code: str | None = None
 ) -> None:
     """One event; ``provider`` only with the events of keys (migration 059), never anything of the key; ``code`` only
-    with ``key_rejected``, the S3 code that led to it (migration 064)."""
+    with ``key_rejected``, the S3 code that led to it (migration 065)."""
     await conn.execute(
         "INSERT INTO identity.audit (account_id, event, provider, code) VALUES (%s, %s, %s, %s)",
         (account_id, event, provider, code),
@@ -211,7 +211,7 @@ class KeyRow:
     #: When `api` last asked the provider, whatever came of it (migration 060; M5-46 plan §5, G5).
     check_tried_at: datetime | None = None
     #: Checks of a confirmed key that every attempt rejected, since when, and since when every attempt did not know it
-    #: (migration 064; M5-47 plan §3.11).
+    #: (migration 065; M5-47 plan §3.11).
     rejections: int = 0
     rejected_since: datetime | None = None
     unknown_since: datetime | None = None

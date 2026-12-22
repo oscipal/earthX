@@ -104,7 +104,8 @@ class TestDiscovery:
             ("061", "table_import"),
             ("062", "display_import_types"),
             ("063", "display_import_mixed"),
-            ("064", "key_confirmation"),
+            ("064", "display_convert_newer"),
+            ("065", "key_confirmation"),
         ]
 
     def test_a_missing_directory_is_an_error_not_an_empty_run(self, tmp_path) -> None:

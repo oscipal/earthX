@@ -236,7 +236,13 @@ aller Typen eines WFS oder aus einem einzelnen Dienst oder einer Datei. Additiv;
 denn dieses schreibt `mixed`. Der Rückweg löscht die Importe der Art `mixed`, weil die alte Prüfung sie nicht kennt; ihre
 Kacheln und Stile im Objektspeicher bleiben liegen, ein älteres Frontend zeigt sie nicht an.
 
-`064_key_confirmation.sql` — die Bestätigung eines Keys (M5-47, `docs/plans/m5/m5-47-kacheln-mit-key.md` §3.11, H22–H27):
+`064_display_convert_newer.sql` — die Spalten `earthx_display_convert.newer_version` und `newer_seen_at` (QS-6 Teil 2,
+F-A14b-3, `docs/plans/anzeige/qs6-kopf-direkter-cogs.md` §4): die neue Fassung einer direkt gelesenen Raster-Datei, die der
+Lauf innerhalb der 7 Tage seit dem letzten Auftrag fand. Solange sie gesetzt ist, ist der direkte Block verborgen
+(`RASTER_READY`); der nächste Auftrag leert sie und fordert die neue Fassung an. Kopien nehmen sie nie. Additiv; die
+Migration läuft vor dem Image, das die Spalten liest. Der Rückweg löscht die Spalten.
+
+`065_key_confirmation.sql` — die Bestätigung eines Keys (M5-47, `docs/plans/m5/m5-47-kacheln-mit-key.md` §3.11, H22–H27):
 an `identity.user_key` `rejections`, `rejected_since` und `unknown_since`, an `identity.audit` die Spalte `code`, nur bei
 `key_rejected` und nur mit `InvalidAccessKeyId` oder `SignatureDoesNotMatch`. Ein unbestätigter Key steht als `unchecked`
 ohne `checked_at`. Nur additiv.

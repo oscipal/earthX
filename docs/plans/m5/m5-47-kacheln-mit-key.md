@@ -775,7 +775,7 @@ Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierung
   mit 8 Plätzen. Eine Middleware begrenzt die Anfragen, die Lesevorgänge laufen im gemeinsamen Pool. Die Wirkung ist
   dieselbe: höchstens 8 Kacheln mit Key belegen ihn.
 - **Unbestätigt** steht in der Datenbank als `status = 'unchecked'`, ohne eigene Spalte `confirmed_at`; `/keys` antwortet
-  `unconfirmed`. Für „derzeit nicht nutzbar“ kam die Spalte `unknown_since` dazu (Migration 064).
+  `unconfirmed`. Für „derzeit nicht nutzbar“ kam die Spalte `unknown_since` dazu (Migration 065).
 - **Übersichtsrouten** gibt es unter `/keyed/` nicht: Der Eintrag hat `overview: scenes` und keinen Ersatz.
 - **Jobs mit Key** (`op` an einer Kachel, Auftragsannahme): `409` bis M5-48, wie mit PR 1.
 - **„expired“ statt „rejected“ (H11):** Die Antwort, die einen Key löscht, behält dafür den Tag, den der Nutzer angegeben

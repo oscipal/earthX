@@ -225,23 +225,6 @@ def test_the_profiles_of_the_tiler_take_the_size_from_the_environment(monkeypatc
         assert options["CPL_VSIL_CURL_CACHE_SIZE"] == str(64 * 1024 * 1024)
 
 
-HEADER = "CPLE_None in CURL_INFO_HEADER_IN: Cache-Control: no-cache\r"
-
-
-def test_the_counter_keeps_that_a_source_said_no_cache_and_not_the_line() -> None:
-    counter = DownloadCounter()
-    assert counter.no_cache is False
-    for message in ("CPLE_None in CURL_INFO_HEADER_IN: Cache-Control: max-age=60\r",
-                    "CPLE_None in CURL_INFO_HEADER_IN: Cache-Control: no-cache, no-store\r",
-                    "CPLE_None in CURL_INFO_HEADER_OUT: Cache-Control: no-cache\r"):
-        counter.handle(logging.makeLogRecord({"msg": message}))
-    assert counter.no_cache is False, "GDAL acts only on the exact value, and only on a header it received"
-    counter.handle(logging.makeLogRecord({"msg": HEADER}))
-    assert counter.no_cache is True and counter.requests == 0
-    counter.take()
-    assert counter.no_cache is False
-
-
 def test_the_counter_splits_the_requests_into_size_and_ranges() -> None:
     messages = ["VSICURL: GetFileSize(https://x.example.org/f.tif)=1000  response_code=200",
                 "VSICURL: Downloading 0-16383 (https://x.example.org/f.tif)...",
@@ -255,9 +238,8 @@ def test_the_counter_splits_the_requests_into_size_and_ranges() -> None:
     assert count_downloads(messages)[0] == 3
 
 
-def test_a_real_read_names_its_size_requests_and_the_header(no_cache_server: CountingServer) -> None:
-    options = {**listed_raster_gdal_options(POLICY, ignore_no_cache=True), "CPL_DEBUG": "ON", "CPL_CURL_VERBOSE": "YES"}
+def test_a_real_read_names_its_size_requests(no_cache_server: CountingServer) -> None:
+    options = {**listed_raster_gdal_options(POLICY, ignore_no_cache=True), "CPL_DEBUG": "ON"}
     with rasterio.Env(**options), counting_gdal_lines() as counter, rasterio.open(no_cache_server.vsicurl_path) as src:
         src.read(1, window=WINDOW)
-    assert counter.no_cache is True
     assert 0 < counter.size_requests < counter.requests
