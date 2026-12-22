@@ -2274,13 +2274,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- local-check:a21-probe -->
 ```powershell
 $ErrorActionPreference = 'Continue'
-foreach ($name in @('a21-probe.txt', 'a21-probe-1.json', 'a21-probe-2.json', 'dauer.txt')) {
+foreach ($name in @('a21-probe.txt', 'a21-probe-1.json', 'a21-probe-2.json', 'table-drafts.json', 'dauer.txt')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
 Write-Host 'Tabellen-Probe: erst Zaehlung und HEAD der Stichprobe, dann hoechstens 60 Tabellen je in einem Kind; hoechstens 20 min ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'a21-probe.txt'
-$steps = 'python -m earthx.discovery.table_trial_probe --drafts /tmp/table-drafts.json --json /run/a21-probe-1.json && python -m earthx.jobs.table_harvest_trial --drafts /tmp/table-drafts.json --json /run/a21-probe-2.json'
+$steps = 'python -m earthx.discovery.table_trial_probe --drafts /tmp/table-drafts.json --json /run/a21-probe-1.json && python -m earthx.jobs.table_harvest_trial --drafts /tmp/table-drafts.json --json /run/a21-probe-2.json --keep-drafts /run/table-drafts.json'
 $start = Get-Date
 docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"
@@ -2690,28 +2690,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- local-check:a21-import -->
 ```powershell
 $ErrorActionPreference = 'Continue'
-foreach ($name in @('a21-import.txt', 'a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json', 'a21-probe-2.json', 'dauer.txt')) {
+foreach ($name in @('a21-import.txt', 'a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json', 'dauer.txt')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
-# A1: die Hosts der Tabellen, die in a21-probe (gleicher PR) die Pruefung des Imports bestanden
+# B2: genau die Tabellen, die in a21-probe (gleicher PR) die Pruefung des Imports bestanden; nur lesend eingehaengt
 $probeOut = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'a21-import$', 'a21-probe')
-$probe = Join-Path $probeOut 'a21-probe-2.json'
-if (-not (Test-Path -LiteralPath $probe)) { throw 'a21-probe-2.json des Laufs a21-probe fehlt; erst a21-probe laufen lassen' }
-Copy-Item -LiteralPath $probe -Destination (Join-Path $out 'a21-probe-2.json')
-Write-Host 'Tabellen-Import: Probe und Auftrag (hoechstens 20, nur Hosts mit bestandener Probe), Import im Worker, Uebernahme in den Block; hoechstens 40 min ...'
+if (-not (Test-Path -LiteralPath (Join-Path $probeOut 'table-drafts.json'))) { throw 'table-drafts.json des Laufs a21-probe fehlt; erst a21-probe laufen lassen' }
+Write-Host 'Tabellen-Import: Probe und Auftrag (die bestandenen Tabellen der Probe, hoechstens 20), Import im Worker, Uebernahme in den Block; hoechstens 40 min ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'a21-import.txt'
 $start = Get-Date
 $steps = @(
-    @('Schritt 1: Probe und Auftrag', 'harvest-display', '--tables-only --from-probe /run/a21-probe-2.json --max-per-profile 20 --minutes 10 --json /run/a21-import-1.json'),
-    @('Schritt 2: Import', 'worker', 'python -m earthx.jobs.table_import_trial --max-tables 20 --minutes 20 --json /run/a21-import-2.json'),
-    @('Schritt 3: Uebernahme', 'harvest-display', '--tables-only --checks-only --minutes 10 --json /run/a21-import-3.json'),
-    @('Schritt 4: Bloecke', 'worker', 'python -m earthx.jobs.table_import_trial --blocks --json /run/a21-import-4.json')
+    @('Schritt 1: Probe und Auftrag', 'harvest-display', '--tables-only --from-drafts /probe/table-drafts.json --max-per-profile 20 --minutes 10 --json /run/a21-import-1.json', $true),
+    @('Schritt 2: Import', 'worker', 'python -m earthx.jobs.table_import_trial --max-tables 20 --minutes 20 --json /run/a21-import-2.json', $false),
+    @('Schritt 3: Uebernahme', 'harvest-display', '--tables-only --checks-only --minutes 10 --json /run/a21-import-3.json', $false),
+    @('Schritt 4: Bloecke', 'worker', 'python -m earthx.jobs.table_import_trial --blocks --json /run/a21-import-4.json', $false)
 )
 foreach ($step in $steps) {
     [System.IO.File]::AppendAllText($log, '== ' + $step[0] + "`n", $utf8)
     Write-Host $step[0]
-    $arguments = @('compose', 'run', '--rm', '--no-deps', '-T', '--build', '-v', "${out}:/run", $step[1]) + ($step[2] -split ' ')
+    $mounts = @('-v', "${out}:/run")
+    if ($step[3]) { $mounts += @('-v', "${probeOut}:/probe:ro") }
+    $arguments = @('compose', 'run', '--rm', '--no-deps', '-T', '--build') + $mounts + @($step[1]) + ($step[2] -split ' ')
     & docker @arguments 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
         $text = "$_"
         [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
@@ -2816,3 +2816,76 @@ Erwartet: Wie in §17.11.1, und dazu:
 - In Schritt 4 Blöcke mit Satz, Stand, Legende und Rahmen.
 - Die Details der Importe mit `form`, `keylen` und `share`, bei zwei Einträgen derselben Adresse `reused`.
 
+
+### 17.13 Lauf von `a21-import` (Otto, 22.12.2026 17:51) und was sich danach geändert hat
+
+**Befund:** Mit `--from-probe` war wieder kein Import bestanden. Schritt 1 nahm 20 Tabellen an `genesis.destatis.de`
+und `statistik-nord.de`. 18 davon schob er als `crawl_delay` auf, eine endete mit `http_404`. Importiert wurde nur eine
+Tabelle des Statistikamts Nord, und sie endete mit `layout_unknown`.
+
+1. **B1 `crawl_delay`:**
+   - **Warum aufgeschoben:** Schritt 1 behandelte eine Tabelle wie eine Kartenebene. Eine Karte lädt viele Kacheln, deshalb
+     nimmt der Schritt keinen Host, dessen `robots.txt` mehr als 1 s verlangt (`max_crawl_delay` in
+     `display_rules.yaml`, F11). GENESIS nennt 2 s und liegt darüber.
+   - **Neu:** Mit `--tables-only` wartet der Schritt einen Crawl-delay bis zur Grenze des `gateway` (30 s) ab, statt
+     aufzuschieben. Eine Tabelle braucht nur einen `HEAD`. Das `gateway` hält den Abstand nach `robots.txt` und
+     `hosts.yaml` wie bisher. Er wird nie kürzer, als `robots.txt` verlangt. Über 30 s schiebt auch der Prüflauf auf;
+     dort ruht der Host im `gateway` ohnehin.
+   - Ein Test hält die 30 s des Schritts und die des `gateway` gleich.
+   - Die Notiz `crawl_delay` nennt jetzt den Wert (`delay:<s>`), auch bei der Prüfung eines Blocks.
+   - **Nord ohne Crawl-delay:** Ohne Wert ist der Crawl-delay 0, und die Tabelle wird nicht aufgeschoben. Ob unter den
+     18 auch Tabellen des Statistikamts Nord waren, steht nicht in den Ausgaben, die mir vorliegen. Der nächste Lauf zeigt
+     es mit `delay:<s>` je Host.
+   - Der volle Lauf des Anzeige-Schritts bleibt bei 1 s, auch für Tabellen. Ob das gelten soll, ist Frage F44 unten.
+2. **B2 genau die bestandenen Tabellen:**
+   - **Warum andere Tabellen:** Der Filter von A1 wählte Hosts, nicht Tabellen (§17.12, Grenze). Die Warteschlange nahm
+     deshalb andere Tabellen derselben Hosts. Die Tabelle mit `layout_unknown` war also wohl keine, die die Probe gelesen
+     hatte.
+   - **Neu:** Stufe 1 von `a21-probe` trägt den Eintrag in ihre Entwürfe ein. Stufe 2 schreibt sie mit dem Ergebnis der
+     Prüfung des Imports nach `table-drafts.json` im Ausgabeordner (`--keep-drafts`, nur für den Besitzer lesbar).
+   - Die Datei hält Einträge und Adressen. Sie bleibt im Ausgabeordner, geht nicht ins Repo und nicht an Claude. Die
+     Ausgaben `a21-probe.txt`, `a21-probe-1.json` und `a21-probe-2.json` nennen weiter keinen Eintrag und keine Adresse.
+   - `a21-import` hängt den Ordner von `a21-probe` nur lesend ein und nimmt mit `--from-drafts` genau die Einträge, deren
+     Tabelle bestanden hat und in der Warteschlange liegt, jeweils mit genau dieser Adresse.
+   - Für diesen Lauf gelten sie als vorgezogen (`pin`). Eine Notiz eines früheren Laufs lässt sie also nicht warten.
+     `robots.txt`, Takt und Abstand gelten wie bisher.
+   - Die anderen Einträge zählt der Lauf unter „Tabellen außerhalb“ als `not_chosen`, ohne Stopp. Ist die gewählte Adresse
+     nicht mehr im Eintrag, heißt das `chosen_gone`; hat der Eintrag schon einen Block, `chosen_with_block`.
+   - `--from-probe` und der Filter nach Host sind entfernt.
+3. **B3 Nord `layout_unknown`:**
+   - **Wann der Code kommt:** Der Leser hat eine Schlüsselspalte gefunden, kann aber die übrigen Spalten nicht einteilen.
+     Dafür gibt es zwei Fälle: Es gibt keine Spalte mit Werten, oder eine Spalte nennt die Messgröße (`Merkmal`,
+     `Indikator`) und daneben stehen mehrere Spalten mit Werten. Der zweite Fall ist eine Kreuztabelle mit Messgrößen in
+     den Zeilen und meist Jahren oder Untergliederungen in den Spalten.
+   - Bei einer Mappe meldet der Leser den Code des aussagekräftigsten Blatts. `layout_unknown` geht dabei vor
+     `no_region_key` von Deckblatt und Verzeichnis.
+   - **Form der Datei:** Die liegt mir nicht vor. Die Probe gab die Form nur für Dateien ihrer Stichprobe aus, und diese
+     Tabelle war nach B2 wohl nicht darunter.
+   - **Neu:** `layout_unknown` nennt als Details die Ursache (`cause:no-values` oder `cause:label-values-<n>`), die
+     Zahl der Spalten neben Schlüssel und Name (`cols:<n>`) und bei einer Mappe das Blatt, das den Code meldete, und die
+     Zahl der Blätter (`sheet:<i>`, `sheets:<n>`). Es sind nur Zahlen, keine Zelle.
+   - **Einordnung:** Bei `cause:label-values-<n>` gehört die Tabelle zu den Rezepten (A28) beziehungsweise zum Lesen von
+     Kreuztabellen in A21d/e; der Code reicht. `cause:no-values` wäre ein Fehler des Lesers; das klärt der nächste Lauf.
+
+**F44, Crawl-delay von Tabellen im vollen Lauf:** Der volle Lauf des Anzeige-Schritts schiebt Tabellen von Hosts mit
+mehr als 1 s Crawl-delay weiter auf. Die Tabellen von GENESIS (2 s) kämen damit nur über den Prüflauf.
+1. Für Tabellen gilt auch im vollen Lauf die Grenze des `gateway` (30 s), für Karten weiter 1 s; eine Tabelle braucht
+   nur einen `HEAD` und einen Download. **(Empfehlung)**
+2. Wie jetzt: nur der Prüflauf wartet.
+3. Eine eigene Grenze für Tabellen in `display_rules.yaml`, etwa 10 s.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-probe
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-import
+```
+
+Erwartet:
+- `a21-probe` wie in §17.11.1. Zusätzlich steht `table-drafts.json` im Ausgabeordner; diese Datei nicht weitergeben.
+- Schritt 1 von `a21-import` nennt „Genau die <n> Tabellen, die in der Probe bestanden“ mit den Hosts, und alle
+  angefragt, keine als `crawl_delay`.
+- Mindestens 2 Importe bestanden.
+- In Schritt 4 Blöcke mit Satz, Stand, Legende und Rahmen; die Blöcke bleiben unsichtbar.
+- Ein `layout_unknown` mit `cause`, `cols`, `sheet` und `sheets`.
