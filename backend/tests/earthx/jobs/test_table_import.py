@@ -10,6 +10,7 @@ import json
 import logging
 import multiprocessing
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import psycopg
 import pytest
 
 from earthx.catalog.table_imports import request_table_import
-from earthx.jobs import table_import, table_imports
+from earthx.jobs import display_import, display_imports, table_import, table_imports
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
 from earthx.objectstore.display import TABLE_FILES, display_keys, read_range, upload_artifact
@@ -431,3 +432,64 @@ def test_the_names_and_limits_are_those_of_the_core() -> None:
     assert set(TABLE_FILES) == {core.VALUES_NAME}
     profile = Path(__file__).parents[3] / "catalog" / "profiles" / "display" / "table-file.yaml"
     assert table_import.MAX_SOURCE_BYTES == yaml.safe_load(profile.read_text())["probe"]["max_bytes"]
+
+
+def _held(holdup: str, off: float):
+    class Held:
+        waiting = True
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def ask(self, host: str, *, address: str | None = None, until: float | None = None) -> None:
+            pass
+
+        def due_in(self) -> float:
+            return off
+
+        def step(self) -> bool:
+            return False
+
+        def holdup(self) -> str:
+            return holdup
+
+        def close(self) -> None:
+            pass
+
+    return Held
+
+
+def test_a_host_that_rests_gives_the_table_back_at_once_without_an_attempt(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # B4: a pause of an hour is known at once; the thread does not wait for it, the attempt is not used up.
+    monkeypatch.setattr(display_import, "TurnKeeper", _held("pause", 3600.0))
+    started = time.monotonic()
+    assert _run(db, store, tmp_path, "waits") == "host_resting"
+    assert time.monotonic() - started < table_import.TURN_WAIT_S
+    row = _row(db)
+    assert (row["status"], row["reason"], row["detail"], row["attempts"]) == ("queued", "host_resting", ["rest:pause"], 0)
+    later = db.execute("SELECT requested_at > clock_timestamp() + interval '9 minutes' FROM public.earthx_table_import"
+                       " WHERE dataset_id = 'entry-a'").fetchone()[0]
+    assert later, "the others go first"
+    assert table_imports.claim(db, worker="test-worker", lease_seconds=30) is None
+
+
+def test_places_held_by_another_give_the_table_back_after_the_short_wait(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(display_import, "TurnKeeper", _held("place", 0.1))
+    monkeypatch.setattr(table_import, "TURN_WAIT_S", 0.5)
+    importer = _importer(store, tmp_path, "waits")
+    started = time.monotonic()
+    assert importer.import_one(db, _claim(db)) == "host_busy"
+    assert time.monotonic() - started < 10
+    row = _row(db)
+    assert (row["status"], row["reason"], row["detail"], row["attempts"]) == ("queued", "host_busy", ["rest:place"], 0)
+
+
+def test_a_table_waits_for_its_turn_no_longer_than_a_crawl_delay_and_a_margin() -> None:
+    from earthx.processing.table_trial import TABLE_CRAWL_DELAY_S
+
+    assert TABLE_CRAWL_DELAY_S < table_import.TURN_WAIT_S < display_import.MAX_TURN_WAIT_S / 10
+    assert {"host_resting", "host_busy"} <= display_imports.RETRYABLE

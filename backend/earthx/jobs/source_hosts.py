@@ -271,6 +271,19 @@ class TurnKeeper:
     def _placed(self) -> bool:
         return self._slot is not None and (self._address is None or self._address_slot is not None)
 
+    def holdup(self) -> str | None:
+        """What keeps a turn asked for from being given, as a code (B4): ``pause`` (the host or its address rests after
+        failures or a ``Retry-After``), ``turn`` (the spacing or ``Crawl-delay`` of the host or its address puts it
+        later), ``place`` (all places of the host are held), ``address`` (all of its address); ``None`` with no turn
+        waiting. One query per key for the pause, only when asked."""
+        if not self.waiting:
+            return None
+        if any(self._hosts.pause_left(key) > 0 for key in self._keys):
+            return "pause"
+        if not self._ready or self._clock() < self._due and self._slot is None and not self._taken:
+            return "turn"
+        return "place" if self._slot is None else "address"
+
     def limit_for(self, host: str) -> HostTurns | None:
         """The limits of ``host`` or of its nearest parent, as the gateway's allowlist matches a subdomain."""
         return _nearest(self._limits, host)

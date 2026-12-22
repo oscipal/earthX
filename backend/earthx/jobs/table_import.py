@@ -51,7 +51,7 @@ import psycopg
 
 from earthx.jobs import table_imports
 from earthx.jobs.config import WorkerConfig
-from earthx.jobs.display_import import STORE_FULL, STORE_FULL_WAIT_S, DisplayImporter, Failed
+from earthx.jobs.display_import import STORE_FULL, STORE_FULL_WAIT_S, TURN_FAILURES, DisplayImporter, Failed
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.source_hosts import FailedConnects, HostTurns
 from earthx.objectstore.display import (
@@ -76,6 +76,12 @@ WORKDIR = "table-import"
 MAX_SOURCE_BYTES = 50 * 1024**2
 #: The most requests a table may account in its one turn: the file, a redirect or two.
 MAX_REQUESTS = 10
+#: The longest a table import waits for the turn of its host (B4, Otto 22.12.2026): the longest Crawl-delay it waits
+#: out (30 s, the bound of the gateway) and a margin for the spacing and a place coming free. A turn further off, a
+#: pause of the host or places held longer give the import back at once instead of holding the thread for minutes.
+TURN_WAIT_S = 45.0
+#: When an import given back for its host's turn is due again; the queue takes the others first meanwhile.
+TURN_RETRY_S = 600.0
 #: The names the core uses for its files; `jobs` may not import it in the supervisor, a test holds them together.
 JOB_NAME, RESULT_NAME, VALUES_NAME, SETS_NAME = "job.json", "result.json", "values.json.gz", "sets.json"
 
@@ -164,7 +170,7 @@ class TableImporter:
             config, store, name=name, context=context, stopping=stopping, connect=connect, database_ok=database_ok,
             target=target if target is not None else ChildTarget("earthx.jobs.table_child", "run_child"),
             max_requests=MAX_REQUESTS, source_limits=source_limits, failed_connects=failed_connects,
-            address_separate=address_separate,
+            address_separate=address_separate, max_turn_wait_s=TURN_WAIT_S,
         )
         self._full = False
 
@@ -294,6 +300,13 @@ class TableImporter:
                 return "lease_lost"
             return "passed" if passed else "failed_check"
         except Failed as failed:
+            if failed.code in TURN_FAILURES:
+                # The host's turn did not come in time (B4): back to the queue at once, the attempt not used up, and
+                # due again later so that the imports of other hosts go first; the thread holds nothing meanwhile.
+                if not table_imports.release(conn, job, failed.code, detail=failed.detail,
+                                             after_seconds=TURN_RETRY_S):
+                    return "lease_lost"
+                return failed.code
             if not table_imports.finish_failed(conn, job, failed.code, failed.detail):
                 return "lease_lost"
             return failed.code

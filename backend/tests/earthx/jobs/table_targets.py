@@ -69,3 +69,12 @@ def unreadable(workdir: str, conn: Any) -> None:
     _turn(conn)
     conn.send(("failed", "not_a_table", ["ctype:text/html", "html"]))
     conn.close()
+
+
+def waits(workdir: str, conn: Any) -> None:
+    """Asks for the turn of its host and waits for an answer the supervisor does not give."""
+    import time
+
+    conn.send(("pace", "stat.example.org"))
+    conn.recv()
+    time.sleep(60)

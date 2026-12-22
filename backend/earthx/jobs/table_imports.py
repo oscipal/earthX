@@ -191,15 +191,25 @@ def twin(conn: psycopg.Connection, job: TableImport) -> Twin | None:
     return Twin(dataset_id, version, result, checked_at)
 
 
-def release(conn: psycopg.Connection, job: TableImport, reason: str | None = None) -> bool:
-    """Give the import back without using up its attempt (shutdown, or ``store_full``)."""
+def release(
+    conn: psycopg.Connection, job: TableImport, reason: str | None = None, *, detail: tuple[str, ...] = (),
+    after_seconds: float = 0.0,
+) -> bool:
+    """Give the import back without using up its attempt (shutdown, ``store_full``, or a host whose turn did not come:
+    B4), due again ``after_seconds`` from now so that the imports behind it go first."""
     if reason is not None and not is_code(reason):
         raise ValueError("a reason is a code of lowercase letters, digits and '_'")
+    if len(detail) > MAX_DETAIL or not all(is_detail(item) for item in detail):
+        raise ValueError("a detail is a short token, at most 16 of them")
+    if not 0 <= after_seconds <= 86400:
+        raise ValueError("an import is due again within a day")
     return _own(
         conn,
         job,
-        "status = 'queued', attempts = attempts - 1, worker = NULL, lease_until = NULL, claim = NULL, reason = %(reason)s",
-        {"reason": reason},
+        "status = 'queued', attempts = attempts - 1, worker = NULL, lease_until = NULL, claim = NULL, "
+        "reason = %(reason)s, " + ("detail = %(detail)s, " if detail else "")
+        + "requested_at = GREATEST(requested_at, clock_timestamp() + make_interval(secs => %(after)s))",
+        {"reason": reason, "detail": list(detail), "after": float(after_seconds)},
     )
 
 

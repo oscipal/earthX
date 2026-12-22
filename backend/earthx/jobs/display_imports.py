@@ -53,6 +53,7 @@ RETRYABLE = frozenset(
     {
         "child_crashed",
         "disk_space",
+        "host_busy",
         "host_resting",
         "lease_lost",
         "memory_limit",
