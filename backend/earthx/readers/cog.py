@@ -64,10 +64,13 @@ __all__ = [
     "AssetPath",
     "CogReader",
     "FILE_DRIVERS",
+    "SPLINE_WARNINGS",
     "Georeferencing",
     "KeyedAsset",
     "asset_host",
     "asset_path",
+    "is_spline_warning",
+    "is_unsupported_option",
     "keyed_asset",
     "listed_raster_policy",
     "local_path",
@@ -90,6 +93,28 @@ def warp_options(georeferencing: Georeferencing) -> dict[str, str]:
     if georeferencing not in get_args(Georeferencing):
         raise ValueError(f"georeferencing is one of {get_args(Georeferencing)}")
     return {"SRC_METHOD": "GCP_TPS"} if georeferencing == "gcp_tps" else {}
+
+
+#: The one warning every read through the spline gives with rasterio 1.5: rasterio hands ``SRC_METHOD`` to GDAL's
+#: transformer, which takes it, and to the warp options, which GDAL checks and warns about (M5-47 plan §9.3, H28 = 1).
+#: rasterio writes GDAL's one message in two ways: its error handler while a file opens, its check of a call's result
+#: while it reads.
+SPLINE_WARNINGS = (
+    "CPLE_NotSupported in warp options does not support option SRC_METHOD",
+    "CPLE_NotSupported:warp options does not support option SRC_METHOD",
+)
+
+_UNSUPPORTED_OPTION = re.compile(r"\bdoes not support option\b")
+
+
+def is_spline_warning(message: str) -> bool:
+    """Whether ``message`` is exactly one of :data:`SPLINE_WARNINGS`; nothing like it, no other option, no other text."""
+    return message in SPLINE_WARNINGS
+
+
+def is_unsupported_option(message: str) -> bool:
+    """Whether ``message`` is GDAL refusing an option other than the spline's: an error of the read (H28 = 1)."""
+    return not is_spline_warning(message) and _UNSUPPORTED_OPTION.search(message) is not None
 
 
 class AssetPath(str):

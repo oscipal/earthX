@@ -34,8 +34,10 @@ What it measures, each step on its own, a failed step leaving the others:
   Five seconds before each search (the catalogue allows one request a second, S5); a ``429`` waits the dialect's pause
   and asks once more. A failure is its status and the word of the source's ``error`` field.
 * ``stretch``: 2nd, 50th and 98th percentile of the DN of each file's coarsest overview (two scenes, one stretch?).
-* ``gdal_warnings``: per step the warnings of GDAL and rasterio by kind (``CPLE_…``, a known one with a fixed label) and
-  Python's by category, each kind counted, never a line printed (Otto's run 2: 150 lines of one warning).
+* ``gdal_warnings``: per step the warnings of GDAL and rasterio by kind (``CPLE_…``) and Python's by category, each kind
+  counted, never a line printed (Otto's run 2: 150 lines of one warning). The spline's own warning
+  (``readers.cog.SPLINE_WARNINGS``) is not counted; any other option GDAL refuses counts as ``unsupported option`` and
+  fails its step with ``gdal_option`` (H28 = 1).
 """
 
 from __future__ import annotations
@@ -82,7 +84,7 @@ from earthx.gateway import (
 )
 from earthx.gateway.gdal import counting_gdal_lines, tile_gdal_options
 from earthx.logging import configure_logging
-from earthx.readers.cog import CogReader, asset_path, keyed_asset
+from earthx.readers.cog import CogReader, asset_path, is_spline_warning, is_unsupported_option, keyed_asset
 from earthx.readers.credential import Credential
 from earthx.readers.head_cache import HEAD_MAX_BYTES, HeadCache
 from earthx.readers.key_check import check_key
@@ -112,8 +114,8 @@ LIMIT_CODES = frozenset({
 #: The HTTP status in the text of a ``/vsicurl/`` error of GDAL: three digits, nothing else of the text.
 _GDAL_STATUS = re.compile(r"HTTP response code: (\d{3})")
 _CPLE = re.compile(r"(CPLE_[A-Za-z]+) in ")
-#: Warnings whose text is known and fixed, by a label of their own.
-_KNOWN_WARNINGS = ((re.compile(r"warp options does not support option SRC_METHOD"), "SRC_METHOD in warp options"),)
+#: The kind of a warning of GDAL refusing an option other than the spline's; it fails its step (H28 = 1).
+UNSUPPORTED_OPTION = "unsupported option"
 #: A word of a catalogue's error answer (``{"error": "WAF"}``); anything else of the answer stays out.
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 _PAUSED = "paused after the source's rate limit"
@@ -211,14 +213,16 @@ def gateway_lines() -> Iterator[GatewayLines]:
         logger.propagate = saved[1]
 
 
-def warning_kind(message: str) -> str:
-    """The kind of a warning of GDAL or rasterio: its ``CPLE_`` code, for a known text with its label."""
+def warning_kind(message: str) -> str | None:
+    """The kind of a warning of GDAL or rasterio: its ``CPLE_`` code, :data:`UNSUPPORTED_OPTION` for an option GDAL
+    refuses; ``None`` for :data:`~earthx.readers.cog.SPLINE_WARNINGS`, which every read through the spline gives and
+    which is not counted (H28 = 1)."""
+    if is_spline_warning(message):
+        return None
+    if is_unsupported_option(message):
+        return UNSUPPORTED_OPTION
     found = _CPLE.match(message)
-    kind = found[1] if found else "other"
-    for pattern, label in _KNOWN_WARNINGS:
-        if pattern.search(message):
-            return f"{kind}: {label}"
-    return kind
+    return found[1] if found else "other"
 
 
 class Warnings(logging.Handler):
@@ -240,7 +244,13 @@ class Warnings(logging.Handler):
             kind = warning_kind(record.getMessage())
         except Exception:  # noqa: BLE001 - a record that cannot be formatted still counts
             kind = "other"
-        self.count(kind)
+        if kind is not None:
+            self.count(kind)
+
+    def refused_an_option(self, step: str) -> bool:
+        """Whether GDAL refused an option other than the spline's during ``step``."""
+        with self._lock:
+            return UNSUPPORTED_OPTION in self.counts.get(step, {})
 
 
 @contextmanager
@@ -441,6 +451,8 @@ class Measurement:
                 self.results[name] = {"failed": _kind(error)}
         for warning in caught:
             self.counted.count(warning.category.__name__)
+        if self.counted.refused_an_option(name):
+            self.results[name] = {"failed": "gdal_option"}
         print(f"{name}: done in {time.monotonic() - started:.0f} s", file=sys.stderr)
 
     def _wait(self, coroutine: Any) -> Any:

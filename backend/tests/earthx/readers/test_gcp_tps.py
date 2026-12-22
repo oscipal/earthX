@@ -31,7 +31,15 @@ from earthx.processing import failure_kind, run
 from earthx.processing.operators import REGISTRY as OPERATORS
 from earthx.processing.recipe import ResolvedAssetModel, recipe_from_data, recipe_hash
 from earthx.readers import GeoreferenceMismatch, source_failure_kind
-from earthx.readers.cog import AssetPath, CogReader, _gcp_vrt_options, warp_options
+from earthx.readers.cog import (
+    SPLINE_WARNINGS,
+    AssetPath,
+    CogReader,
+    _gcp_vrt_options,
+    is_spline_warning,
+    is_unsupported_option,
+    warp_options,
+)
 from tests.catalog.entries import SENTINEL_2_L2A
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR
 from tests.earthx.processing import sources
@@ -263,6 +271,57 @@ class TestTheSplineHoldsOnEveryOverview:
         with tps_reader(bent_file) as reader:
             miss, per_pixel = tile_miss(reader, zoom)
         assert miss > bound(per_pixel)
+
+
+def gdal_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.name.startswith("rasterio")]
+
+
+class TestOnlyTheSplinesWarningIsAllowed:
+    """H28 = 1 (Otto, 22.12.2026): GDAL's warning about ``SRC_METHOD`` in the warp options is the one exception, by
+    its exact text; any other option GDAL refuses is an error of the read."""
+
+    @pytest.mark.parametrize("scene", ("gcp_file", "bent_file"))
+    def test_every_gcp_reader_draws_tiles_with_no_other_refused_option(
+        self, scene: str, request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.WARNING, logger="rasterio")
+        local = request.getfixturevalue(scene)
+        with tps_reader(local) as reader:
+            gcp = reader.raw.gcps[0][0]
+            for zoom in (10, 13, 16):
+                tile = TMS.tile(gcp.x, gcp.y, zoom)
+                reader.tile(tile.x, tile.y, tile.z)
+        messages = gdal_messages(caplog)
+        assert set(SPLINE_WARNINGS) <= set(messages)
+        assert [message for message in messages if is_unsupported_option(message)] == []
+
+    def test_another_unknown_warp_option_is_still_an_error(
+        self, gcp_file: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.WARNING, logger="rasterio")
+        with rasterio.open(gcp_file) as src:
+            with WarpedVRT(src, crs=src.gcps[1], **_gcp_vrt_options(src), NOT_AN_OPTION="1"):
+                pass
+        refused = [message for message in gdal_messages(caplog) if is_unsupported_option(message)]
+        assert len(refused) >= 1 and all("NOT_AN_OPTION" in message for message in refused)
+
+    @pytest.mark.parametrize(
+        ("message", "spline", "refused"),
+        [
+            (SPLINE_WARNINGS[0], True, False),
+            (SPLINE_WARNINGS[1], True, False),
+            ("CPLE_NotSupported in warp options does not support option NOT_AN_OPTION", False, True),
+            ("CPLE_NotSupported in transformer options does not support option SRC_METHOD", False, True),
+            (SPLINE_WARNINGS[0] + " and more", False, True),
+            (" " + SPLINE_WARNINGS[1], False, True),
+            ("CPLE_AppDefined:warp options does not support option SRC_METHOD", False, True),
+            ("CPLE_AppDefined in something else", False, False),
+        ],
+    )
+    def test_the_exception_holds_for_exactly_that_text(self, message: str, spline: bool, refused: bool) -> None:
+        assert is_spline_warning(message) is spline
+        assert is_unsupported_option(message) is refused
 
 
 class TestAFileThatDisagreesIsNotRead:

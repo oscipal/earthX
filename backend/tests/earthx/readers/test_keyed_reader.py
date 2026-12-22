@@ -22,7 +22,7 @@ import rasterio.shutil
 from rasterio.errors import NotGeoreferencedWarning, RasterioIOError
 
 from earthx.access.tiles import open_asset
-from earthx.readers.cog import AssetPath, CogReader, KeyedAsset, keyed_asset
+from earthx.readers.cog import AssetPath, CogReader, KeyedAsset, is_spline_warning, is_unsupported_option, keyed_asset
 from earthx.readers.credential import Credential
 from earthx.readers.errors import AssetRejected
 from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
@@ -142,6 +142,17 @@ class TestATileWithAKey:
             with CogReader(asset(through), credential=credential(), account="account-a") as reader:
                 tile_at(reader, mini_gcp.gcps()[0])
         assert found_in(caplog.text, CANARIES) == []
+
+    def test_gdal_refuses_no_option_but_the_splines_own(self, s3: S3Fixture, caplog: pytest.LogCaptureFixture) -> None:
+        """H28 = 1: the keyed way opens through the same spline; GDAL's warning about it is the only one of its kind."""
+        caplog.set_level(logging.WARNING, logger="rasterio")
+        with via(s3) as through, warnings.catch_warnings():
+            warnings.simplefilter("ignore", NotGeoreferencedWarning)
+            with CogReader(asset(through), credential=credential(), account="account-a") as reader:
+                tile_at(reader, mini_gcp.gcps()[0])
+        messages = [record.getMessage() for record in caplog.records if record.name.startswith("rasterio")]
+        assert any(is_spline_warning(message) for message in messages)
+        assert not any(is_unsupported_option(message) for message in messages)
 
 
 class TestTheHeadCache:

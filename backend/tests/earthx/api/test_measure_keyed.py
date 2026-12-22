@@ -49,7 +49,6 @@ KEY = "AKIAFANGWERTMESSUNG1"
 SECRET = "fangwert/messung+secret000000000000000"
 FILES = [f"s3://eodata/synthetic-{n}/measurement/scene-{n}-vv-cog.tiff" for n in (1, 2)]
 RESOLVE = lambda host, port: ("93.184.216.34",)  # noqa: E731 - one fixed address for every host of the test
-SRC_METHOD_WARNING = "CPLE_NotSupported: SRC_METHOD in warp options"
 
 
 def cog(directory: Path, note_bytes: int = 0) -> bytes:
@@ -242,9 +241,27 @@ class TestRunTwo:
     ) -> None:
         caplog.set_level(logging.DEBUG)
         results, s3 = measure(scene)
-        assert results["gdal_warnings"]["tiles"][SRC_METHOD_WARNING] > 0
+        assert "tiles" not in results["gdal_warnings"] or "unsupported option" not in results["gdal_warnings"]["tiles"]
         assert "does not support option" not in caplog.text
         names_nothing(results, s3, caplog)
+
+    def test_the_splines_own_warning_is_not_counted_and_fails_nothing(self, scene: bytes) -> None:
+        """H28 = 1: run 4 counted 1106 of it in ``tiles``; it is the sign that the spline was handed over."""
+        results, _ = measure(scene)
+        assert all(not any("SRC_METHOD" in kind for kind in kinds) for kinds in results["gdal_warnings"].values())
+        assert all(
+            not (isinstance(results[step], dict) and results[step].get("failed") == "gdal_option")
+            for step in ("head", "etag", "tiles", "tps", "stretch")
+        )
+
+    def test_another_option_gdal_refuses_fails_its_step(self, scene: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "earthx.readers.cog.warp_options", lambda georeferencing: {"SRC_METHOD": "GCP_TPS", "NOT_AN_OPTION": "1"}
+        )
+        results, _ = measure(scene)
+        assert results["tiles"] == {"failed": "gdal_option"}
+        assert results["gdal_warnings"]["tiles"]["unsupported option"] > 0
+        assert all("NOT_AN_OPTION" not in kind for kinds in results["gdal_warnings"].values() for kind in kinds)
 
 
 class TestTheFilterStep:
@@ -288,12 +305,14 @@ class TestTheCases:
     @pytest.mark.parametrize(
         ("message", "kind"),
         [
-            ("CPLE_NotSupported in warp options does not support option SRC_METHOD", SRC_METHOD_WARNING),
+            ("CPLE_NotSupported in warp options does not support option SRC_METHOD", None),
+            ("CPLE_NotSupported:warp options does not support option SRC_METHOD", None),
+            ("CPLE_NotSupported in warp options does not support option NOT_AN_OPTION", "unsupported option"),
             (f"CPLE_AppDefined in /vsicurl/https://{STORE}/{KEY}", "CPLE_AppDefined"),
             (f"something about {STORE}", "other"),
         ],
     )
-    def test_a_warning_is_its_code_or_a_fixed_label(self, message: str, kind: str) -> None:
+    def test_a_warning_is_its_code_or_a_fixed_label(self, message: str, kind: str | None) -> None:
         assert warning_kind(message) == kind
 
 
