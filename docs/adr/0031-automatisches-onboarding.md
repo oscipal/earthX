@@ -311,6 +311,20 @@ Ein Job, Einträge nacheinander (gibt den Abstand je Host von selbst und spart E
 
 **Nachtrag 2026-11-29 (V5):** umgesetzt im Workflow `.github/workflows/onboarding-check.yml`; Schritt 1 ist der Health-Check aus `earthx.discovery.health` (M5-24), Kachel, Job und Statistik nutzen die Helfer der allgemeinen Prüfungen (V3). Abweichungen: Stichprobe von 5 Items je Eintrag (`limit` an `materialize`, nur in die Wegwerf-Datenbank, ohne Laufzeile, Löschen und Pyramide); „MB gelesen“ wird nicht gemessen (GDAL liest an `gateway` vorbei), die Grenze halten AOI und Zeit; der Prüfcode ist Testcode, kein Produktivmodul. Plan, Fragen F1–F5 und Probelauf: `docs/plans/m5/v5-pruef-lauf.md`.
 
+**Nachtrag 2026-12-22 (M5-47, Otto):** Einträge mit Key-Pflicht (`access.account_paths: [W3]`, heute
+`sentinel-1-grd-cdse`). Die CI bekommt nie einen Key, auch nicht als GitHub-Secret. Die Schritte ohne Key (1 erreichbar,
+2 Items über STAC und Suche samt Filtern) laufen wie bei jedem Eintrag. Die Schritte 3 bis 5 prüfen ohne Key die Sperre
+der Plattform:
+- **Kachel und Statistik:** genau `403` mit `X-EarthX-Locked: <Anbieter>` und `Cache-Control: private, no-store`. Die
+  Antwort kommt von der Sperre im `tiler` (`earthx.api.key_lock`), vor jeder Anfrage an die Quelle; CDSE wird ohne Key
+  gar nicht gefragt.
+- **Job:** Die Annahme lehnt mit `409` ab, kein Lauf des Kerns.
+- **Anfragen:** Keine Anfrage des Eintrags erreicht einen Key-Host aus `providers.yaml`.
+
+Eine Kachel oder ein Job ohne Key ist ein Fehler, weil die Sperre dann nicht griffe. Jede andere Antwort ist ebenfalls ein
+Fehler. Die Kachel mit Key ist durch Ottos Messlauf 4 belegt und kommt mit M5-47 PR 2 in die Gesamtprobe
+(`docs/plans/m5/m5-47-kacheln-mit-key.md` §9a).
+
 ### 6.4 Rücksicht auf die Quellen (`adr/0025` §6.2)
 
 - **`User-Agent`** aus `EARTHX_USER_AGENT`, Pflicht seit M5-18 [P]; `robots.txt` und Abstand je Host (1 s) setzt `gateway` seit M5-18 [P].

@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -990,6 +990,25 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   - Ob Daten aus dem Cache an andere Konten gehen dürfen, fragt der Anwalt (R29 in M6-12, passt so).
 - **H31 = 1 (Otto, 22.12.2026):** 4 gleichzeitige Bereiche je Key über alle Prozesse, darüber warten; so gebaut
   (`KeyLimits`, §3.7). Die Teilung zwischen Kacheln und Jobs bleibt bei M5-48.
+- **Onboarding-Check bei Key-Pflicht (Otto, 22.12.2026), gebaut in PR 1:** Die CI von #599 war rot mit
+  „sentinel-1-grd-cdse: tile: answered 403“, weil der Check eine Kachel ohne Key holt. Die CI bekommt nie einen Key,
+  auch nicht als GitHub-Secret.
+  - **Befund:** Die `403` kommt nicht von CDSE, sondern von der Sperre im `tiler` (§3.4, `api/key_lock.py`), vor jeder
+    Anfrage an die Quelle. CDSE wird ohne Key nie gefragt. Belegt ist deshalb die Antwort der Plattform: Status `403`,
+    `X-EarthX-Locked: cdse`, `Cache-Control: private, no-store`, Text „'sentinel-1-grd-cdse' is read with your own key
+    of …“. Eine Ablehnung von CDSE selbst (etwa `403 AccessDenied`) hieße, dass eine Anfrage ohne Key den Speicher
+    erreicht hat; das wäre ein Fehler.
+  - **Kachel und Statistik:** Der Check verlangt genau diese Antwort. `200` ist ein Fehler („the lock does not hold“),
+    ebenso jeder andere Status, eine `403` ohne den Kopf des Anbieters und eine Antwort ohne `no-store`.
+  - **Job:** Er braucht ebenfalls einen Key. Verlangt wird die Ablehnung der Annahme mit `409` (§3.1, H13); läuft der
+    Kern trotzdem oder kommt ein anderer Status, ist das ein Fehler.
+  - **Anfragen:** Erreicht eine Anfrage des Eintrags einen Key-Host aus `providers.yaml`, ist der Eintrag rot.
+  - **Ohne Key wie bisher:** Erreichbarkeit, STAC und Suche (Schritte 1 und 2). Andere Schritte des Checks brauchen
+    keinen Key.
+  - **Tests:** `test_onboarding_check_offline.py` mit dem Fixture `tests/fixtures/cdse/search_page.json`, dem echten
+    `tiler` und der echten Annahme. Die Sperre gilt als bestanden; eine Kachel ohne Key, jede andere Antwort, ein
+    gelaufener oder anders abgelehnter Job und eine Anfrage an den Key-Host gelten als Fehler.
+  - Nachtrag in `adr/0031` §6.3. Die Kachel mit Key ist durch Lauf 4 belegt (§9.3) und kommt mit PR 2 in die Gesamtprobe.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
