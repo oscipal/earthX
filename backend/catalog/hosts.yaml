@@ -41,7 +41,9 @@ hosts:
     timeout_s: 30
     reason: BEV, one Apache server without a CDN for feeds and files; twice the FSDI's spacing (M5-09 F3, M6-26 F9)
   stac.dataspace.copernicus.eu:
-    connections: 1
+    # One for each of the two processes that share a cap (api, tiler; M6-11 Q9): a cap below their number gives each one
+    # all the same. The rate over both is held by search_interval_s, which each takes twice as long.
+    connections: 2
     interval_s: 1.0
     # M5-47 S5 (Otto 20.12.2026): the 7th request within a few seconds answered 429 without Retry-After; one request
     # a second from api and tiler together, pages one after the other.

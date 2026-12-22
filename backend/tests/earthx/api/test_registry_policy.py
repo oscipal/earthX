@@ -29,10 +29,11 @@ def test_tiles_and_search_keep_no_spacing_even_where_the_source_sets_one() -> No
 
 @pytest.mark.parametrize("instances", [1, 2, 3])
 def test_the_spacing_of_a_catalogue_holds_for_all_instances_together(instances: int) -> None:
-    """M5-47 S5: at most one request a second over all processes of api and tiler, so each keeps ``instances`` s."""
+    """M5-47 S5: at most one request a second over all processes of api and tiler, so each keeps ``instances`` s. The
+    cap of 2 is one place for each of api and tiler (M6-11 Q9); the spacing, not the cap, holds the rate."""
     policy = policy_from_registry(read_registry(), instances=instances)
     assert policy.interval_for("stac.dataspace.copernicus.eu") == 1.0 * instances
-    assert policy.connections_for("stac.dataspace.copernicus.eu") == 1
+    assert policy.connections_for("stac.dataspace.copernicus.eu") == max(1, 2 // instances)
     assert policy.interval_for("eodata.dataspace.copernicus.eu") == 0.0
 
 
