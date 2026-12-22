@@ -2,9 +2,9 @@
 
 deploy/proxy/about/crawler.html is a template of Caddy, read as text: Docker never runs in the CI's test jobs
 (adr/0002 §1); deploy/proxy/check.sh renders it with Caddy, also from a hosts.yaml full of what HTML must escape.
-Here: every value goes out escaped, every number the page states is the code's, the steps it says read robots.txt
-are the ones that do, every function that builds a Policy is on it, and its User-Agent is the one compose.prod.yaml
-sets.
+Here: every value goes out escaped, the row check.sh expects has the columns of the table, every number the page
+states is the code's, the steps it says read robots.txt are the ones that do, every function that builds a Policy is on
+it, and its User-Agent is the one compose.prod.yaml sets.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from tests.compose.test_proxy import CADDYFILE, CHECK, ENV, STATIC_PAGES
 REPO = Path(__file__).resolve().parents[3]
 PAGE_FILE = "deploy/proxy/about/crawler.html"
 PAGE = (REPO / PAGE_FILE).read_text(encoding="utf-8")
+CHECK_SH = (REPO / "deploy" / "proxy" / "check.sh").read_text(encoding="utf-8")
 BACKEND = REPO / "backend"
 
 # A template action: `{{ … }}`, with or without Go's trim markers.
@@ -82,6 +83,92 @@ def test_every_value_the_page_prints_is_escaped() -> None:
 )
 def test_a_value_without_html_is_caught(line: str) -> None:
     assert _unescaped(PAGE + line)
+
+
+# --- the table and the row check.sh expects ---------------------------------------------------------------------
+
+# What `html` of Go's text/template makes of the characters it escapes.
+GO_HTML = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;"})
+FIXTURE = re.compile(r"^cat >/var/www/catalog/hosts\.yaml <<'YAML'\n(.*?)^YAML$", re.M | re.S)
+
+
+def _one(pattern: str | re.Pattern[str], text: str) -> str:
+    found = re.findall(pattern, text)
+    assert len(found) == 1, (pattern, len(found))
+    return found[0]
+
+
+def _cells(row: str) -> list[str]:
+    return re.findall(r"<td>(.*?)</td>", row)
+
+
+def _table_problems(page: str, check: str) -> list[str]:
+    """Where the table of the page, the hosts.yaml check.sh swaps in and the row check.sh expects of it do not agree."""
+    header = re.findall(r"<th>(.*?)</th>", _one(r"<thead><tr>(.*?)</tr></thead>", page))
+    columns = []
+    for cell in _cells(_one(r"(?s)\{\{- range \$host, \$limit := \$hosts \}\}\n(<tr>.*?</tr>)\n\{\{- end \}\}", page)):
+        names = {host or field for host, field in re.findall(r"\$(host)\b|\$limit\.(\w+)", cell)}
+        assert len(names) == 1, f"a cell shows one value: {cell}"
+        columns += names
+    expected = _cells(_one(r"grep -qF '(<tr><td>.*?</tr>)'", check))
+    [(host, limit)] = yaml.safe_load(_one(FIXTURE, check))["hosts"].items()
+    values = {"host": host, **limit}
+
+    problems = []
+    if len(header) != len(columns):
+        problems.append(f"the page has {len(header)} headings for {len(columns)} cells")
+    if len(expected) != len(columns):
+        problems.append(f"check.sh expects {len(expected)} cells, the page has {len(columns)}")
+    if set(values) != set(columns):
+        problems.append(f"check.sh sets {sorted(values)}, the page shows {sorted(columns)}")
+    problems += [f"{name} holds nothing HTML must escape" for name, value in values.items()
+                 if str(value).translate(GO_HTML) == str(value)]
+    problems += [f"check.sh expects {cell} for {name}" for name, cell in zip(columns, expected, strict=False)
+                 if name in values and cell != str(values[name]).translate(GO_HTML)]
+    return problems
+
+
+def test_the_row_check_sh_expects_has_the_columns_of_the_table() -> None:
+    """The CI never runs check.sh, so a column added to the page alone turns red here."""
+    assert _table_problems(PAGE, CHECK_SH) == []
+
+
+HEADING = "<th>Timeout</th>"
+CELL = "<td>{{ if $limit.timeout_s }}"
+NEW_CELL = "<td>{{ $limit.credential | html }}</td>"
+FIXTURE_LINE = '    timeout_s: "<i>"\n'
+EXPECTED_CELL = "<td>&lt;u&gt;&#39;&amp;&#34;</td>"
+
+
+@pytest.mark.parametrize(
+    ("page_edits", "check_edits", "problem"),
+    [
+        pytest.param([(HEADING, "<th>New</th>" + HEADING), (CELL, NEW_CELL + CELL)], [],
+                     "check.sh expects 5 cells, the page has 6", id="a new column on the page alone"),
+        pytest.param([(HEADING, "<th>New</th>" + HEADING)], [], "the page has 6 headings for 5 cells", id="a heading alone"),
+        pytest.param([(CELL, NEW_CELL + CELL)], [], "the page has 5 headings for 6 cells", id="a cell alone"),
+        pytest.param([(HEADING, "<th>New</th>" + HEADING), (CELL, NEW_CELL + CELL)],
+                     [(EXPECTED_CELL, EXPECTED_CELL + "<td>-</td>")], "check.sh sets", id="a cell without its field"),
+        pytest.param([], [(EXPECTED_CELL, "")], "check.sh expects 4 cells, the page has 5", id="the row before M6-38"),
+        pytest.param([], [(FIXTURE_LINE, FIXTURE_LINE + '    credential: "<s>"\n')], "check.sh sets",
+                     id="a field the page does not show"),
+        pytest.param([], [(FIXTURE_LINE, "    timeout_s: 5\n"), ("<td>&lt;i&gt;</td>", "<td>5</td>")],
+                     "timeout_s holds nothing HTML must escape", id="a value that proves nothing"),
+        pytest.param([], [(EXPECTED_CELL, "<td>&lt;u&gt;</td>")], "check.sh expects &lt;u&gt; for harvest_interval_s",
+                     id="the wrong value"),
+    ],
+)
+def test_a_table_and_a_row_that_do_not_agree_are_caught(
+    page_edits: list[tuple[str, str]], check_edits: list[tuple[str, str]], problem: str
+) -> None:
+    def edited(text: str, edits: list[tuple[str, str]]) -> str:
+        for old, new in edits:
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        return text
+
+    problems = _table_problems(edited(PAGE, page_edits), edited(CHECK_SH, check_edits))
+    assert any(found.startswith(problem) for found in problems), problems
 
 
 # --- values from outside ----------------------------------------------------------------------------------------
