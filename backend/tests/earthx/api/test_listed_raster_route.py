@@ -33,6 +33,7 @@ from earthx.objectstore.errors import StoreUnavailable
 from earthx.objectstore.results import Store
 from earthx.readers.cog import AssetPath
 from earthx.readers.errors import AssetRejected
+from earthx.readers.source_versions import SourceVersions
 
 from ..objectstore import conftest as objectstore_fixtures
 
@@ -157,6 +158,56 @@ def test_a_file_in_place_is_cleared_by_the_policy_and_holds_a_place_of_its_host(
     assert response.status_code == 200 and response.headers["x-earthx-source"] == "source"
     assert rig.cleared == [f"https://{HOST}/data/dem.tif"]
     assert [host for host, _ in rig.held] == [HOST]
+
+
+def _watch_memory(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> tuple[list[tuple[str, str]], list[bool]]:
+    """The versions the route prepares and what it tells GDAL about ``no-cache``, for each tile."""
+    prepared: list[tuple[str, str]] = []
+    asked: list[bool] = []
+    versions = SourceVersions()
+    monkeypatch.setattr(versions, "prepare", lambda path, version: prepared.append((str(path), version)) or "hit")
+    rig.service.versions = versions
+    real = listed_raster_route.listed_raster_gdal_options
+
+    def options(policy, *, ignore_no_cache):  # noqa: ANN001, ANN202
+        asked.append(ignore_no_cache)
+        return real(policy, ignore_no_cache=False)  # the file of the test is on disk
+
+    monkeypatch.setattr(listed_raster_route, "listed_raster_gdal_options", options)
+    return prepared, asked
+
+
+def test_a_file_in_place_keeps_gdals_memory_in_step_with_the_version_of_the_block(
+    rig: _Rig, cog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepared, asked = _watch_memory(rig, monkeypatch)
+    rig.answer = (_block(), replace(LOOK, mode="direct"))
+    assert rig.get(f"{INSIDE}.png").status_code == 200
+    assert prepared == [(str(cog), VERSION)] and asked == [True]
+    rig.answer = (_block(version="beef5678"), replace(LOOK, mode="direct"))
+    assert rig.get(f"{INSIDE}.png").status_code == 200
+    assert [version for _, version in prepared] == [VERSION, "beef5678"], "each tile names the version of its block"
+
+
+def test_without_the_memory_a_file_in_place_is_read_as_before(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, asked = _watch_memory(rig, monkeypatch)
+    rig.service.versions = None
+    rig.answer = (_block(), replace(LOOK, mode="direct"))
+    assert rig.get(f"{INSIDE}.png").status_code == 200
+    assert asked == [False], "the header is ignored only where the process holds the version of each address"
+
+
+def test_a_copy_never_touches_the_memory_or_the_header(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    prepared, asked = _watch_memory(rig, monkeypatch)
+    assert rig.get(f"{INSIDE}.png").status_code == 200
+    assert prepared == [] and asked == []
+
+
+def test_a_tile_that_is_refused_prepares_nothing(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    prepared, _ = _watch_memory(rig, monkeypatch)
+    rig.answer = (_block(), replace(LOOK, mode="direct"))
+    rig.hosts = frozenset({"other.example.org"})
+    assert rig.get(f"{INSIDE}.png").status_code == 404 and prepared == []
 
 
 def test_the_hosts_are_kept_for_a_minute_and_asked_again_for_one_they_lack(rig: _Rig) -> None:
@@ -306,6 +357,37 @@ def test_the_tiler_serves_the_route(monkeypatch: pytest.MonkeyPatch) -> None:
     paths = set(app.openapi()["paths"])
     assert {"/rasters/{dataset_id}/{z}/{x}/{y}.png", "/rasters/{dataset_id}/tilejson.json"} <= paths
     assert app.state.earthx_listed_rasters is None, "until the lifespan opens it with the pool"
+
+
+def test_the_tiler_hands_the_memory_of_the_process_to_the_raster_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    from earthx.api.tiler import _listed_rasters, build_app
+
+    monkeypatch.delenv("S3_ENDPOINT_URL", raising=False)
+    app = build_app()
+    versions = SourceVersions()
+    assert _listed_rasters(app, _Pool(), versions).versions is versions  # type: ignore[union-attr]
+    assert _listed_rasters(app, _Pool(), None).versions is None  # type: ignore[union-attr]
+    assert _listed_rasters(app, None, versions) is None, "without a database there are no raster blocks"
+
+
+@pytest.mark.parametrize(("name", "value"), [("EARTHX_RASTER_SOURCE_TTL_S", "soon"), ("EARTHX_RASTER_SOURCE_FILES", "-3"),
+                                             ("EARTHX_RASTER_IGNORE_NO_CACHE", "maybe")])
+def test_a_bad_value_of_the_memory_stops_the_start_of_the_tiler(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    from earthx.api.tiler import build_app
+
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=name), TestClient(build_app()):
+        pass
+
+
+def test_a_bad_size_of_the_cache_stops_the_tiler_before_it_is_built(monkeypatch: pytest.MonkeyPatch) -> None:
+    from earthx.api.tiler import build_app
+
+    monkeypatch.setenv("EARTHX_TILER_CURL_CACHE_MB", "huge")
+    with pytest.raises(ValueError, match="EARTHX_TILER_CURL_CACHE_MB"):
+        build_app()
 
 
 def test_a_copy_url_is_signed_for_its_version(store: Store) -> None:
