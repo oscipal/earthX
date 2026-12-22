@@ -8,8 +8,8 @@
   neue Fassung, bleibt der Block verborgen, bis die neue Fassung geprüft ist, längstens 7 Tage; danach endet er wie
   heute. Nicht für Kopien aus `display/`.
 - **Stand 21.12.2026:** Otto hat F1–F5 mit 1 beantwortet (§9), F2 mit einer Bedingung: Das Übergehen ist ein Schalter des
-  `tiler`. PR 1 (Kopf-Speicher, Prüfblock; Draft-PR [#603](https://github.com/oscipal/earthX/pull/603)) ist gebaut, PR 2
-  (F-A14b-3, Migration 064) folgt auf eigenem Branch nach dem Merge von PR 1.
+  `tiler`. PR 1 (Kopf-Speicher, Prüfblock; [#603](https://github.com/oscipal/earthX/pull/603)) ist gemergt, PR 2
+  (F-A14b-3, Migration 064) ist gebaut (§4.2, „Gebaut“).
 - **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachtrag M5-46) und B9; Plan A14 (`a14-raster-dateien.md` §3.2, §10b,
   Auslegung A3, F-A14b-3); `adr/0002`; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main`
   (11aa2fd).
@@ -257,6 +257,22 @@ Auslegung A3).
 - **Bericht:** Der Lauf zählt die Markierungen als `(direct, held_newer)` in der Zeile der Aufträge, wie `requested` und
   `kept`. Die Zeile „sichtbar, aber … ungeprüfte Fassung (F8)“ in `listed_raster_check` zählt sie über `RASTER_READY`
   mit.
+- **Gebaut (PR 2, 22.12.2026):** wie oben, mit zwei Feinheiten. `held_newer` zählt nach dem Weg des Auftrags, dessen Block
+  verborgen wird, `kept` weiter nach dem Weg, den die Sonde der neuen Fassung fand; ein direkter Block, dessen neue Datei
+  Streifen hat, steht also als `convert kept` und `direct held_newer`. `note_newer` rührt `updated_at` nicht an, damit
+  die Frist der Wiederholung eines Fehlers nicht verschoben wird. Der Zähler `no_cache` in `gateway/gdal.py` ist mit dem
+  Prüfwerkzeug von PR 1 überflüssig geworden und entfernt. Ein Prüfblock ist nicht nötig: Die Integrationstests laufen
+  den Weg über Lauf, Auftrag und `RASTER_READY` mit der echten Datenbank. `note_newer` fasst eine Zeile im Zustand
+  `running` nie an (der Lauf ist eine lange Transaktion, ein Statement darauf hielte den Herzschlag des Workers an); der
+  Block ist dann über den Versionsvergleich ohnehin verborgen, der nächste Lauf merkt die Fassung nach. Die Tabelle prüft
+  nur, dass beide Spalten zusammen gesetzt sind; Weg und Fassung sichert `note_newer`, damit ein älteres Image nach einem
+  Rollback des Images (das Schema bleibt) weiter Aufträge ersetzen kann. `RASTER_READY` zählt eine Markierung gleich der
+  Fassung des Auftrags nicht.
+- **Grenze (Befund der Prüfung, Frage an Otto):** Ein sichtbarer direkter Block mit bestandener Prüfung ist erst nach
+  `recheck_days` (30 Tage) wieder fällig; der Lauf fragt ihn vorher nicht per `HEAD`. Die Markierung greift deshalb nur,
+  wo der Lauf die Quelle innerhalb der 7 Tage ohnehin fragt (Blöcke in Prüfung, laufende Aufträge, Wiederholungen). Eine
+  Fassung, die an Tag 3 wechselt, fällt bei sichtbaren Blöcken erst bei der Rotation auf. Das Fälligkeitsfenster zu
+  ändern kostet Anfragen an den Quellen und ist nicht gebaut.
 - **Zusammenspiel mit Teil 1:** Ein verborgener Block liefert keine Kachel (`404`). Wird die neue Fassung übernommen,
   ändert sich `block.version`, und `prepare` leert den Speicher der Adresse, bevor die erste Kachel liest.
 
