@@ -295,7 +295,8 @@ Nur das Nötige, UI-14 bleibt außen vor:
 **Verhalten, gebaut in PR 1:**
 
 - **Eine Suche wartet nie auf CDSE.** Der Katalog von CDSE hat in `api` einen eigenen Takt und einen Verbindungsplatz
-  (`connections: 1`). Der Takt ist `search_interval_s` 1 s mal `EARTHX_SOURCE_INSTANCES` je Prozess (S5).
+  je Prozess (`connections: 2` für `api` und `tiler` zusammen, seit 22.12.2026, siehe §9a). Der Takt ist
+  `search_interval_s` 1 s mal `EARTHX_SOURCE_INSTANCES` je Prozess (S5).
 - **Wie das umgesetzt ist:** Jede föderierte Suche fragt ihre Quelle in `gateway.without_waiting()`; das gilt für die
   Suche allein, die gemischte Suche und die mit Filter in der AOI.
   - Ist bei einem Host mit eigenem Takt der Takt oder der Platz gerade vergeben, sendet `gateway` nichts und bucht
@@ -1009,6 +1010,21 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
     `tiler` und der echten Annahme. Die Sperre gilt als bestanden; eine Kachel ohne Key, jede andere Antwort, ein
     gelaufener oder anders abgelehnter Job und eine Anfrage an den Key-Host gelten als Fehler.
   - Nachtrag in `adr/0031` §6.3. Die Kachel mit Key ist durch Lauf 4 belegt (§9.3) und kommt mit PR 2 in die Gesamtprobe.
+- **Weitere rote Tests der CI (22.12.2026), seit Stand `a405f777` rot, behoben in PR 1:**
+  - **Grenze des Katalogs:** `hosts.yaml` gab `stac.dataspace.copernicus.eu` `connections: 1`. `api` und `tiler` teilen
+    jede Grenze (M6-11 Q9), und eine Grenze unter ihrer Zahl gibt trotzdem jedem einen Platz, zusammen also zwei
+    (`test_compose_prod.py`). Jetzt `connections: 2`, ein Platz je Prozess wie bisher tatsächlich. Die Rate von 1 Anfrage
+    je Sekunde über beide hält weiter `search_interval_s`, das jeder Prozess doppelt so lang nimmt (S5).
+  - **Filter-Smoke (`tests_live/test_search_filters_live.py`):** Er fragt einen Eintrag mit `coverage.same_as` (heute
+    CDSE) nicht mehr. Dessen Quelle zählt keine Treffer und kennt keine Aggregation (S3, S4), und die Suchfilter sind
+    die des anonymen Eintrags (die Registry prüft das, H3) und wurden mit Key gemessen (§9.3). Die Nachbildung im
+    Trockenlauf wählt den Eintrag einer Collection entsprechend; ein Test hält fest, dass der anonyme Eintrag weiter
+    gefragt wird.
+  - **Stack-Probe (`deploy/probe/keys/prepare.py`, M5-45):** Sie lehnte jede `providers.yaml` mit einem Anbieter ab,
+    seit PR 1 steht dort `cdse`. Jetzt fügt sie ihren synthetischen Anbieter `probe` neben die vorhandenen und lehnt
+    nur ab, wenn der Katalog `probe` oder dessen Hosts schon nennt. Echte Anbieter bleiben unverändert in der Kopie;
+    die Probe liest nie mit ihnen. Folge für die Prüfblöcke der Probe: Im Konto erscheint neben „Probe Space Agency“
+    auch CDSE als Anbieter.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
