@@ -9,14 +9,17 @@
 # - `prepare-keys` (no network) copies the catalogue of the image to $out\probe\catalog-keys and adds the provider, its
 #   key host and the dataset (keys/prepare.py); `catalog-load` and api read that copy instead of their own. It also
 #   writes a throwaway certificate for data.probe.invalid: with its key into `s3-certs` (Silo alone), without into
-#   `s3-trust` (api).
+#   `s3-trust` (api). Since M5-47 it writes the one scene of probe-keyed and its item into the volume `keyed-scene`.
 # - `s3` is Silo (pinned by digest as in deploy/pgbackrest/compose.check.yaml; F7 with Otto's extension of 19.12.2026)
 #   under the name data.probe.invalid in the internal network `probe` alone: no port, no way out. Its root user and
 #   password are throwaway values of the start. api reaches it through gateway with the two switches of the probe
 #   (M5-46 G8): the host may resolve to an address of this network, and its certificate is the only trust for it.
 #   Both switches stand here and nowhere else; deploy/check-secrets.sh fails on the server if either is set.
-# - keys/steps.psd1 names what `-Action start` runs after `up` (`setup-keys`: bucket, check object, two users) and
-#   what `-Action step -Step revoke|outage|restore` does for the browser steps N5-N7.
+# - `load-keyed` (M5-47) puts that item into pgstac after `catalog-load`, in the network of the probe only; no harvest.
+# - keys/steps.psd1 names what `-Action start` runs after `up` (`setup-keys`: bucket, check object, the scene, two
+#   users; `load-keyed`) and
+#   what `-Action step -Step revoke|outage|restore` does for the browser steps N5-N7 of M5-46, and `renew|age` for K6-K8
+#   of M5-47.
 # - `check-keys` runs at the end, before `down -v`: it searches the logs and the database of the probe for the canaries
 #   of the browser steps and counts the key checks of api (keys/check.py); it prints counts only.
 # The steps carry the profile `setup`, so `up` never starts them; the script runs them by name.
@@ -33,12 +36,13 @@ services:
   prepare-keys:
     profiles: ["setup"]
     image: earthx-stack-probe-search:local
-    command: ["python", "/probe/keys/prepare.py", "/app/catalog", "/out", "/s3-certs", "/s3-trust"]
+    command: ["python", "/probe/keys/prepare.py", "/app/catalog", "/out", "/s3-certs", "/s3-trust", "/scene"]
     volumes:
       - ./keys:/probe/keys:ro
       - ../../catalog-keys:/out
       - s3-certs:/s3-certs
       - s3-trust:/s3-trust
+      - keyed-scene:/scene
     network_mode: none
 
   catalog-load:
@@ -73,6 +77,7 @@ services:
     volumes: &mc-volumes
       - ./keys:/probe/keys:ro
       - s3-trust:/tmp/.mc/certs/CAs:ro
+      - keyed-scene:/scene:ro
     secrets: *s3-root
     networks: [probe]
 
@@ -81,6 +86,16 @@ services:
     image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
     entrypoint: ["bash", "/probe/keys/s3.sh"]
     command: ["revoke"]
+    environment: *mc
+    volumes: *mc-volumes
+    secrets: *s3-root
+    networks: [probe]
+
+  step-renew:
+    profiles: ["setup"]
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    entrypoint: ["bash", "/probe/keys/s3.sh"]
+    command: ["renew"]
     environment: *mc
     volumes: *mc-volumes
     secrets: *s3-root
@@ -99,6 +114,18 @@ services:
     volumes: &pg-volumes
       - pgpass:/run/pgpass:ro
       - ./keys:/probe/keys:ro
+    networks: [probe]
+
+  load-keyed:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "/probe/keys/load.py", "/scene/item.json"]
+    environment: *pg
+    volumes:
+      - pgpass:/run/pgpass:ro
+      - ./keys:/probe/keys:ro
+      - ../../catalog-keys:/app/catalog:ro
+      - keyed-scene:/scene:ro
     networks: [probe]
 
   api:
@@ -125,6 +152,7 @@ volumes:
   s3-certs: {}
   s3-trust: {}
   s3-data: {}
+  keyed-scene: {}
 
 secrets:
   s3-root-user:

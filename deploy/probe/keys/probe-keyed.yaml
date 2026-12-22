@@ -1,10 +1,12 @@
 # The synthetic dataset of the stack probe with the overlay keys (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §8.2, §13).
 # prepare.py copies it into the copy of the catalogue the probe mounts; it never goes into backend/catalog/datasets.
-# Every host ends in .invalid: nothing is ever read from it.
+# Every host ends in .invalid. Since M5-47 (plan §4.3) its one scene lies in Silo, the store of the probe, as CDSE's lie
+# in theirs: a COG located by GCPs alone, read through /keyed/ with the user's key. Its item comes from load.py, no
+# harvest; the catalogue host is never asked.
 dataset_id: probe-keyed
 title: Probe keyed dataset
 description: Synthetic entry of the stack probe, unlocked with a key of the provider
-  probe. Nothing is read from it.
+  probe. Its one scene lies in the store of the probe.
 keywords:
 - synthetic
 - probe
@@ -22,7 +24,7 @@ doi: null
 citation: 'Probe Space Agency (2026): Probe keyed dataset, synthetic.'
 data_class: raster-time-series
 format: cog
-georeferencing: geotransform
+georeferencing: gcp_tps
 line_times: null
 spatial_extent:
   bbox:
@@ -38,9 +40,9 @@ capabilities:
   time_range: true
   band_math: true
   interpolation: true
-  reprojection: true
+  reprojection: false
   masking: false
-  value_masking: true
+  value_masking: false
   normalization: true
   ml_processing: false
   quad_pol: false
@@ -56,7 +58,7 @@ license:
   derivatives: true
   share_alike: false
   attribution_required: true
-  tier: catalog
+  tier: processing
   attribution_modified: Contains modified probe data {year}
   attribution_unmodified: Probe data {year}
   terms:
@@ -68,46 +70,51 @@ legal_note: null
 access:
   token_free_checked_at: null
   method: S3 with the user's key
-  cors: null
+  cors: false
   account: free_account
   account_provider: probe
   account_paths:
   - W3
 source:
-  adapter: earth-search-v1
+  adapter: fsdi-stac-v1
   endpoint: https://catalogue.probe.invalid/v1
   source_collection_id: probe-keyed
   page_url: https://www.probe.invalid/collections/probe-keyed
   asset_hosts:
   - data.probe.invalid
-  item_holding: federated
+  item_holding: materialized
   data_region: unknown
   asset_keys: []
   item_states: null
   asset_href_rewrites: []
   asset_checksum: null
 coverage:
-  provider: upstream-aggregation
+  provider: local-sql
   typical_footprint_km: 110.0
-  max_geotile_level: 8
+  max_geotile_level: 7
 default_render:
-  title: True colour
+  title: Digital numbers
   assets:
-  - red
-  - green
-  - blue
+  - data
   rescale:
-  - - 0.0
-    - 3000.0
-  - - 0.0
-    - 3000.0
-  - - 0.0
+  - - 1.0
     - 3000.0
   colormap_name: null
   expression: null
   resampling: nearest
   asset_selection: all
-viewer: null
+viewer:
+  group_by:
+  - datetime
+  min_zoom: 0
+  max_zoom: 19
+  browse: preview_tiles
+  quicklook_nodata_max: null
+  results_group_by:
+  - datetime
+  overview: scenes
+  overview_resampling: null
+  overview_substitute: null
 health:
   status: ok
 updates:
@@ -119,13 +126,9 @@ maturity: stable
 zarr: null
 mask: null
 band_units:
-  red: '1'
-  green: '1'
-  blue: '1'
+  data: DN
 band_descriptions:
-  red: Red
-  green: Green
-  blue: Blue
+  data: Synthetic digital numbers
 auxiliary_assets: []
 search_filters: []
 search_capabilities:
