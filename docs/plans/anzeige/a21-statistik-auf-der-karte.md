@@ -2902,3 +2902,48 @@ Erwartet:
 - Mindestens 2 Importe bestanden.
 - In Schritt 4 Blöcke mit Satz, Stand, Legende und Rahmen; die Blöcke bleiben unsichtbar.
 - Ein `layout_unknown` mit `cause`, `cols`, `sheet` und `sheets`.
+
+### 17.14 Lauf von `a21-import` (Otto, 22.12.2026 19:52): B4, ein Import wartete 10 min auf seinen Host
+
+**Befund:** Der Erfolgsweg ist gezeigt. 4 von 5 Importen sind `ok`: 2× GENESIS mit `de-state` 16/16 und 2× Nord mit
+`de-municipality`. Die Blöcke haben Satz, Stand und Rahmen, und keine Tabelle wurde wegen `crawl_delay` aufgeschoben.
+Import 4 (`genesis.destatis.de`) lief aber 601,5 s, endete mit `host_resting` und steht wieder auf `queued`.
+
+**Ursache:**
+- **Die Frist:** 601,5 s sind die Frist `MAX_TURN_WAIT_S` (600 s) des Supervisors und ein wenig Anlauf. Das Kind bat um
+  seinen ersten Zug am Host und bekam ihn in 10 min nicht.
+- **Wovon der Zug abhängt:** Den Zug gibt der `TurnKeeper` nach dem gemeinsamen Stand in der Datenbank. Dazu gehören der
+  Abstand des Hosts und seiner Adresse, eine Pause nach Fehlern oder nach `Retry-After` und ein freier Platz. Ein Host
+  hat auf dem Anzeigeweg einen Platz.
+- **Die Frist war nicht für Tabellen gedacht:** Sie stammt vom Vektor-Import. Dort darf ein Host eine Pause von einigen
+  Minuten haben, bevor der Import aufgibt. Für Tabellen galt sie mit. Der einzige Faden der Tabellen-Importe wartete
+  also 10 min, und die Tabellen anderer Hosts warteten mit ihm. Einen Platz an der Quelle hielt er dabei nicht, denn den
+  gibt es erst mit dem Zug.
+- **„Ruhend“ war nur der Name:** `host_resting` hieß bisher „Zug nicht in der Frist“. Der Code unterschied nicht, ob der
+  Host wirklich pausierte oder ob ein anderer Halter seinen Platz hatte. Was es diesmal war, steht nicht in den Ausgaben,
+  die mir vorliegen.
+- **Zwei Möglichkeiten:** Eine Pause nach drei Fehlern von GENESIS (`PAUSE_S` 300 s, bei weiteren Fehlern länger). Oder
+  ein zweiter Halter: Läuft der Dienst `worker` deiner Instanz neben dem Prüfblock, nimmt er Tabellen-Importe aus
+  derselben Warteschlange und hält beim Download den einen Platz von GENESIS.
+- **Warum `queued`:** `host_resting` ist wiederholbar. Der erste von zwei Versuchen war damit verbraucht, und der Import
+  wäre eine Stunde später wieder fällig gewesen.
+
+**Änderung:**
+- **Kurze Frist:** Ein Tabellen-Import wartet höchstens 45 s auf seinen Zug (`TURN_WAIT_S`). Das ist der längste
+  Crawl-delay, den er abwartet (30 s), und eine Zugabe für Abstand und Platz.
+- **Sofort aufgeben:** Liegt der Zug schon beim Bitten weiter weg als die verbleibende Frist (eine Pause, ein ferner
+  Zug), gibt der Import sofort auf. Er wartet nicht erst ab.
+- **Grund mit Art:** Der Code nennt jetzt, was den Zug aufhielt:
+  - `host_resting` mit `rest:pause` (Pause) oder `rest:turn` (Abstand oder Crawl-delay);
+  - `host_busy` mit `rest:place` (alle Plätze des Hosts belegt) oder `rest:address` (die Plätze seiner Adresse).
+- **Zurück in die Warteschlange:** Der Import geht wie `address_busy` sofort zurück, ohne einen Versuch zu verbrauchen.
+  Er ist nach 10 min wieder fällig (`TURN_RETRY_S`), die Importe anderer Hosts gehen vor. Der Faden hält in der
+  Zwischenzeit nichts.
+- **Vektor-Importe:** Sie behalten ihre Frist von 600 s. Ein Zug, der schon jenseits davon liegt, lässt jetzt auch sie
+  sofort aufgeben. `host_busy` ist wie `host_resting` wiederholbar.
+- **Tests:** Eine Pause von einer Stunde gibt die Tabelle sofort zurück, schneller als die Frist und ohne Versuch, und
+  sie ist erst später wieder fällig. Belegte Plätze geben sie nach der kurzen Frist mit `host_busy` und `rest:place`
+  zurück. Der Grund wird je Art erkannt (Pause, Abstand, Platz).
+
+Ein Prüfblock ist dafür nicht nötig, die Tests decken den Weg ab. Der nächste Lauf von `a21-import` zeigt bei einem
+solchen Import den Grund (`rest:…`) in den Details.
