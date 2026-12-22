@@ -1,4 +1,4 @@
-<#-- Copy of keycloak.v2/login/webauthn-authenticate.ftl, Keycloak 26.8.3, sha256
+<#-- Copy of keycloak.v2/login/webauthn-authenticate.ftl, Keycloak 26.8.4, sha256
      ae2875d95b7bb289d6ffcf6f24322b74bdcd1e7ed96ff5df8e91d221073b15dd (M6-34, docs/plans/m6/m6-34-csp-auth.md O5).
      Changed only where values stood in an inline script: the challenge of the request and the policy of the second
      factor; js/earthx-csp.js reads them from data- attributes. -->

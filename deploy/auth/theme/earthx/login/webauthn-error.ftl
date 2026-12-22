@@ -1,4 +1,4 @@
-<#-- Copy of keycloak.v2/login/webauthn-error.ftl, Keycloak 26.8.3, sha256
+<#-- Copy of keycloak.v2/login/webauthn-error.ftl, Keycloak 26.8.4, sha256
      9a67cf7ee269b6a5dbdd7eb9ffca1247204b885938ec8dde10a4e980c0e6cfa5 (M6-34, docs/plans/m6/m6-34-csp-auth.md O6).
      Changed only where values stood in an inline script: the execution to retry, and its handler on "Try again";
      js/earthx-csp.js reads them from data- attributes. -->
