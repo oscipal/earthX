@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a); Fassung 10: PR 1 gemergt, drei CI-Korrekturen angenommen, Auflage Stack-Probe, PR 2 begonnen (23.12.2026)**, Plan und PR 1 in [#599](https://github.com/oscipal/earthX/pull/599), PR 2 auf `claude/m5-47-keyed-tiles`.
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -1061,6 +1061,22 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
 2. Satz in `limitations` („recent scenes are near-real-time products“) und das Warndreieck aus `adr/0038` §3.7 bei Items
    mit `NRT-3h`, ohne Ersetzungsregel
 3. Als vorläufig nach `adr/0038` führen (verlangt Materialisieren; scheidet bei rund 950 Produkten am Tag aus, §3.2)
+
+- **PR 1 gemergt, CI-Korrekturen angenommen (Otto, 23.12.2026):** `hosts.yaml` `connections: 2` für den Katalog von
+  CDSE, Filter-Smoke ohne Einträge mit `coverage.same_as`, Stack-Probe mit `probe` neben `cdse`: so angenommen.
+- **Auflage Stack-Probe (Otto, 23.12.2026), belegt mit PR 2:** In der Stack-Probe erreicht nichts CDSE von selbst: kein
+  Harvest, keine Prüfung, keine Suche beim Start. Nur ein Key, den Otto im Browser eingibt, darf zu CDSE führen. Befund
+  am Code [P]: Die Probe hat keinen Weg nach außen. Jeder Dienst außer Proxy und Mailpit sitzt nur im internen Netz
+  `probe` (`deploy/probe/compose.yaml`), es gibt dort weder `tiler` noch Harvest noch Worker. Damit erreicht in der Probe
+  auch ein im Browser eingegebener Key CDSE nicht: `PUT /keys/cdse` antwortet `503` („can't be checked“), und nichts wird
+  gespeichert. Der Test in PR 2 hält beides fest: (a) kein Dienst der Probe mit `api` hat einen Weg nach außen, und
+  (b) `api` mit dem Katalog der Probe fragt beim Start, bei `GET /keys` ohne gespeicherten Key und bei einer Suche ohne
+  `collections` keinen Host von CDSE.
+- **Browser-Schritte von PR 2 (Otto, 23.12.2026):** Sie brauchen keinen echten CDSE-Key, nur Silo als S3-Fixture mit dem
+  synthetischen Anbieter `probe` (§4.3). Im Konto der Probe erscheint neben „Probe Space Agency“ auch CDSE; die
+  Prüfblöcke sagen, dass dort kein Key eingegeben wird. Prüft Otto danach mit echten Daten in seinem eigenen lokalen
+  Stack, gibt er den Key nur im Browser über `PUT /keys` ein, nie in einem Befehl. Key und Key-Datei bleiben bei Otto, bis
+  PR 2 gemergt ist. Die Hinweistexte bestätigt Otto mit PR 2.
 
 ## 9. Messergebnisse
 
