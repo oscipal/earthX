@@ -267,6 +267,27 @@ dc exec auth rm -f /tmp/kcadm.config
 
 `kcadm` fragt das Passwort verdeckt ab; es steht nie in einer Befehlszeile. Offen (prüft P8): Ob `kcadm` sich mit dem dauerhaften Admin samt zweitem Faktor noch anmelden kann; die Anmeldung über die Befehlszeile fragt keinen Code ab [S]. Geht es nicht, macht Otto denselben Schritt in der Admin-Konsole über den Tunnel; der `kcadm`-Schritt im PR beschreibt dann, was zu ändern ist.
 
+**Realm-Schritt von M6-37** (P8.11b): sperrt „Forgot password?“ für Operatoren auf einem schon importierten Realm. Ohne ihn genügt das Postfach eines Operators, um sich ohne zweiten Faktor anzumelden. In der Shell aus §9.3, nach dem Deploy mit M6-37:
+
+```bash
+dc exec auth /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master --user <admin>
+dc exec -T auth bash -s < /srv/earthx/betrieb/deploy/auth/reset-flow.sh
+dc exec auth rm -f /tmp/kcadm.config
+```
+
+Erwartet: `reset flow: built and bound` (rund 30 s), bei einem zweiten Lauf `reset flow: already bound, as expected`. Jede andere Zeile heißt: nicht umgestellt, der alte Ablauf gilt weiter; den Befehl wiederholen. Rückweg (öffnet die Lücke wieder): `update realms/earthx … -s 'resetCredentialsFlow=reset credentials'` wie oben. Geht `kcadm` nicht (P8.4), in der Admin-Konsole [A]: *Authentication → reset credentials → Duplicate* als `earthx reset credentials`; darin nach „Send Reset Email“ einen Unterablauf `earthx operator reset` (*Conditional*) mit „Condition - user role“ (Rolle `operator`) und „Deny access“, beide *Required*; dann *Bind flow → Reset credentials flow*.
+
+**Operatoren: einrichten und zurücksetzen (M6-37).** Nur per Mail aus der Admin-Konsole (Tunnel wie oben, Realm `earthx`; braucht P8.7). Der Link richtet ein, meldet aber niemanden an, und endet mit „Account updated“; bricht man ab, geht derselbe Link bis zum Ablauf noch einmal. Bis Stufe `accounts` fragt der Link zuerst nach der Basic Auth.
+
+| Fall | In der Admin-Konsole | Danach |
+|---|---|---|
+| **Neuer Operator** | *Users → Add user*: E-Mail, *Email verified* an, keine *Required user actions*; *Role mapping → Assign role → operator*. **Kein** Passwort setzen. Dann *Credentials → Credential Reset*: *Update Password* und *Webauthn Register* (oder *Configure OTP*), *Expires In* 1 Stunde, *Send Email* | Link öffnen, Passwort setzen, Key anlegen; dann anmelden: Passwort und Key |
+| **Bestehendes Konto wird Operator** | erst *Sessions → Logout all sessions* und die Rolle geben, dann die Mail wie oben, ohne *Update Password*, falls das Passwort bleibt | wie oben |
+| **Passwort vergessen** | *Credential Reset* nur mit *Update Password* | anmelden mit neuem Passwort und dem vorhandenen Faktor |
+| **Key oder OTP verloren** | unter *Credentials* den verlorenen Faktor löschen, dann *Credential Reset* mit *Webauthn Register* (oder *Configure OTP*) | bis der neue Faktor steht, geht keine Anmeldung |
+
+Wer als Operator „Forgot password?“ nimmt, bekommt eine Mail, der Link endet mit „Access denied“. „We are sorry… Invalid username or password“ nach dem richtigen Passwort heißt: Das Konto hat die Rolle, aber keinen Faktor; dann die Mail mit *Webauthn Register* schicken.
+
 **Ausgang nur zum Relay (I13, K3 = 1).** Keycloak hat zwei Netze: `auth` (intern, ohne Weg nach außen) und `auth-out` (Bridge `br-earthx-kc`). Die Kette `EARTHX-AUTH` (aus `DOCKER-USER`, vor allen anderen Regeln) lässt von dort nur TCP 587 zu den Adressen von `EARTHX_SMTP_HOST` hinaus und, solange davon eine erlaubt ist, UDP und TCP 53 zu den Resolvern des Servers (KLAERUNGEN B8, Nachtrag 05.12.2026, F4): Keycloak findet das Relay über das DNS von Docker, das aus dem Netz von Keycloak fragt. Die Resolver liest das Skript wie Docker aus `/etc/resolv.conf`, hinter dem Stub `127.0.0.53` von systemd-resolved aus `/run/systemd/resolve/resolv.conf`; nur öffentliche IPv4-Adressen, nie aus dem Repo. Alles andere wird geloggt und abgewiesen. `earthx-docker-user` löst den Host beim Start von Docker auf und liest die Resolver, `earthx-auth-egress.timer` alle 15 min; neue Freigaben kommen zuerst dazu, alte gehen danach. Leerer oder nicht auflösbarer Host: keine Erlaubnis (auch kein DNS), keine Mail, der Rest läuft. Kein Lauf nennt den Host, einen Resolver oder eine Adresse.
 
 ```bash
