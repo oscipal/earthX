@@ -48,7 +48,7 @@ MATERIALIZED = replace(
 )
 
 # Routing reads the registry (M4-01a), so the app has to know these collections.
-app = build_app(DatasetRegistry((*REGISTRY, MATERIALIZED)))
+app = build_app(DatasetRegistry((*REGISTRY, MATERIALIZED), providers=REGISTRY.providers))
 
 
 def _item(item_id: str) -> dict[str, Any]:

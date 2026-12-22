@@ -108,7 +108,7 @@ def test_anything_but_a_public_entry_is_not_found(client: TestClient, dataset_id
 
 def test_a_prototype_entry_has_no_page_and_is_not_in_the_sitemap() -> None:
     proto = _prototype(REGISTRY.get("esa-worldcover-2021"))
-    client = client_for(DatasetRegistry((*REGISTRY, proto)))
+    client = client_for(DatasetRegistry((*REGISTRY, proto), providers=REGISTRY.providers))
     assert client.get(f"/datasets/{proto.dataset_id}").status_code == 404
     listed = locations(client.get("/sitemaps/datasets-1.xml"))
     assert listed == [f"{BASE}/datasets/{dataset_id}" for dataset_id in PUBLIC_IDS]

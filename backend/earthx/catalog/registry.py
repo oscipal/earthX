@@ -122,6 +122,9 @@ class AdapterKind(Enum):
     # annual, month and day files (adr/0029 §8a.1, adr/0038). Its materializer is `discovery`'s, the only module that
     # may open a file with `h5py`.
     METEOSWISS_GRID = "meteoswiss-grid"
+    # M5-47: the STAC API of the Copernicus Data Space Ecosystem, a third dialect of `adapters.stac_api`; its items
+    # point at the S3 store a user's key reads (adr/0034 §8).
+    CDSE_STAC_V1 = "cdse-stac-v1"
 
 
 class ItemHolding(Enum):
@@ -692,6 +695,9 @@ class CoverageInfo:
     provider: CoverageProvider
     typical_footprint_km: float
     max_geotile_level: int
+    #: The entry whose coverage this one shows, for a source that counts nothing itself (M5-47 H3 option 2, S4): the
+    #: same scenes from another source, with the same provider, footprint and grid level. ``None`` everywhere else.
+    same_as: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3036,6 +3042,7 @@ class DatasetRegistry:
                 raise ConfigError(f"the successor of {gone.dataset_id!r} is not in the registry")
         for entry in self._by_id.values():
             self._check_substitute(entry)
+            self._check_same_coverage(entry)
         self._listings = self._check_listings(source_ids)
         self._hosts: Mapping[str, HostLimit] = MappingProxyType(dict(hosts or {}))
         self._address_separate = frozenset(address_separate)
@@ -3167,6 +3174,30 @@ class DatasetRegistry:
         s_west, s_south, s_east, s_north = substitute.spatial_extent.bbox
         if not (s_west <= west and s_south <= south and s_east >= east and s_north >= north):
             raise ConfigError(f"{prefix} does not cover the spatial extent of the dataset")
+
+    def _check_same_coverage(self, entry: DatasetConfig) -> None:
+        """What an entry with ``coverage.same_as`` shows must be its own question asked elsewhere (M5-47 H3): the other
+        entry exists, borrows from none, is read without a key, counts the same way at the same grid, and knows every
+        search filter of this one, so that a filter set here narrows there too."""
+        name = entry.coverage.same_as
+        if name is None:
+            return
+        other = self._by_id.get(name)
+        prefix = f"{entry.dataset_id}: coverage.same_as {name!r}"
+        if other is None or other is entry:
+            raise ConfigError(f"{prefix} is no other entry of the registry")
+        if other.coverage.same_as is not None:
+            raise ConfigError(f"{prefix} borrows its coverage too: no chain")
+        if other.access.account_paths:
+            raise ConfigError(f"{prefix} needs an account: a coverage is asked without one")
+        if (other.coverage.provider, other.coverage.typical_footprint_km, other.coverage.max_geotile_level) != (
+            entry.coverage.provider,
+            entry.coverage.typical_footprint_km,
+            entry.coverage.max_geotile_level,
+        ):
+            raise ConfigError(f"{prefix} counts another way: provider, footprint and grid level are the same")
+        if missing := sorted({f.property for f in entry.search_filters} - {f.property for f in other.search_filters}):
+            raise ConfigError(f"{prefix} has no search filter on {', '.join(missing)}")
 
     def get(self, dataset_id: str) -> DatasetConfig:
         """Return the entry, or raise ``UnknownDatasetError`` — never None (adr/0005 rule I).

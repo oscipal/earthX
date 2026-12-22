@@ -34,6 +34,8 @@ from tests.earthx.adapters.conftest import FIXTURES as EARTH_SEARCH_FIXTURES
 from tests.earthx.adapters.conftest import answering, load
 from tests.earthx.adapters.test_bev_atom import source as bev_source
 from tests.earthx.adapters.test_bev_atom import standard as bev_feeds
+from tests.earthx.adapters.test_cdse_stac import ENTRY as CDSE_ENTRY
+from tests.earthx.adapters.test_cdse_stac import PAGE as CDSE_PAGE
 from tests.earthx.adapters.test_cop_dem_bucket import HOST as DEM_HOST
 from tests.earthx.adapters.test_cop_dem_bucket import TILE_NE, TILE_SW, bucket
 from tests.earthx.adapters.test_esa_worldcover_bucket import HOST as WORLDCOVER_HOST
@@ -111,6 +113,14 @@ async def _fetched(config: DatasetConfig, fixtures: Any, *names: str) -> list[di
     return delivered
 
 
+async def _cdse(capability: str) -> list[dict[str, Any]]:
+    payload = CDSE_PAGE if capability == "search" else CDSE_PAGE["features"][0]
+    async with _source_gateway(CDSE_ENTRY, httpx.Response(200, json=payload)) as gateway:
+        if capability == "search":
+            return list((await search_items(CDSE_ENTRY, None, adapters=ADAPTER_SPECS, gateway=gateway)).items)
+        return [await get_item(CDSE_ENTRY, payload["id"], adapters=ADAPTER_SPECS, gateway=gateway)]
+
+
 async def _materialized() -> list[dict[str, Any]]:
     config = replace(
         COP_DEM_GLO_30, source=replace(COP_DEM_GLO_30.source, endpoint=f"https://{DEM_HOST}", asset_hosts=(DEM_HOST,))
@@ -166,6 +176,8 @@ PRODUCERS: Mapping[Capability, Producer] = {
     (AdapterKind.FSDI_STAC_V1, "fetch"): lambda: _fsdi("fetch"),
     (AdapterKind.FSDI_STAC_V1, "materialize"): lambda: _fsdi("materialize"),
     (AdapterKind.BEV_ATOM, "materialize"): _materialized_bev,
+    (AdapterKind.CDSE_STAC_V1, "search"): lambda: _cdse("search"),
+    (AdapterKind.CDSE_STAC_V1, "fetch"): lambda: _cdse("fetch"),
 }
 
 

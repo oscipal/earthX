@@ -211,7 +211,7 @@ def policy_from_registry(registry: DatasetRegistry, *, instances: int = 1) -> Po
     # safe end of the range.
     hosts |= {host for config in registry for host in config.source.asset_hosts}
     # The caps per host of hosts.yaml (M5-36), this instance's share of them: ``instances`` processes `api` and `tiler`
-    # share each cap until the egress proxy of M6 (G4). No interval: tiles and search keep none (G3).
+    # share each cap until the egress proxy of M6 (G4). No interval: tiles and search keep none (G3), but see below.
     connections = {host: instance_share(limit.connections, instances) for host, limit in registry.host_limits.items()}
     if over := sorted(host for host, limit in registry.host_limits.items() if limit.connections < instances):
         LOGGER.warning(
@@ -219,9 +219,17 @@ def policy_from_registry(registry: DatasetRegistry, *, instances: int = 1) -> Po
             instances,
             ", ".join(over),
         )
+    # The one exception to G3 (M5-47 S5): a source whose catalogue answers a burst with 429 keeps its spacing for all
+    # instances together, so each takes ``instances`` times as long.
+    intervals = {
+        host: limit.search_interval_s * instances
+        for host, limit in registry.host_limits.items()
+        if limit.search_interval_s is not None
+    }
     return Policy(
         allowed_hosts=frozenset(hosts),
         host_connections=connections,
+        host_intervals=intervals,
         max_connections_per_host=instance_share(Policy.max_connections_per_host, instances),
         # Tiles of a host without a line would keep the places of its address (Takt je Adresse §12, M6-26 F6). Every
         # host of a full entry has a line and stays apart (§3.3), so today this groups none: it readies the route.

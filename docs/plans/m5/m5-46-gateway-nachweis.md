@@ -219,6 +219,20 @@ Offen bleibt der **abgelaufene** Key bei CDSE (Ottos M1 nennt unbekannt und gel�
 er nach der Tabelle gespeichert; `expires_on` fängt das für Nutzer, die das Datum angeben (`GET /keys` meldet dann
 `expired`). Messpunkt für Otto in G4.
 
+*Nachtrag Otto (21.12.2026, M5-47 H11):* Gemessen: Ein abgelaufener CDSE-Key antwortet mit `SignatureDoesNotMatch`, wie
+ein gerade gelöschter Key. Er fällt damit in die Zeile `invalid` der Tabelle: nicht speichern bzw. Zeile löschen, Audit
+`key_rejected`. Abgelaufen, gelöscht und Tippfehler sind nicht unterscheidbar; ein eigenes Audit `key_expired` gibt es
+nicht. Hat der Nutzer `expires_on` angegeben und liegt es in der Vergangenheit, darf die Oberfläche „expired“ statt
+„rejected“ sagen.
+
+
+*Nachtrag Otto (21.12.2026, M5-47 H22–H24; Umsetzung mit M5-47 PR 2):* Die Zeile `invalid` der Tabelle gilt nicht mehr
+für eine einzelne Antwort. Eine Prüfung sind bis zu 5 Versuche über je eine neue Verbindung. `InvalidAccessKeyId` heißt
+„noch nicht oder gerade nicht bekannt“: bei `PUT` speichern als unbestätigt, bei einem bestätigten Key nie löschen.
+`SignatureDoesNotMatch` lehnt bei `PUT` sofort ab; einen bestätigten gespeicherten Key löscht es erst nach mindestens
+3 Prüfungen über mindestens 30 min mit nur dieser Antwort, bei vergangenem `expires_on` sofort. Ein unbestätigter Key
+ohne `206` binnen 24 h wird bei der nächsten Nutzung oder Prüfung gelöscht. Das Audit `key_rejected` trägt den Code.
+Einzelheiten: Plan M5-47 §3.11.
 ---
 
 ## 5. Prüfung in `api` und `identity` (`adr/0034` §6.3 mit Nachtrag)
@@ -568,6 +582,10 @@ entscheiden.
    Datei plus ihr ETag, die Lebensdauer ist kurz, und der Cache hält nichts außer dem Kopf.
 2. **Messung mit echten Daten:** Otto misst Opener gegen `/vsicurl/` lokal mit echten Daten, bevor über einen Ausweg
    entschieden wird.
+
+**Nachtrag (Otto, 22.12.2026, M5-47 Lauf 4):** Der Ausweg G1 Option 2 entfällt. Mit echten Daten von CDSE ist der
+Opener kalt schneller als `/vsicurl/` bei gleich vielen Anfragen; die Warmwerte von `/vsicurl/` kommen aus dem Cache von
+GDAL und sind nicht vergleichbar (`docs/plans/m5/m5-47-kacheln-mit-key.md` §9.3, H29). Es bleibt bei G1 = 1.
 
 ### 10.5 Läufe in der Sitzung
 

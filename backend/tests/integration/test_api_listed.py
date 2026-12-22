@@ -333,10 +333,10 @@ def test_the_synthetic_catalogue_interleaves_full_and_listed_entries_and_has_a_t
     kinds = ["full" if i in FULL else "listed" for i in ALL_IDS]
     assert kinds[0] == "listed" and kinds[-1] == "listed" and "full" in kinds[1:-1]
     assert ALL_IDS.index("shared-title-a") + 1 == ALL_IDS.index("shared-title-b")
-    assert len(ALL_IDS) == 16
 
 
-@pytest.mark.parametrize("limit", [1, 2, 3, 5, 15, 16, 17])
+# Around the end too: one short of the catalogue, exactly it and one past it.
+@pytest.mark.parametrize("limit", [1, 2, 3, 5, len(ALL_IDS) - 1, len(ALL_IDS), len(ALL_IDS) + 1])
 async def test_get_pages_walk_full_and_listed_entries_in_title_order_without_a_gap_or_a_duplicate(client, limit):
     seen, pages = await _walk_get(client, limit=limit)
     assert seen == ALL_IDS
@@ -347,7 +347,7 @@ async def test_get_pages_walk_full_and_listed_entries_in_title_order_without_a_g
     assert [page.json()["numberReturned"] for page in pages] == [len(_ids(page)) for page in pages]
 
 
-@pytest.mark.parametrize("limit", [1, 2, 5, 16])
+@pytest.mark.parametrize("limit", [1, 2, 5, len(ALL_IDS)])
 async def test_post_pages_walk_the_same_order(client, limit):
     seen, pages = await _walk_post(client, {"limit": limit})
     assert seen == ALL_IDS

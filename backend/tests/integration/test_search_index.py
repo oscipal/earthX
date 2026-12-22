@@ -79,7 +79,7 @@ def test_only_a_changed_entry_is_written_again(conn):
     write_search_index(conn, REGISTRY)
     retitled = dataclasses.replace(SWISSALTI3D, description=SWISSALTI3D.description + " Changed.")
     entries = tuple(retitled if config.dataset_id == "swissalti3d" else config for config in REGISTRY)
-    assert write_search_index(conn, DatasetRegistry(entries)).written == ("swissalti3d",)
+    assert write_search_index(conn, DatasetRegistry(entries, providers=REGISTRY.providers)).written == ("swissalti3d",)
 
 
 def test_a_new_extent_alone_is_written_again(conn):
@@ -89,7 +89,7 @@ def test_a_new_extent_alone_is_written_again(conn):
         temporal_extent=dataclasses.replace(SENTINEL_2_L2A.temporal_extent, end=datetime(2030, 1, 1, tzinfo=UTC)),
     )
     entries = tuple(later if config.dataset_id == SENTINEL_2_L2A.dataset_id else config for config in REGISTRY)
-    assert write_search_index(conn, DatasetRegistry(entries)).written == (SENTINEL_2_L2A.dataset_id,)
+    assert write_search_index(conn, DatasetRegistry(entries, providers=REGISTRY.providers)).written == (SENTINEL_2_L2A.dataset_id,)
 
 
 def test_a_row_without_an_entry_is_removed(conn):
@@ -171,7 +171,7 @@ async def test_the_check_refuses_a_row_without_an_entry(committed_index, aconn):
     # A prototype row in an instance that does not load prototypes would be one (adr/0024 R5).
     write_search_index(committed_index, REGISTRY)
     with pytest.raises(SearchIndexMismatch, match="rows without an entry for swissalti3d"):
-        await check_search_index(DatasetRegistry(tuple(c for c in REGISTRY if c.dataset_id != "swissalti3d")), aconn)
+        await check_search_index(DatasetRegistry(tuple(c for c in REGISTRY if c.dataset_id != "swissalti3d"), providers=REGISTRY.providers), aconn)
 
 
 async def test_the_check_refuses_an_empty_index(committed_index, aconn):

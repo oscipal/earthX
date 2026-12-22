@@ -37,7 +37,7 @@ __all__ = [
 ]
 
 HOSTS_FILE = "hosts.yaml"
-_FIELDS = {"connections", "interval_s", "harvest_interval_s", "timeout_s", "reason", "credential"}
+_FIELDS = {"connections", "interval_s", "harvest_interval_s", "search_interval_s", "timeout_s", "reason", "credential"}
 #: The least time between two requests to one host on every way of the harvest, whatever ``interval_s`` says (QS-4
 #: F21 = 3, Otto 19.12.2026): the lines are made for the jobs of the worker and the tiles, the harvest asks at most one a
 #: second. A line may ask more of the harvest with ``harvest_interval_s``, never less.
@@ -77,6 +77,10 @@ class HostLimit:
     #: :data:`HARVEST_MIN_INTERVAL_S` (QS-4 F21: 3 s for a host whose operator names 20 a minute as fair use); ``None``
     #: for the floor. The jobs of the worker and the tiles keep ``interval_s``.
     harvest_interval_s: float | None = None
+    #: The least time between two requests of ``api`` and ``tiler`` to the host, all their instances together, where the
+    #: source answers a burst of searches with ``429`` (M5-47 S5: CDSE's catalogue); ``None`` everywhere else, since
+    #: tiles and search keep no interval (M5-36 G3).
+    search_interval_s: float | None = None
 
 
 class HostLimits(Mapping[str, HostLimit]):
@@ -244,6 +248,14 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
             f"{where}: harvest_interval_s is a number of seconds above {HARVEST_MIN_INTERVAL_S:g} (the floor of every"
             f" harvest) up to {MAX_INTERVAL_S:g}"
         )
+    search = value.get("search_interval_s")
+    if search is not None and (
+        isinstance(search, bool)
+        or not isinstance(search, (int, float))
+        or math.isnan(search)
+        or not 0 < search <= MAX_INTERVAL_S
+    ):
+        raise EntryFileError(f"{where}: search_interval_s is a number of seconds above 0 up to {MAX_INTERVAL_S:g}")
     if not isinstance(reason, str) or not reason.strip():
         raise EntryFileError(f"{where}: reason is text")
     timeout = value.get("timeout_s")
@@ -261,6 +273,7 @@ def _limit(name: str, host: str, value: object) -> HostLimit:
         None if timeout is None else float(timeout),
         _credential(where, value.get("credential")),
         None if harvest is None else float(harvest),
+        None if search is None else float(search),
     )
 
 

@@ -364,4 +364,4 @@ class TestEveryDatasetOffersTheCoverage:
     @pytest.mark.parametrize("entry", REGISTRY, ids=lambda entry: entry.dataset_id)
     def test_each_dataset_of_the_registry_says_so(self, entry) -> None:
         assert entry.search_capabilities.aoi_coverage is True
-        assert to_stac_collection(entry)["earthx:search_capabilities"]["aoi_coverage"] is True
+        assert to_stac_collection(entry, REGISTRY.key_provider(entry))["earthx:search_capabilities"]["aoi_coverage"] is True

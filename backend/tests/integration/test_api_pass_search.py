@@ -44,7 +44,7 @@ TILES = replace(
     search_capabilities=SearchCapabilities(evaluate=False, aoi_coverage=True),
 )
 
-app = build_app(DatasetRegistry((*REGISTRY, TILES)))
+app = build_app(DatasetRegistry((*REGISTRY, TILES), providers=REGISTRY.providers))
 
 PERIOD = "2024-05-01T00:00:00Z/2024-06-01T00:00:00Z"
 # The AOI: one degree square. Digits no other number of a request or an answer has, to find it wherever it leaks to.
@@ -384,7 +384,7 @@ class TestTheCoverage:
 
     async def test_a_dataset_that_does_not_offer_it_refuses_it(self, catalog: None, source: Source) -> None:
         plain = replace(SENTINEL_2_L2A, search_capabilities=SearchCapabilities(evaluate=False, aoi_coverage=False))
-        other = build_app(DatasetRegistry((*(e for e in REGISTRY if e.dataset_id != S2), plain, TILES)))
+        other = build_app(DatasetRegistry((*(e for e in REGISTRY if e.dataset_id != S2), plain, TILES), providers=REGISTRY.providers))
         async with other.router.lifespan_context(other):
             other.state.earthx_gateway = Gateway(POLICY, transport=httpx.MockTransport(source.handler), resolve=_public)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=other), base_url="http://test") as client:

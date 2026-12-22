@@ -29,17 +29,19 @@ DEM_ACQUISITION_END = COP_DEM_GLO_30.temporal_extent.end
 
 
 def registry_of(*entries: DatasetConfig) -> DatasetRegistry:
-    """A registry of these entries, plus the dataset each of them draws below its ``min_zoom`` (plan M5-30b §4.8).
+    """A registry of these entries, plus the dataset each of them draws below its ``min_zoom`` (plan M5-30b §4.8) or
+    shows the coverage of (``coverage.same_as``, M5-47), and the providers of those read with a user's key.
 
-    A test that builds a registry of one released entry would otherwise fail the check of ``overview_substitute``,
-    which looks for the substitute in the same registry.
+    A test that builds a registry of one released entry would otherwise fail the checks of ``overview_substitute`` and
+    ``same_as``, which look for the other entry in the same registry, and of ``W3``, which looks for its provider.
     """
     named = {entry.dataset_id for entry in entries}
-    extra = tuple(
-        REGISTRY.get(entry.viewer.overview_substitute)
+    wanted = {entry.viewer.overview_substitute for entry in entries if entry.viewer is not None}
+    wanted |= {entry.coverage.same_as for entry in entries}
+    extra = tuple(REGISTRY.get(name) for name in sorted(name for name in wanted if name and name not in named))
+    providers = {
+        entry.access.account_provider: REGISTRY.providers[entry.access.account_provider]
         for entry in entries
-        if entry.viewer is not None
-        and entry.viewer.overview_substitute is not None
-        and entry.viewer.overview_substitute not in named
-    )
-    return DatasetRegistry((*entries, *extra))
+        if entry.access.account_paths and entry.access.account_provider in REGISTRY.providers
+    }
+    return DatasetRegistry((*entries, *extra), providers=providers)

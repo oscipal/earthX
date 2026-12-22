@@ -215,3 +215,14 @@ def _rest_why(reason: str, *, paused: bool) -> str:
     if "paused" in reason and "crowded" not in reason:
         return "paused"
     return "crowded" if "minute" in reason else "other"
+
+
+class HostBusy(UpstreamUnreachable):
+    """Within :func:`~earthx.gateway.without_waiting`, a host with an interval of its own had no turn or no place free
+    at once (M5-47): nothing was sent and nothing was booked. ``retry_after_s`` is when its next turn comes, ``None``
+    when only the places were taken. Names the host only."""
+
+    def __init__(self, *, host: str, retry_after_s: float | None = None) -> None:
+        super().__init__(f"the host has no turn free now (host {host!r})")
+        self.host = host
+        self.retry_after_s = retry_after_s

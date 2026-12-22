@@ -1,0 +1,319 @@
+# Sentinel-1 GRD from the Copernicus Data Space Ecosystem, read with a user's own key (adr/0034; M5-47, Otto
+# 20.12.2026: read source IW_GRDH_1S-COG, an entry of its own beside the anonymous one, H1 = 1). The same products as
+# `sentinel-1-grd` in the provider's own store, with the SAFE annotation that M5-48 calibrates with.
+#
+# One file is one entry of the registry (KLAERUNGEN B13 stage 2). Every field is set on purpose; what is the same as
+# at `sentinel-1-grd` says so. [M] measured by Otto on 19.12. and 20.12.2026 (plan docs/plans/m5/m5-47-kacheln-mit-key.md
+# §4.1), metadata and one byte of the check object only.
+
+# Not the id of the upstream collection: `sentinel-1-grd` is the anonymous entry of the same products (M5-47 §3.1).
+dataset_id: sentinel-1-grd-cdse
+title: Sentinel-1 GRD (CDSE)
+# What the data cannot do stands in `limitations` below (adr/0018 §3.1; F2, Nachtrag DS-04c, Otto 10.11.2026).
+description: >-
+  Sentinel-1 C-band SAR, Level-1 Ground Range Detected, as cloud-optimized GeoTIFF in radar geometry, with the SAFE
+  annotation of each product. Read from the Copernicus Data Space Ecosystem with your own free S3 key.
+# German and English (adr/0026 F7, DS-04 plan §4.5).
+keywords: [sentinel-1, radar, SAR, C-band, backscatter, Rückstreuung, GRD, copernicus, CDSE]
+category: radar
+# ESA as at `sentinel-1-grd`; CDSE converts the measurement files to COG and hosts them (M5-47 §2).
+providers:
+- name: ESA
+  roles: [producer, processor, licensor]
+  url: https://earth.esa.int/web/guest/home
+- name: Copernicus Data Space Ecosystem
+  roles: [processor, host]
+  url: https://dataspace.copernicus.eu
+# As at `sentinel-1-grd`: the pixel spacings of `sar:pixel_spacing_range`, not the resolution of the sensor.
+gsd: [3.5, 10.0, 25.0, 40.0]
+# No DOI; the citation names the product and the copy we read (onboarding checklist point 3).
+doi: null
+citation: >-
+  Copernicus Sentinel-1 Level-1 GRD, European Space Agency; SAFE with cloud-optimized GeoTIFF distributed by the
+  Copernicus Data Space Ecosystem, collection sentinel-1-grd, https://stac.dataspace.copernicus.eu/v1/collections/sentinel-1-grd
+data_class: raster-time-series
+format: cog
+# As at `sentinel-1-grd` (M5-47 H9 = 1): the files are placed by GCPs only [M], a thin-plate spline through them.
+georeferencing: gcp_tps
+# As at `sentinel-1-grd`; the items carry both fields [M, S2].
+line_times:
+  first: start_datetime
+  last: end_datetime
+# The whole globe, the archive converted back to 2014 (M5-47 §2); the check object is of 3 October 2014 [M, S6].
+spatial_extent:
+  bbox: [-180.0, -90.0, 180.0, 90.0]
+temporal_extent:
+  start: 2014-10-03T00:00:00+00:00
+  end: null
+# As at `sentinel-1-grd` (adr/0018 §4.4, F3). Jobs with a key come with M5-48; until then api refuses them (409).
+capabilities:
+  roi: true
+  time_range: true
+  band_math: true
+  interpolation: true
+  # DS-04d F6 (Otto 11.11.2026): never delivered georeferenced before calibration and terrain correction; crop and
+  # results stay in radar geometry (adr/0018 §9.5).
+  reprojection: false
+  # No class layer.
+  masking: false
+  # DS-04 plan F4: off until DS-05d (σ⁰); `mask_values` knows fixed values only, and DN are not σ⁰.
+  value_masking: false
+  normalization: true
+  ml_processing: false
+  # Dual-pol, not complex quad-pol: decomp.py stays out (ENTSCHEIDUNGEN §3).
+  quad_pol: false
+  # No heights: the terrain operator stays out (adr/0023 F5).
+  terrain: false
+  # DS-05a: radar backscatter in whole numbers (adr/0030 F2).
+  sar_backscatter: true
+  single_coverage_product: false
+# M5-47 H5 (Otto 20.12.2026): as `sentinel-1-grd`, the Sentinel Data Legal Notice; the key rules the access, not the
+# licence. Whether a shared result may work without a key is `results_shareable` in providers.yaml (go-live V12).
+license:
+  spdx_id: null
+  name: Sentinel Data Legal Notice
+  url: https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+  commercial_use: true
+  distribution: true
+  derivatives: true
+  share_alike: false
+  attribution_required: true
+  tier: processing
+  attribution_modified: Contains modified Copernicus Sentinel data {year}
+  attribution_unmodified: Copernicus Sentinel data {year}
+  terms:
+    url: https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+    notice:
+      en: >-
+        Use is subject to the Sentinel Data Legal Notice: {terms_url}. The data are provided without any express
+        or implied warranty, including as regards quality and suitability for any purpose; by using them the user
+        renounces any claims for damages against the European Union and the providers of the data. The waiver
+        encompasses any dispute, including contracts and torts claims, that might be filed in court, in arbitration
+        or in any other form of dispute settlement.
+legal_status: cleared
+legal_note: null
+access:
+  # The files need an account (adr/0034); the catalogue answers without a token [M, S1].
+  token_free_checked_at: null
+  method: S3 with the user's own key, signed per request through gateway; the catalogue anonymous over HTTPS
+  # The browser never talks to the store (adr/0034 §5.4); tiles come from api.
+  cors: false
+  account: free_account
+  account_provider: cdse
+  account_paths: [W3]
+source:
+  adapter: cdse-stac-v1
+  endpoint: https://stac.dataspace.copernicus.eu/v1
+  # Only COG products, ids ending in _COG, product:type IW_GRDH_1S [M, S2].
+  source_collection_id: sentinel-1-grd
+  # The link "Source": STAC Browser of Radiant Earth on the collection, as at `sentinel-1-grd`. Not the provider's host.
+  page_url: https://radiantearth.github.io/stac-browser/#/external/stac.dataspace.copernicus.eu/v1/collections/sentinel-1-grd
+  # The host the rewrite below leads to; the dialect keeps only assets in the store (M5-47 §9a).
+  asset_hosts: [eodata.dataspace.copernicus.eu]
+  item_holding: federated
+  # Spread by DNS over two operators (M5-47 §2), none named per file: not shown (adr/0023 F7).
+  data_region: unknown
+  # Every item keys its assets the same way (`vv`, `vh` or `hh`, `hv`, the annotation files) [M, S2].
+  asset_keys: []
+  item_states: null
+  # The items write `s3://eodata/…` [M, S2]; the store answers in path style (Otto, 19.12.2026).
+  asset_href_rewrites:
+  - from_prefix: s3://eodata/
+    to_prefix: https://eodata.dataspace.copernicus.eu/eodata/
+  # `file:checksum` per asset [M, S2]; nothing reads it before M5-48.
+  asset_checksum: null
+# M5-47 H3 option 2 (S4: no aggregation at CDSE): the coverage of `sentinel-1-grd`, the same products; said in
+# `limitations`.
+coverage:
+  provider: upstream-aggregation
+  # An IW scene is about 250 km across the track (adr/0018 §3.1). DS-04 plan A6 asks for z8 like Sentinel-2, but a
+  # z8 cell (about 156 km at the equator) cannot hold a 250 km footprint, which the start check refuses (adr/0004
+  # §5); z7 is the finest level it allows (Otto 08.11.2026, DS-04 plan F8).
+  typical_footprint_km: 250.0
+  max_geotile_level: 7
+  same_as: sentinel-1-grd
+# As at `sentinel-1-grd`: the same digital numbers (the measuring block compares two scenes, M5-47 §4.2).
+default_render:
+  title: Co-polarisation (VV or HH)
+  assets: [vv, hh]
+  rescale:
+  - [90.0, 250.0]
+  - [70.0, 750.0]
+  colormap_name: null
+  expression: null
+  resampling: nearest
+  asset_selection: first_present
+# As at `sentinel-1-grd`, grouped by CDSE's own datatake field [M, S2]. The scene's own overviews at every zoom (F7,
+# adr/0032): 6 of them down to 392 × 369 [M, 19.12.2026].
+viewer:
+  group_by: [datetime, 'eopf:datatake_id']
+  min_zoom: 0
+  max_zoom: 19
+  browse: preview_tiles
+  quicklook_nodata_max: null
+  results_group_by: [datetime, 'eopf:datatake_id']
+  # What is shown below min_zoom (adr/0032 §9).
+  overview: scenes
+  overview_resampling: null
+  overview_substitute: null
+health:
+  status: ok
+# Federated as `sentinel-1-grd`. The newest items are near-real-time products (`product:timeliness_category` NRT-3h,
+# S2), no provisional values replaced under the same id; final until Otto answers H19 (M5-47 §9a).
+updates:
+  cadence: none
+  states: [final]
+  detect: whole
+# The provider's operational archive (M5-47 §2); how settled our way to read it is says the measuring block, not this.
+maturity: stable
+zarr: null
+mask: null
+# As at `sentinel-1-grd`: the product's own digital numbers, unchanged by the conversion (M5-47 §2).
+band_units:
+  vv: DN
+  vh: DN
+  hh: DN
+  hv: DN
+# What the radar bands measure (adr/0030 §8): the amplitude, so `sar_db` takes 20·log10 (adr/0030 §5.2).
+sar_quantity:
+  vv: amplitude
+  vh: amplitude
+  hh: amplitude
+  hv: amplitude
+# What each band is, a few words (M5-59): the column "Description" of the Data catalogue.
+band_descriptions:
+  vv: VV polarisation amplitude
+  vh: VH polarisation amplitude
+  hh: HH polarisation amplitude
+  hv: HV polarisation amplitude
+# The SAFE annotation files by the keys of the items [M, S2]; what M5-48 calibrates with. The thumbnail lies on another
+# host and the product ZIP needs OIDC: the dialect drops both.
+auxiliary_assets:
+- safe_manifest
+- schema-product-vv
+- schema-product-vh
+- schema-product-hh
+- schema-product-hv
+- schema-calibration-vv
+- schema-calibration-vh
+- schema-calibration-hh
+- schema-calibration-hv
+- schema-noise-vv
+- schema-noise-vh
+- schema-noise-hh
+- schema-noise-hv
+# As at `sentinel-1-grd`; the items carry the same four properties [M, S2]. That `in` narrows at CDSE as at Earth
+# Search checks the measuring block (M5-47 §4.2).
+search_filters:
+- property: sat:orbit_state
+  kind: values
+  title: Orbit direction
+  description: Whether the satellite flew towards the north (ascending) or the south (descending).
+  unit: null
+  minimum: null
+  maximum: null
+  integer: false
+  values:
+  - value: ascending
+    label: Ascending
+  - value: descending
+    label: Descending
+  within_aoi: null
+  group: Orbit
+  area_based: false
+- property: sat:relative_orbit
+  kind: range
+  title: Relative orbit
+  description: The track of the 12-day repeat cycle the scene lies on, 1 to 175. Scenes of one track look alike.
+  unit: null
+  minimum: 1.0
+  maximum: 175.0
+  integer: true
+  values: []
+  within_aoi: null
+  group: Orbit
+  area_based: false
+- property: sar:instrument_mode
+  kind: values
+  title: Acquisition mode
+  description: How the radar scanned the ground. IW is the mode over land; EW covers the polar seas and sea ice.
+  unit: null
+  minimum: null
+  maximum: null
+  integer: false
+  values:
+  - value: IW
+    label: Interferometric Wide swath (IW)
+  - value: EW
+    label: Extra Wide swath (EW)
+  - value: SM
+    label: Stripmap (SM)
+  within_aoi: null
+  group: Acquisition
+  area_based: false
+- property: sar:polarizations
+  kind: values
+  title: Polarization
+  description: The scene holds at least one of the chosen polarizations. Most scenes hold VV and VH, polar ones HH and HV.
+  unit: null
+  minimum: null
+  maximum: null
+  integer: false
+  values:
+  - value: VV
+    label: VV
+  - value: VH
+    label: VH
+  - value: HH
+    label: HH
+  - value: HV
+    label: HV
+  within_aoi: null
+  group: Acquisition
+  area_based: false
+# As at `sentinel-1-grd`.
+search_capabilities:
+  evaluate: true
+  aoi_coverage: true
+# As at `sentinel-1-grd`.
+index_presets: []
+true_color: []
+# As at `sentinel-1-grd`.
+composite_presets: []
+# As at `sentinel-1-grd`.
+step_presets:
+- name: vv_db
+  title: VV dB
+  op: sar_db
+  op_version: 1
+  params: {bands: [vv], quantity: amplitude}
+  adjustable: []
+  tooltip: VV in decibels of the uncalibrated digital numbers (DN), not calibrated backscatter (σ⁰).
+- name: vh_db
+  title: VH dB
+  op: sar_db
+  op_version: 1
+  params: {bands: [vh], quantity: amplitude}
+  adjustable: []
+  tooltip: VH in decibels of the uncalibrated digital numbers (DN), not calibrated backscatter (σ⁰).
+# As at `sentinel-1-grd`.
+notices:
+- code: approximate_geolocation
+  label: Approximate geolocation
+  tooltip: >-
+    Placed by the scene's own ground control points without terrain correction; positions can be off by tens of
+    metres, more in steep terrain.
+- code: uncalibrated_dn
+  label: Uncalibrated (DN)
+  tooltip: >-
+    Values are the digital numbers of the GRD product, not calibrated backscatter, so dB thresholds from the
+    literature do not apply.
+# As at `sentinel-1-grd`, with what the files here are (M5-47 §3.1) and where the coverage comes from (H3).
+limitations:
+- >-
+  Placed only by the ground control points of each scene, without terrain correction; this holds for every pixel, not
+  only the preview.
+- Values are uncalibrated digital numbers (DN), not calibrated backscatter.
+- The measurement files were converted to cloud-optimized GeoTIFF by the provider, values unchanged; the rest of the SAFE product is as ESA published it.
+- The coverage map counts the same products in Earth Search, not in the Copernicus Data Space Ecosystem.
+- Reading the files needs your own S3 key of the Copernicus Data Space Ecosystem.

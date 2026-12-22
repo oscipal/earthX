@@ -48,6 +48,7 @@ def test_every_entry_of_the_registry_has_the_schedule_of_the_plan():
         "meteoswiss-daily-1km": 1,
         "meteoswiss-daily-precip-1km": 1,
         "sentinel-1-grd": None,
+        "sentinel-1-grd-cdse": None,
         "sentinel-2-c1-l2a": None,
     }
 

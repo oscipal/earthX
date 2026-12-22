@@ -5,7 +5,8 @@
 Copies the catalogue of the image and adds the synthetic provider ``probe`` (Probe Space Agency, key host
 ``data.probe.invalid``), the line of that host in ``hosts.yaml`` and the dataset ``probe-keyed`` with W3. The step
 ``prepare-keys`` runs it without network before ``catalog-load``; ``catalog-load`` and ``api`` mount the copy over
-``/app/catalog``. Nothing here is a real provider, host or key, and ``backend/catalog`` stays as it is.
+``/app/catalog``. Nothing here is a real provider, host or key, and ``backend/catalog`` stays as it is. The providers
+the catalogue already names (since M5-47 ``cdse``) stay in the copy as they are; the probe never reads with them.
 
 Since M5-46 (docs/plans/m5/m5-46-gateway-nachweis.md §7.1) the key host is Silo in the network of the probe: this step
 also writes a throwaway certificate for ``data.probe.invalid`` into ``<certificates>`` (the volume ``s3-certs``, only
@@ -53,12 +54,14 @@ HOST_LINES = (
 def prepare(source: Path, target: Path) -> None:
     shutil.copytree(source, target, dirs_exist_ok=True)
     providers_file = target / "providers.yaml"
-    providers = yaml.safe_load(providers_file.read_text(encoding="utf-8"))
-    if providers.get("providers"):
-        raise SystemExit("prepare-keys: providers.yaml already names a provider; the probe adds only its own")
-    providers_file.write_text(yaml.safe_dump({"providers": {PROVIDER_ID: PROVIDER}}, sort_keys=False), encoding="utf-8")
+    named = (yaml.safe_load(providers_file.read_text(encoding="utf-8")) or {}).get("providers") or {}
     hosts_file = target / "hosts.yaml"
     hosts = hosts_file.read_text(encoding="utf-8")
+    if PROVIDER_ID in named or KEY_HOST in hosts or CATALOGUE_HOST in hosts:
+        raise SystemExit(f"prepare-keys: the catalogue already names {PROVIDER_ID}; the probe adds only its own")
+    providers_file.write_text(
+        yaml.safe_dump({"providers": {**named, PROVIDER_ID: PROVIDER}}, sort_keys=False), encoding="utf-8"
+    )
     hosts_file.write_text(hosts.rstrip("\n") + "\n" + HOST_LINES, encoding="utf-8")
     shutil.copy(HERE / "probe-keyed.yaml", target / "datasets" / "probe-keyed.yaml")
 

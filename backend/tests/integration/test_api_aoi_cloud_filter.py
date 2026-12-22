@@ -50,7 +50,7 @@ NATIVE = replace(
 )
 POLICY = Policy(allowed_hosts=frozenset({HOST, ASSET_HOST}))
 
-app = build_app(DatasetRegistry((*REGISTRY, NATIVE)))
+app = build_app(DatasetRegistry((*REGISTRY, NATIVE), providers=REGISTRY.providers))
 
 PERIOD = "2024-05-01T00:00:00Z/2024-06-01T00:00:00Z"
 # Digits no other number of a request or an answer has, to find the AOI wherever it leaks to.

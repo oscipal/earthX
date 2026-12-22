@@ -8,7 +8,7 @@ The GDAL configuration follows in M1-03c.
 """
 
 from earthx.gateway.checks import CheckedUrl, check_url
-from earthx.gateway.client import AddressGroup, Gateway, GatewayResponse, failed_connection_kind
+from earthx.gateway.client import AddressGroup, Gateway, GatewayResponse, failed_connection_kind, without_waiting
 from earthx.gateway.coordinator import (
     ADDRESS_KEY_PREFIX,
     MAX_SHARED_WAIT_S,
@@ -22,6 +22,7 @@ from earthx.gateway.errors import (
     GatewayError,
     GuardClosed,
     HostBlocked,
+    HostBusy,
     HostResting,
     NameNotResolved,
     NetResting,
@@ -100,6 +101,7 @@ __all__ = [
     "GuardCoordinator",
     "GuardLimits",
     "HostBlocked",
+    "HostBusy",
     "HostCoordinator",
     "HostPacer",
     "HostResting",
@@ -137,4 +139,5 @@ __all__ = [
     "resolve_host",
     "source_instances_from_env",
     "user_agent_from_env",
+    "without_waiting",
 ]

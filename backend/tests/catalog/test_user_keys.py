@@ -18,7 +18,7 @@ import yaml
 from earthx.api.dependencies import policy_from_registry
 from earthx.catalog.collection import to_stac_collection
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
-from earthx.catalog.entry_files import EntryFileError
+from earthx.catalog.entry_files import EntryFileError, read_yaml
 from earthx.catalog.hosts import HostLimit, load_host_limits
 from earthx.catalog.providers import CredentialKind, KeyProvider, load_providers
 from earthx.catalog.registry import (
@@ -100,10 +100,18 @@ def _hosts(credential: str | None = "example") -> dict[str, HostLimit]:
 
 
 class TestTheProvidersFile:
-    def test_the_released_file_has_no_provider_yet(self) -> None:
-        # R4 = 1: the file is there with its format; the first provider comes with its first dataset (M5-47).
-        assert load_providers(CATALOG_DIR / "providers.yaml") == {}
-        assert read_registry().providers == {}
+    def test_the_released_file_names_cdse_with_otto_s_values(self) -> None:
+        # The first provider came with its first dataset (M5-47; Otto's measurements of 19.12. and 20.12.2026).
+        loaded = load_providers(CATALOG_DIR / "providers.yaml")
+        assert set(loaded) == set(read_registry().providers) == {"cdse"}
+        cdse = loaded["cdse"]
+        assert cdse.key_hosts == {"eodata.dataspace.copernicus.eu"} and cdse.check_host == "eodata.dataspace.copernicus.eu"
+        assert (cdse.s3_region, cdse.connections_per_key, cdse.check) == ("default", 4, "s3_range")
+        assert cdse.check_object.startswith("eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2014/")
+        assert cdse.check_object.endswith("_COG.SAFE/manifest.safe")
+        # H5 (Otto 20.12.2026): until the legal check, go-live V12.
+        assert cdse.results_shareable is True
+        assert cdse.path_checked_at is not None
 
     def test_a_provider_as_adr_0034_writes_it(self, tmp_path: Path) -> None:
         loaded = load_providers(_providers_file(tmp_path, {"example": PROVIDER}))
@@ -230,8 +238,11 @@ class TestTheCredentialOfAHost:
     def test_a_key_host(self, tmp_path: Path) -> None:
         assert self._load(tmp_path, "example").credential == "example"
 
-    def test_every_other_host_has_none(self) -> None:
-        assert all(limit.credential is None for limit in load_host_limits(CATALOG_DIR / "hosts.yaml").values())
+    def test_every_host_but_the_key_host_of_cdse_has_none(self) -> None:
+        limits = load_host_limits(CATALOG_DIR / "hosts.yaml")
+        assert {host: limit.credential for host, limit in limits.items() if limit.credential} == {
+            "eodata.dataspace.copernicus.eu": "cdse"
+        }
 
     @pytest.mark.parametrize("credential", ["", "Example", 3, ["example"], True])
     def test_a_credential_written_wrong(self, tmp_path: Path, credential: object) -> None:
@@ -352,7 +363,7 @@ class TestTheFilesTogether:
         hosts += f"  {CATALOGUE}:\n    connections: 6\n    reason: synthetic\n"
         hosts += f"  {ASSETS}:\n    connections: 4\n    reason: synthetic\n    credential: example\n"
         (copy / "hosts.yaml").write_text(hosts, encoding="utf-8")
-        _providers_file(copy, {"example": PROVIDER})
+        _providers_file(copy, {"example": PROVIDER, **read_yaml(CATALOG_DIR / "providers.yaml")["providers"]})
         _write(copy / "datasets", _keyed(valid_config))
         return copy
 

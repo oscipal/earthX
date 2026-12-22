@@ -159,10 +159,13 @@ class TestTransform:
 
 class TestRegistry:
     def test_sentinel_1_offers_it_for_its_radar_bands_and_no_other_dataset_does(self) -> None:
-        # HH and HV too (Otto, 27.11.2026): a scene of them has no preset, but the step runs on them.
-        for band in ("vv", "vh", "hh", "hv"):
-            assert applicable(SAR_DB, S1, _params(bands=[band], name=f"{band}_db")) == []
-        others = [config for config in registry() if config.dataset_id != S1.dataset_id]
+        # HH and HV too (Otto, 27.11.2026): a scene of them has no preset, but the step runs on them. The same scenes
+        # read from CDSE with a user's key offer it as well (M5-47).
+        both = (S1, registry().get("sentinel-1-grd-cdse"))
+        for config in both:
+            for band in ("vv", "vh", "hh", "hv"):
+                assert applicable(SAR_DB, config, _params(bands=[band], name=f"{band}_db")) == []
+        others = [config for config in registry() if config.dataset_id not in {c.dataset_id for c in both}]
         assert others and all("does not allow sar_backscatter" in " ".join(applicable(SAR_DB, c)) for c in others)
 
     def test_a_quantity_other_than_the_registrys_is_refused(self) -> None:
