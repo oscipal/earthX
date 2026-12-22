@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from '
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAccountBlock, useAccountStore } from '../accountStore';
+import { keyedLaterReason } from '../keyedAccess';
 import { COMPUTE_TIP, computeToday } from '../accountUsage';
 import { crsBlockReason, midLatitude } from '../crsUnit';
 import { polygonBbox } from '../geoUtils';
@@ -641,6 +642,11 @@ export default function ProcessingPanel() {
   useEffect(() => {
     if (open && useAccountStore.getState().state === 'signedIn') useAccountStore.getState().refreshOnFocus();
   }, [open]);
+  // M5-47: data read with the user's own key has no jobs before M5-48; "Process" says why in its tooltip, the panel says nothing and closes.
+  const keyed = keyedLaterReason(app.datasets.find((d) => d.id === app.datasetId)?.collection) !== null;
+  useEffect(() => {
+    if (open && keyed) close();
+  }, [open, keyed, close]);
   if (!open) return null;
   if (p.detailJobID) return <JobDetails />;
 

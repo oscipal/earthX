@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { keyDocument } from './fixtures/account';
 import { formatDayLong } from './numberFormat';
-import { deleteKey, expiresText, KEY_UNAVAILABLE, KEY_UNCONFIRMED, keyRejectedText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
+import { deleteKey, expiresText, KEY_UNCONFIRMED_TIP, keyRejectedText, keysOf, keyStatusText, keyUnavailableText, keyUnconfirmedInfo, keyUnconfirmedText, putKey, readKeys, refusalText } from './userKeys';
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
@@ -100,16 +100,33 @@ describe('the words of the form (plan §6.2, §6.3)', () => {
     [keyDocument({ status: 'unchecked' }), 'Key stored, not checked yet', false, false],
     [keyDocument({ status: 'invalid' }), 'Key rejected – click to renew', false, true],
     [keyDocument({ status: 'expired' }), 'Key expired – click to renew', false, true],
-    [keyDocument({ status: 'unconfirmed' }), KEY_UNCONFIRMED, true, false],
-    [keyDocument({ status: 'unavailable' }), KEY_UNAVAILABLE, true, true],
   ])('says the status %o', (document, text, open, warn) => {
     const key = document ? keysOf({ keys: [document] }).example : undefined;
     expect(keyStatusText('Example', key)).toEqual({ text, open, warn });
   });
 
-  it('words the two hints as Otto confirms them with PR 2 of M5-47', () => {
-    expect(KEY_UNCONFIRMED).toBe('Key saved, but the provider has not confirmed it yet. New keys can take a while to become active.');
-    expect(KEY_UNAVAILABLE).toBe('The provider does not accept this key at the moment.');
+  it('says more of a key not confirmed yet in the form than at the lock, the reason behind its (i)', () => {
+    const key = keysOf({ keys: [keyDocument({ status: 'unconfirmed' })] }).example;
+    expect(keyStatusText('Example', key)).toEqual({
+      text: 'Key stored, not confirmed yet',
+      open: true,
+      warn: false,
+      line: 'Key stored. Not confirmed by Example yet.',
+      info: 'A new key can take up to a day to work at Example.',
+    });
+  });
+
+  it('keeps a key the provider does not accept right now open, in the warning colour, the tooltip without the stop', () => {
+    const key = keysOf({ keys: [keyDocument({ status: 'unavailable' })] }).example;
+    expect(keyStatusText('Example', key)).toEqual({ text: "Example doesn't accept this key right now", open: true, warn: true, line: "Example doesn't accept this key right now." });
+  });
+
+  it('words the hints as Otto set them on 23.12.2026', () => {
+    expect(KEY_UNCONFIRMED_TIP).toBe('Key stored, not confirmed yet');
+    expect(keyUnconfirmedText('Copernicus Data Space Ecosystem')).toBe('Key stored. Not confirmed by Copernicus Data Space Ecosystem yet.');
+    expect(keyUnconfirmedInfo('Copernicus Data Space Ecosystem')).toBe('A new key can take up to a day to work at Copernicus Data Space Ecosystem.');
+    expect(keyUnavailableText('Copernicus Data Space Ecosystem')).toBe("Copernicus Data Space Ecosystem doesn't accept this key right now.");
+    expect(keyRejectedText('Copernicus Data Space Ecosystem', '2026-12-01', '2026-12-23')).toBe('Key for Copernicus Data Space Ecosystem expired. Enter a new one.');
   });
 
   it('writes the end of a key as a day in English', () => {

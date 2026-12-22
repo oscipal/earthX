@@ -113,6 +113,7 @@ describe('tiles only with a key that reads', () => {
 
 describe('processing, the crop and the download wait for M5-48', () => {
   it('locks them with the reason for a dataset read with a key', () => {
+    expect(KEYED_LATER).toBe('Not available yet for data that needs your own key');
     expect(keyedLaterReason(KEYED)).toBe(KEYED_LATER);
     expect(keyedLaterReason(OPEN)).toBeNull();
     expect(processBlockReason({ viewable: true, collection: KEYED }, 1)).toBe(KEYED_LATER);

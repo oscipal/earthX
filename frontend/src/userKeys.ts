@@ -141,9 +141,19 @@ export function keyRejectedText(title: string, expiresOn: string | null = null, 
   return expiresOn !== null && expiresOn < today ? `Key for ${title} expired. Enter a new one.` : `Key rejected by ${title}. Enter a new one.`;
 }
 
-// What the form says of a key the provider has not confirmed yet, and of one it does not accept at the moment (M5-47 H22, H23).
-export const KEY_UNCONFIRMED = 'Key saved, but the provider has not confirmed it yet. New keys can take a while to become active.';
-export const KEY_UNAVAILABLE = 'The provider does not accept this key at the moment.';
+// A key the provider has not confirmed yet (M5-47 H22): the tooltip of the lock, and in the form the line with its (i) (Otto, 23.12.2026).
+export const KEY_UNCONFIRMED_TIP = 'Key stored, not confirmed yet';
+export function keyUnconfirmedText(title: string): string {
+  return `Key stored. Not confirmed by ${title} yet.`;
+}
+export function keyUnconfirmedInfo(title: string): string {
+  return `A new key can take up to a day to work at ${title}.`;
+}
+
+// A key the provider does not accept at the moment, kept until it rejects it again and again (M5-47 H23); the tooltip without the stop.
+export function keyUnavailableText(title: string): string {
+  return `${title} doesn't accept this key right now.`;
+}
 
 // "Expires 31 Mar 2027", from the day the user gave.
 export function expiresText(day: string): string {
@@ -151,13 +161,25 @@ export function expiresText(day: string): string {
 }
 
 // The status of a provider's key in words (plan §6.2), for the tooltip of the lock and the line of the form; `warn` for the warning colour.
-export function keyStatusText(title: string, key: UserKey | undefined): { text: string; open: boolean; warn: boolean } {
+// Where the line of the form says more than the tooltip, `line` holds it and `info` its (i).
+export interface KeyStatus {
+  text: string;
+  open: boolean;
+  warn: boolean;
+  line?: string;
+  info?: string;
+}
+
+export function keyStatusText(title: string, key: UserKey | undefined): KeyStatus {
   if (!key || key.status === 'none') return { text: `Needs a key from ${title}`, open: false, warn: false };
   if (key.status === 'valid') return { text: `Key for ${title} is valid`, open: true, warn: false };
   if (key.status === 'invalid') return { text: 'Key rejected – click to renew', open: false, warn: true };
   if (key.status === 'expired') return { text: 'Key expired – click to renew', open: false, warn: true };
   // Both read: the first tile confirms the one, the other may read again any time (M5-47 §3.11).
-  if (key.status === 'unconfirmed') return { text: KEY_UNCONFIRMED, open: true, warn: false };
-  if (key.status === 'unavailable') return { text: KEY_UNAVAILABLE, open: true, warn: true };
+  if (key.status === 'unconfirmed') return { text: KEY_UNCONFIRMED_TIP, open: true, warn: false, line: keyUnconfirmedText(title), info: keyUnconfirmedInfo(title) };
+  if (key.status === 'unavailable') {
+    const line = keyUnavailableText(title);
+    return { text: line.slice(0, -1), open: true, warn: true, line };
+  }
   return { text: 'Key stored, not checked yet', open: false, warn: false };
 }

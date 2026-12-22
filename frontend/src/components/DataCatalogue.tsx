@@ -104,7 +104,8 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
     setBusy(true);
     const answer = await storeKey(provider.id, provider.title, sent);
     setBusy(false);
-    setNote(answer.ok ? { text: KEY_STORED, error: false } : { text: answer.message, error: true });
+    // An unconfirmed key says "Key stored." in its own line already (M5-47 H22).
+    setNote(answer.ok ? (answer.key.status === 'unconfirmed' ? null : { text: KEY_STORED, error: false }) : { text: answer.message, error: true });
   };
   return (
     <>
@@ -127,8 +128,9 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
           {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title, key.expires_on)}</p>}
           {stored && (
             <p className={`catalogue-key-status${status.warn ? ' warn' : ''}`}>
-              {status.text}
+              {status.line ?? status.text}
               {key.expires_on && <span className="hint"> · {expiresText(key.expires_on)}</span>}
+              {status.info && <Tip text={status.info} />}
             </p>
           )}
           {provider.fields.map((field) => {

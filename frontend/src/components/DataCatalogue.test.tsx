@@ -726,6 +726,41 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     expect(popup()!.querySelector('.catalogue-key-status')).toBeNull();
   });
 
+  it('says once that a key the provider has not confirmed yet is stored, the reason behind its (i), the lock open (M5-47 H22)', async () => {
+    putAnswer = () => new Response(JSON.stringify(keyDocument({ status: 'unconfirmed', expires_on: null, checked_at: null })), { status: 200 });
+    click(action('Keyed radar'));
+    type(field('access_key_id'), ID);
+    type(field('secret_access_key'), SECRET);
+    click(unlock());
+    await act(async () => {});
+    expect(popup()!.querySelector('[role="status"]')).toBeNull();
+    const status = popup()!.querySelector('.catalogue-key-status')!;
+    expect(status.textContent).toBe('Key stored. Not confirmed by Example Space Agency yet.');
+    expect(status.classList.contains('warn')).toBe(false);
+    expect(status.querySelector('.tip')!.getAttribute('data-tip')).toBe('A new key can take up to a day to work at Example Space Agency.');
+    expect(popup()!.querySelectorAll('p').length).toBe(1);
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Key stored, not confirmed yet');
+    expect(lock('Keyed radar').querySelector('svg')!.getAttribute('class')!.includes('lock-open')).toBe(true);
+  });
+
+  it("says in the form that the provider doesn't accept a key right now, in the warning colour, the key kept (M5-47 H23)", async () => {
+    stored = [keyDocument({ status: 'unavailable' })];
+    await act(async () => useAccountStore.getState().loadKeys());
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe("Example Space Agency doesn't accept this key right now");
+    click(action('Keyed radar'));
+    const status = popup()!.querySelector('.catalogue-key-status')!;
+    expect(status.textContent).toBe("Example Space Agency doesn't accept this key right now. · Expires 31 Mar 2027");
+    expect(status.classList.contains('warn')).toBe(true);
+    expect(popup()!.querySelector('.catalogue-key-remove')).not.toBeNull();
+  });
+
+  it('says a key deleted past the day the user gave expired, not rejected (M5-47 H11)', async () => {
+    stored = [keyDocument({ status: 'none', rejected: true, expires_on: '2026-01-31', checked_at: null, stored: null })];
+    await act(async () => useAccountStore.getState().loadKeys());
+    click(action('Keyed radar'));
+    expect(popup()!.querySelector('.catalogue-key-status')!.textContent).toBe('Key for Example Space Agency expired. Enter a new one.');
+  });
+
   it.each([
     [{ status: 'unchecked' }, 'Key stored, not checked yet', false, false],
     [{ status: 'valid' }, 'Key for Example Space Agency is valid', true, false],

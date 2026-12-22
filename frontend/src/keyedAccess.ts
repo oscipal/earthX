@@ -9,7 +9,7 @@ import type { Collection } from './types';
 // The statuses of `GET /keys` with which a key reads (`identity.keys.USABLE`): the first tile confirms an unconfirmed key (H22).
 export const KEY_READS: readonly string[] = ['valid', 'unconfirmed', 'unavailable'];
 
-export const KEYED_LATER = 'Processing and downloads of data read with your own key come in a later version.';
+export const KEYED_LATER = 'Not available yet for data that needs your own key';
 
 // The provider whose key reads a dataset, or `null`.
 export function keyProviderOf(collection: Collection | undefined): string | null {
