@@ -360,3 +360,19 @@ def test_the_frame_of_a_genesis_output(change: object, framed: bool) -> None:
     rows = change(text("genesis_destatis_laender_jahre.csv").splitlines())  # type: ignore[operator]
     grid = [[cell.strip() for cell in row] for row in csv.reader(rows, delimiter=";")]
     assert (genesis_frame(grid) is not None) == framed
+
+
+def _detail(data: bytes) -> tuple[str, ...]:
+    with pytest.raises(ImportFailed) as failed:
+        read_csv(data, country="DE")
+    assert failed.value.code == "layout_unknown"
+    return failed.value.detail
+
+
+def test_a_layout_unknown_says_why_and_how_wide_without_a_cell() -> None:
+    # B3: no column of values at all, or a column naming the measure beside more than one column of values
+    signs = [f"99{i:03d};{'.' if i % 2 else 'x'}" for i in range(1, 13)]
+    assert _detail(("Kreis;Wert\n" + "\n".join(signs)).encode()) == ("cause:no-values", "cols:1")
+    wide = [f"99{i:03d};Kreis {i};Einwohner;{i};{2 * i}" for i in range(1, 13)]
+    head = "Schluessel;Kreis;Merkmal;Anzahl;Anteil\n"
+    assert _detail((head + "\n".join(wide)).encode()) == ("cause:label-values-2", "cols:3")

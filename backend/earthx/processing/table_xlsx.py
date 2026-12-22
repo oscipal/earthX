@@ -389,7 +389,9 @@ def read_xlsx(
     failures: list[ImportFailed] = []
     keyed: list[Table] = []
     named: list[Table] = []
+    sheets = 0
     for grid in _grids(data, limits):
+        sheets += 1
         try:
             table = read_grid(grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style)
         except (RuntimeError, EOFError, zlib.error):
@@ -397,7 +399,8 @@ def read_xlsx(
         except ImportFailed as failed:
             if failed.code == "too_large":
                 raise
-            failures.append(failed)
+            # which sheet said it (B3): the number of the sheet, counted from 1, among the visible ones
+            failures.append(ImportFailed(failed.code, (*failed.detail, f"sheet:{sheets}")))
             continue
         (keyed if table.key_form != "none" else named).append(table)
     # F38: the sheet with the most key rows, else the sheet with the most names. A sheet whose keys stand with their
@@ -410,7 +413,8 @@ def read_xlsx(
             return max(tables, key=lambda t: (len(t.regions), -tables.index(t)))
     # The sheet that tells most why there is no table: few keys before any other code, a sheet without keys last, the
     # first sheet on a tie (A4: a cover sheet before a sheet of eight keys).
-    raise min(failures, key=lambda f: (_TELLS.get(f.code, 1), failures.index(f)), default=ImportFailed("empty"))
+    told = min(failures, key=lambda f: (_TELLS.get(f.code, 1), failures.index(f)), default=ImportFailed("empty"))
+    raise ImportFailed(told.code, (*told.detail, f"sheets:{sheets}"))
 
 
 def sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[list[Row]]:

@@ -326,3 +326,14 @@ def test_a_workbook_without_a_table_says_what_its_most_telling_sheet_says() -> N
     few = [["Bezirk", "Einwohner"], *[[f"99{i:03d}", 1000 * i] for i in range(1, 9)]]
     assert _code(workbook([("Titel", cover), ("Tabelle", few)])) == "too_few_areas"
     assert _code(workbook([("Titel", cover), ("Inhalt", cover)])) == "no_region_key"
+
+
+def test_a_workbook_without_a_table_names_the_sheet_that_said_it_and_how_many_there_are() -> None:
+    # B3: the cover first, then a sheet whose measures stand beside two columns of values
+    cover = [["Statistischer Bericht"], ["Hamburg und Schleswig-Holstein"]]
+    wide = [["Schluessel", "Kreis", "Merkmal", "Anzahl", "Anteil"],
+            *[[f"99{i:03d}", f"Kreis {i}", "Einwohner", i, 2 * i] for i in range(1, 13)]]
+    with pytest.raises(ImportFailed) as failed:
+        read_xlsx(workbook([("Titel", cover), ("Tabelle", wide), ("Hinweise", [["Zeichen"]])]), country="DE")
+    assert failed.value.code == "layout_unknown"
+    assert failed.value.detail == ("cause:label-values-2", "cols:3", "sheet:2", "sheets:3")

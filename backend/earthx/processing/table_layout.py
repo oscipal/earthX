@@ -568,9 +568,12 @@ def _build(
         preferred = [c for c in value_columns if _VALUE_HEAD.match(plain(" ".join(heads[c])))]
         value_columns = preferred or value_columns
         if len(value_columns) != 1:
-            raise ImportFailed("layout_unknown")
+            # a column that names the measure stands beside one column of values, not several (B3: their number and
+            # the columns besides key and name)
+            raise ImportFailed("layout_unknown", (f"cause:label-values-{min(len(value_columns), 99)}",
+                                                  f"cols:{min(len(other), 999)}"))
     if not value_columns:
-        raise ImportFailed("layout_unknown")
+        raise ImportFailed("layout_unknown", ("cause:no-values", f"cols:{min(len(other), 999)}"))
     # A column of years among the values may be the time that tells repeats apart (F37), so long as values stay.
     years = [c for c in value_columns if len(value_columns) > 1 and _all_periods([_text(r, c) for r in rows])]
     time_column, breakdown, total, repeats = _repeats(

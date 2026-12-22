@@ -115,8 +115,9 @@ async def head_tables(
                 answer = Note(error.reason)
             except Exception:  # one broken answer must not end the run; only a code is kept
                 answer = Note("probe_error")
-            if isinstance(answer, Draft) and crawl_delay(block.host) > max_crawl_delay:
-                answer = Note("crawl_delay")
+            delay = crawl_delay(block.host)
+            if isinstance(answer, Draft) and delay > max_crawl_delay:
+                answer = Note("crawl_delay", (f"delay:{delay:g}",))
             found[block.dataset_id] = answer
 
     await asyncio.gather(*(one(block) for block in blocks))
