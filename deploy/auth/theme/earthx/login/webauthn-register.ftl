@@ -1,4 +1,4 @@
-<#-- Copy of keycloak.v2/login/webauthn-register.ftl, Keycloak 26.8.3, sha256
+<#-- Copy of keycloak.v2/login/webauthn-register.ftl, Keycloak 26.8.4, sha256
      6d14779fc5fedec2e22032520edc4df0f3b566fc17bea38acdd113c456ea5e26 (M6-34, docs/plans/m6/m6-34-csp-auth.md O4).
      Changed only where values stood in an inline script: the challenge, the user and the policy of the registration;
      js/earthx-csp.js reads them from data- attributes. -->

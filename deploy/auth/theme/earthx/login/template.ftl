@@ -1,4 +1,4 @@
-<#-- Copy of keycloak.v2/login/template.ftl, Keycloak 26.8.3, sha256
+<#-- Copy of keycloak.v2/login/template.ftl, Keycloak 26.8.4, sha256
      6221a3176c73a3fd67abc97076deb9cef112378ce157735a78bd865800315b37 (M6-34, docs/plans/m6/m6-34-csp-auth.md O1).
      Changed only where a value of the session, the request, the domain or the database stood inline: the polling for a
      login in another tab, the check of the auth session, the restart button, the language select and the links "Try

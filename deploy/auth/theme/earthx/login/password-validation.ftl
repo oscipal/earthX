@@ -1,4 +1,4 @@
-<#-- Copy of keycloak.v2/login/password-validation.ftl, Keycloak 26.8.3, sha256
+<#-- Copy of keycloak.v2/login/password-validation.ftl, Keycloak 26.8.4, sha256
      a7a7714a846e89d205f82e0cf1987c998f9e67988879906cb7ff90234db2aef1 (M6-34, docs/plans/m6/m6-34-csp-auth.md O3).
      Changed only where values stood in an inline script: the rules of the password policy and their messages;
      js/earthx-csp.js reads them from data- attributes. -->
