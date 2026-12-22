@@ -17,9 +17,10 @@ passed :func:`earthx.gateway.check_url` before GDAL sees it — which is why
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 
 from earthx.gateway.checks import CheckedUrl
@@ -34,6 +35,16 @@ VSI_CACHE_BYTES = 64 * 1024 * 1024
 # 3.12.2, l. 133–214), so it belongs in both tiler profiles: the first ``/vsicurl/`` access of the
 # process may be a crop.
 TILER_CURL_CACHE_BYTES = 256 * 1024 * 1024
+#: The variable that sets that size in MB for the process (QS-6 F3); unset means :data:`TILER_CURL_CACHE_BYTES`.
+TILER_CURL_CACHE_ENV = "EARTHX_TILER_CURL_CACHE_MB"
+_MAX_CURL_CACHE_MB = 4096
+_DIGITS = re.compile(r"[0-9]{1,6}")
+
+# GDAL (3.10 and later) drops everything it kept of an address when a response says ``Cache-Control: no-cache``: the
+# size and every range, as soon as the file is closed (``port/cpl_vsil_curl.cpp`` of 3.12.2, l. 522-525 and 1452-1458).
+# The tiler opens the file for each tile, so each tile of such a source starts from nothing. The option is read for each
+# response, in the calling thread. It is named in the code and not in ``configoptions.rst`` (QS-6 plan §2.1).
+HONOR_CACHE_CONTROL = "CPL_VSIL_CURL_HONOR_CACHE_CONTROL"
 
 # Both spellings, because the prototype carried both and GDAL matches the
 # extension as written.
@@ -68,6 +79,35 @@ def gdal_options(policy: Policy) -> dict[str, str]:
     }
 
 
+def tiler_curl_cache_bytes(environ: Mapping[str, str] | None = None) -> int:
+    """The size of GDAL's ``/vsicurl/`` region cache for this process: ``EARTHX_TILER_CURL_CACHE_MB`` in MB, else 256 MB.
+
+    GDAL reads it once per process, so a change takes a restart. A bad value stops the start; the error names the
+    variable, never the value.
+    """
+    raw = (environ if environ is not None else os.environ).get(TILER_CURL_CACHE_ENV, "").strip()
+    if not raw:
+        return TILER_CURL_CACHE_BYTES
+    if not _DIGITS.fullmatch(raw) or not 16 <= int(raw) <= _MAX_CURL_CACHE_MB:
+        raise ValueError(f"{TILER_CURL_CACHE_ENV}: a whole number of MB from 16 to {_MAX_CURL_CACHE_MB}")
+    return int(raw) * 1024 * 1024
+
+
+def listed_raster_gdal_options(policy: Policy, *, ignore_no_cache: bool) -> dict[str, str]:
+    """:func:`tile_gdal_options` for a raster file of a listed entry read in place (QS-6).
+
+    With ``ignore_no_cache`` GDAL keeps the size and the ranges of the file across tiles although its source says
+    ``Cache-Control: no-cache``. Only the tile route of such a file sets it, per read with ``rasterio.Env``, and only where
+    the process holds the version of the file for each address (``readers.source_versions``): no other read, no copy and no
+    job ignores that header. It sends fewer requests, never more; every request still passes ``check_url`` and the places
+    of ``gateway``.
+    """
+    options = tile_gdal_options(policy)
+    if ignore_no_cache:
+        options[HONOR_CACHE_CONTROL] = "NO"
+    return options
+
+
 def tile_gdal_options(policy: Policy) -> dict[str, str]:
     """:func:`gdal_options` for the tile routes of `tiler`: serial reads and a cache that holds (NM4-26 §8–§10).
 
@@ -88,7 +128,7 @@ def tile_gdal_options(policy: Policy) -> dict[str, str]:
     """
     return {
         **gdal_options(policy),
-        "CPL_VSIL_CURL_CACHE_SIZE": str(TILER_CURL_CACHE_BYTES),
+        "CPL_VSIL_CURL_CACHE_SIZE": str(tiler_curl_cache_bytes()),
         "GDAL_HTTP_MULTIRANGE": "SERIAL",
     }
 
@@ -103,7 +143,7 @@ def crop_gdal_options(policy: Policy) -> dict[str, str]:
     and the first ``/vsicurl/`` access of the process may be a crop, which would fix the 16 MB for the
     tiles after it.
     """
-    return {**gdal_options(policy), "CPL_VSIL_CURL_CACHE_SIZE": str(TILER_CURL_CACHE_BYTES)}
+    return {**gdal_options(policy), "CPL_VSIL_CURL_CACHE_SIZE": str(tiler_curl_cache_bytes())}
 
 
 def vsicurl_path(checked: CheckedUrl) -> str:
@@ -130,6 +170,8 @@ _SIZE_PROBE = re.compile(r"VSICURL: GetFileSize\(")
 _RETRYING = re.compile(r"Retrying again in")
 _GOT = re.compile(r"Got response_code=(\d+)")
 _COMPLETED = re.compile(r"VSICURL: Download completed")
+# The header line of a response in GDAL's debug lines (``CPL_CURL_VERBOSE=YES``), exactly the value GDAL acts on.
+_NO_CACHE = re.compile(r"CURL_INFO_HEADER_IN: Cache-Control:\s*no-cache\s*$", re.IGNORECASE)
 _GDAL_LOGGER = "rasterio"
 _counting_lock = threading.Lock()
 # The logger is shared by the process: how many counters are in, and what it was before the first one.
@@ -149,10 +191,18 @@ class _Lines:
 
     def __init__(self) -> None:
         self.requests = 0
+        #: Of those, the ones that ask for the size of the file (``HEAD``, or the ``GET`` GDAL breaks off); the others
+        #: read ranges.
+        self.sizes = 0
         self.bytes = 0
+        #: Whether a response said ``Cache-Control: no-cache``; only the fact is kept, never the line.
+        self.no_cache = False
         self._reading = False
 
     def feed(self, message: str) -> None:
+        if _NO_CACHE.search(message):
+            self.no_cache = True
+            return
         found = _DOWNLOADING.search(message)
         if found is not None:
             self.requests += 1
@@ -160,10 +210,12 @@ class _Lines:
             self._reading = True
         elif _SIZE_PROBE.search(message):
             self.requests += 1
+            self.sizes += 1
             self._reading = False
         elif _RETRYING.search(message):
             if not self._reading:
                 self.requests += 1
+                self.sizes += 1
         elif _COMPLETED.search(message) or ((got := _GOT.search(message)) is not None and 200 <= int(got.group(1)) < 300):
             self._reading = False
 
@@ -197,6 +249,16 @@ class DownloadCounter(logging.Handler):
     def bytes(self) -> int:
         return sum(lines.bytes for lines in self._threads.values())
 
+    @property
+    def size_requests(self) -> int:
+        """The requests that asked for the size of a file; ``requests - size_requests`` read ranges."""
+        return sum(lines.sizes for lines in self._threads.values())
+
+    @property
+    def no_cache(self) -> bool:
+        """Whether any response said ``Cache-Control: no-cache`` (needs ``CPL_CURL_VERBOSE=YES`` for the read)."""
+        return any(lines.no_cache for lines in self._threads.values())
+
     def emit(self, record: logging.LogRecord) -> None:
         if self.thread is not None and record.thread != self.thread:
             return
@@ -205,7 +267,8 @@ class DownloadCounter(logging.Handler):
     def take(self) -> tuple[int, int]:
         taken = self.requests, self.bytes
         for lines in self._threads.values():
-            lines.requests = lines.bytes = 0
+            lines.requests = lines.sizes = lines.bytes = 0
+            lines.no_cache = False
         return taken
 
 
