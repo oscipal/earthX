@@ -121,6 +121,21 @@ def without_waiting() -> Iterator[None]:
         _NO_WAIT.reset(token)
 
 
+_NEW_CONNECTION: ContextVar[bool] = ContextVar("gateway_new_connection", default=False)
+
+
+@contextmanager
+def on_a_new_connection() -> Iterator[None]:
+    """Within the block, every attempt goes over a connection of its own, opened for it and closed after it, never one of
+    the host's pool (M5-47 plan §3.11, H22, H24: a key a provider does not know yet on one connection may be known on
+    the next). Allowlist, resolved address, places and log line stay those of any request."""
+    token = _NEW_CONNECTION.set(True)
+    try:
+        yield
+    finally:
+        _NEW_CONNECTION.reset(token)
+
+
 RETRY_STATUS = frozenset({429, 502, 503, 504})
 # What a shared breaker counts as a failure of the host besides no answer at all (M5-37 §4.1): every other answer is one.
 FAILURE_STATUS = frozenset({429, 500, 502, 503, 504})
@@ -408,21 +423,24 @@ class Gateway:
     def _client_for(self, host: str) -> httpx.AsyncClient:
         client = self._clients.get(host)
         if client is None:
-            probe_ca = self._policy.probe_ca_file if host in self._policy.probe_hosts else None
-            client = self._clients[host] = httpx.AsyncClient(
-                transport=self._transport,
-                # A host of the stack probe is verified against the probe's certificate alone (M5-46 G8); every other
-                # host against the usual roots.
-                verify=True if probe_ca is None else probe_tls(probe_ca),
-                follow_redirects=False,
-                timeout=httpx.Timeout(
-                    connect=self._policy.connect_timeout_s,
-                    read=self._policy.read_timeout_s,
-                    write=self._policy.connect_timeout_s,
-                    pool=self._policy.connect_timeout_s,
-                ),
-            )
+            client = self._clients[host] = self._new_client(host)
         return client
+
+    def _new_client(self, host: str) -> httpx.AsyncClient:
+        probe_ca = self._policy.probe_ca_file if host in self._policy.probe_hosts else None
+        return httpx.AsyncClient(
+            transport=self._transport,
+            # A host of the stack probe is verified against the probe's certificate alone (M5-46 G8); every other
+            # host against the usual roots.
+            verify=True if probe_ca is None else probe_tls(probe_ca),
+            follow_redirects=False,
+            timeout=httpx.Timeout(
+                connect=self._policy.connect_timeout_s,
+                read=self._policy.read_timeout_s,
+                write=self._policy.connect_timeout_s,
+                pool=self._policy.connect_timeout_s,
+            ),
+        )
 
     async def _fresh_pool(self, host: str) -> None:
         """Drop the host's pool, so that its next request opens a new connection (a ``421``)."""
@@ -1126,7 +1144,8 @@ class Gateway:
             url = url.copy_with(raw_path=path.encode("ascii"))
             given.update(signed)
         read_timeout = self._policy.read_timeout_for(checked.host)
-        client = self._client_for(checked.host)
+        own = _NEW_CONNECTION.get()
+        client = self._new_client(checked.host) if own else self._client_for(checked.host)
         request = client.build_request(
             method,
             url,
@@ -1141,21 +1160,26 @@ class Gateway:
             ),
         )
         started = time.monotonic()
-        response = await client.send(request, stream=True)
-        streamed = 0
-        truncated = False
         try:
-            if method == "HEAD":
-                body = b""
-            elif isinstance(sink, _Head) and 200 <= response.status_code < 300:
-                body, truncated = await self._head_of(response, sink.max_bytes)
-            elif isinstance(sink, _Sink) and 200 <= response.status_code < 300:
-                streamed = await self._stream(response, sink)
-                body = b""
-            else:
-                body = await self._read(response)
+            response = await client.send(request, stream=True)
+            streamed = 0
+            truncated = False
+            try:
+                if method == "HEAD":
+                    body = b""
+                elif isinstance(sink, _Head) and 200 <= response.status_code < 300:
+                    body, truncated = await self._head_of(response, sink.max_bytes)
+                elif isinstance(sink, _Sink) and 200 <= response.status_code < 300:
+                    streamed = await self._stream(response, sink)
+                    body = b""
+                else:
+                    body = await self._read(response)
+            finally:
+                await response.aclose()
         finally:
-            await response.aclose()
+            if own and self._transport is None:
+                # A transport handed in (tests) is the caller's to close.
+                await client.aclose()
         return GatewayResponse(
             status_code=response.status_code,
             headers={name.lower(): value for name, value in response.headers.items()},
