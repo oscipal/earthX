@@ -6,7 +6,8 @@ clean-up: with the default two slots, four connections. With ``pyramids`` it hol
 a connection of its own: it builds overview pyramids in a child and is no slot (:mod:`earthx.jobs.overview_builder`).
 With ``display`` it holds one more, ``display``, for the vector imports of the display way
 (:mod:`earthx.jobs.display_import`), and with ``raster`` one more, ``display-convert``, for the raster copies of the same
-way (:mod:`earthx.jobs.display_convert`). A slot picks up a run, writes the recipe into a work directory, starts a child
+way (:mod:`earthx.jobs.display_convert`), and with ``tables`` one more, ``table-import``, for the statistics tables
+(:mod:`earthx.jobs.table_import`, A21c). A slot picks up a run, writes the recipe into a work directory, starts a child
 through ``get_context("spawn")``, and then only watches: it reads the pipe, renews the lease, writes the progress,
 passes on a cancel, and decides from what the child said, or did not say, how the run ends.
 
@@ -79,6 +80,8 @@ from earthx.jobs.entry import ChildTarget
 from earthx.jobs.overview_builder import WORKDIR as OVERVIEW_WORKDIR
 from earthx.jobs.overview_builder import OverviewBuilder
 from earthx.jobs.source_hosts import FailedConnects, HostTurns, SourceHosts, TurnKeeper, take_turn_message
+from earthx.jobs.table_import import WORKDIR as TABLE_WORKDIR
+from earthx.jobs.table_import import TableImporter
 from earthx.objectstore.errors import ObjectStoreError
 from earthx.objectstore.results import FILES_META, Store, delete_result, file_facts, new_result_id, upload_result
 
@@ -181,6 +184,8 @@ class Supervisor:
         display_target: Callable[[str, Any], None] | None = None,
         raster: bool = False,
         raster_target: Callable[[str, Any], None] | None = None,
+        tables: bool = False,
+        table_target: Callable[[str, Any], None] | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -248,6 +253,24 @@ class Supervisor:
             if raster
             else None
         )
+        #: The statistics tables of the display way (A21c): the readers of A21b, no tool of the image.
+        self._table_importer = (
+            TableImporter(
+                config,
+                store,
+                name=self.name,
+                context=self._context,
+                stopping=self._stopping,
+                connect=self._connect,
+                database_ok=self._database_ok,
+                target=table_target,
+                source_limits=self.turn_limits,
+                failed_connects=failed_connects,
+                address_separate=address_separate,
+            )
+            if tables
+            else None
+        )
         self._wakes = [threading.Event() for _ in range(config.slots)]
         self._threads: list[threading.Thread] = []
         self._last_database_ok = 0.0
@@ -278,6 +301,8 @@ class Supervisor:
             self._threads.append(
                 threading.Thread(target=self._display_converter.run, name="display-convert", daemon=True)
             )
+        if self._table_importer is not None:
+            self._threads.append(threading.Thread(target=self._table_importer.run, name="table-import", daemon=True))
         for thread in self._threads:
             thread.start()
         self._started = True
@@ -320,7 +345,9 @@ class Supervisor:
         root = self.config.workdir
         root.mkdir(parents=True, exist_ok=True)
         for entry in root.iterdir():
-            ours = _RUN_DIRECTORY.match(entry.name) or entry.name in (OVERVIEW_WORKDIR, DISPLAY_WORKDIR, CONVERT_WORKDIR)
+            ours = _RUN_DIRECTORY.match(entry.name) or entry.name in (
+                OVERVIEW_WORKDIR, DISPLAY_WORKDIR, CONVERT_WORKDIR, TABLE_WORKDIR
+            )
             if ours and entry.is_dir() and not entry.is_symlink():
                 shutil.rmtree(entry, ignore_errors=True)
 

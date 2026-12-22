@@ -3,15 +3,18 @@ file of Destatis, Bayern, Sachsen and IT.NRW, a table in the manner of the BFS, 
 
 from __future__ import annotations
 
+import csv
 import datetime
+import re
 import time
 
 import pytest
 
 from earthx.processing.table_csv import read_csv
-from earthx.processing.table_layout import Table, TableLimits
+from earthx.processing.table_keys import match_regions
+from earthx.processing.table_layout import Table, TableLimits, genesis_frame
 from earthx.processing.vector_import import ImportFailed
-from tests.earthx.processing.tables import fixture, text
+from tests.earthx.processing.tables import districts, fixture, text
 
 
 def _read(name: str, country: str = "DE", **kwargs: object) -> Table:
@@ -116,16 +119,75 @@ def test_an_empty_column_is_no_measure_and_a_column_of_signs_only_neither() -> N
     assert _code(("Kreis;Wert\n" + "\n".join(signs)).encode()) == "layout_unknown"
 
 
-def test_a_key_that_comes_twice_is_counted_for_every_measure() -> None:
+def test_a_key_that_comes_twice_with_other_values_is_counted_for_every_measure() -> None:
+    rows = text("genesis_destatis_kreise.csv").splitlines()
+    index = next(i for i, row in enumerate(rows) if row.startswith('"99002"'))
+    other = '"99002";"Betakreis";"1";"2";"3,00"'
+    table = read_csv("\n".join([*rows[: index + 1], other, *rows[index + 1 :]]).encode(), country="DE")
+    assert table.duplicates == 3 and len(table.regions) == 13 and table.repeats == ""
+
+
+def test_a_row_that_comes_twice_with_the_same_values_is_one_row() -> None:
+    # F37: a copy has one value for its area.
     rows = text("genesis_destatis_kreise.csv").splitlines()
     index = next(i for i, row in enumerate(rows) if row.startswith('"99002"'))
     table = read_csv("\n".join([*rows[: index + 1], rows[index], *rows[index + 1 :]]).encode(), country="DE")
-    assert table.duplicates == 3 and len(table.regions) == 13
+    assert table.duplicates == 0 and table.repeats == "copy" and len(table.regions) == 13
+
+
+def _breakdown(categories: list[str]) -> bytes:
+    rows = ["Kreis;Name;Geschlecht;Einwohner"]
+    for i in range(1, 13):
+        rows += [f"99{i:03d};Kreis {i};{category};{1000 * i + n}" for n, category in enumerate(categories)]
+    return "\n".join(rows).encode()
+
+
+def test_a_breakdown_becomes_part_of_the_measures_with_the_total_first() -> None:
+    table = read_csv(_breakdown(["männlich", "weiblich", "Insgesamt"]), country="DE")
+    assert table.repeats == "breakdown" and table.duplicates == 0 and len(table.regions) == 12
+    assert [m.name for m in table.measures] == ["Einwohner / Insgesamt", "Einwohner / männlich", "Einwohner / weiblich"]
+    assert table.columns[(0, 0)][0].value == 1002
+
+
+def test_a_breakdown_without_a_total_is_never_summed_up() -> None:
+    with pytest.raises(ImportFailed) as failed:
+        read_csv(_breakdown(["männlich", "weiblich"]), country="DE")
+    assert failed.value.code == "key_breakdown"
+
+
+def test_repeats_that_a_column_tells_apart_only_with_another_are_an_extra_dimension() -> None:
+    # A6: a long table with two further dimensions; refused as extra_dimension, read only in A21d/e.
+    rows = ["Kreis;Name;Geschlecht;Alter;Einwohner"]
+    for i in range(1, 13):
+        rows += [f"99{i:03d};Kreis {i};{sex};{age};{1000 * i + n}"
+                 for n, (sex, age) in enumerate([(s, a) for s in ("männlich", "weiblich") for a in ("jung", "alt")])]
+    table = read_csv("\n".join(rows).encode(), country="DE")
+    assert table.repeats == "dimensions" and table.duplicates > 0
+    assert match_regions(table, [districts()]).note == "extra_dimension"
+
+
+def test_a_column_of_periods_that_tells_repeats_apart_is_the_time() -> None:
+    rows = ["Kreis;Name;Stand;Einwohner"]
+    for i in range(1, 13):
+        rows += [f"99{i:03d};Kreis {i};{year};{1000 * i + year - 2020}" for year in (2021, 2022)]
+    table = read_csv("\n".join(rows).encode(), country="DE")
+    assert table.repeats == "periods" and table.periods == ("2021", "2022") and table.duplicates == 0
 
 
 def test_a_table_of_the_sum_row_alone_or_with_few_areas_has_no_region_key() -> None:
     assert _code(b"Land;Einwohner\nDG;Deutschland;83.000.000\n") == "no_region_key"
     rows = ["Kreis;Wert"] + [f"99{i:03d};{i}" for i in range(1, 6)]
+    # A4: a few keys are fewer areas than a map needs, not a table without keys.
+    assert _code("\n".join(rows).encode()) == "too_few_areas"
+
+
+def test_a_few_keys_of_a_level_that_rests_say_so() -> None:
+    rows = ["Bezirk;Wert"] + [f"09{i};{100 * i}" for i in range(1, 8)]
+    assert _code("\n".join(rows).encode()) == "level_resting"
+
+
+def test_a_few_small_numbers_among_values_are_no_keys() -> None:
+    rows = ["Merkmal;Wert"] + [f"Merkmal {i};{10 + 3 * i}" for i in range(1, 6)]
     assert _code("\n".join(rows).encode()) == "no_region_key"
 
 
@@ -213,8 +275,9 @@ def test_a_long_table_has_a_label_column_a_unit_column_and_a_time_column() -> No
 
 def test_a_long_table_with_a_row_twice_is_counted() -> None:
     rows = text("long_kreise.csv").splitlines()
-    table = read_csv("\n".join([*rows, rows[1]]).encode(), country="DE")
+    table = read_csv("\n".join([*rows, rows[1].rsplit(";", 1)[0] + ";1"]).encode(), country="DE")
     assert table.duplicates == 1
+    assert read_csv("\n".join([*rows, rows[1]]).encode(), country="DE").repeats == "copy"
 
 
 def test_swiss_numbers_are_no_german_keys() -> None:
@@ -257,3 +320,59 @@ def test_a_name_is_cleaned_and_cut() -> None:
     data = _rows(11) + f"\n990120000000;{long};12".encode()
     names = [region.name or "" for region in read_csv(data, country="DE").regions]
     assert max(map(len, names)) <= 200 and not any(char < " " for name in names for char in name)
+
+
+def test_a_genesis_output_of_the_states_by_name_and_year_is_framed_and_read_by_name() -> None:
+    table = _read("genesis_destatis_laender_jahre.csv")
+    assert (table.layout, table.genesis, table.key_form, table.repeats) == ("wide_time", True, "none", "periods")
+    assert len(table.regions) == 12 and table.periods == ("2021", "2022", "2023", "2024") and table.duplicates == 0
+    assert [(m.name, m.unit) for m in table.measures] == [
+        ("Bevölkerung", "Anzahl"), ("männlich", "Anzahl"), ("weiblich", "Anzahl"), ("Fläche", "km²"),
+    ]
+    assert _values(table, 0, 3)[0][0] == 10051.0 and _values(table, 2, 1)[2][1] == "confidential"
+    assert all("Testdaten" not in region.name and "©" not in region.name for region in table.regions)
+
+
+@pytest.mark.parametrize("digits", ["5", "3"])
+def test_counts_with_the_length_of_a_key_after_a_column_of_names_are_no_keys(digits: str) -> None:
+    content = text("genesis_destatis_laender_jahre.csv")
+    if digits == "3":  # three digits look like a Regierungsbezirk, five like a Kreis
+        content = re.sub(r";(\d{5})(?=;)", lambda m: f";{int(m[1]) % 900 + 100}", content)
+    table = read_csv(content.encode(), country="DE")
+    assert table.key_form == "none" and len(table.regions) == 12 and table.duplicates == 0
+
+
+def test_a_column_of_keys_after_a_constant_label_stays_the_key() -> None:
+    assert _read("genesis_sachsen_kreise_flat.csv").key_form == "strict"
+
+
+@pytest.mark.parametrize(
+    ("change", "framed"),
+    [
+        (lambda rows: rows, True),
+        (lambda rows: rows[5:], False),  # no preamble
+        (lambda rows: [*rows[:-3], '"__________";"x"', *rows[-2:]], False),  # the line is not alone in its row
+        (lambda rows: [*rows, *['"Fußnote"'] * 8], False),  # more notes after the line than a foot has
+        (lambda rows: [r for r in rows if not r.startswith('"__')], False),  # no line
+    ],
+)
+def test_the_frame_of_a_genesis_output(change: object, framed: bool) -> None:
+    rows = change(text("genesis_destatis_laender_jahre.csv").splitlines())  # type: ignore[operator]
+    grid = [[cell.strip() for cell in row] for row in csv.reader(rows, delimiter=";")]
+    assert (genesis_frame(grid) is not None) == framed
+
+
+def _detail(data: bytes) -> tuple[str, ...]:
+    with pytest.raises(ImportFailed) as failed:
+        read_csv(data, country="DE")
+    assert failed.value.code == "layout_unknown"
+    return failed.value.detail
+
+
+def test_a_layout_unknown_says_why_and_how_wide_without_a_cell() -> None:
+    # B3: no column of values at all, or a column naming the measure beside more than one column of values
+    signs = [f"99{i:03d};{'.' if i % 2 else 'x'}" for i in range(1, 13)]
+    assert _detail(("Kreis;Wert\n" + "\n".join(signs)).encode()) == ("cause:no-values", "cols:1")
+    wide = [f"99{i:03d};Kreis {i};Einwohner;{i};{2 * i}" for i in range(1, 13)]
+    head = "Schluessel;Kreis;Merkmal;Anzahl;Anteil\n"
+    assert _detail((head + "\n".join(wide)).encode()) == ("cause:label-values-2", "cols:3")

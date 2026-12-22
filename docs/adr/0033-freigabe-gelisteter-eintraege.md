@@ -184,6 +184,10 @@ Vorschlag für M5-40 und M5-20, nach Ottos Vorgabe. Die rechte Spalte sagt, welc
   - **Zugang:** Fehlende `access_rights` sind kein Ausschluss; zurückgehalten wird nur, was ausdrücklich eingeschränkt oder nicht öffentlich ist. Neue Zugangsart `page` in `access.delivery` („über die Seite des Anbieters“) für Funde mit `https`-Link, aber nur HTML oder unbekanntem Format; ein Fund nur mit `http` bleibt ohne Zugang (`no_access`). Migration 034.
   - **Ausdehnung in Stufen** (ersetzt „entscheidet M5-20“ im Nachtrag 2026-11-17): Geometrie → Ortstext → Herausgeber → Staat des Katalogs; alle Funde werden gelistet; der AOI-Filter wirkt nur auf Einträge mit Fußabdruck, der Regionsfilter auch auf abgeleitete Regionen. Ortsverzeichnis mit Staaten, Ländern, Kantonen und Bundesländern, für die Schweiz auch Gemeinden (swissBOUNDARIES3D, „© swisstopo“) und GeoNames-Zuordnungen.
   - **Nicht-Geodaten** (ersetzt den Punkt „Geodaten“ oben): verborgen, nie gelöscht, nur ohne Geo-Signal und mit Nicht-Geo-Signal (Herausgeber ohne Geodaten, Statistikämter, Software); Ausdehnung und Herausgeber sind nur schwache Geo-Signale; Begriffe wie Messstelle, Standorte, Karte, Plan sind Geo-Signale; ein Ort im Titel ist keines. Liste und Begriffe in `backend/catalog/geodata.yaml`; jede Änderung der Regel prüft Otto über `-Classify` mit Stichprobe.
+- **Nachtrag 2026-12-20 (A21c, Otto F41 = 1 mit Bedingung):** Ein bestandener Tabellen-Block (Grenzsatz getroffen,
+  Prüfung `docs/plans/anzeige/a21-statistik-auf-der-karte.md` §8.4 bestanden) ist ein starkes Geo-Signal für R-G
+  (`geo_display_kinds: [table]` in `geodata.yaml`). Er hebt nur die Verbergung als Nicht-Geodaten auf; Einzelheiten
+  in §8.5, Nachtrag 2026-12-20.
 - **Neue Werte für `access`** ändern `adr/0027` §6.1; Prinzip 2 bleibt unberührt, weil ein Link kein Anbinden ist (`adr/0027` F2 = 1). Frage F10.
 
 ## 6. Lizenzregeln in Git
@@ -305,6 +309,22 @@ Die Freigabedatei eines Laufs kommt, wo möglich, in denselben täglichen Sammel
 
 - **Seiten, die per Skript laden:** „Seite antwortet“ ist nie bestanden. Je Linkform kann `backend/catalog/linkcheck.yaml` (`link_forms`) eine Prüfung über die dokumentierte Schnittstelle des Portals festlegen (Datensatz der Kennung aus dem Link existiert und nennt Titel oder Kennung des Eintrags), wie `catalog_page_check` der Quell-Dateien, erst nach Ottos Bestätigung der Adressform (`form_confirmed_on`). Ohne sichere Prüfung bleibt eine Form ungeprüft (`check: none`), ihre Einträge unsichtbar, und sie steht in der Befundliste.
 - **Schutz:** `404` und `410` zählen für den Schutz je Host und Muster nicht und werden nie geschützt; solche Einträge werden auch in großer Zahl verborgen. Der Schutz bleibt für keine Antwort, `429`, `5xx`, `no_title`, `403` und die übrigen Gründe.
+
+**Nachtrag 2026-12-20 (A21c, Otto F41 = 1 mit Bedingung; Plan `plans/anzeige/a21-statistik-auf-der-karte.md` §8.5,
+§17.9):**
+
+- **Geo-Signal, sonst nichts:** Ein Eintrag mit bestandenem Tabellen-Block kommt im nächsten Bericht aus
+  `not_geodata` heraus. Er wird dadurch **nicht veröffentlicht**. Er läuft wie jeder andere Fund durch Lizenz-Einstufung,
+  Linkprüfung, Warnzeichen, Stapel, Stichprobe und Freigabedatei.
+- **Keine Umgehung:** Die Neueinstufung umgeht keine Freigabe und keinen Ausschluss: weder `excluded_rules`,
+  `revoked_on` und `blocked.yaml` noch die Warnzeichen. W2 „Statistikamt“ hält den Eintrag weiter aus Freigabe und
+  Stichprobe heraus (`excluded_entries`), auch in bestehenden Freigabedateien, bis Otto das Warnzeichen für diesen
+  Eintrag in `flags.yaml` freigibt. `tests/integration/test_report.py` sichert das ab.
+- **Rückweg:** Besteht der Block seine Nachprüfung nicht mehr, fällt das Signal weg, und R-G verbirgt den Eintrag beim
+  nächsten Bericht wieder.
+- **Prüfen und Deckel:** Der Tabellen-Block eines verborgenen Eintrags wird geprüft und vom Deckel erfasst; gestapelt
+  und gezeigt wird er erst, wenn sein Eintrag `published` ist. Bis zur Route von A21d gilt kein Tabellen-Block als
+  zeigbar (F42).
 
 ## 9. Rücknahme und Löschung
 

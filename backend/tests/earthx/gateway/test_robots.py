@@ -10,6 +10,7 @@ import pytest
 
 from earthx.gateway import HostResting, Policy, RobotsDisallowed, RobotsRules, UrlRejected
 from earthx.gateway.client import MAX_ATTEMPTS, Gateway
+from earthx.gateway.errors import AddressBusy, GuardClosed
 from earthx.gateway.robots import MAX_ROBOTS_BYTES, robots_fingerprint
 
 HOST = "catalog.example.org"
@@ -313,8 +314,17 @@ class TestGateway:
     async def test_a_crawl_delay_above_30_s_lets_the_host_rest(self) -> None:
         source = Source({HOST: text("User-agent: *\nCrawl-delay: 120\n")})
         async with source.gateway(obeying()) as gateway:
-            with pytest.raises(HostResting):
+            with pytest.raises(HostResting) as resting:
                 await gateway.get(f"https://{HOST}/a")
+        assert resting.value.detail == "rest:crawl-delay-120"
+        assert HOST not in resting.value.detail
+
+    async def test_a_robots_txt_that_fails_names_its_status_as_why_the_host_rests(self) -> None:
+        source = Source({HOST: httpx.Response(503)})
+        async with source.gateway(obeying()) as gateway:
+            with pytest.raises(HostResting) as resting:
+                await gateway.get(f"https://{HOST}/a")
+        assert resting.value.detail == "rest:robots-503"
 
     async def test_robots_txt_goes_out_with_our_user_agent(self) -> None:
         agents: list[str] = []
@@ -603,3 +613,15 @@ class TestFormerTokensInTheGateway:
         assert prints[1] == prints[2]
         assert len({prints[0], prints[1], prints[3]}) == 3
         assert prints[1] == robots_fingerprint(body.encode(), ("EarthX", "alt"))
+
+
+@pytest.mark.parametrize(
+    ("error", "detail"),
+    [(AddressBusy(host=HOST), "rest:address-busy"), (AddressBusy(host=HOST, paused=True), "rest:paused"),
+     (GuardClosed(host=HOST), "rest:guard-closed"),
+     (HostResting("robots.txt is not readable (UpstreamUnreachable)", host=HOST), "rest:robots-unreadable"),
+     (HostResting("its address rests for the run after a failed connection", host=HOST), "rest:connect-failed"),
+     (HostResting("something new", host=HOST), "rest:other")],
+)
+def test_why_a_host_rests_is_a_detail_without_its_name(error: HostResting, detail: str) -> None:
+    assert error.detail == detail and HOST not in error.detail

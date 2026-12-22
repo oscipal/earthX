@@ -4,14 +4,15 @@ A find is ``not_geodata`` only where it has no geo signal and at least one non-g
 geodata ("undecided" in the classification, so that ``report --classify`` can show the borderline cases). The extent
 and the publisher are weak geo signals (Otto, 23.11.2026): they keep no find of a statistics office, of a publisher
 without geodata, with a strong non-geo word (24.11.2026) and no software.
-The signals and the words live in ``backend/catalog/geodata.yaml``; the code only reads them. Pure: no database, no
-request.
+The signals and the words live in ``backend/catalog/geodata.yaml``; the code only reads them. A display block whose
+check passed is a strong geo signal where its kind is one of ``geo_display_kinds`` (A21c, F41): the caller names the
+kinds of the find's passed blocks. Pure: no database, no request.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -39,6 +40,7 @@ GEODATA_FILE = CATALOG_DIR / "geodata.yaml"
 _KEYS = frozenset(
     {
         "geo_data_kinds",
+        "geo_display_kinds",
         "geo_categories",
         "extent_share_below",
         "geo_terms",
@@ -52,6 +54,8 @@ _KEYS = frozenset(
     }
 )
 _DATA_KINDS = frozenset({"raster", "vector", "table", "document", "service", "other"})
+#: The kinds of display block whose passed check can be a geo signal: only a table so far (A21c).
+_DISPLAY_KINDS = frozenset({"table"})
 _EU_THEME = re.compile(r"[A-Z_]{2,12}")
 
 
@@ -95,6 +99,8 @@ def parse_terms(values: list[str], where: str, file: str = GEODATA_FILE.name) ->
 @dataclass(frozen=True, slots=True)
 class GeodataRule:
     geo_data_kinds: frozenset[str]
+    #: Kinds of display block whose passed check keeps a find (F41 = 1, Otto 20.12.2026).
+    geo_display_kinds: frozenset[str]
     geo_categories: frozenset[str]
     extent_share_below: float
     geo_terms: Terms
@@ -117,6 +123,8 @@ def read_geodata_rule(path: Path) -> GeodataRule:
             raise EntryFileError(f"{path.name}: {key} is a list")
     if not set(data["geo_data_kinds"]) <= _DATA_KINDS:
         raise EntryFileError(f"{path.name}: geo_data_kinds names data kinds of the extract only")
+    if not set(data["geo_display_kinds"]) <= _DISPLAY_KINDS:
+        raise EntryFileError(f"{path.name}: geo_display_kinds names {', '.join(sorted(_DISPLAY_KINDS))} only")
     if not set(data["geo_categories"]) <= set(load_categories().ids):
         raise EntryFileError(f"{path.name}: geo_categories names categories of categories.yaml only")
     if not all(isinstance(code, str) and _EU_THEME.fullmatch(code) for code in data["not_geo_eu_themes"]):
@@ -126,6 +134,7 @@ def read_geodata_rule(path: Path) -> GeodataRule:
         raise EntryFileError(f"{path.name}: extent_share_below is a share above 0 and at most 1")
     return GeodataRule(
         geo_data_kinds=frozenset(data["geo_data_kinds"]),
+        geo_display_kinds=frozenset(data["geo_display_kinds"]),
         geo_categories=frozenset(data["geo_categories"]),
         extent_share_below=float(share),
         geo_terms=parse_terms(data["geo_terms"], "geo_terms"),
@@ -169,9 +178,13 @@ class Classified:
         return self.outcome == "not_geodata"
 
 
-def classify(found: Mapping[str, Any], extent: Extent, *, country: str | None, rule: GeodataRule) -> Classified:
-    """The verdict of R-G on an intermediate form and its extent (plan §7)."""
-    geo: list[str] = []
+def classify(
+    found: Mapping[str, Any], extent: Extent, *, country: str | None, rule: GeodataRule,
+    display_kinds: Collection[str] = (),
+) -> Classified:
+    """The verdict of R-G on an intermediate form and its extent (plan §7). ``display_kinds``: the kinds of the find's
+    display blocks whose check passed; one of ``geo_display_kinds`` is a strong geo signal (``display:table``)."""
+    geo: list[str] = [f"display:{kind}" for kind in sorted(set(display_kinds) & rule.geo_display_kinds)]
     if found.get("data_kind") in rule.geo_data_kinds:
         geo.append(f"data_kind:{found['data_kind']}")
     for distribution in found.get("distributions") or ():

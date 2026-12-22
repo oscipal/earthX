@@ -12,8 +12,10 @@ OOXML reads like the usual one. Nothing in the workbook is run or evaluated:
   through the signs and number styles of :mod:`earthx.processing.table_cells` like a CSV cell.
 * **Merged cells:** the text of a merged range of at most :data:`_MAX_MERGE_CELLS` cells is put into each of its cells
   (a head over several columns). A number is not copied: it is one value.
-* **Sheets:** the visible sheets in order, at most :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`; the first
-  with a key column wins, else the first that reads by names, else the failure of the first.
+* **Sheets** (A21c F38): the visible sheets in order, at most
+  :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`; the one with the most key rows wins (a cover and a list
+  of contents before the data do not), else the one with the most names; a sheet whose keys stand with their names in
+  one cell, as a list of contents does, only where no other sheet holds a table; else the failure of the first.
 
 **Limits** against bombs (plan §5.5, like A4), checked while reading:
 
@@ -50,7 +52,7 @@ from earthx.processing.table_cells import Number, parse_cell
 from earthx.processing.table_layout import DEFAULT_LIMITS, Row, Table, TableLimits, read_grid
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["read_xlsx"]
+__all__ = ["read_xlsx", "sheet_grids"]
 
 _MAX_DEPTH = 32
 _MAX_TEXT = 32_767
@@ -368,6 +370,10 @@ def _sheets(book: _Book) -> list[str]:
     return sheets
 
 
+#: The order of the codes of the sheets of a workbook without a table: the most telling first.
+_TELLS = {"level_resting": 0, "too_few_areas": 0, "no_region_key": 2, "empty": 3}
+
+
 def read_xlsx(
     data: bytes,
     *,
@@ -379,38 +385,60 @@ def read_xlsx(
     """The table of an XLSX workbook (see the module text). ``country`` and ``title`` as for
     :func:`~earthx.processing.table_csv.read_csv`; text numbers without a clear decimal sign fall back to a comma in
     Germany, else to a point."""
+    style = "comma" if country == "DE" else "point"
+    failures: list[ImportFailed] = []
+    keyed: list[Table] = []
+    named: list[Table] = []
+    sheets = 0
+    for grid in _grids(data, limits):
+        sheets += 1
+        try:
+            table = read_grid(grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style)
+        except (RuntimeError, EOFError, zlib.error):
+            raise ImportFailed("xlsx_invalid") from None
+        except ImportFailed as failed:
+            if failed.code == "too_large":
+                raise
+            # which sheet said it (B3): the number of the sheet, counted from 1, among the visible ones
+            failures.append(ImportFailed(failed.code, (*failed.detail, f"sheet:{sheets}")))
+            continue
+        (keyed if table.key_form != "none" else named).append(table)
+    # F38: the sheet with the most key rows, else the sheet with the most names. A sheet whose keys stand with their
+    # names in one cell, as on a sheet of contents, does not count while another sheet holds a table. The first sheet
+    # wins a tie.
+    contents = [t for t in keyed if t.keys_in_name]
+    keyed = [t for t in keyed if not t.keys_in_name]
+    for tables in (keyed, named, contents):
+        if tables:
+            return max(tables, key=lambda t: (len(t.regions), -tables.index(t)))
+    # The sheet that tells most why there is no table: few keys before any other code, a sheet without keys last, the
+    # first sheet on a tie (A4: a cover sheet before a sheet of eight keys).
+    told = min(failures, key=lambda f: (_TELLS.get(f.code, 1), failures.index(f)), default=ImportFailed("empty"))
+    raise ImportFailed(told.code, (*told.detail, f"sheets:{sheets}"))
+
+
+def sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[list[Row]]:
+    """The grids of the visible sheets in order, at most :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`,
+    read under the limits of :func:`read_xlsx` and with its failures: for the form of a workbook the reader refused
+    (A21c F38)."""
+    return list(_grids(data, limits))
+
+
+def _grids(data: bytes, limits: TableLimits) -> Iterator[list[Row]]:
     if len(data) > limits.max_bytes:
         raise ImportFailed("too_large")
     if not data.startswith(b"PK\x03\x04"):
         raise ImportFailed("not_a_table")
     _check_end(data, limits)
-    style = "comma" if country == "DE" else "point"
-    first: ImportFailed | None = None
-    named: Table | None = None
     budget = _Budget(limits.max_unpacked_bytes, 3 * limits.max_cells, limits.max_cells, limits.max_bytes)
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zipped:
             if len(zipped.infolist()) > limits.max_zip_members:
                 raise ImportFailed("zip_too_large")
             book = _Book(zipped, budget, frozenset(zipped.namelist()))
-            grids = (_sheet(book, part, limits) for part in _sheets(book)[: limits.max_sheets])
-            for grid in grids:
-                try:
-                    table = read_grid(
-                        grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=style
-                    )
-                except ImportFailed as failed:
-                    if failed.code == "too_large":
-                        raise
-                    first = first or failed
-                    continue
-                if table.key_form != "none":
-                    return table
-                named = named or table
+            for part in _sheets(book)[: limits.max_sheets]:
+                yield _sheet(book, part, limits)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, EOFError, zlib.error, RuntimeError):
         raise ImportFailed("xlsx_invalid") from None
     except (ParseError, DefusedXmlException):
         raise ImportFailed("xlsx_invalid") from None
-    if named is not None:
-        return named
-    raise first or ImportFailed("empty")

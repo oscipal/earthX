@@ -24,7 +24,7 @@ import random
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cache
@@ -56,6 +56,7 @@ from earthx.catalog.listing_store import (
 from earthx.catalog.municipalities import MUNICIPALITIES_FILE
 from earthx.catalog.registry import ConfigError, LicenseInfo, doi_name
 from earthx.catalog.sources import MAX_DEDUPE_RANK, SourceConfig, SourceProtocol, read_sources
+from earthx.catalog.table_imports import geo_tables
 from earthx.discovery import dedupe, enrich, geodata
 from earthx.discovery.dedupe import Member, find_keys, main_entries, namespaced, shared_key, with_listings
 from earthx.discovery.enrich import (
@@ -264,12 +265,14 @@ def derive(
     licences: LicenceCatalogue,
     known: Mapping[str, str],
     version: str,
+    display_kinds: Collection[str] = (),
 ) -> Derived:
-    """The row of one extracted find (plan §5): extent, R-G, licence, dedupe keys; pure."""
+    """The row of one extracted find (plan §5): extent, R-G, licence, dedupe keys; pure. ``display_kinds``: the kinds of
+    the find's display blocks whose check passed, a geo signal of R-G (A21c, F41); they are part of the derivation."""
     key = found["source_key"]
     entry_id = dataset_id(source.source_id, key)
     extent = spatial_extent(found, country=source.country, directory=directory)
-    classified = classify(found, extent, country=source.country, rule=rule)
+    classified = classify(found, extent, country=source.country, rule=rule, display_kinds=display_kinds)
     statements = tuple(s for s in found.get("licence_statements") or () if isinstance(s, str))
     licence = licences.match(source.source_id, found.get("publisher"), statements)
     if classified.hidden:
@@ -313,7 +316,9 @@ def derive(
         dedupe_keys=find_keys(
             found, stac_host=stac_host, known=known, collection_links=source.dedupe_collection_links
         ),
-        derived_sha256=hashlib.sha256(f"{extracted_sha256} {version}".encode()).hexdigest(),
+        derived_sha256=hashlib.sha256(
+            " ".join([extracted_sha256, version, *sorted(set(display_kinds))]).encode()
+        ).hexdigest(),
     )
     return Derived(row, extent, classified, licence, statements)
 
@@ -648,6 +653,8 @@ def run_report(
     known = known_collections(conn, sources)
     version = derivation_version(source, known, licences)
     stored = {} if classify_only else derivations(conn, source.source_id)
+    # A passed table block keeps a find that R-G would hide (F41): read here, the derivation stays pure.
+    geo_blocks = geo_tables(conn, source.source_id)
     result = ReportResult(source.source_id)
     blocked_keys: list[str] = []
     batch: list[HarvestedRow] = []
@@ -672,6 +679,7 @@ def run_report(
             derived = derive(
                 found, extracted_sha, source, directory=directory, rule=rule, licences=licences, known=known,
                 version=version,
+                display_kinds=("table",) if dataset_id(source.source_id, key) in geo_blocks else (),
             )
         except (ConfigError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
             # One find of a foreign shape must not stop the report of every other one; its row stays as it was.

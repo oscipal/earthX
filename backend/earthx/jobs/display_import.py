@@ -97,6 +97,10 @@ STALL_SECONDS = 1800.0 + 300.0
 #: The longest wait for the turn of a paused or crowded host; the thread is the only one of the imports, and one host
 #: must not hold the others up for hours. The import goes back with ``host_resting`` and is tried again an hour later.
 MAX_TURN_WAIT_S = 600.0
+#: The codes an import gives up with when its turn is not given in time: the host or its address rests or spaces it
+#: later (``host_resting``), or another holder has its places (``host_busy``; B4).
+TURN_CODES = {"pause": "host_resting", "turn": "host_resting", "place": "host_busy", "address": "host_busy"}
+TURN_FAILURES = frozenset(TURN_CODES.values())
 #: The reason an import waits with while ``display/`` is at its cap, and how long the thread waits then before it looks
 #: again: the upkeep frees space once an hour, and listing the store before every poll would cost more than it finds.
 STORE_FULL = "store_full"
@@ -156,7 +160,10 @@ class DisplayImporter:
         source_limits: Mapping[str, HostTurns] | None = None,
         failed_connects: FailedConnects | None = None,
         address_separate: frozenset[str] = frozenset(),
+        max_turn_wait_s: float | None = None,
     ) -> None:
+        #: The longest wait for a turn; ``None`` for :data:`MAX_TURN_WAIT_S`, read when it is needed (a test sets it).
+        self._max_turn_wait_s = max_turn_wait_s
         self._config = config
         #: The lines of ``hosts.yaml`` of every host (M6-26 F5): a copy takes the stricter of them and its own default.
         self._limits = dict(source_limits or {})
@@ -420,8 +427,15 @@ class DisplayImporter:
                 if turns.waiting:
                     last_word = time.monotonic()
                     waiting_since = waiting_since if waiting_since is not None else time.monotonic()
-                    if time.monotonic() - waiting_since > MAX_TURN_WAIT_S:
-                        raise Failed("host_resting")
+                    most = MAX_TURN_WAIT_S if self._max_turn_wait_s is None else self._max_turn_wait_s
+                    waited = time.monotonic() - waiting_since
+                    off = turns.due_in()
+                    # Given up at once where the turn lies beyond the wait that is left (a pause, a far turn), else
+                    # once the wait is over; the reason says what held it (B4).
+                    if waited > most or (off is not None and off > most - waited):
+                        holdup = getattr(turns, "holdup", lambda: None)()
+                        raise Failed(TURN_CODES.get(holdup or "", "host_resting"),
+                                     (f"rest:{holdup}",) if holdup else ())
                 else:
                     waiting_since = None
             else:

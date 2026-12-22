@@ -281,3 +281,59 @@ def test_a_sheet_relation_to_a_macro_member_is_not_opened() -> None:
     rels = zipfile.ZipFile(io.BytesIO(data)).read("xl/_rels/workbook.xml.rels")
     data = _replace(data, "xl/_rels/workbook.xml.rels", rels.replace(b"worksheets/sheet1.xml", b"vbaProject.bin"))
     assert _code(data) == "xlsx_invalid"
+
+
+def _cover() -> list[list[object]]:
+    return [["Statistischer Bericht (Testdaten)"], [], ["Herausgeber: Testamt"], ["Impressum"]]
+
+
+def _contents() -> list[list[object]]:
+    """A list of contents with the key and the name of each district in one cell, as a sheet before the data has."""
+    return [["Inhalt", "Seite"], *[[f"99{i:03d} {name}kreis", i + 2] for i, name in enumerate(NAMES, start=1)]]
+
+
+def _names(count: int) -> list[list[object]]:
+    """Data by name, as the sheets of the Statistikamt Nord have them: counts of five digits after the names."""
+    return [["Kreis", "Einwohner", "Fläche"], *[[f"{name}kreis", 10000 + 731 * i, 100 + i] for i, name in enumerate(NAMES[:count])]]
+
+
+def test_the_sheet_with_the_most_key_rows_wins_not_the_first() -> None:
+    few = _districts()[:11]  # ten districts
+    data = workbook([("Deckblatt", _cover()), ("Wenige", few), ("Inhalt", _contents()), ("Kreise", _districts())])
+    table = read_xlsx(data, country="DE")
+    assert len(table.regions) == 12 and table.regions[0].name == "Alphakreis"
+
+
+def test_a_list_of_contents_with_key_and_name_in_one_cell_does_not_count_against_data_by_name() -> None:
+    data = workbook([("Deckblatt", _cover()), ("Inhalt", _contents()), ("Daten 1", _names(10)), ("Daten 2", _names(12))])
+    table = read_xlsx(data, country="DE")
+    assert (table.key_form, len(table.regions)) == ("none", 12)
+    assert table.measures[0].name == "Einwohner"  # the counts after the names are no keys
+
+
+def test_a_list_of_contents_alone_is_still_read() -> None:
+    table = read_xlsx(workbook([("Deckblatt", _cover()), ("Inhalt", _contents())]), country="DE")
+    assert table.key_form != "none" and len(table.regions) == 12
+
+
+def test_a_workbook_of_cover_and_notes_only_has_no_region_key() -> None:
+    assert _code(workbook([("Deckblatt", _cover()), ("Hinweise", [["Erläuterungen"], ["Zeichen: . = unbekannt"]])])) == "no_region_key"
+
+
+def test_a_workbook_without_a_table_says_what_its_most_telling_sheet_says() -> None:
+    # A4: a cover sheet, a sheet of eight keys; the code is that of the keys, not of the cover in front.
+    cover = [["Statistischer Bericht"], ["Hamburg und Schleswig-Holstein"]]
+    few = [["Bezirk", "Einwohner"], *[[f"99{i:03d}", 1000 * i] for i in range(1, 9)]]
+    assert _code(workbook([("Titel", cover), ("Tabelle", few)])) == "too_few_areas"
+    assert _code(workbook([("Titel", cover), ("Inhalt", cover)])) == "no_region_key"
+
+
+def test_a_workbook_without_a_table_names_the_sheet_that_said_it_and_how_many_there_are() -> None:
+    # B3: the cover first, then a sheet whose measures stand beside two columns of values
+    cover = [["Statistischer Bericht"], ["Hamburg und Schleswig-Holstein"]]
+    wide = [["Schluessel", "Kreis", "Merkmal", "Anzahl", "Anteil"],
+            *[[f"99{i:03d}", f"Kreis {i}", "Einwohner", i, 2 * i] for i in range(1, 13)]]
+    with pytest.raises(ImportFailed) as failed:
+        read_xlsx(workbook([("Titel", cover), ("Tabelle", wide), ("Hinweise", [["Zeichen"]])]), country="DE")
+    assert failed.value.code == "layout_unknown"
+    assert failed.value.detail == ("cause:label-values-2", "cols:3", "sheet:2", "sheets:3")

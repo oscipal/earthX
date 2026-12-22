@@ -279,6 +279,9 @@ def test_the_step_counts_the_numbers_the_worker_keeps_as_details() -> None:
     from earthx.catalog.display_imports import COUNT_DETAILS, SERVICE_COUNTS, SERVICE_NUMBERS
 
     assert all(display_imports.is_detail(f"{name}:7") for name in COUNT_DETAILS)
+    # the shape a table reader refused (B3): counts and a cause, never a cell
+    assert all(display_imports.is_detail(d) for d in ("cause:label-values-2", "cols:14", "sheet:6", "sheets:9"))
+    assert not any(display_imports.is_detail(d) for d in ("sheet://x", "cols:A B", "sheet:"))
     assert not any(display_imports.is_detail(f"{name}:-1") or display_imports.is_detail(f"{name}:x")
                    for name in COUNT_DETAILS)
     # The report names all but ``matched``, which only the gap is made of.

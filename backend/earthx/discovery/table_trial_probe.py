@@ -15,8 +15,11 @@ container of the worker, before :mod:`earthx.jobs.table_harvest_trial`, which re
   :data:`PER_HOST` per host, at random with a fixed seed, and asks each with the ``HEAD`` of the step
   (:func:`~earthx.discovery.display_probe.judge_table_head`) through ``gateway``: one connection per host, at least 1 s
   apart and the spacing of ``hosts.yaml``, ``robots.txt`` obeyed. The first table of each host goes first: a host that
-  rests gives up its tables to others of the same stratum (the rest itself is kept, with its reason). Per host it
-  counts which of ``ETag``, ``Last-Modified`` and ``Content-Length`` come (F32).
+  rests, or whose ``robots.txt`` refuses us, gives up its tables to others of the same stratum (the reason is kept with
+  its value: ``disallow`` with the kind of rule, ``crawl-delay-<s>``, ``robots-<status>``, ``robots-unreadable``; F39).
+  Per host it counts which of ``ETag``, ``Last-Modified`` and ``Content-Length`` come (F32);
+* counts, per host whose ``robots.txt`` refused a table now or refused the step before (its memory, A3b F17), how many
+  tables the queue would take there: while that ``robots.txt`` stands, it takes none of them (``robots_host``).
 
 It **writes nothing** to Postgres. The drafts file holds addresses: it belongs inside the container (``/tmp``), never in
 the folder of the output. The output names hosts, codes, organisations that call themselves statistics offices and
@@ -44,6 +47,7 @@ import psycopg
 
 from earthx.catalog.datasets import registry
 from earthx.catalog.display import DisplayRules, read_display_rules
+from earthx.catalog.display_checks import robots_memory
 from earthx.catalog.display_profiles import format_token
 from earthx.catalog.hosts import HostLimit, harvest_interval
 from earthx.catalog.registry import ConfigError
@@ -54,10 +58,10 @@ from earthx.discovery.display_fetch import Unanswered, labelled
 from earthx.discovery.display_probe import Draft, Note, judge_table_head
 from earthx.discovery.display_queue import UNRANKED, table_rank
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
-from earthx.gateway import Gateway, GatewayError, HostResting, host_of, user_agent_from_env
+from earthx.gateway import Gateway, GatewayError, HostResting, RobotsDisallowed, host_of, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "STRATA", "Candidate", "Probed", "Sampler", "count_titles", "main", "office_publishers", "pick_sample", "probe_sample", "resting_code", "stand_of"]
+__all__ = ["FORMATS", "MAX_TABLES", "PER_HOST", "STRATA", "Candidate", "Probed", "Sampler", "count_titles", "main", "office_publishers", "pick_sample", "probe_sample", "resting_code", "robots_hosts", "stand_of"]
 
 #: The formats of the profile `table-file` (backend/catalog/profiles/display/table-file.yaml); the profiles are not in
 #: the image of the worker, a test holds the two together.
@@ -80,7 +84,7 @@ WEAK_PER_HOST = 2
 #: Probes in all: the sample and the tables that replace those of hosts that rest (one probe for each such host).
 MAX_PROBES = MAX_TABLES + 30
 #: What tells of the host, not of the table: its other tables are left out and others of the same stratum taken.
-HOST_DOWN = frozenset({"host_resting", "unreachable", "misdirected"})
+HOST_DOWN = frozenset({"host_resting", "unreachable", "misdirected", "robots"})
 #: The hosts of statistics offices whose entries are counted by the name of their publisher (the names of
 #: ``statistics_publishers`` must be exact).
 OFFICE_HOSTS = ("www.landesdatenbank.nrw.de", "landesdatenbank.nrw.de", "www.statistik.sachsen.de",
@@ -206,6 +210,19 @@ def read_candidates(conn: psycopg.Connection) -> list[Candidate]:
     return [Candidate(i, *grouped[i], tuple(sorted(resources[i], key=table_rank))) for i in grouped]  # type: ignore[arg-type]
 
 
+def robots_hosts(candidates: Iterable[Candidate], scope: TableScope, refused: Iterable[str]) -> dict[str, int]:
+    """Per host of ``refused``, the tables the queue would take there by title (:class:`TableScope`): while the
+    ``robots.txt`` that refused us stands, it takes none of them (``robots_host``, F39)."""
+    counts: Counter[str] = Counter({host: 0 for host in refused})
+    for item in candidates:
+        if scope.stop(item.state, item.source_id, item.publisher, item.title) is not None:
+            continue
+        for host in {_host(str(r.get("href") or "").strip()) for r in item.resources}:
+            if host in counts:
+                counts[host] += 1  # type: ignore[index]
+    return dict(sorted(counts.items()))
+
+
 def count_titles(candidates: Iterable[Candidate], scope: TableScope, offices: Sequence[str]) -> dict[str, Any]:
     """The counts by title alone (module doc); names only of organisations that call themselves statistics offices."""
     entries: Counter[tuple[str, str]] = Counter()
@@ -255,6 +272,8 @@ class Picked:
     country: str
     #: The level the title names (``none`` where it names none), handed to stage 2 for the count of misses.
     level: str = "none"
+    #: The entry, only in the drafts (B2): the check ``a21-import`` takes exactly the tables that passed.
+    dataset_id: str = ""
 
     @property
     def queue(self) -> bool:
@@ -326,7 +345,7 @@ class Sampler:
                 self._genesis[host] += stratum == "genesis"
                 self._number += 1
                 drawn.append(Picked(self._number, stratum, host, str(resource.get("href")).strip(), country,
-                                    level_of(candidate.title)))
+                                    level_of(candidate.title), candidate.dataset_id))
         return drawn
 
     def release(self, picked: Picked) -> None:
@@ -404,35 +423,34 @@ def _size(headers: Mapping[str, str]) -> int | None:
 
 
 def resting_code(error: HostResting) -> str:
-    """Why a host rests for this run, as a code (the gateway's own words name no address): ``robots_<status>``,
-    ``robots_unreadable_<error>``, ``robots_crawl_delay`` (more than the gateway waits), ``connect_failed``, ``paused``,
-    ``crowded``."""
-    reason = error.reason
-    if found := re.fullmatch(r"robots\.txt answered (\d{3})", reason):
-        return f"robots_{found.group(1)}"
-    if found := re.fullmatch(r"robots\.txt is not readable \((\w+)\)", reason):
-        return f"robots_unreadable_{found.group(1)}"
-    if "crawl delay" in reason:
-        return "robots_crawl_delay"
-    if "failed connection" in reason:
-        return "connect_failed"
-    if "minute" in reason:
-        return "crowded"
-    return "paused" if "paused" in reason else "other"
+    """Why a host rests for this run, as a code with its value (F39; the gateway's own words name no address):
+    ``robots-<status>``, ``robots-unreadable``, ``crawl-delay-<seconds>`` (more than the gateway waits: Otto decides
+    after the run), ``connect-failed``, ``paused``, ``crowded``, ``address-busy``."""
+    return error.detail.removeprefix("rest:")
+
+
+def disallow_code(error: RobotsDisallowed) -> tuple[str, ...]:
+    """A refusal of ``robots.txt`` with its value (F39): ``disallow`` and the kind of rule that decided, never its path
+    (``rule:root``, ``rule:prefix``, ``rule:pattern`` and ``depth:<n>``)."""
+    return ("disallow", *error.rule)
 
 
 class _Telling:
-    """The gateway of stage 1, which keeps why a host rested (:func:`resting_code`) for the output."""
+    """The gateway of stage 1, which keeps why a host rested or refused (:func:`resting_code`, :func:`disallow_code`)
+    for the output."""
 
     def __init__(self, gateway: Any) -> None:
         self._gateway = gateway
-        self.resting: dict[str, str] = {}
+        self.resting: dict[str, tuple[str, ...]] = {}
 
     async def head(self, url: str, **kwargs: Any) -> Any:
         try:
             return await self._gateway.head(url, **kwargs)
         except HostResting as error:
-            self.resting[url] = resting_code(error)
+            self.resting[url] = (resting_code(error),)
+            raise
+        except RobotsDisallowed as error:
+            self.resting[url] = disallow_code(error)
             raise
 
     def crawl_delay(self, host: str) -> float | None:
@@ -444,8 +462,7 @@ async def _ask(gateway: _Telling, fetch: Any, item: Picked) -> Probed:
     try:
         answer = await fetch(item.href, head=True)
     except Unanswered as error:
-        resting = gateway.resting.get(item.href)
-        return Probed(item, Note(error.reason, (resting,) if resting else ()))
+        return Probed(item, Note(error.reason, gateway.resting.get(item.href, ())))
     except Exception:  # one broken answer must not end the trial; only a code is kept
         return Probed(item, Note("probe_error"))
     headers = {name.lower(): value for name, value in answer.headers.items()}
@@ -503,7 +520,8 @@ async def probe_sample(
 
 
 def head_counts(probed: Iterable[Probed]) -> dict[str, dict[str, Any]]:
-    """Per host: the status of the ``HEAD``, its media types, which answers carried each mark (F32), and why it rested."""
+    """Per host: the status of the ``HEAD``, its media types, which answers carried each mark (F32), and why it rested
+    or what its ``robots.txt`` refused (F39)."""
     hosts: dict[str, dict[str, Counter[str]]] = {}
     for item in probed:
         found = hosts.setdefault(item.picked.host, {"status": Counter(), "media": Counter(), "marks": Counter(),
@@ -512,8 +530,8 @@ def head_counts(probed: Iterable[Probed]) -> dict[str, dict[str, Any]]:
         found["media"][item.media or "none"] += 1
         for mark in item.marks or ("none",):
             found["marks"][mark] += 1
-        if item.code == "host_resting":
-            found["resting"][next(iter(item.summary()["detail"]), "unknown")] += 1
+        if item.code in ("host_resting", "robots"):
+            found["resting"][" ".join(item.summary()["detail"]) or "unknown"] += 1
     return {host: {key: dict(sorted(values.items())) for key, values in found.items() if values or key != "resting"}
             for host, found in sorted(hosts.items())}
 
@@ -529,7 +547,7 @@ def drafts_of(probed: Iterable[Probed], hosts: Mapping[str, HostLimit]) -> list[
     return [{"number": item.picked.number, "stratum": item.picked.stratum, "host": item.picked.host,
              "country": item.picked.country, "size": item.size,
              "spacing": max(_spacing(item.picked.host, hosts), item.crawl_delay or 0.0),
-             "marks": list(item.marks), "href": item.picked.href,
+             "marks": list(item.marks), "href": item.picked.href, "dataset_id": item.picked.dataset_id,
              "level": None if item.picked.level == "none" else item.picked.level, "queue": item.picked.queue}
             for item in probed if isinstance(item.found, Draft)]
 
@@ -592,6 +610,7 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
             scope = _scope(conn, rules)
             candidates = read_candidates(conn)
             by_host = office_publishers(conn)
+            remembered = robots_memory(conn)
     except psycopg.Error as error:
         # The class only: the text of a database error names the host and address of the database.
         print(f"Postgres nicht erreichbar ({type(error).__name__})", flush=True)
@@ -634,12 +653,25 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     for host, found in heads.items():
         rest = f", Ruhe {found['resting']}" if found.get("resting") else ""
         print(f"  {host}: Status {found['status']}, Merkmale {found['marks']}{rest}", flush=True)
+    rest = {host: found["resting"] for host, found in heads.items() if found.get("resting")}
+    print(f"Ruhe der Hosts (Stufe 1): {rest or '-'}", flush=True)
+    now_refused = {item.picked.host for item in probed if item.code == "robots"}
+    refused_hosts = robots_hosts(candidates, scope, now_refused | set(remembered))
+
+    def since(host: str) -> str:
+        return "+".join(word for word, yes in (("jetzt", host in now_refused), ("gemerkt", host in remembered)) if yes)
+
+    print("Verbot aus robots.txt, Tabellen der Warteschlange dort (nimmt keine): "
+          + (", ".join(f"{host} {n} ({since(host)})" for host, n in refused_hosts.items()) or "-"), flush=True)
     if args.json is not None:
         strata = {name: {"queue": queue, "most": most, "eligible": sampler.eligible[name],
                          "probed": sum(1 for p in probed if p.picked.stratum == name),
                          "drafts": sum(1 for d in drafts if d["stratum"] == name)} for name, most, queue in STRATA}
         document = {"titles": titles, "strata": strata, "probed": len(probed), "drafts": len(drafts),
-                    "codes": dict(sorted(codes.items())), "heads": heads, "tables": [p.summary() for p in probed]}
+                    "codes": dict(sorted(codes.items())), "heads": heads, "rest": rest,
+                    "robots_hosts": {host: {"queue_tables": n, "now": host in now_refused,
+                                            "remembered": host in remembered} for host, n in refused_hosts.items()},
+                    "tables": [p.summary() for p in probed]}
         args.json.write_text(json.dumps(document, indent=1, ensure_ascii=False), encoding="utf-8")
     return 0
 

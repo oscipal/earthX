@@ -452,3 +452,32 @@ class TestTheDatabaseCalls:
         ).fetchone()
         assert row is not None
         return row[0]
+
+
+class TestWhatHoldsATurnBack:
+    """B4: the code a supervisor gives up with names what kept the turn, as far as the keeper knows it."""
+
+    def test_no_turn_asked_for_holds_nothing(self) -> None:
+        assert keeper(FakeHosts(), Clock()).holdup() is None
+
+    def test_a_pause_of_the_host_is_named_before_anything_else(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        hosts.wait, hosts.paused = 300.0, 300.0
+        turns = keeper(hosts, clock)
+        turns.ask(HOST)
+        assert turns.waiting and turns.holdup() == "pause"
+
+    def test_a_turn_further_off_than_a_build_waits_is_the_spacing(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        hosts.wait = 3 * jobs_hosts.MAX_PAUSE_S
+        turns = keeper(hosts, clock)
+        turns.ask(HOST)
+        assert turns.holdup() == "turn"
+
+    def test_places_all_held_by_others_are_named_once_the_turn_came(self) -> None:
+        hosts, clock = FakeHosts(), Clock()
+        hosts.free = False
+        turns = keeper(hosts, clock)
+        turns.ask(HOST)
+        assert turns.step() is False and turns.waiting
+        assert turns.holdup() == "place"

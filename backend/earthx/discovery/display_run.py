@@ -102,7 +102,13 @@ from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
-from earthx.catalog.table_imports import built_levels, request_table_import
+from earthx.catalog.table_imports import (
+    built_levels,
+    built_sets,
+    held_tables,
+    read_table_imports,
+    request_table_import,
+)
 from earthx.catalog.table_scope import TableScope
 from earthx.discovery.display_addresses import AddressPlans, places_of
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
@@ -122,6 +128,9 @@ from earthx.discovery.display_queue import (
 from earthx.discovery.display_raster import by_size, check_rasters, count_visible_heads, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
+from earthx.discovery.display_table import TABLE_MAX_CRAWL_DELAY_S, TableTurns, check_tables, head_tables
+from earthx.discovery.display_table import needs_head as table_needs_head
+from earthx.discovery.display_table import take_passed as take_passed_tables
 from earthx.discovery.display_vector import PENDING as IMPORT_PENDING
 from earthx.discovery.display_vector import (
     SERVICE,
@@ -327,7 +336,11 @@ class DisplayRun:
     convert_costs: dict[tuple[str, str], list[tuple[float | None, float | None]]] = field(default_factory=dict)
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
-    #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``.
+    #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``, ``moved``, ``taken`` into a
+    #: block, ``refused`` by the table of blocks; ``store_full``: tables the worker holds back while ``display/`` is full;
+    #: ``profile_missing``: due table blocks no one asks for, because the display profiles have no ``table-file``;
+    #: ``probe_left``, ``head_left``: tables and table blocks the budget of the run did not reach, a Crawl-delay waited
+    #: out among it (F44), due again in the next run.
     tables: Counter[str] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
@@ -442,32 +455,53 @@ async def _probe_all(
         limit = asyncio.Semaphore(PARALLEL)
         _, places = await places_of(plans, gateway, allowed, policy.max_connections_per_host)
 
+        turns = TableTurns(clock, lambda host: _crawl_delay(gateway, host))
+
+        async def ask(candidate: DisplayCandidate, resource: Mapping[str, Any]) -> Draft | Note:
+            try:
+                probe = PROBES[candidate.profile.name]
+                if candidate.profile.kind is DisplayKind.RASTER:
+                    # The probe of a file knows the limit of a copy (F3); the others take no rules.
+                    return await probe(resource, candidate.profile, labelled("file", fetch), rules=rules)
+                return await probe(resource, candidate.profile, fetch)
+            except Unanswered as error:
+                return Note(error.reason)
+            except Exception:  # one broken document must not end the run; only a code is kept
+                return Note("probe_error")
+
         async def one(candidate: DisplayCandidate) -> None:
-            async with places.hold(_host(candidate.resource.get("href")) if candidate.resource else ""), limit:
-                if clock() >= deadline or candidate.resource is None:
-                    return
-                try:
-                    probe = PROBES[candidate.profile.name]
-                    if candidate.profile.kind is DisplayKind.RASTER:
-                        # The probe of a file knows the limit of a copy (F3); the others take no rules.
-                        found = await probe(candidate.resource, candidate.profile, labelled("file", fetch), rules=rules)
-                    else:
-                        found = await probe(candidate.resource, candidate.profile, fetch)
-                    for resource in candidate.more:
-                        # The next table of the entry on the same host where this one got a note (A21 §8.1, F11).
-                        if not isinstance(found, Note) or clock() >= deadline:
+            if candidate.resource is None:
+                return
+            host = _host(candidate.resource.get("href"))
+            table = candidate.profile.kind is DisplayKind.TABLE
+            found: Draft | Note | None = None
+            async with places.hold(host):
+                # The next table of the entry on the same host where this one got a note (A21 §8.1, F11). Before each,
+                # a table waits the Crawl-delay of its host outside the parallel places, so that the other hosts go on
+                # (F44); one whose turn would come only after the deadline is left for the next run.
+                for resource in (candidate.resource, *candidate.more):
+                    if found is not None and not isinstance(found, Note):
+                        break
+                    if table and (note := turns.over(host)) is not None:
+                        found = note
+                        break
+                    if (table and not await turns.turn(host, deadline)) or clock() >= deadline:
+                        break
+                    async with limit:
+                        if clock() >= deadline:
                             break
-                        found = await probe(resource, candidate.profile, fetch)
-                except Unanswered as error:
-                    found = Note(error.reason)
-                except Exception:  # one broken document must not end the run; only a code is kept
-                    found = Note("probe_error")
-                # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11).
-                if isinstance(found, Draft) and _crawl_delay(gateway, _host(candidate.resource.get("href"))) \
-                        > max_crawl_delay:
-                    found = Note("crawl_delay")
-                _note_refusal(refused, gateway, _host(candidate.resource.get("href")), found)
-                results.append((candidate, found))
+                        found = await ask(candidate, resource)
+                    if table:
+                        turns.asked(host)
+            if found is None:
+                return
+            # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11). A table
+            # is one HEAD and one download: it waits up to the bound of the gateway (F44).
+            delay = _crawl_delay(gateway, host)
+            if isinstance(found, Draft) and delay > (TABLE_MAX_CRAWL_DELAY_S if table else max_crawl_delay):
+                found = Note("crawl_delay", (f"delay:{delay:g}",))
+            _note_refusal(refused, gateway, host, found)
+            results.append((candidate, found))
 
         await asyncio.gather(*(one(c) for c in due))
     return results
@@ -562,6 +596,34 @@ async def _head_raster_all(
         return await head_rasters(blocks, rows, labelled("file", gateway_fetch(gateway, "file")), rules=rules,
                                   deadline=deadline, clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+
+
+#: What a ``HEAD`` of a table may bring of a body: none is read, the bound only has to be set.
+TABLE_HEAD_BYTES = 64 * 1024
+
+
+async def _head_table_all(
+    blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules, open_gateway: OpenGateway,
+    hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float], plans: AddressPlans | None = None,
+    refused: dict[str, str] | None = None,
+) -> dict[str, Draft | Note]:
+    """The ``HEAD`` of the tables of the due table blocks, one connection per host 1 s apart like a probe (A21c, F32);
+    a refusal of robots.txt is kept in ``refused`` like that of any other block (A3b F17), so the block is not asked
+    again while that robots.txt stands."""
+    profile = profiles.get("table-file")
+    if profile is None or not blocks:
+        return {}
+    policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=TABLE_HEAD_BYTES)
+    async with open_gateway(policy) as gateway:
+        _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
+        delay = lambda host: _crawl_delay(gateway, host)  # noqa: E731
+        found = await head_tables(blocks, profile, labelled("file", gateway_fetch(gateway, "file")), deadline=deadline,
+                                  clock=clock, crawl_delay=delay, max_crawl_delay=TABLE_MAX_CRAWL_DELAY_S,
+                                  parallel=PARALLEL, hold=places.hold, turns=TableTurns(clock, delay))
+        hosts_of = {block.dataset_id: block.host for block in blocks}
+        for dataset_id, answer in found.items():
+            _note_refusal(refused, gateway, hosts_of[dataset_id], answer)
+        return found
 
 
 async def _info_all(
@@ -715,10 +777,20 @@ def run_display(
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
     countries: Mapping[str, str | None] | None = None,
+    tables_only: bool = False,
+    checks_only: bool = False,
+    chosen: Mapping[str, str] | None = None,
 ) -> DisplayRun:
     """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
     the step ``info`` alone. ``countries`` names the country of each source (``sources/*.yaml``): a table goes only where
-    a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes."""
+    a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes.
+    ``tables_only`` (the check ``a21-import``, A21c F43) takes only tables and checks only table blocks, and stacks
+    nothing: no file is written, and the next full run stacks what passed. ``checks_only`` probes no new entry: the
+    queue is counted, and only the due blocks are checked (its third step, which takes the passed imports).
+    ``chosen`` takes only these entries' tables, each by its address (its first step, from :func:`chosen_drafts`; B2,
+    Otto 22.12.2026), and pins them for this run: a note of an earlier run does not keep them waiting."""
+    if tables_only:
+        profiles = {name: p for name, p in profiles.items() if p.kind is DisplayKind.TABLE}
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
     open_gateway = _counted(open_gateway, run.load)
@@ -750,17 +822,28 @@ def run_display(
         refused: dict[str, str] = {}
         listed = read_rows(conn)
         asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
-        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers)
+        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers, chosen)
+        if chosen:
+            # the tables the check names wait for no note of an earlier run; robots.txt and the spacing still hold
+            steering = replace(steering, pin=tuple(dict.fromkeys([*steering.pin, *sorted(chosen)])))
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
                                     robots_known=known, address_of=plans.groups(), tables=tables)
+        if checks_only:
+            queue.later.extend(queue.due)
+            queue.due.clear()
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
         budget = PageBudget(rules.service_pages_per_host, _shared(plans))
         held_now: set[str] = set()
-        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
-                                                       rules.max_crawl_delay, refused, rules, plans)):
+        probed = asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock, rules.max_crawl_delay, refused,
+                                        rules, plans))
+        # What did not fit into the budget of the run, a Crawl-delay waited out among it, is due again next run (F44).
+        if left := sum(c.profile.kind is DisplayKind.TABLE for c in queue.due) - sum(
+                c.profile.kind is DisplayKind.TABLE for c, _ in probed):
+            run.tables["probe_left"] = left
+        for candidate, found in probed:
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and found.type_by is not None:
                 run.type_by[(candidate.profile.name, found.type_by)] += 1
@@ -830,6 +913,8 @@ def run_display(
 
         blocks = due_blocks(conn, rules, started, revoked, pending=pending, pinned=steering.pin,
                             blocked_hosts=blocked_hosts, held=held_by_robots)
+        if tables_only:
+            blocks = [b for b in blocks if b.address.kind is DisplayKind.TABLE]
         run.robots_held = Counter(b.host for b in blocks if held_by_robots(b))
         blocks = [b for b in blocks if not held_by_robots(b)]
         run.due = len(blocks)
@@ -872,6 +957,29 @@ def run_display(
             if row is not None and row.status == "failed" and block.dataset_id in checks:
                 for item in row.detail:
                     run.note_details[(block.profile, row.reason or "convert_failed", item)] += 1
+        # Table blocks: one HEAD each, then the verdict of their import (A21c PR 2, §8.4, F32).
+        table_blocks = [block for block in blocks if block.address.kind is DisplayKind.TABLE]
+        table_rows = read_table_imports(conn, [block.dataset_id for block in table_blocks])
+        if table_blocks and "table-file" not in profiles:
+            # Without the profile no table is asked for: the blocks stay due, and the run says so (A21c §17.11).
+            run.tables["profile_missing"] = len(table_blocks)
+        asked = [b for b in table_blocks if table_needs_head(b, table_rows.get(b.dataset_id))]
+        table_heads = asyncio.run(_head_table_all(asked, profiles, rules, open_gateway, hosts, deadline, clock, plans,
+                                                  refused))
+        if "table-file" in profiles and (left := sum(b.dataset_id not in table_heads for b in asked)):
+            run.tables["head_left"] = left
+        table_checks, table_takes, table_actions = check_tables(
+            conn, table_blocks, table_heads, table_rows, built=built_sets(conn), country=tables.country,
+            retry_days=rules.retry_days)
+        checks.update(table_checks)
+        run.tables.update(table_actions)
+        if waiting := held_tables(conn):
+            run.tables["store_full"] = waiting
+        for block in table_blocks:
+            row = table_rows.get(block.dataset_id)
+            if row is not None and row.status == "failed" and block.dataset_id in checks:
+                for item in row.detail:
+                    run.note_details[(block.profile, row.reason or "import_failed", item)] += 1
         checks.update(asyncio.run(_check_all([block for block in blocks if not _from_job(block)],
                                              frozenset(), rules, open_gateway, hosts, deadline, clock, refused, plans)))
         by_id = {block.dataset_id: block for block in blocks}
@@ -899,6 +1007,7 @@ def run_display(
         run.imports["taken"] += take_passed(conn, takes, started)
         run.service_hosts = service_import_counts(conn)
         run.converts.update(take_passed_rasters(conn, raster_takes, started, run.convert_costs))
+        run.tables.update(take_passed_tables(conn, table_takes, started))
         run.hidden, run.restored = apply_rechecks(conn, started)
         wms = profiles.get("map-wms")
         if wms is not None:
@@ -906,6 +1015,8 @@ def run_display(
                         started, plans)
             _info_recheck(conn, run, profiles, terms, rules, blocked_hosts, open_gateway, hosts, deadline, clock, started,
                           max_per_profile, plans)
+        if tables_only:
+            return run
         stack = stack_rows(conn, started, revoked=revoked, blocked_hosts=blocked_hosts)
         if stack:
             known_hosts, known_profiles = visible_hosts_and_profiles(conn)
@@ -1074,6 +1185,8 @@ def summary_text(run: DisplayRun) -> str:
                  f" mit Block: {run.queue.get('with_block', 0)}")
     lines.append(f"  Tabellen verborgener Einträge (not_geodata) nicht genommen je Grund:"
                  f" {run.queue.get('tables_outside') or 'keine'}")
+    lines.append(f"  Tabellen nicht genommen, weil robots.txt des Hosts uns abwies (je Host):"
+                 f" {run.queue.get('tables_robots') or 'keine'}")
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
     lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
@@ -1122,6 +1235,28 @@ def summary_text(run: DisplayRun) -> str:
     return "\n".join(lines)
 
 
+def chosen_drafts(path: Path) -> dict[str, str]:
+    """The entries whose table passed the check of the import in ``table-drafts.json`` of the check ``a21-probe``
+    (``drafts``: ``dataset_id``, ``href``, ``queue``, ``check``), each with the address of that table; the first step of
+    the check ``a21-import`` takes exactly these (B2, Otto 22.12.2026). :class:`ValueError` for a file of another shape;
+    the message names no entry and no address."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"{path.name} is not readable ({type(error).__name__})") from None
+    drafts = document.get("drafts") if isinstance(document, dict) else None
+    if not isinstance(drafts, list):
+        raise ValueError(f"{path.name} has no list of drafts of a21-probe")
+    chosen: dict[str, str] = {}
+    for item in drafts:
+        if not isinstance(item, dict) or item.get("check") != "ok" or item.get("queue") is not True:
+            continue
+        dataset_id, href = item.get("dataset_id"), str(item.get("href") or "").strip()
+        if isinstance(dataset_id, str) and dataset_id and href.startswith("https://"):
+            chosen[dataset_id] = href
+    return chosen
+
+
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m earthx.discovery.display_run",
                                      description=__doc__.splitlines()[0])
@@ -1134,7 +1269,20 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help="at most this many entries per profile in this run (below per_run of the profile)")
     parser.add_argument("--info-only", action="store_true",
                         help="only the step info: ask the visible map services for GetFeatureInfo (A13)")
-    return parser.parse_args(argv)
+    parser.add_argument("--tables-only", action="store_true",
+                        help="only tables and table blocks, nothing stacked (the check a21-import, A21c)")
+    parser.add_argument("--checks-only", action="store_true",
+                        help="with --tables-only: probe no new entry, only check the due table blocks")
+    parser.add_argument("--from-drafts", type=Path, default=None,
+                        help="with --tables-only: exactly the tables that passed in table-drafts.json of a21-probe")
+    args = parser.parse_args(argv)
+    if args.info_only and args.tables_only:
+        parser.error("--info-only and --tables-only exclude each other")
+    if args.checks_only and not args.tables_only:
+        parser.error("--checks-only goes only with --tables-only")
+    if args.from_drafts is not None and (not args.tables_only or args.checks_only):
+        parser.error("--from-drafts goes only with --tables-only, without --checks-only")
+    return args
 
 
 @stoppable
@@ -1158,16 +1306,26 @@ def main(argv: list[str] | None = None) -> int:
         blocked = load_blocked()
         steering = load_steering(CATALOG_DIR / "onboarding.yaml", today=day)
         hosts = registry().host_limits
+        chosen = chosen_drafts(args.from_drafts) if args.from_drafts is not None else None
     except (ValueError, ConfigError, EntryFileError) as error:
         print(f"display check failed: {error}", file=sys.stderr)
         return 1
+    if chosen is not None:
+        if not chosen:
+            print(f"display check failed: {args.from_drafts.name} names no table that passed the check of the import",
+                  file=sys.stderr)
+            return 1
+        by_host = Counter(_host(href) for href in chosen.values())
+        print(f"Genau die {len(chosen)} Tabellen, die in der Probe bestanden: "
+              + ", ".join(f"{host} {n}" for host, n in sorted(by_host.items())), flush=True)
     try:
         with psycopg.connect(autocommit=True) as conn:
             before = guard_pauses(conn)
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
-                              info_only=args.info_only, countries=countries)
+                              info_only=args.info_only, countries=countries, tables_only=args.tables_only,
+                              checks_only=args.checks_only, chosen=chosen)
             after = guard_pauses(conn)
             run.guard = (after, after - before)
     except psycopg.Error as error:

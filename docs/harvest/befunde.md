@@ -34,6 +34,11 @@ Keine Personen, keine AOI, keine Hashes oder signierten Adressen in dieser Datei
   (M5-67 F17 = 1). Auf die öffentliche Seite `https://daten.berlin.de/datensaetze/<name>` umstellen; ob `<name>` dem
   CKAN-Namen entspricht, ist nicht belegt und braucht einen Browsertest von Otto. Eigene Aufgabe.
 
+- [ ] **H-2026-12-20-01** · 2026-12-20 · Anzeige · Tabellen von Statistikämtern (A21c PR 2): Ein bestandener
+  Tabellen-Block ist ein Geo-Signal (`geo_display_kinds: [table]`, F41). Otto prüft die Änderung der Regel über
+  `-Classify` (Signal `display:table`). Die Einträge bleiben wegen W2 in Prüfung, bis Otto das Warnzeichen je Eintrag
+  freigibt (`adr/0033` §8.5, Nachtrag 2026-12-20).
+
 ## Offen, aus den Läufen
 
 Diesen Abschnitt schreibt jeder Lauf neu (zwischen den Markierungen); was nicht mehr auftritt, steht danach

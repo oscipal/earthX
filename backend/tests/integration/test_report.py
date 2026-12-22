@@ -1020,3 +1020,53 @@ def test_the_spellings_command_writes_its_numbers_as_json(world: World, tmp_path
         "added": [{"license_ref": "cc-by-4.0", "statement": "CC BY 4.0", "rule": "S2"}],
         "waiting": [["CC BY-NC-SA 4.0", 3]],
     }
+
+
+OFFICE = "Statistisches Amt Muster"
+
+
+def _passed_table_block(conn: psycopg.Connection, dataset_id: str) -> None:
+    """What the display step leaves for a table whose import passed (A21c): the block with its set and a passed check."""
+    conn.execute(
+        "INSERT INTO public.earthx_listed_display (dataset_id, kind, endpoint, version, artifact, checked_at, tier,"
+        " state, boundary_set, boundary_stand, legend, bounds) VALUES (%s, 'table', 'https://stat.example.org/t.csv',"
+        " 'aaaa0001', %s, now(), 'display', 'display_review', 'de-municipality', '2025-12-31', 'style',"
+        " ST_MakeEnvelope(8, 47, 9, 48, 4326))",
+        (dataset_id, f"display/{dataset_id}/aaaa0001/"),
+    )
+    conn.execute(
+        "INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, version, outcome, reason, checked_at)"
+        " VALUES (%s, 'table', 'table-file', 'stat.example.org', 'aaaa0001', 'passed', 'ok', now())",
+        (dataset_id,),
+    )
+
+
+def test_a_passed_table_block_lifts_the_hiding_and_nothing_else(world: World) -> None:
+    """F41 (Otto, 20.12.2026): a passed table block is a geo signal. The find of a statistics office comes out of
+    not_geodata into review, and from there only through its licence and an approval: its warning sign W2 keeps it out
+    of the stack's approval and its sample (the same as any other find with W2)."""
+    world.grant(PUBLISHER, OFFICE)
+    world.put(world.ckan, _find("table", data_kind="table", category="population", title="Einwohner nach Gemeinden",
+                                publisher=OFFICE, spatial_text=None))
+    world.report()
+    hidden = world.row("table")
+    assert hidden["state"] == "not_geodata"
+    dataset_id = world.conn.execute("SELECT dataset_id FROM public.earthx_listed_entry WHERE source_id = %s",
+                                    (world.ckan.source_id,)).fetchone()[0]
+    _passed_table_block(world.conn, dataset_id)
+    result = world.report()
+    assert world.row("table")["state"] == "in_review", "out of hiding, not published"
+    assert result.signals["display:table"] == 1
+    assert result.stack is not None and result.files
+    document = yaml.safe_load(result.files[0].read_text(encoding="utf-8"))
+    assert dataset_id in document["excluded_entries"], "W2 of the statistics office still holds it back"
+    assert dataset_id not in [item["dataset_id"] for item in document["sample"]]
+    assert world.publish().published == {}
+    assert world.row("table")["state"] == "in_review"
+    # Without the pass (a failed recheck) R-G hides it again at the next report.
+    world.conn.execute("UPDATE public.earthx_display_check SET outcome = 'failed', reason = 'outside_extent'"
+                       " WHERE dataset_id = %s", (dataset_id,))
+    world.report()
+    assert world.row("table")["state"] == "not_geodata"
+    world.conn.execute("DELETE FROM public.earthx_listed_display WHERE dataset_id = %s", (dataset_id,))
+    world.conn.execute("DELETE FROM public.earthx_display_check WHERE dataset_id = %s", (dataset_id,))

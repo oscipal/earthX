@@ -209,6 +209,17 @@ class TestGeodataRule:
 
     def test_the_shipped_rule_loads(self) -> None:
         assert read_geodata_rule(GEODATA_FILE).geo_data_kinds == {"raster", "vector", "service"}
+        assert read_geodata_rule(GEODATA_FILE).geo_display_kinds == {"table"}
+
+    def test_a_passed_table_block_keeps_a_table_of_a_statistics_office(self) -> None:
+        """F41 (Otto, 20.12.2026): a passed table block is a strong geo signal; it outweighs the statistics words."""
+        found = _find("Bevölkerung nach Gemeinden, Statistik", publisher=STATISTICS_OFFICE)
+        assert _verdict(found) == "not_geodata"
+        extent = Extent("catalog", codes=("DE",))
+        classified = classify(found, extent, country="DE", rule=RULE, display_kinds=("table",))
+        assert (classified.outcome, classified.geo[0], classified.weak_overruled) == ("geodata", "display:table", False)
+        # Only a kind of the rule counts: a map block of the same find is no signal of R-G.
+        assert classify(found, extent, country="DE", rule=RULE, display_kinds=("map",)).outcome == "not_geodata"
 
     @pytest.mark.parametrize(
         ("old", "new", "message"),
@@ -218,6 +229,7 @@ class TestGeodataRule:
             ("geo_categories: [optical", "geo_categories: [nowhere", "categories"),
             ('["statisti*"', '["*statisti*"', "one end"),
             ("not_geo_eu_themes: [GOVE", "not_geo_eu_themes: [gove", "codes"),
+            ("geo_display_kinds: [table]", "geo_display_kinds: [map]", "geo_display_kinds"),
         ],
     )
     def test_load_errors(self, tmp_path: Path, old: str, new: str, message: str) -> None:
