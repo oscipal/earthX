@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a); Fassung 10: PR 1 gemergt, drei CI-Korrekturen angenommen, Auflage Stack-Probe, PR 2 begonnen (23.12.2026)**, Plan und PR 1 in [#599](https://github.com/oscipal/earthX/pull/599), PR 2 auf `claude/m5-47-keyed-tiles`.
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a); Fassung 10: PR 1 gemergt, drei CI-Korrekturen angenommen, Auflage Stack-Probe, PR 2 begonnen (23.12.2026); Fassung 11: PR 2 gebaut (§6.6), Gesamtprobe K1–K9 (§4.3)**, Plan und PR 1 in [#599](https://github.com/oscipal/earthX/pull/599), PR 2 in [#608](https://github.com/oscipal/earthX/pull/608).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -531,13 +531,138 @@ exit 0
 ```
 <!-- /local-check -->
 
-### 4.3 Gesamtprobe mit PR 2 (Entwurf)
+### 4.3 Gesamtprobe mit PR 2
 
-Overlay `keys` mit Silo (M5-46): `setup-keys` legt zusätzlich eine **synthetische** COG mit GCPs und Übersichten (aus dem
-Testcode erzeugt) in Silo und einen Eintrag `probe-keyed` mit `W3` in `prepare.py` an. Browser-Schritte: ohne Key Coverage
-ohne Kacheln, Schloss zu; Key gespeichert → Kacheln bei z2 und z12, Schloss offen; Key in Silo entfernt → nächste Kachel
-`403`, Schloss zu, Zeile gelöscht; Endblock zählt Kacheln, Prüfungen, Fangwerte. Mit echten Daten prüft Otto danach in
-seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
+Overlay `keys` mit Silo wie M5-46 §11.3, erweitert für Kacheln mit Key. Die Probe braucht **keinen echten CDSE-Key**,
+nur Silo als S3-Fixture mit dem synthetischen Anbieter `probe`:
+
+- `prepare-keys` (ohne Netz) schreibt dazu **eine synthetische Szene** in das Volume `keyed-scene`. Sie hat die Form der
+  GRD-COG von CDSE, nur kleiner: 2048 × 2048 UInt16, NoData 0, Blöcke 512, ZSTD, 2 Übersichten, 9 GCPs, kein
+  Geotransform, ein Schachbrett aus Zahlen. Dazu kommt ihr Item.
+- `setup-keys` legt die Szene in Silo, `load-keyed` das Item in pgstac (Funktion des Harvests, nur im Netz der Probe).
+- `probe-keyed` ist dafür ein materialisierter Eintrag mit `gcp_tps`, `preview_tiles` und `overview: scenes` wie CDSE.
+  Er kommt nur in die Katalogkopie der Probe, nie nach `backend/catalog`.
+- Neue Schritte: `renew` (Silo gibt dem ersten Nutzer ein anderes Secret, Silo antwortet dann `SignatureDoesNotMatch`
+  wie CDSE bei einem gelöschten Key) und `age` (stellt die Zeiten der Prüfung und die erste Ablehnung um 7 h zurück).
+- **CDSE im Konto der Probe:** Im Data catalogue und im Panel „Account“ erscheint neben „Probe Space Agency“ auch
+  „Copernicus Data Space Ecosystem“ mit dem Eintrag „Sentinel-1 GRD (CDSE)“, weil die Probe den Katalog des Images
+  kopiert. **Dort keinen Key eingeben.** Die Probe hat ohnehin keinen Weg nach außen. Ein Key dort ergäbe „The key
+  can't be checked at Copernicus Data Space Ecosystem right now“, und nichts würde gespeichert. Dass nichts in der Probe
+  CDSE von selbst fragt, belegen `test_probe_asks_no_cdse.py` und `test_nothing_of_the_probe_reaches_cdse_by_itself`
+  (§9a, Auflage).
+
+Voraussetzung wie M5-46: Zertifikat der Probe aus `m6-35-ca` vorhanden und vertraut. Fangwerte zum Eintippen, erkennbar
+unecht:
+
+| Wofür | Key-ID | Secret |
+|---|---|---|
+| unbekannter Key (K3) | `AKIAPROBEUNBEKANNT01` | `probe-unbekannt-secret-0000-0000` |
+| erster Nutzer von Silo (K5) | `AKIAPROBEGUELTIG0001` | `probe-gueltig-secret-0000-0001` |
+
+**Start** (wie `m5-46-keys-start`, dazu die Szene in Silo und ihr Item in pgstac):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-start
+```
+
+<!-- local-check:m5-47-keys-start -->
+```powershell
+# M5-47 PR 2, Gesamtprobe mit Overlay keys, Silo und einer Szene mit Key (Plan 4.3): wie m5-46-keys-start;
+# prepare-keys (ohne Netz) schreibt dazu eine synthetische Szene mit GCPs und ihr Item ins Volume keyed-scene; nach dem
+# up legt setup-keys Bucket, Pruefobjekt, Szene und die zwei Nutzer in Silo an, load-keyed das Item in pgstac (internes
+# Netz probe, kein Harvest). Kein echter Key, keine echte Quelle: im Konto erscheint auch CDSE, dort keinen Key eingeben.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-*, das Image
+# pgsty/silo per Digest (wird geladen) und der Ordner probe-ca neben $out (hier nur gelesen). Eigene Volumes und Netze,
+# kein Wert aus .env. Ottos Stack bleibt unberuehrt. Ende mit m5-47-keys-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+**Browser-Schritte K1–K9** (Chrome oder Edge, nach dem Start; App `https://earthx.localhost`, Basic Auth `probe` /
+`probe`; Mailpit `http://127.0.0.1:18026`; Wegwerf-Adresse `konto@probe.invalid`). „Expires on“ bleibt leer. Die Szene
+liegt im Golf von Guinea, etwa 1° bis 2,1° O und 1° bis 2,1° N, Aufnahme 01.06.2024.
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| K1 | registrieren wie D2 (M6-35 §10.2); Data catalogue, Eintrag „Probe keyed dataset“ | Schloss „Needs a key from Probe Space Agency“; daneben „Unlock“ und „Add“ (kein „Source“). „Sentinel-1 GRD (CDSE)“ ebenso mit Schloss, dort nichts tun |
+| K2 | „Add“; Karte zur Szene, AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche | eine Szene mit Umriss, **kein Bild**; „Download crop“, „Download full scene“ und „Process“ gesperrt mit „Processing and downloads of data read with your own key come in a later version.“ |
+| K3 | „Unlock“ mit dem unbekannten Key | „Key stored.“; Schloss offen mit „Key saved, but the provider has not confirmed it yet. New keys can take a while to become active.“; die Karte fragt Kacheln, Silo kennt den Key nicht, **kein Bild** |
+| K4 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“ | Schloss zu, „Needs a key …“ |
+| K5 | „Unlock“ mit dem ersten Nutzer; dann bei der Szene „View whole scene“, auf z8 und dann auf z12 zoomen; „Add to layers“ | „Key stored.“, Schloss „Key for Probe Space Agency is valid“; das Schachbrett erscheint bei jeder Zoomstufe scharf und lagerichtig im Umriss; die Layer-Zeile trägt dasselbe offene Schloss |
+| K6 | Block `m5-47-keys-renew`; dann die Karte verschieben, sodass neue Kacheln geladen werden; danach Seite neu laden | neue Kacheln bleiben leer (`502`, der Key wird nicht gesperrt); nach dem Laden Schloss mit Warnfarbe „The provider does not accept this key at the moment.“ |
+| K7 | Block `m5-47-keys-age`; Seite neu laden | weiter „The provider does not accept this key at the moment.“ (zweite Ablehnung) |
+| K8 | Block `m5-47-keys-age`; Seite neu laden; „Unlock“ öffnen | dritte Ablehnung über 30 min: Schloss zu „Needs a key from Probe Space Agency“, im Formular „Key rejected by Probe Space Agency. Enter a new one.“; die Layer-Zeile mit geschlossenem Schloss, die Karte fragt keine Kacheln mehr |
+| K9 | Panel „Account“ → „Delete account“ (wie D9); dann `https://earthx.localhost/keys` | `/keys` antwortet `401` |
+
+Rückmeldung je Schritt: `K<n>: ok` oder `K<n>: FEHLER <Kurzfassung>`, dazu `$out\lauf.txt` von Start, Schritten und Ende.
+K3, K5 und die Prüfungen von K6–K8 sind drei Eingaben und drei Prüfungen; die Grenze von fünf Eingaben je Stunde hält.
+Zwischen K5 und K6 höchstens 10 min, sonst prüft schon das Laden in K6.
+
+**Schritte während K6–K8** (laufendes Projekt; je ein Block):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-renew
+```
+
+<!-- local-check:m5-47-keys-renew -->
+```powershell
+# M5-47 PR 2, Schritt renew vor K6 (Plan 4.3): step-renew gibt in Silo dem ersten Nutzer ein anderes Secret (der
+# gespeicherte Key signiert danach falsch, Silo antwortet SignatureDoesNotMatch), age-keys stellt checked_at, den letzten
+# Versuch und die erste Ablehnung jedes Keys in der Datenbank der Probe um 7 h zurueck. Die Fristen im Code bleiben fest.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit den Images earthx-stack-probe-* und pgsty/silo per
+# Digest. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step renew -Out $out
+```
+<!-- /local-check -->
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-age
+```
+
+<!-- local-check:m5-47-keys-age -->
+```powershell
+# M5-47 PR 2, Schritt age vor K7 und K8 (Plan 4.3): age-keys stellt checked_at, den letzten Versuch und die erste
+# Ablehnung jedes Keys in der Datenbank der Probe um 7 h zurueck, damit das naechste Laden sofort prueft und die dritte
+# Ablehnung nach den 30 min aus H23 liegt. Kein Wert eines Keys wird geaendert.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit dem Image earthx-stack-probe-search. Ottos Stack bleibt
+# unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step age -Out $out
+```
+<!-- /local-check -->
+
+**Ende** (auch nach einem Fehler beim Start): wie `m5-46-keys-end`. `check-keys` sucht die Fangwerte der Tabelle oben
+und das neue Secret von `renew` in den Logs von `api`, `auth`, `proxy` und in der Datenbank. Es zählt die Prüfungen von
+`api` (erwartet: `unknown/invalid_key_id` 1 aus K3, `valid/ok` 1 aus K5, `invalid/signature` 3 aus K6–K8) und die
+Warnzeilen beider Schalter. Danach `identity.user_key: 0 Zeilen`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-end
+```
+
+<!-- local-check:m5-47-keys-end -->
+```powershell
+# M5-47 PR 2, Ende der Gesamtprobe (Plan 4.3): wie m5-46-keys-end; check-keys im internen Netz der Probe sucht die
+# Fangwerte von K1-K9 und der Nutzer von Silo in den Logs und in der Datenbank, zaehlt die Pruefungen von api, die
+# Warnzeilen der Schalter und die Zeilen von identity.user_key; es gibt nur Zahlen und Namen aus. Danach down -v (mit den
+# Wegwerf-Secrets, dem Zertifikat von Silo, der Szene und der Katalogkopie unter $out\probe), Entfernen der Images
+# earthx-stack-probe-* und des Images pgsty/silo per Digest, Kontrolle nichts uebrig.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-* und das Image
+# pgsty/silo per Digest. Zertifikat und Wurzel der Probe bleiben. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+Die Schritte N1–N8 aus M5-46 §11.3 gelten mit PR 2 nicht mehr so: Ein unbekannter Key wird seit H22 unbestätigt
+gespeichert und ein entfernter Nutzer (`InvalidAccessKeyId`) löscht einen bestätigten Key nicht mehr (H23). K1–K9
+ersetzen sie für dieses Overlay.
+
+**Mit echten Daten danach** (ohne Block, in Ottos eigenem lokalen Stack, nicht in der Probe): Key nur im Browser über
+„Unlock“ (`PUT /keys/cdse`) eingeben, nie in einem Befehl, einer Datei des Repos oder einem Log. Eine Szene von
+„Sentinel-1 GRD (CDSE)“ suchen, „View whole scene“, Kacheln bei z8 und z12 ansehen.
 
 ---
 
@@ -640,6 +765,35 @@ Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
   wie bei jeder Quelle; Speicher und Key nie.
 - **Umfang:** Code rund 1 650 Zeilen (davon Eintrag rund 200, Messwerkzeug rund 450), Tests rund 1 400 ohne Fixtures; deutlich über dem
   Richtwert, wie in §6.2 angekündigt, aber mehr als geschätzt.
+
+### 6.6 Stand PR 2 (23.12.2026)
+
+Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierungen und Abweichungen:
+
+- **Obergrenze von `/keyed/` (H6):** 8 gleichzeitige Anfragen je Prozess. Die neunte wartet höchstens 2 s und bekommt
+  dann `503` mit `Retry-After: 2` und `no-store`; die Suche läuft weiter (Test). **Abweichung:** kein eigener Thread-Pool
+  mit 8 Plätzen. Eine Middleware begrenzt die Anfragen, die Lesevorgänge laufen im gemeinsamen Pool. Die Wirkung ist
+  dieselbe: höchstens 8 Kacheln mit Key belegen ihn.
+- **Unbestätigt** steht in der Datenbank als `status = 'unchecked'`, ohne eigene Spalte `confirmed_at`; `/keys` antwortet
+  `unconfirmed`. Für „derzeit nicht nutzbar“ kam die Spalte `unknown_since` dazu (Migration 064).
+- **Übersichtsrouten** gibt es unter `/keyed/` nicht: Der Eintrag hat `overview: scenes` und keinen Ersatz.
+- **Jobs mit Key** (`op` an einer Kachel, Auftragsannahme): `409` bis M5-48, wie mit PR 1.
+- **„expired“ statt „rejected“ (H11):** Die Antwort, die einen Key löscht, behält dafür den Tag, den der Nutzer angegeben
+  hatte; nur diese eine Antwort.
+- **Oberfläche (§3.9):** „Add“ neben „Unlock“; ein Eintrag mit Key kommt nicht in die Auswahl des ersten Besuchs. Kacheln
+  fragt die Karte nur, wenn `/keys` den Key als `valid`, `unconfirmed` oder `unavailable` meldet, sonst Umriss ohne
+  Bild. Auch Mosaik, Reihenfolge der Szenen, Pixel und Statistik laufen über `/keyed/`. Eine `403` einer Kachel unter
+  `/keyed/` holt `/keys` einmal neu, höchstens alle 10 s. Download und Processing sind gesperrt mit „Processing and
+  downloads of data read with your own key come in a later version.“
+- **Proxy:** `/keyed` und `/keyed/*` gehen an `api`, im Caddyfile und im Dev-Server. `EARTHX_KEYED_INSTANCES` setzt kein
+  Dienst: Es gibt einen Prozess `api`, das ist der Grundwert 1, und der Name enthält `KEY`, gehörte also in eine Datei
+  (`test_it_names_no_value_of_a_secret`). Ein Test hält fest, dass der Grundwert zur Zahl der Prozesse passt.
+- **Stack-Probe:** eine synthetische Szene in Silo statt einer Kachel aus dem Testcode (§4.3); `probe-keyed` wird dafür
+  materialisiert, `path_checked_at` des Anbieters `probe` steht auf dem Tag dieses PRs.
+- **Umfang:** Code rund 1 570 Zeilen, Tests rund 1 880 ohne Fixtures; deutlich über dem Richtwert und über der Schätzung
+  in §6.2 (rund 450 und 550). Der größte Teil sind `/keyed/` mit Gate und Ablehnung, die Bestätigung von Keys mit
+  Migration und die Szene der Probe.
+- **Keine neue Abhängigkeit**, nichts unter `.github/`.
 
 ## 7. Fragen an Otto
 
@@ -1072,6 +1226,13 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
   gespeichert. Der Test in PR 2 hält beides fest: (a) kein Dienst der Probe mit `api` hat einen Weg nach außen, und
   (b) `api` mit dem Katalog der Probe fragt beim Start, bei `GET /keys` ohne gespeicherten Key und bei einer Suche ohne
   `collections` keinen Host von CDSE.
+  **Gebaut (PR 2):** (a) `test_nothing_of_the_probe_reaches_cdse_by_itself` in `test_deploy_probe.py`: kein Dienst der
+  Probe startet `tiler`, Harvest, Discovery oder Worker, keine Datei der Probe nennt einen Host von CDSE; das Netz bleibt
+  intern (bestehender Test). (b) `tests/integration/test_probe_asks_no_cdse.py`: `api` startet mit dem Katalog des
+  Images, den die Probe unverändert kopiert, und zeichnet jeden Host auf, den der Prozess fragt. Start, Katalog, Suche
+  ohne `collections` und `/keyed/` ohne Sitzung fragen keinen der beiden Hosts von CDSE. Die Gegenprobe zeigt, dass eine
+  Suche, die den Eintrag nennt, den Katalog von CDSE fragt. `GET /keys` ohne gespeicherten Key prüft nichts
+  (`test_user_key_check.py`).
 - **Browser-Schritte von PR 2 (Otto, 23.12.2026):** Sie brauchen keinen echten CDSE-Key, nur Silo als S3-Fixture mit dem
   synthetischen Anbieter `probe` (§4.3). Im Konto der Probe erscheint neben „Probe Space Agency“ auch CDSE; die
   Prüfblöcke sagen, dass dort kein Key eingegeben wird. Prüft Otto danach mit echten Daten in seinem eigenen lokalen
