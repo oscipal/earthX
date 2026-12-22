@@ -58,7 +58,11 @@ LIST_PROPERTIES = frozenset({"sar:polarizations"})
 def _filtered_items(collection: str = SENTINEL_2_L2A.source.source_collection_id) -> list[dict[str, Any]]:
     """Three synthetic scenes per filter of the entry of ``collection``: a range at 10, 40 and 90 % of its span, the
     values in turn."""
-    (config,) = [entry for entry in REGISTRY if entry.source.source_collection_id == collection]
+    (config,) = [
+        entry
+        for entry in REGISTRY
+        if entry.source.source_collection_id == collection and entry.coverage.same_as is None
+    ]
     items: list[dict[str, Any]] = []
     for index, share in enumerate((0.1, 0.4, 0.9)):
         properties: dict[str, Any] = {"datetime": "2024-06-01T10:00:00Z"}
@@ -280,3 +284,13 @@ async def test_the_filter_smoke_names_a_value_the_registry_lacks() -> None:
     with pytest.raises(AssertionError, match="a new value of s2:processing_baseline"):
         await _replay_filters(newer)
 
+
+
+def test_the_filter_smoke_leaves_out_an_entry_that_borrows_its_coverage() -> None:
+    """M5-47 H3: the CDSE entry counts no matches and aggregates nothing; its filters are those of the entry it borrows
+    from, which the smoke asks."""
+    module = _load(next(path for path in SMOKE_FILES if path.stem == "test_search_filters_live"))
+    asked = {config.dataset_id for config in module.FILTERED}
+    borrowing = {config.dataset_id for config in REGISTRY if config.coverage.same_as is not None}
+    assert borrowing and asked.isdisjoint(borrowing)
+    assert {REGISTRY.get(dataset_id).coverage.same_as for dataset_id in borrowing} <= asked
