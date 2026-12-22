@@ -56,6 +56,7 @@ __all__ = [
     "SIZE_CLASSES",
     "by_size",
     "check_rasters",
+    "count_visible_heads",
     "head_rasters",
     "needs_head",
     "raster_verdict",
@@ -88,6 +89,21 @@ def by_size(drafts: Sequence[tuple[T, RasterDraft]]) -> list[tuple[T, RasterDraf
 def needs_head(block: DueBlock, row: ConvertRow | None) -> bool:
     """Whether the step asks the file again: not while a job of the block's version waits or runs."""
     return not (row is not None and row.status in ("queued", "running") and row.version == block.address.version)
+
+
+def count_visible_heads(
+    blocks: Sequence[DueBlock], rows: Mapping[str, ConvertRow], heads: Mapping[str, Draft | Note],
+) -> Counter[tuple[str, str]]:
+    """The ``HEAD`` of the visible blocks read in place (QS-6, F-A14b-3): ``head_visible`` for each one the run asked,
+    ``head_left`` for each one it was due to ask and the budget of the run left to the next run (``all``: no way of its own).
+    A block that waits for its job (no ``HEAD`` due) counts for neither."""
+    counted: Counter[tuple[str, str]] = Counter()
+    for block in blocks:
+        row = rows.get(block.dataset_id)
+        if block.state != "display_visible" or row is None or row.mode != "direct" or not needs_head(block, row):
+            continue
+        counted[("all", "head_visible" if block.dataset_id in heads else "head_left")] += 1
+    return counted
 
 
 def raster_verdict(block: DueBlock, found: Draft | Note, row: ConvertRow | None) -> tuple[Verdict, str]:

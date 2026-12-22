@@ -29,7 +29,7 @@ import psycopg
 
 from earthx.catalog.display import DisplayKind, DisplayRules, DisplayTier, art_of_profile
 from earthx.catalog.display_approvals import DisplayApproval, stack_fingerprint
-from earthx.catalog.display_imports import CONFIRM_AFTER_DAYS, artifact_of
+from earthx.catalog.display_imports import CONFIRM_AFTER_DAYS, MIN_DAYS_BETWEEN_VERSIONS, artifact_of
 from earthx.catalog.display_store import RASTER_READY, grant_of_ref
 from earthx.catalog.display_tiles import BlockAddress, Bounds, check_bounds
 from earthx.catalog.licences import LicenceTerm
@@ -291,7 +291,16 @@ _DUE = """
                   SELECT 1 FROM public.earthx_display_convert i
                   WHERE i.dataset_id = d.dataset_id AND i.status = 'done' AND i.mode = 'convert'
                     AND i.outcome = 'passed' AND i.checked_at < %(now)s - make_interval(days => %(confirm)s)
-                    AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))))
+                    AND (i.confirmed_at IS NULL OR i.confirmed_at <= i.checked_at)))
+              -- A direct block shows the file where it lies, and GDAL reads whatever is there: one HEAD at most once in
+              -- the days a new version waits for its job (QS-6, F-A14b-3, Otto 22.12.2026), so that a version that
+              -- changed meanwhile hides the block (``newer_version``) before the rotation finds it.
+              OR (d.kind = 'raster' AND d.state = 'display_visible'
+                  AND c.checked_at < %(now)s - make_interval(days => %(direct)s)
+                  AND EXISTS (
+                      SELECT 1 FROM public.earthx_display_convert i
+                      WHERE i.dataset_id = d.dataset_id AND i.mode = 'direct' AND i.status = 'done'
+                        AND i.outcome = 'passed'))))
         -- What waits for an approval: every run, unless its last failure waits its days or came max_attempts times
         -- (abort rule 17: then only with a new version, which only a new probe brings, or pin), or Otto revoked or
         -- rejected its stack.
@@ -322,6 +331,7 @@ def due_blocks(
     one of the entry, so the run can say it holds it."""
     with conn.cursor() as cur:
         cur.execute(_DUE, {"now": now, "recheck": rules.recheck_days, "retry": rules.retry_days, "confirm": CONFIRM_AFTER_DAYS,
+                           "direct": MIN_DAYS_BETWEEN_VERSIONS,
                            "attempts": rules.max_attempts, "revoked": list(revoked), "pending": list(pending),
                            "pinned": list(pinned), "wms": rules.show_wms})
         rows = cur.fetchall()
