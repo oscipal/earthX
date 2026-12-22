@@ -8,6 +8,7 @@ boundary set is put in by hand at a stand no ``boundaries.yaml`` names, inside t
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -56,6 +57,8 @@ class _Tables:
     #: Tables the robots.txt of their host refuses, and the fingerprint of each host's robots.txt (A3b F17).
     refuse: set[str] = field(default_factory=set)
     robots: dict[str, str] = field(default_factory=dict)
+    #: The Crawl-delay the robots.txt of every host names.
+    delay: float | None = None
 
 
 def _open(tables: _Tables) -> Callable:
@@ -73,8 +76,8 @@ def _open(tables: _Tables) -> Callable:
             async def get(self, url: str, **_: object) -> GatewayResponse:
                 raise AssertionError("the step never reads a table: the import reads it once (F32)")
 
-            def crawl_delay(self, host: str) -> None:
-                return None
+            def crawl_delay(self, host: str) -> float | None:
+                return tables.delay
 
             def robots_fingerprint(self, host: str) -> str | None:
                 return tables.robots.get(host)
@@ -433,3 +436,28 @@ def test_a_run_of_tables_only_asks_no_map_and_stacks_nothing(conn, tmp_path, bui
     # The next full run stacks it.
     full = _run(conn, tmp_path, _Tables())
     assert full.stack == {"src-1": 1}
+
+
+def test_the_check_waits_out_a_crawl_delay_of_a_table_that_a_full_run_puts_off(conn, tmp_path, built) -> None:
+    """B1: the 1 s of a map layer keeps a table of a host with 2 s out of a full run; the check a21-import waits."""
+    _entry(conn, "t-pub")
+    full = _run(conn, tmp_path, _Tables(delay=2.0))
+    assert full.notes == Counter({("table-file", "crawl_delay"): 1}) and _import(conn, "t-pub") is None
+    assert full.note_details == Counter({("table-file", "crawl_delay", "delay:2"): 1})
+    _entry(conn, "t-other")
+    check = _run(conn, tmp_path, _Tables(delay=2.0), tables_only=True)
+    # the note of the full run keeps t-pub waiting; the new entry goes, its Crawl-delay waited out by the gateway
+    assert _import(conn, "t-other") is not None and _import(conn, "t-pub") is None
+    assert run_numbers(check)["tables"] == {"requested": 1}
+    _entry(conn, "t-far")
+    over = _run(conn, tmp_path, _Tables(delay=31.0), tables_only=True)
+    # past the bound of the gateway, where the host rests anyway, the check puts the table off too
+    assert over.note_details == Counter({("table-file", "crawl_delay", "delay:31"): 1})
+
+
+def test_the_bound_of_the_check_is_that_of_the_gateway() -> None:
+    from earthx.discovery.display_run import TABLE_CHECK_CRAWL_DELAY_S
+    from earthx.gateway.client import MAX_CRAWL_DELAY_S
+
+    assert TABLE_CHECK_CRAWL_DELAY_S == MAX_CRAWL_DELAY_S
+

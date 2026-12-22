@@ -472,9 +472,9 @@ async def _probe_all(
                 except Exception:  # one broken document must not end the run; only a code is kept
                     found = Note("probe_error")
                 # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11).
-                if isinstance(found, Draft) and _crawl_delay(gateway, _host(candidate.resource.get("href"))) \
-                        > max_crawl_delay:
-                    found = Note("crawl_delay")
+                delay = _crawl_delay(gateway, _host(candidate.resource.get("href")))
+                if isinstance(found, Draft) and delay > max_crawl_delay:
+                    found = Note("crawl_delay", (f"delay:{delay:g}",))
                 _note_refusal(refused, gateway, _host(candidate.resource.get("href")), found)
                 results.append((candidate, found))
 
@@ -573,6 +573,9 @@ async def _head_raster_all(
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
 
 
+#: The longest Crawl-delay the check ``a21-import`` waits out for a table (B1): the bound of the gateway, past which a
+#: host rests; a test holds the two together.
+TABLE_CHECK_CRAWL_DELAY_S = 30.0
 #: What a ``HEAD`` of a table may bring of a body: none is read, the bound only has to be set.
 TABLE_HEAD_BYTES = 64 * 1024
 
@@ -761,9 +764,13 @@ def run_display(
     ``tables_only`` (the check ``a21-import``, A21c F43) takes only tables and checks only table blocks, and stacks
     nothing: no file is written, and the next full run stacks what passed. ``checks_only`` probes no new entry: the
     queue is counted, and only the due blocks are checked (its third step, which takes the passed imports).
-    ``table_hosts`` takes tables only at these hosts (its first step, from :func:`probe_hosts`; A1, Otto 21.12.2026)."""
+    ``chosen`` takes only these entries' tables, each by its address (its first step, from :func:`chosen_drafts`; B2,
+    Otto 22.12.2026), and pins them for this run: a note of an earlier run does not keep them waiting."""
     if tables_only:
         profiles = {name: p for name, p in profiles.items() if p.kind is DisplayKind.TABLE}
+        # The check waits out a Crawl-delay up to the bound of the gateway instead of putting the table off: a table is
+        # asked once by HEAD, the 1 s of a map layer is for tiles (B1, Otto 22.12.2026). The gateway spaces by it.
+        rules = replace(rules, max_crawl_delay=TABLE_CHECK_CRAWL_DELAY_S)
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
     open_gateway = _counted(open_gateway, run.load)
