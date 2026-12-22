@@ -268,11 +268,21 @@ Auslegung A3).
   nur, dass beide Spalten zusammen gesetzt sind; Weg und Fassung sichert `note_newer`, damit ein älteres Image nach einem
   Rollback des Images (das Schema bleibt) weiter Aufträge ersetzen kann. `RASTER_READY` zählt eine Markierung gleich der
   Fassung des Auftrags nicht.
-- **Grenze (Befund der Prüfung, Frage an Otto):** Ein sichtbarer direkter Block mit bestandener Prüfung ist erst nach
-  `recheck_days` (30 Tage) wieder fällig; der Lauf fragt ihn vorher nicht per `HEAD`. Die Markierung greift deshalb nur,
-  wo der Lauf die Quelle innerhalb der 7 Tage ohnehin fragt (Blöcke in Prüfung, laufende Aufträge, Wiederholungen). Eine
-  Fassung, die an Tag 3 wechselt, fällt bei sichtbaren Blöcken erst bei der Rotation auf. Das Fälligkeitsfenster zu
-  ändern kostet Anfragen an den Quellen und ist nicht gebaut.
+- **Sichtbare direkte Blöcke (Entscheidung Otto, 22.12.2026):** Ein sichtbarer direkter Block mit bestandener Prüfung war
+  erst nach `recheck_days` (30 Tage) wieder fällig; eine Fassung, die an Tag 3 wechselt, wäre erst bei der Rotation
+  aufgefallen. Jetzt fragt der Lauf ihn **höchstens einmal je 7 Tage** (`MIN_DAYS_BETWEEN_VERSIONS`, gleiche Frist wie
+  F4) per `HEAD`: Die Abfrage `_DUE` in `catalog/display_checks.py` nimmt einen Block der Art `raster` im Zustand
+  `display_visible` mit Auftrag `direct`, `done` und `passed` auf, dessen letzte Prüfung älter als 7 Tage ist. Das ist
+  derselbe Weg wie bei Blöcken in Prüfung: nur `HEAD` (die 16 KB nur bei einer neuen Fassung, wie dort), über `gateway`
+  mit Takt, Plätzen und robots.txt, mit dem Budget des Laufs (`deadline`). Der Lauf zählt `all head_visible` (gefragt) und
+  `all head_left` (fällig, vom Budget auf den nächsten Lauf geschoben; es wird nichts geschrieben, der Block bleibt
+  fällig). Eine neue Fassung setzt die Markierung wie bei Blöcken in Prüfung. Kopien fragt der Lauf weiter nur bei der
+  Rotation. Kosten: höchstens ein `HEAD` je sichtbarem direktem Block und Woche; solange eine neue Fassung wartet, ist
+  die Prüfung `unchecked` und der Block wie bei jedem Block in Prüfung bei jedem Lauf fällig (höchstens bis zum Auftrag,
+  also 7 Tage).
+- **Bleibt (Otto, 22.12.2026, so in Ordnung):** Eine Quelle mit ständig neuer Fassung bleibt verborgen (folgt aus F4);
+  scheitert die 16-KB-Probe nach dem `HEAD` vorübergehend, wird nichts gemerkt, der Block bleibt bis zum nächsten Lauf
+  sichtbar.
 - **Zusammenspiel mit Teil 1:** Ein verborgener Block liefert keine Kachel (`404`). Wird die neue Fassung übernommen,
   ändert sich `block.version`, und `prepare` leert den Speicher der Adresse, bevor die erste Kachel liest.
 
