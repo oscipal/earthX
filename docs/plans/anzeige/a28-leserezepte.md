@@ -1,0 +1,648 @@
+# A28 — Leserezepte aus dem Katalog: Tabellen, die am Layout scheitern
+
+- **Aufgabe:** Auftrag von Otto vom 22.12.2026. Tabellen, deren Layout der Leser aus A21b/A21c nicht versteht, werden
+  nicht nur mit weiteren Regeln im Leser gelöst, sondern auch mit **Leserezepten im Katalog**. Ein Rezept ist eine
+  Folge fester Bausteine. Es gilt nur für Dateien mit passendem Layout-Fingerabdruck.
+- **Nummer:** A28, so im Auftrag vorgegeben. Steht im PR-Titel und in der Log-Zeile.
+- **Autonomiestufe dieses Plans:** C, nur Dokumente.
+  - Geändert sind dieser Plan und eine Zeile im Entscheidungslog.
+  - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, die Registry, Fixtures, die anderen Pläne,
+    `.github/`, `.claude/`, `CLAUDE.md` und `CODEOWNERS`.
+  - Gebaut wird erst nach den Antworten auf F1–F10, als Stufe B, in höchstens zwei PRs (§9).
+- **Status:** Entwurf mit Fragen an Otto (§11).
+- **Grundlage:**
+  - Entscheidung Otto 22.12.2026 (Auftrag, Punkte 1–4, siehe §0).
+  - `docs/plans/anzeige/a21-statistik-auf-der-karte.md`: §5 (Tabelle lesen), §8.3/§8.4 (Import und Prüfung), §17
+    (A21c mit den Läufen `a21-probe` und `a21-import`, B3 mit `layout_unknown` und `cause`).
+  - Code auf `main` e4adb34 (A21c PR 2, [#601](https://github.com/oscipal/earthX/pull/601), gemergt), dazu PR 1
+    [#597](https://github.com/oscipal/earthX/pull/597).
+  - `KLAERUNGEN.md` B8, B9, B13 (Nachträge 2026-11-07 und 2026-12-17); `architekturplan.md` 3.1;
+    `docs/lokale-pruefung.md`; `adr/0002` (keine realen Quellen aus der Sitzung); `adr/0033` (Freigabe).
+- **Keine Quelle abgerufen** (`adr/0002`). Eine Websuche hat nur die Eckdaten von Auto-Tables geprüft (§14).
+
+---
+
+## Methode und Belegstufen
+
+Wie in A21:
+
+- **M:** in dieser Sitzung gemessen. Für diesen Plan gibt es keine Messung.
+- **P:** im Repo gelesen, mit Pfad.
+- **S:** Suchtreffer oder Dokumentation. Der Wortlaut der Primärquelle ist nicht ganz geprüft.
+- **A:** eigene Ableitung, ein Argument und kein Beleg.
+
+---
+
+## 0. Kurzfassung
+
+**Entschieden (Otto, 22.12.2026):**
+
+1. Ein Prüfblock bei Otto (`local-check`) gruppiert gescheiterte Dateien nach einem Layout-Fingerabdruck. Je Gruppe gibt
+   er die Anzahl und einen Auszug einer Beispieldatei aus.
+2. Claude schreibt je Gruppe ein Rezept aus festen Bausteinen in eine Katalogdatei, per PR und ohne Daten.
+3. Der Leser nimmt ein Rezept nur bei passendem Fingerabdruck. Die bestehende Prüfung (Grenzsatz, §8.4) entscheidet
+   weiter. Ein falsches Rezept ergibt eine Ablehnung, nie eine falsche Karte.
+4. Ändert sich das Layout, passt der Fingerabdruck nicht mehr, und die Datei kommt im nächsten Export wieder.
+
+Dazu gilt: keine Modellaufrufe zur Laufzeit, und erzeugter Code wird nie ausgeführt. Zuerst kommen Tabellen,
+Vektordateien (`layers_many`, `zip_many`) als späterer Teil. Vorbild für die festen Bausteine ist Auto-Tables
+(VLDB 2023, 8 Operatoren).
+
+**Vorschlag dieses Plans, mit Empfehlungen:**
+
+- **Fingerabdruck (§2):** ein lesbarer, kanonischer Text, kein Hash. Er enthält Format, Trennzeichen, GENESIS-Rahmen,
+  Blattname, die Kopfzeilen (normalisiert: Jahre zu `<p>`, Ziffern zu `#`, Wiederholungen zu `+`) und die Folge der
+  Zellarten im Rumpf (`k t n+`). Neue Zeilen ändern ihn nie, neue Jahre als Spalten oder im Kopf auch nicht. Neue oder
+  umbenannte Messgrößen ändern ihn, und das ist gewollt. Derselbe Text steht im Katalog, in der Datenbank und in der
+  Ausgabe des Exports.
+- **Bausteine (§3):** neun Bausteine: `areas`, `head`, `periods`, `measures`, `fill_down`, `sections`, `breakdown`,
+  `keep`, `transpose`. Sie legen nur fest, wo etwas steht. Namen, Einheiten, Werte, Schlüssel, Ebene, Stand,
+  Dezimalzeichen und Schwellen kommen nie aus dem Rezept.
+- **Ein Rezept nur als Rückfall (§4):** Es greift erst, wenn der Leser mit einem Layout-Code abgelehnt hat. Eine Tabelle,
+  die heute besteht, ändert sich also nie.
+- **Katalog (§5):** `backend/catalog/table_recipes.yaml`, streng geladen von `earthx/catalog/table_recipes.py`.
+  `catalog-load` prüft die Datei vor jedem Schreiben in die Datenbank.
+- **Migration `066` (§6):** zwei Spalten in `earthx_table_import`, `layout_print` und `recipe`. Damit gruppiert der
+  Export aus der Datenbank und holt je Gruppe nur eine Beispieldatei.
+- **Export (§7):** Block `a28-export`, eine Datei von höchstens 200 KB, sortiert nach Gruppengröße. Die Auszüge zeigen
+  Kopf und Rumpf, keinen Vorspann. Adressen, Kennungen, Codes von Tabellen und Hashes sind ersetzt.
+- **Messung (§8):** Block `a28-rezepte` vor dem Merge von PR 2. Ein Trockenlauf auf denselben Dateien zählt je Gruppe
+  vorher und nachher, ohne zu schreiben.
+- **Schnitt (§9):** PR 1 bringt Fingerabdruck, Migration und Export. PR 2 bringt Bausteine, Rezepte und Messung.
+
+---
+
+## 1. Befund [P, `main` e4adb34]
+
+### 1.1 Wo der Leser heute aufgibt
+
+Der Weg einer Tabelle steht in `processing/table_import.py` (`run_table_import`):
+
+- `read_table` (Format nach Bytes) liefert ein Raster. `read_grid` (`table_layout.py`) sucht darin die Schlüsselspalte,
+  den Kopf und die Rollen der Spalten.
+- `match_regions` (`table_keys.py`) gleicht die Gebiete mit den Grenzsätzen ab.
+- `check_matched` ist die Prüfung §8.4.
+
+Die Codes, die das Layout betreffen, und wo sie entstehen:
+
+| Code | Stelle | Bedeutung |
+|---|---|---|
+| `no_region_key` | `read_grid` → `_read_named` | keine Schlüsselspalte und keine Spalte mit Namen gefunden |
+| `too_few_areas` | `_few_keys`, `_match_names`, `_match_keys` | 3 bis 9 Schlüssel oder Namen, oder keine Ebene mit 10 |
+| `layout_unknown` | `_build` | Schlüssel gefunden, Spalten nicht einteilbar: `cause:no-values` oder `cause:label-values-<n>` (Kreuztabelle), dazu `cols:<n>` und bei XLSX `sheet:<i>`, `sheets:<n>` |
+| `key_breakdown` | `_repeats` | Untergliederung ohne erkennbares „insgesamt“ (F37) |
+| `extra_dimension` | `match_regions` | Langform mit mehr als einer weiteren Dimension (A6) |
+| `key_duplicate` | `match_regions` | Wiederholungen ohne Ursache |
+| `keys_unmatched` | `_match_keys`, `_match_names` | kein Satz hält 90 % der Schlüssel oder Namen; so endet auch eine Tabelle mit **Gebieten in Spalten** (GENESIS 24/26, §17.12), deren Zeilen Messgrößen oder Jahre sind [A] |
+
+- Die Codes aus `read_grid` landen als `status = 'failed'` mit `reason` in `earthx_table_import` (Migration 061).
+- Die Codes aus `match_regions` landen als `status = 'done'`, `outcome = 'failed'` mit `check_reason`.
+- Die Details (`detail text[]`, höchstens 16) tragen `cause`, `cols`, `sheet`, `form`, `keylen`, `share`.
+- Eine neue Anfrage für dieselbe Fassung gibt es nur bei einem vorübergehenden Fehler (`catalog/table_imports.py`,
+  `_NEW_VERSION`). Ein Layout-Fehler bleibt stehen, bis sich die Fassung der Datei ändert.
+
+### 1.2 Was es schon gibt und was A28 nutzt
+
+- `processing/table_trial.py`: `grid_form` gibt die Zellarten je Spalte aus (`key`, `key_name`, `number`, `sign`,
+  `text`, `blank`). Der Fingerabdruck baut darauf auf.
+- `jobs/table_harvest_trial.py`: holt Tabellen je in einem Kind über `gateway`, mit `LocalTurns`, Takt, `robots.txt`,
+  Crawl-delay bis 30 s und Zeitbudget. Der Export nutzt denselben Weg.
+- `genesis_frame` schneidet den Fuß einer GENESIS-Ausgabe ab; das gilt auch vor dem Fingerabdruck.
+- Die Importgrenzen erlauben `processing → catalog` (`architekturplan.md` 3.1). Rein lesende Module von `catalog`
+  importiert `processing` schon heute (`catalog.registry`). Der Vertrag `no-database-in-worker-core` zählt Ketten: Ein
+  Lader in `catalog` für die Rezepte darf also kein `psycopg` ziehen.
+- Migrationen: `064` ist die letzte auf `main`. Laut Auftrag ist `066` die nächste freie Nummer; direkt vor dem Merge
+  wird sie gegen `main` geprüft.
+
+### 1.3 Warum Rezepte und nicht nur Regeln [A]
+
+- Jede Regel im Leser gilt für alle Dateien. Sie kann eine Tabelle, die heute besteht, anders lesen. Seit A21b kam fast
+  jede Regel mit einer Ausnahme für eine andere Form (F36, F38, A4, A6).
+- Ein Rezept gilt nur für einen Fingerabdruck. Es kann nichts verschieben, was es nicht trifft.
+- Die Bausteine sind fest und werden geprüft. Das Rezept ist Daten, kein Code (Auftrag: kein erzeugter Code, keine
+  Modellaufrufe zur Laufzeit).
+
+---
+
+## 2. Fingerabdruck
+
+### 2.1 Woraus (Vorschlag, F1)
+
+Der Fingerabdruck beschreibt ein **Raster**: eine CSV-Datei oder ein Blatt einer Mappe. Er muss das Layout nicht
+verstehen. Er muss nur **deterministisch** sein und **stabil** bleiben, solange sich das Layout nicht ändert. Bestandteile,
+in dieser Reihenfolge:
+
+1. **Kopfzeile des Abdrucks:** `v1`, das Land der Quelle (`DE`, `CH`), das Format (`csv;`, `csv,`, `csv\t`, `csv|`,
+   `xlsx`) und `genesis`, falls `genesis_frame` einen Rahmen findet.
+2. **Blatt** (nur XLSX): der Name des Blatts, normalisiert wie eine Kopfzelle (Punkt 4). Jahreszahlen im Namen
+   (`2023`) werden `<p>`; ein neues Blatt je Jahr ändert den Abdruck der übrigen Blätter also nicht.
+3. **Rumpf:** die erste Zeile mit mindestens zwei gefüllten Zellen und einer Zahl, die kein Zeitpunkt ist. Für die ersten
+   200 Zeilen des Rumpfs wird je Spalte die häufigste Zellart bestimmt: `k` Schlüssel, `kn` Schlüssel und Name,
+   `n` Zahl, `s` Zeichen (`.`, `x`, `-` …), `p` Zeitpunkt, `t` Text, `b` leer. Gleiche Arten in Folge werden zu
+   `n+` zusammengefasst. Gezählt werden höchstens 40 Spalten, dahinter steht `…`.
+4. **Kopf:** bis zu 8 Zeilen direkt über dem Rumpf, bis zur ersten leeren Zeile. Ausgenommen ist eine Zeile mit nur
+   einer Zelle in Spalte 0 und mehr als 40 Zeichen, also ein Titel. Jede Kopfzelle wird normalisiert:
+   - klein und ohne Umlaute (`plain`), Leerraum zusammengefasst;
+   - ein Zeitpunkt (`extract_period`: `2023`, `31.12.2023`, `2019/20`, `Mai 2024`) wird `<p>`;
+   - jede andere Ziffernfolge wird `#`;
+   - eine Adresse wird `<link>`;
+   - nach 40 Zeichen abgeschnitten, eine leere Zelle wird `_`;
+   - gleiche Zellen in Folge werden zu `<zelle>+` (verbundene Zellen, Jahre als Spalten).
+5. **Nicht im Abdruck:** der Vorspann (Titel, Tabellencode, Gebietsstand), der Fuß, die Zahl der Zeilen, alle Werte des
+   Rumpfs, Gebietsnamen, Schlüssel, die Adresse, der Host und der Eintrag.
+
+Ein Beispiel, synthetisch:
+
+```text
+v1 DE csv; genesis
+head _ | _ | bevolkerung+ | flache+
+head _ | _ | <p>+
+head _ | _ | anzahl+ | km#+
+body k t n+
+```
+
+### 2.2 Wie stabil [A]
+
+| Änderung der Quelle | Abdruck | Folge |
+|---|---|---|
+| neue Zeilen, neue Gebiete | gleich | Rezept greift weiter |
+| neues Jahr als Spalte | gleich (`<p>+`, `n+`) | Rezept greift weiter |
+| neues Jahr im Kopftext (`Stand 31.12.2024`) | gleich (`<p>`) | Rezept greift weiter |
+| neues Jahr als Zeile (Langform) | gleich | Rezept greift weiter |
+| neues Blatt je Jahr | gleich für die anderen Blätter | das neue Blatt hat seinen eigenen Abdruck |
+| neue oder umbenannte Messgröße, andere Spaltenfolge | anders | Datei fällt zurück und erscheint im nächsten Export (Auftrag, Punkt 4) |
+| neues Gebiet als Spalte (Gebiete in Spalten) | anders | wie oben; selten, weil sich Länder und Kantone kaum ändern |
+| neuer Vorspann oder Fuß | gleich | — |
+
+- **Grenze:** Kippt eine Spalte im Rumpf mit neuen Zeilen von Zahl zu Zeichen, weil mehr als die Hälfte geheim wird,
+  ändert sich der Abdruck. Das ist selten und führt nur zu einer Ablehnung, nie zu einer falschen Karte.
+- **Fassung des Verfahrens:** `v1` steht im Abdruck. Ändert sich das Verfahren, ist das `v2`, und alle Rezepte müssen neu
+  geschrieben werden. Tests halten `v1` fest; eine Änderung ist eine bewusste Entscheidung mit neuem Export.
+
+### 2.3 Wie er im Katalog steht (F1)
+
+**Vorschlag: als lesbarer Text, kein Hash.**
+
+- Der Abdruck enthält keine Kennung eines Eintrags und keine Adresse. Er enthält öffentliche Kopfwörter
+  (`bevolkerung`, `insgesamt`, Ländernamen bei Gebieten in Spalten).
+- Im Review sieht Otto, worauf ein Rezept passt. Eine Änderung steht im Diff.
+- Derselbe Text steht in der Ausgabe des Exports. Claude kopiert ihn wörtlich ins Rezept; einen Hash müsste es erst
+  ausrechnen, und die Ausgabe darf keinen enthalten (Auftrag).
+- Ein Hash eines exakten Layouts wäre ein Wert, der eine einzelne Datei wiederfinden lässt. Ein Text mit `<p>` und `#`
+  verrät nichts Neues über die Datei.
+- Verglichen wird der ganze Text, nach Entfernen von Leerraum am Zeilenende. Höchstens 4 096 Zeichen; ein längerer
+  Abdruck wird nicht gespeichert (`print:too_long`), und die Datei bekommt kein Rezept.
+- Zur Laufzeit legt der Lader eine Tabelle `Abdruck → Rezept` im Speicher an. Ein Hash, falls überhaupt, existiert nur dort.
+
+---
+
+## 3. Bausteine des Rezepts
+
+### 3.1 Vorbild [S, §14]
+
+Auto-Tables (Li, He, Yan, Wang, Chaudhuri, VLDB 2023) beschreibt acht Operatoren, mit denen sich nicht relationale
+Tabellen in relationale bringen lassen. Bestätigt sind `stack`, `wide-to-long`, `transpose` und `pivot` [S]. Nach meiner
+Erinnerung gehören `explode`, `ffill` und `subtitles` dazu [A]; PR 2 prüft das am Text des Papiers. Anders als dort
+sucht hier kein Programm die Folge: Claude schreibt sie, der Leser führt sie aus, und die Prüfung §8.4 entscheidet.
+
+### 3.2 Die Bausteine (F3)
+
+Ein Rezept beschreibt, **wo** etwas steht. Was es ist, liest der Leser weiter aus der Datei. Spalten werden ab 0
+gezählt, Kopfzeilen ab 1 von oben. `"2-"` heißt „ab Spalte 2 bis zum Ende“, damit neue Jahre dazukommen dürfen.
+
+| Baustein | Parameter | was er tut | Auto-Tables |
+|---|---|---|---|
+| `transpose` | — | vertauscht Zeilen und Spalten vor allem anderen (Gebiete in Spalten, GENESIS 24/26) | transpose |
+| `head` | `rows: <n>` | die letzten n Zeilen über dem Rumpf sind der Kopf; verbundene Zellen nach rechts gefüllt wie heute | ffill (Kopf) |
+| `areas` | `column: <i>`, `form: key \| key_name \| name` | die Spalte der Gebiete und wie sie stehen; ersetzt `_region_column` und `_read_named` | — |
+| `periods` | `head_row: <r>` oder `column: <i>` oder `none` | woher die Zeitpunkte kommen; ohne Angabe wie heute (Kopf, Spalte, Vorspann) | wide-to-long |
+| `measures` | `columns: "<a>-<b>"`; oder `label_column: <i>`, `value_columns: "<a>-"`, `values_are: periods \| categories` | welche Spalten Werte tragen; mit `label_column` die Kreuztabelle (Messgröße in den Zeilen, Jahre in den Spalten, `cause:label-values-<n>`) | stack, wide-to-long |
+| `fill_down` | `columns: [<i>, …]` | leere Zellen übernehmen den Wert darüber (Gebiet nur in der ersten Zeile einer Gruppe) | ffill |
+| `sections` | `column: <i>` | eine Zeile mit nur einer Textzelle beginnt einen Abschnitt; ihr Text wird eine Untergliederung der folgenden Zeilen | subtitles |
+| `breakdown` | `column: <i>`, `total: "<text>"` | die Spalte einer Untergliederung und die Ausprägung, die das Ganze ist (für `key_breakdown`, wenn das Wort nicht in `_TOTAL` steht) | — |
+| `keep` | `[{column: <i>, equals: "<text>"}]`, höchstens 3 | behält nur Zeilen mit diesem Text in dieser Spalte; für `extra_dimension` | — |
+
+Reihenfolge der Ausführung, fest: `transpose`, `fill_down`, `sections`, `keep`, dann die Rollen `head`, `areas`,
+`periods`, `measures`, `breakdown`. Danach läuft der Leser wie heute über `_build`: Zeichen, Einheiten, Art des Werts,
+Ursache von Wiederholungen, Grenzen, Abgleich, Prüfung §8.4.
+
+**Was die Bausteine selbst prüfen** (sonst `recipe_mismatch` mit `step:<baustein>`):
+
+- Jede genannte Spalte und Zeile gibt es.
+- Die Kopfzeilen tragen über den Wertspalten keine Zahl, die kein Zeitpunkt ist.
+- Eine Zeile oder Spalte für `periods` enthält nur Zeitpunkte.
+- `keep` behält mindestens eine Zeile, und der Text kommt in der Spalte vor.
+- `breakdown.total` kommt in der Spalte vor.
+- `areas` mit `form: key` findet in mindestens 90 % der Rumpfzeilen einen Schlüssel.
+
+### 3.3 Warum das keine falsche Karte ergibt [A]
+
+| Fehler im Rezept | was passiert |
+|---|---|
+| falsche Spalte der Gebiete, falsches `transpose` | Schlüssel oder Namen treffen nicht: `keys_unmatched`, `too_few_areas` |
+| falsche Wertspalte | die Messgröße heißt wie ihre eigene Kopfzelle; Name und Werte passen zueinander |
+| falsche Kopfzeile | eine Kopfzeile mit Zahlen: `recipe_mismatch` |
+| falsche Zeile der Zeitpunkte | nicht nur Zeitpunkte: `recipe_mismatch` |
+| falscher Wert in `keep` oder `breakdown.total` | der Text kommt aus der Datei und steht im Namen der Messgröße (`Bevölkerung / männlich`); die Karte sagt also, was sie zeigt |
+| `fill_down` über eine Summenzeile | doppelte Schlüssel ohne Ursache: `key_duplicate` |
+
+**Was offen bleibt:** Ein Rezept kann eine echte Messgröße wählen, die Otto nicht gewählt hätte, etwa `männlich` statt
+`insgesamt`. Die Karte ist dann richtig beschriftet, aber nicht die erwartete. Deshalb zeigt `a28-rezepte` je Rezept
+die Namen der Messgrößen einer bestandenen Datei (§8), und Otto liest sie im Review.
+
+### 3.4 Was bewusst nicht geht (F3)
+
+- **Kein Code:** keine Ausdrücke, keine regulären Ausdrücke, keine Formeln, keine Bedingungen außer `equals`.
+- **Keine Rechnung:** nicht summieren, teilen, umrechnen oder runden. Gibt es kein „insgesamt“, gibt es keine Karte
+  (F37 bleibt).
+- **Keine Werte aus dem Rezept:** keine Namen, Einheiten, Zeitpunkte, Schlüssel, keine Zuordnung Name → Schlüssel, kein
+  Grenzsatz, keine Ebene, kein Gebietsstand.
+- **Keine Schwellen:** 90 % Treffer, `MIN_AREAS` und die Grenzen aus §5.5 bleiben fest.
+- **Kein Dezimalzeichen und keine Zeichenerklärung:** ein falsches Komma oder ein `-` als 0 ergäbe falsche Werte, und die
+  Stichprobe aus §8.4 sähe das nicht, weil sie gegen dieselbe Lesart prüft.
+- **Keine Bedingung auf Eintrag, Adresse oder Host:** ein Rezept gilt für jede Datei mit seinem Abdruck. Die fünf Hosts
+  mit GENESIS teilen damit ihre Rezepte.
+- **Keine Verbindung von Dateien oder Blättern.**
+- **Nur CSV und XLSX:** PX und JSON-stat haben ihre Struktur schon im Format; XLS und ODS ruhen weiter (F7 aus A21).
+- **Keine Vektordateien** in A28; `layers_many` und `zip_many` sind ein späterer Teil (Auftrag).
+
+### 3.5 Form eines Rezepts (Beispiel, synthetisch)
+
+```yaml
+- name: genesis-areas-in-columns
+  revision: 1
+  country: DE
+  print: |
+    v1 DE csv; genesis
+    head _ | baden-wurttemberg | bayern | berlin | …
+    body p n+
+  steps:
+    transpose: true
+    head: {rows: 1}
+    areas: {column: 0, form: name}
+    periods: {column: 0}
+  note: Länder als Spalten, Jahre als Zeilen (Export 2026-12-xx, Gruppe 3, 41 Dateien)
+```
+
+`note` ist Freitext für Menschen, höchstens 200 Zeichen. Er nennt keine Datei, keine Adresse und keinen Eintrag.
+
+---
+
+## 4. Wann der Leser ein Rezept nimmt (F3)
+
+**Vorschlag: nur als Rückfall.**
+
+1. Der Leser liest wie heute.
+2. Endet `read_grid` oder `match_regions` mit einem **Layout-Code** (§10, F10), rechnet der Kern den Abdruck jedes
+   Rasters (bei XLSX jedes sichtbaren Blatts, höchstens 20).
+3. Gibt es für Land und Abdruck ein Rezept, liest der Leser das Raster damit neu, gleicht ab und prüft nach §8.4.
+4. Besteht das, ist es das Ergebnis, mit Detail `recipe:<name>@<revision>`.
+5. Scheitert es, bleibt der ursprüngliche Code. Dazu kommen die Details `recipe:<name>@<revision>` und
+   `recipe_failed:<code>` (etwa `recipe_failed:recipe_mismatch`, `step:keep`, oder `recipe_failed:keys_unmatched`).
+6. Der Abdruck geht mit dem Ergebnis nach `result.json` und in die Datenbank (§6), auch ohne Rezept.
+
+Damit gilt: Eine Tabelle, die heute besteht, wird nie mit einem Rezept gelesen. Bei einer Mappe zählt das erste Blatt,
+dessen Rezept besteht; sonst gilt die Regel F38 wie heute.
+
+**Gegenvorschlag:** Das Rezept gilt vor dem Leser, wenn der Abdruck passt. Das ist schneller, aber ein Rezept könnte
+dann eine Datei ändern, die ohne es schon besteht. Ich empfehle es nicht.
+
+**Zur Laufzeit:** keine Modellaufrufe und kein erzeugter Code. Das Rezept ist YAML aus dem Image und wird vor dem
+ersten Import streng gelesen. Der Kern bleibt ohne Datenbank und ohne Objektspeicher (B9): Er liest die Rezeptdatei des
+Images wie `boundaries.yaml`, die Hülle reicht nichts durch.
+
+---
+
+## 5. Katalogdatei und Prüfung
+
+- **Ort:** `backend/catalog/table_recipes.yaml`, neben `boundaries.yaml` und `display_rules.yaml`. Der Build-Kontext ist
+  `./backend` (KLAERUNGEN B13, Nachtrag 2026-11-07).
+- **Form:** eine Liste `recipes:`, jedes Rezept wie in §3.5. PR 1 legt die Datei leer an (`recipes: []`).
+- **Lader:** `earthx/catalog/table_recipes.py`, rein: nur `entry_files.read_yaml` und die Standardbibliothek, kein
+  `psycopg`. Damit darf `processing` ihn importieren, ohne den Vertrag `no-database-in-worker-core` zu brechen. Ein Test
+  hält das fest.
+- **Streng wie die anderen Dateien der Registry** (`EntryFileError` mit der Stelle):
+  - unbekannte Felder und Bausteine, falsche Typen;
+  - `name` aus `[a-z0-9-]{3,48}`, einmalig; `revision` eine ganze Zahl ab 1;
+  - `country` aus den Ländern mit Grenzsatz in `boundaries.yaml`;
+  - `print` nach der Grammatik `v1`, höchstens 4 096 Zeichen, sein Land gleich `country`;
+  - ein Abdruck nur einmal je Land;
+  - Spalten bis 499, Bereiche wohlgeformt, `areas` nicht zugleich Wertspalte, `keep` höchstens 3;
+  - Texte höchstens 80 Zeichen, ohne Adresse (`://`, `www.`);
+  - `note` höchstens 200 Zeichen.
+- **`catalog-load`** liest die Datei im Schritt „read files“ wie `boundaries.yaml`. Ein Fehler hält den Lauf an, bevor
+  etwas in die Datenbank geht. Danach fordert er Importe neu an (§6, F5).
+- **Tests mit synthetischen Dateien** (`backend/tests/fixtures/tables/recipes/`):
+  - je Baustein eine Fixture, die ohne Rezept mit ihrem Layout-Code scheitert und mit Rezept besteht;
+  - je Rezept aus PR 2 eine Fixture mit genau seinem Abdruck, die Werte erfunden;
+  - Abdruck: neue Zeilen, ein neues Jahr als Spalte, im Kopf und als Zeile, ein neues Blatt ändern ihn nicht; eine neue
+    Messgröße ändert ihn;
+  - Fehler: ein Rezept für einen anderen Abdruck greift nicht; ein falsches Rezept (Spalte, Zeile, `keep`, `transpose`)
+    endet mit Ablehnung und nie mit `passed`; eine Tabelle, die ohne Rezept besteht, bleibt unverändert, auch wenn ein
+    Rezept auf ihren Abdruck passt;
+  - zweckfremd: Formel im Kopf, Adresse im Text, 10 000 Spalten, Abdruck über 4 096 Zeichen, ein Rezept mit unbekanntem
+    Baustein oder mit `python:` oder `!!python` im YAML (der Lader liest sicher und lehnt ab);
+  - Lader: jede Regel oben mit einem Fehlerfall.
+
+---
+
+## 6. Speicher des Abdrucks und neue Anfrage (F4, F5)
+
+### 6.1 Migration `066` (F4)
+
+**Vorschlag:** zwei Spalten in `earthx_table_import`, additiv:
+
+- `layout_print text CHECK (length(layout_print) BETWEEN 1 AND 4096)`: der Abdruck des Rasters, das den Code gemeldet
+  hat (bei XLSX das Blatt aus `sheet:<i>`), nur bei einem Layout-Code;
+- `recipe text CHECK (recipe ~ '^[a-z0-9-]{3,48}@[0-9]{1,4}$')`: das Rezept, das versucht wurde oder bestand.
+
+`_RESET` in `catalog/table_imports.py` setzt beide zurück; `down/066_table_print.sql` ist der Weg zurück.
+
+**Warum eine Migration:**
+
+- Der Export gruppiert alle gescheiterten Dateien aus der Datenbank und holt je Gruppe **eine** Beispieldatei. Ohne
+  Spalte müsste er jede gescheiterte Datei bei jedem Export neu holen.
+- Die neue Anfrage nach einem Rezept (§6.2) trifft nur die Dateien seines Abdrucks.
+- Punkt 4 des Auftrags folgt von selbst: Ein neuer Import nach einer Layoutänderung schreibt einen neuen Abdruck, und die
+  Datei steht im nächsten Export in einer neuen Gruppe.
+
+**Gegenvorschlag ohne Migration:** Der Abdruck steht nur in `result.json`. Der Export holt jede gescheiterte Datei neu,
+höchstens 300 je Lauf. Nach jeder Änderung der Rezepte fordert `catalog-load` alle Layout-Fehler neu an. Das sind
+viele Anfragen an die Quellen bei jedem Lauf, und die Zahlen gelten nur für die Stichprobe.
+
+### 6.2 Neue Anfrage (F5)
+
+**Vorschlag:** `catalog-load` fordert in derselben Transaktion neu an (`status = 'queued'`, `attempts = 0`), wenn:
+
+- ein Layout-Fehler noch keinen Abdruck hat (`layout_print IS NULL`); das gilt einmal für die Fehler von vor PR 1;
+- oder sein Abdruck im Katalog steht und `recipe` nicht dessen `name@revision` ist.
+
+Die Ausgabe nennt die Zahl („table imports requested again for recipes: n“). Der Worker holt die Dateien mit Takt,
+Plätzen, `robots.txt` und Crawl-delay wie jeden Import. Fassung und Adresse bleiben; eine nicht mehr erreichbare Datei
+endet mit ihrem Abruf-Code.
+
+**Gegenvorschlag:** Der Schritt `harvest-display` fordert neu an, nur für Einträge seines Laufs. Das ist näher an der
+heutigen Stelle (`request_table_import`), wirkt aber erst mit dem nächsten Harvest und nur für die Einträge, die er
+anfasst.
+
+---
+
+## 7. Export: Block `a28-export` (PR 1, F6)
+
+### 7.1 Ablauf
+
+1. **Vorher, von Hand:** `docker compose stop worker`.
+   - Der Block darf den Worker selbst nicht anhalten (`docs/lokale-pruefung.md`: kein `stop` im Block).
+   - Er prüft mit `docker compose ps --status running --services`, dass `worker` nicht läuft, und bricht sonst ab.
+   - Grund: Der Export holt Dateien über `LocalTurns`. Ein laufender Worker hielte zugleich die Plätze derselben Hosts,
+     und ein Host bekäme zwei Anfragen auf einmal (§17.14 in A21).
+   - Danach, von Hand: `docker compose start worker`.
+2. `docker compose run --rm --no-deps worker python -m earthx.jobs.table_recipe_export --out /run/out` liest
+   `earthx_table_import` über eine Verbindung nur zum Lesen:
+   - alle Zeilen mit einem Layout-Code (F10), ihren Abdruck, Code, Details, Format, Host und Rezept;
+   - Gruppen nach Land und Abdruck, sortiert nach Anzahl der Dateien, dann Code, dann Abdruck.
+3. Für die 25 größten Gruppen holt er **eine** Beispieldatei über `gateway`, wie `a21-probe` Stufe 2:
+   - je in einem Kind (B9) mit Zeitlimit;
+   - Takt aus `hosts.yaml`, `robots.txt`, Crawl-delay bis 30 s, ein Host nach dem anderen;
+   - scheitert der Abruf, nimmt er die nächste Datei der Gruppe, höchstens drei;
+   - ganzer Lauf höchstens 20 min; was danach käme, steht ohne Auszug da.
+4. Er schreibt nichts in Postgres oder den Objektspeicher. Die Dateien liegen in einem temporären Ordner, der nach jeder
+   Datei gelöscht wird.
+
+### 7.2 Ausgabe
+
+Eine Datei: `$out\a28-export.txt`, **höchstens 200 KB**. Wird es mehr, endet die Datei an einer Gruppengrenze, und die
+letzte Zeile sagt es. Inhalt:
+
+1. **Summen:** Layout-Fehler je Code, mit und ohne Abdruck, mit Rezept versucht, Zahl der Gruppen und Anteil der 25
+   größten an allen Layout-Fehlern.
+2. **Gruppen mit Rezept, die trotzdem scheitern:** Rezept (`name@revision`), Anzahl, `recipe_failed`-Codes.
+3. **Die 25 größten Gruppen**, je:
+   - Nummer im Lauf (1, 2, 3 …; keine stabile Kennung), Anzahl der Dateien, Codes mit Details (`cause:label-values-4`
+     ×30), Formate, die drei häufigsten Hosts mit Anzahl;
+   - der Abdruck, wörtlich (§2);
+   - der **Auszug** der Beispieldatei:
+     - Vorspann nur als Zahl der Zeilen, kein Text;
+     - Kopf ganz, dann die ersten 6 und die letzten 3 Zeilen des Rumpfs, mit der Zeilennummer;
+     - die ersten 12 und die letzten 2 Spalten, dazwischen `…`;
+     - jede Zelle höchstens 32 Zeichen;
+     - Fuß nur als Zahl der Zeilen;
+     - bei XLSX nur das Blatt der Gruppe, mit seiner Nummer und der Zahl der Blätter.
+4. **Die nächsten 150 Gruppen**, je eine Zeile: Nummer, Anzahl, Codes, Format, Abdruck auf 160 Zeichen gekürzt.
+5. **Rest:** nur Zahl der Gruppen und Dateien.
+
+### 7.3 Was nie in der Ausgabe steht
+
+- Öffentliche Zellwerte ja (Auftrag); das schließt Gebietsnamen und Zahlen im Rumpf ein.
+- **Nie:** Adressen, IDs von Einträgen, Titel, Hashes, Cookies, Kopfzeilen von HTTP.
+- **Ersetzt in jeder Zelle:**
+  - Adressen (`http…`, `www.…`) durch `[Link]`;
+  - E-Mail-Adressen durch `[Mail]`;
+  - Folgen aus 16 oder mehr Hexzeichen und UUIDs durch `[Code]`;
+  - Tabellencodes der Ämter (`12411-0015`, `#####-####`) durch `[Code]`.
+- Tests prüfen jede dieser Ersetzungen und dass die Ausgabe nie den Wert von `source` oder `dataset_id` enthält.
+
+### 7.4 Block
+
+Der Block kommt mit PR 1 in diesen Plan. Er folgt `docs/lokale-pruefung.md`:
+
+- nur `docker compose run --rm --no-deps`;
+- kein `catalog-load`, keine Migration;
+- `$LASTEXITCODE` nach jedem Befehl;
+- PowerShell 5.1.
+
+Er läuft gegen `main`, nachdem PR 1 gemergt ist und `catalog-load` Migration `066` angewandt hat: Ein Block darf keine
+Migration des Branches anwenden. Der Aufruf mit der Nummer von PR 1 steht dann hier.
+
+**Reihenfolge für Otto nach dem Merge von PR 1:**
+
+1. Instanz wie gewohnt aktualisieren. `catalog-load` wendet `066` an und fordert die Layout-Fehler ohne Abdruck neu an
+   (§6.2).
+2. Den Worker laufen lassen, bis die Warteschlange der Tabellen leer ist.
+3. `docker compose stop worker`.
+4. `a28-export` starten und `a28-export.txt` hochladen.
+5. `docker compose start worker`.
+
+Der Export zeigt nur, was schon importiert wurde. Je mehr Tabellen der Harvest angefordert hat, desto aussagekräftiger
+sind die Gruppen. Wie viele das sind, entscheidet dieser Plan nicht.
+
+---
+
+## 8. Zuwachs messen: Block `a28-rezepte` (PR 2, F7)
+
+**Vorschlag: ein Trockenlauf auf denselben Dateien, vor dem Merge von PR 2.**
+
+- **Vorher, von Hand:** `docker compose stop worker` wie in §7.1; danach `docker compose start worker`.
+- Für jede Gruppe, deren Abdruck im Katalog des Branches ein Rezept hat, nimmt der Block bis zu 20 Dateien der Gruppe aus
+  `earthx_table_import`, höchstens 200 Dateien und 30 min.
+- Jede Datei wird einmal geholt, Takt und `robots.txt` wie in §7.1.
+- Im Kind liest er jede Datei zweimal, in einem temporären Ordner: ohne Rezept (Kontrolle: derselbe Code wie in der
+  Datenbank?) und mit Rezept. Danach Abgleich und Prüfung §8.4.
+- Er schreibt nichts in Postgres oder den Objektspeicher.
+
+**Ausgabe** `$out\a28-rezepte.txt`, höchstens 100 KB, ohne Adresse, ID oder Hash:
+
+- je Rezept: Dateien versucht, bestanden mit Rezept, weiter abgelehnt je Code und `step`, Kontrolle ohne Rezept abweichend;
+- je Rezept eine bestandene Datei zur Sichtprüfung: Ebene, Treffer von Zeilen, bis zu 5 Namen der Messgrößen (öffentlich),
+  erster und letzter Zeitpunkt;
+- Summe vorher und nachher:
+  - Layout-Fehler in der Datenbank (vorher);
+  - davon in Gruppen mit Rezept;
+  - davon in der Stichprobe bestanden (nachher);
+  - hochgerechnet auf die Gruppen, als Anteil der Stichprobe, ausdrücklich als Schätzung.
+
+**Nach dem Merge:** `catalog-load` fordert die Dateien der Rezepte neu an (§6.2). Der nächste `a28-export` zeigt die
+echten Zahlen: Gelöste Gruppen verschwinden, gescheiterte Rezepte stehen in Abschnitt 2.
+
+**Gegenvorschlag:** Nur echte Importe nach dem Merge zählen (wie `a21-import`). Das misst den echten Weg, aber erst,
+nachdem die Rezepte auf `main` sind.
+
+---
+
+## 9. Schnitt in PRs (F8)
+
+**PR 1: Fingerabdruck, Speicher, Export** (Branch von `main`):
+
+- `processing/table_print.py`: Abdruck `v1` (§2), rein, mit Tests;
+- Kern: Abdruck bei Layout-Codes in `result.json`; Hülle: Spalten aus Migration `066`;
+- `catalog/table_recipes.py` mit dem strengen Lader und `backend/catalog/table_recipes.yaml` leer; `catalog-load` prüft
+  die Datei und fordert Layout-Fehler ohne Abdruck neu an;
+- `jobs/table_recipe_export.py` und Block `a28-export`;
+- Nachtrag in A21 §17 (Verweis auf A28), Log-Zeile.
+- Größe [A]: rund 700 bis 900 Zeilen ohne Tests und Doku.
+
+**PR 2: Bausteine, Rezepte, Messung** (zweiter Branch von `main`, nach dem Export):
+
+- `processing/table_recipes.py`: die neun Bausteine (§3) als Schritte vor `_build`, mit ihren Prüfungen;
+- Rückfall im Kern (§4), Details `recipe` und `recipe_failed`;
+- `catalog-load` fordert nach neuem oder geändertem Rezept neu an (§6.2);
+- Rezepte aus dem Export, je mit synthetischer Fixture;
+- Block `a28-rezepte`;
+- Größe [A]: rund 900 bis 1 200 Zeilen ohne Rezepte, Tests und Doku.
+
+**Beide PRs liegen über dem Richtwert von 400 Zeilen.** Weil es höchstens zwei PRs gibt, steht die Abweichung im PR. Die
+Commits bleiben thematisch getrennt: Abdruck, Migration und Hülle, Lader, Export, Block; dann Bausteine, Rückfall, neue
+Anfrage, Rezepte, Block.
+
+**Migration:** nur in PR 1, `066`. Direkt vor dem Merge wird die Nummer gegen `main` geprüft; ist sie vergeben, kommt die
+nächste freie. PR 2 braucht keine.
+
+**Gegenvorschlag:** alles in PR 1 und PR 2 nur für die Rezepte. Dann würden die Bausteine gebaut, bevor ein Export
+zeigt, welche Gruppen es gibt.
+
+---
+
+## 10. Welche Codes als Layout gelten (F10)
+
+**Vorschlag:** `no_region_key`, `layout_unknown`, `key_breakdown`, `extra_dimension`, `key_duplicate`, `too_few_areas`,
+`keys_unmatched`.
+
+- `keys_unmatched` ist dabei, weil Gebiete in Spalten so enden.
+  - Gruppen, die keine Layoutfrage sind (eigene Kennungen einer Region, §17.12 A2), erscheinen im Export.
+  - Claude schreibt für sie kein Rezept und nennt sie im Bericht.
+- Nicht dabei, weil ein anderes Lesen nichts ändert:
+  - `level_resting`, `stand_missing`, `stand_unclear`, `no_boundaries`, `names_ambiguous`;
+  - `values_sparse`, `values_constant`, `sample_differs`, `no_extent`, `outside_extent`;
+  - alle Codes des Abrufs, der Kodierung und der Grenzen.
+- Die Liste steht an einer Stelle (`processing/table_print.py`, `LAYOUT_CODES`) und wird in Kern, Hülle, `catalog-load`
+  und Export gleich verwendet; ein Test hält das fest.
+
+---
+
+## 11. Fragen an Otto
+
+**F1, Fingerabdruck und seine Form im Katalog (§2):**
+1. Lesbarer Text nach §2.1 (Format, Trennzeichen, GENESIS-Rahmen, Blattname, normalisierter Kopf, Zellarten im Rumpf),
+   wörtlich im Katalog, kein Hash. **(Empfehlung)**
+2. SHA-256 dieses Texts im Katalog, der Text als Kommentar daneben. Claude rechnet den Hash mit einem Werkzeug im Repo
+   aus der Ausgabe aus.
+3. Nur Struktur ohne Kopfwörter (Zellarten, Zahl der Kopfzeilen). Das ist kürzer, aber verschiedene Layouts teilen sich
+   dann eher einen Abdruck.
+
+**F2, Kopfwörter echter Dateien in Katalog und Fixtures:** Ein Abdruck enthält öffentliche Kopfwörter (`insgesamt`,
+`bevolkerung`, Ländernamen); eine Fixture mit demselben Abdruck braucht sie auch.
+1. Erlaubt, nur Kopfwörter, kein Vorspann, kein Titel. Werte und Gebiete der Fixtures sind erfunden, außer den Namen
+   von Ländern und Kantonen, die für den Abgleich nötig sind (wie in den Fixtures von A21b). **(Empfehlung)**
+2. Nur für Gruppen, deren Herausgeber eine Lizenz der Klassen K1/K2 in `terms.yaml` hat.
+3. Nicht erlaubt; dann bleibt nur F1 = 3.
+
+**F3, Bausteine und wann sie greifen (§3, §4):**
+1. Die neun Bausteine aus §3.2 mit den Grenzen aus §3.4. Ein Rezept nur als Rückfall nach einem Layout-Code.
+   **(Empfehlung)**
+2. Dieselben Bausteine, aber das Rezept gilt vor dem Leser, wenn der Abdruck passt.
+3. Weniger Bausteine: ohne `sections` und `fill_down` (die riskantesten, §3.3). Sie kämen erst, wenn der Export sie
+   verlangt.
+
+**F4, Speicher des Abdrucks (§6.1):**
+1. Migration `066` mit `layout_print` und `recipe` in `earthx_table_import`. **(Empfehlung)**
+2. Keine Migration. Der Export holt jede gescheiterte Datei neu (höchstens 300 je Lauf).
+
+**F5, neue Anfrage nach neuen Rezepten (§6.2):**
+1. `catalog-load` fordert neu an: einmal die Layout-Fehler ohne Abdruck, danach die Dateien eines neuen oder geänderten
+   Rezepts. **(Empfehlung)**
+2. Der Schritt `harvest-display` fordert neu an, nur für die Einträge seines Laufs.
+
+**F6, Export-Block (§7):**
+1. Wie §7: eine Datei von höchstens 200 KB; 25 Gruppen mit Auszug, 150 als Zeile, sortiert nach Gruppengröße. Eine
+   Beispieldatei je Gruppe, Vorspann und Fuß nur als Zahl, Adressen, Kennungen und Codes ersetzt. Den Worker hält Otto
+   vorher von Hand an; der Block prüft das und bricht sonst ab. **(Empfehlung)**
+2. Wie 1, aber größer: 50 Gruppen mit Auszug, höchstens 400 KB.
+3. Wie 1, aber der Vorspann als Text, mit denselben Ersetzungen. Das wäre hilfreich, wenn Zeitpunkte nur im Vorspann
+   stehen.
+
+**F7, Zuwachs messen (§8):**
+1. Trockenlauf `a28-rezepte` vor dem Merge von PR 2, je Rezept bis zu 20 Dateien und höchstens 200 insgesamt, ohne zu
+   schreiben. Nach dem Merge zeigt der nächste `a28-export` die echten Zahlen. **(Empfehlung)**
+2. Nur echte Importe nach dem Merge.
+3. Beides, dazu ein Block mit echten Importen auf Ottos Instanz wie `a21-import`, vor dem Merge.
+
+**F8, Schnitt (§9):**
+1. PR 1: Abdruck, Migration, Lader, Export. PR 2: Bausteine, Rezepte, Messung. Beide über 400 Zeilen. **(Empfehlung)**
+2. PR 1 mit allem außer den Rezepten, PR 2 nur Rezepte und Messung.
+
+**F9, spätere Rezepte und Ablage der Entscheidung:**
+1. Spätere Rezept-PRs sind Stufe B, immer mit einem Lauf von `a28-rezepte`, gemergt von Otto. Die Regel „Rezepte sind
+   eine Entscheidung in Git“ kommt als Nachtrag zu `KLAERUNGEN.md` B13 (wie `boundaries.yaml`). Ein eigenes ADR gibt es
+   nicht, weil sich keine Modulgrenze und kein Weg nach außen ändert. **(Empfehlung)**
+2. Wie 1, aber mit einem ADR-Entwurf `0044-leserezepte.md`.
+3. Spätere Rezept-PRs sind Stufe A mit Bericht, sobald ein Lauf von `a28-rezepte` keine abweichende Kontrolle zeigt.
+
+**F10, Layout-Codes (§10):**
+1. Die sieben Codes aus §10, mit `keys_unmatched`. **(Empfehlung)**
+2. Ohne `keys_unmatched`. Gebiete in Spalten kämen dann erst mit einer Regel im Leser in den Export.
+
+---
+
+## 12. Fest für den Bau
+
+- Modulgrenzen laut `architekturplan.md` 3.1; der Lader in `catalog` zieht kein `psycopg`.
+- Ausgehende Anfragen nur über `gateway`, mit Takt, Plätzen, `robots.txt` und Crawl-delay bis 30 s.
+- Worker-Kern zustandslos, ohne Datenbank und Objektspeicher (B9).
+- `decomp.py` bleibt unberührt.
+- Keine Secrets; keine realen Quellen aus der Sitzung (`adr/0002`); Fixtures synthetisch.
+- Lizenzen stuft Otto ein. Ein Rezept ändert an der Freigabe nichts: Eine bestandene Tabelle geht wie bisher durch R-G
+  und die Freigabe nach `adr/0033` (A21 F41).
+- `CLAUDE.md`, `.github/`, `.claude/`, `CODEOWNERS` bleiben unberührt; nur `claude/`-Branches, kein Force-Push.
+
+---
+
+## 13. Risiken und Grenzen [A]
+
+- **Wenig Daten am Anfang:** Auf Ottos Instanz sind bisher nur die Tabellen der Prüfläufe importiert. Der erste Export
+  ist nur so gut wie die Zahl der Importe davor (§7.4).
+- **Viele kleine Gruppen:** Ist der Abdruck zu genau, hat jede Datei ihre eigene Gruppe, und Rezepte lohnen sich nicht.
+  Der erste Export zeigt das mit dem Anteil der 25 größten Gruppen. Liegt er unter etwa 30 %, kommt eine Frage zur
+  Vergröberung von `v1` vor PR 2.
+- **Falsche, aber beschriftete Wahl** einer Messgröße (§3.3). Dagegen hilft die Sichtprüfung in `a28-rezepte`.
+- **Pflege:** Ein Rezept, dessen Abdruck nicht mehr vorkommt, schadet nicht. Der Export könnte solche Rezepte später
+  melden; das ist nicht Teil von A28.
+
+---
+
+## 14. Quellen
+
+- P. Li, Y. He, C. Yan, Y. Wang, S. Chaudhuri: *Auto-Tables: Synthesizing Multi-Step Transformations to Relationalize
+  Tables without Using Examples.* PVLDB 16 (2023) [S]: [arXiv 2307.14565](https://arxiv.org/abs/2307.14565v2),
+  [Microsoft Research](https://www.microsoft.com/en-us/research/publication/auto-tables-synthesizing-multi-step-transformations-to-relationalize-tables-without-using-examples/),
+  [Benchmark](https://github.com/LiPengCS/Auto-Tables-benchmark). Bestätigt: 8 Operatoren, darunter stack,
+  wide-to-long, transpose, pivot; Benchmark mit 244 Tabellen. Die übrigen Namen prüft PR 2 am Text.
