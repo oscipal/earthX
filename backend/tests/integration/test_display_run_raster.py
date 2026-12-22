@@ -25,8 +25,9 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
 from earthx.catalog.display import DisplayRules
-from earthx.catalog.display_converts import ConvertRow, read_converts, request_convert, take_convert
+from earthx.catalog.display_converts import ConvertRow, note_newer, read_converts, request_convert, take_convert
 from earthx.catalog.display_profiles import read_display_profiles
+from earthx.catalog.display_store import RASTER_READY
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
 from earthx.discovery.cycle import display_file
@@ -63,7 +64,17 @@ def _strips() -> bytes:
         return memory.read()
 
 
+def _cog() -> bytes:
+    """A COG with overviews that a server answering ranges makes the probe read in place (``direct``)."""
+    with MemoryFile() as memory:
+        with memory.open(driver="COG", width=1024, height=1024, count=1, dtype="uint8", crs=CRS.from_epsg(2056),
+                         transform=from_origin(2_600_000, 1_200_000, 10, 10), blocksize=256, compress="deflate") as dst:
+            dst.write(np.ones((1, 1024, 1024), dtype="uint8"))
+        return memory.read()
+
+
 TIFF = _strips()
+COG = _cog()
 
 
 @dataclass
@@ -74,6 +85,8 @@ class _Files:
     types: dict[str, str] = field(default_factory=dict)
     etag: str = '"e1"'
     asked: list[tuple[str, str]] = field(default_factory=list)
+    #: The first bytes it serves: strips (the probe converts) or a COG (the probe reads in place).
+    body: bytes = TIFF
 
     def _name(self, url: str) -> str:
         return url.rsplit("/", 1)[1]
@@ -91,7 +104,7 @@ class _Files:
         assert headers == {"Range": "bytes=0-16383", "Accept-Encoding": "identity"} and first_bytes == 16384
         return GatewayResponse(206, {"content-type": "image/tiff",
                                      "content-range": f"bytes 0-16383/{self.sizes[self._name(url)] or '*'}"},
-                               TIFF[:16384])
+                               self.body[:16384])
 
 
 def _open(files: _Files) -> Callable:
@@ -125,9 +138,9 @@ def _entry(conn: psycopg.Connection, dataset_id: str, *names: str, licence: str 
     )
 
 
-def _run(conn: psycopg.Connection, tmp_path: Path, files: _Files):
+def _run(conn: psycopg.Connection, tmp_path: Path, files: _Files, **options: object):
     return run_display(conn, rules=RULES, profiles=PROFILES, terms=TERMS, blocked=(), steering=Steering(), hosts={},
-                       approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(files))
+                       approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(files), **options)
 
 
 def _jobs(conn: psycopg.Connection) -> list[tuple]:
@@ -564,6 +577,228 @@ def test_a_visible_copy_is_confirmed_before_its_files_run_out(conn: psycopg.Conn
     before = len(files.asked)
     _run(conn, tmp_path, files)
     assert len(files.asked) == before, "a copy checked 5 days ago is not due"
+
+
+def _ready(conn: psycopg.Connection, dataset_id: str) -> bool:
+    """Whether a tile can be drawn of the raster block (the rule of the route, the allowlist, the search and A22)."""
+    return conn.execute(
+        f"SELECT {RASTER_READY.format(d='d')} FROM public.earthx_listed_display d WHERE d.dataset_id = %s AND d.kind = 'raster'",
+        (dataset_id,),
+    ).fetchone()[0]
+
+
+def _direct_block(conn: psycopg.Connection, tmp_path: Path, files: _Files) -> str:
+    """A block of a file read in place with its job done and taken (version 1 of the source). The state of the block is the
+    one the run left (``display_review``): the rule that hides it is ``RASTER_READY``, which does not ask for it."""
+    version = _probed(conn, tmp_path, files)
+    _worker_done(conn, "dem", mode="direct", look={**LOOK, "mode": "direct"})
+    _run(conn, tmp_path, files)
+    assert _ready(conn, "dem") and _job(conn, "dem")["newer_version"] is None
+    return version
+
+
+def test_a_newer_version_within_the_week_hides_a_block_read_in_place_until_its_job_passed(
+    conn: psycopg.Connection, tmp_path: Path,
+) -> None:
+    """F-A14b-3 (Otto, 20.12.2026; F4 = 1): the run may not replace the job yet, but GDAL reads the new file."""
+    files = _Files({"dem.tif": 1_000_000})
+    old = _direct_block(conn, tmp_path, files)
+    files.etag = '"e2"'
+    run = _run(conn, tmp_path, files)
+    job = _job(conn, "dem")
+    # ``kept`` counts by the way the probe of the new version found (a file in strips: ``convert``), ``held_newer`` by the
+    # way of the job whose block it hides.
+    assert run.converts[("direct", "held_newer")] == 1 and run.converts[("convert", "kept")] == 1
+    assert job["version"] == old and job["newer_version"] not in (None, old) and job["newer_seen_at"] is not None
+    assert job["status"] == "done", "the job and its result stay as they were"
+    assert _block(conn, "dem")["version"] == old and not _ready(conn, "dem"), "hidden: GDAL would read an unchecked file"
+    assert run_numbers(run)["converts"] == [["convert", "kept", 1], ["direct", "held_newer", 1]]
+    # The next run sees it again and keeps the note (a note per run is no second block of work).
+    newer = job["newer_version"]
+    assert _run(conn, tmp_path, files).converts[("direct", "held_newer")] == 1
+    assert (_job(conn, "dem")["newer_version"], _ready(conn, "dem")) == (newer, False)
+    # A week after the last job it is asked for: the note goes, the block stays hidden until that version passed (F4).
+    conn.execute("UPDATE public.earthx_display_convert SET checked_at = checked_at - interval '8 days'")
+    run = _run(conn, tmp_path, files)
+    job = _job(conn, "dem")
+    assert run.converts[("convert", "requested")] == 1 and ("direct", "held_newer") not in run.converts
+    assert (job["version"], job["status"], job["newer_version"], job["newer_seen_at"]) == (newer, "queued", None, None)
+    assert _block(conn, "dem")["version"] == old and not _ready(conn, "dem")
+    _worker_done(conn, "dem")
+    _run(conn, tmp_path, files)
+    assert _block(conn, "dem")["version"] == newer and _ready(conn, "dem"), "shown again once the new version passed"
+
+
+def test_a_source_that_names_the_version_of_the_job_again_ends_the_hold(conn: psycopg.Connection,
+                                                                        tmp_path: Path) -> None:
+    files = _Files({"dem.tif": 1_000_000})
+    _direct_block(conn, tmp_path, files)
+    files.etag = '"e2"'
+    _run(conn, tmp_path, files)
+    assert not _ready(conn, "dem")
+    files.etag = '"e1"'
+    run = _run(conn, tmp_path, files)
+    assert run.converts[("direct", "confirmed")] == 1 and ("direct", "held_newer") not in run.converts
+    assert _job(conn, "dem")["newer_version"] is None and _ready(conn, "dem")
+
+
+def test_the_hold_follows_the_newest_version_seen(conn: psycopg.Connection, tmp_path: Path) -> None:
+    files = _Files({"dem.tif": 1_000_000})
+    _direct_block(conn, tmp_path, files)
+    files.etag = '"e2"'
+    _run(conn, tmp_path, files)
+    first = _job(conn, "dem")["newer_version"]
+    files.etag = '"e3"'
+    _run(conn, tmp_path, files)
+    assert _job(conn, "dem")["newer_version"] not in (None, first), "the version the job will ask for is the latest"
+
+
+def test_a_copy_is_never_hidden_for_a_newer_version(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """Not for the copies of ``display/`` (Otto, 20.12.2026): they are ours and stay until the new job passed."""
+    files = _Files({"dem.tif": 1_000_000})
+    old = _probed(conn, tmp_path, files)
+    _worker_done(conn, "dem")
+    _run(conn, tmp_path, files)
+    assert _ready(conn, "dem")
+    files.etag = '"e2"'
+    run = _run(conn, tmp_path, files)
+    assert run.converts[("convert", "kept")] == 1 and not any(way == "held_newer" for _, way in run.converts)
+    assert _job(conn, "dem")["newer_version"] is None and _ready(conn, "dem")
+    assert _block(conn, "dem")["version"] == old
+
+
+def _visible(conn: psycopg.Connection) -> None:
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+
+
+def _age_check(conn: psycopg.Connection, days: int) -> None:
+    conn.execute("UPDATE public.earthx_display_check SET checked_at = checked_at - make_interval(days => %s)", (days,))
+
+
+def test_a_visible_block_read_in_place_is_asked_once_in_seven_days(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """QS-6, F-A14b-3 (Otto, 22.12.2026): not only at the rotation of a month; only a HEAD, at most once a week."""
+    files = _Files({"dem.tif": 1_000_000})
+    _direct_block(conn, tmp_path, files)
+    _visible(conn)
+    files.asked.clear()
+    assert ("all", "head_visible") not in _run(conn, tmp_path, files).converts and files.asked == []
+    _age_check(conn, 6)
+    assert _run(conn, tmp_path, files).converts[("all", "head_visible")] == 0 and files.asked == []
+    _age_check(conn, 2)
+    run = _run(conn, tmp_path, files)
+    assert files.asked == [("HEAD", "dem.tif")], "one HEAD, no read of the file: the version is the same"
+    assert run.converts[("all", "head_visible")] == 1 and ("all", "head_left") not in run.converts
+    assert _job(conn, "dem")["newer_version"] is None and _ready(conn, "dem") and _check(conn, "dem") == ("passed", "ok")
+    files.asked.clear()
+    _run(conn, tmp_path, files)
+    assert files.asked == [], "the check is as new as the HEAD: the next week"
+
+
+def test_a_visible_copy_is_not_asked_before_the_rotation(conn: psycopg.Connection, tmp_path: Path) -> None:
+    files = _Files({"dem.tif": 1_000_000})
+    _probed(conn, tmp_path, files)
+    _worker_done(conn, "dem")
+    _run(conn, tmp_path, files)
+    _visible(conn)
+    _age_check(conn, 8)
+    files.asked.clear()
+    run = _run(conn, tmp_path, files)
+    assert files.asked == [] and ("all", "head_visible") not in run.converts
+
+
+def test_the_heads_of_visible_blocks_have_the_budget_of_the_run(conn: psycopg.Connection, tmp_path: Path) -> None:
+    files = _Files({"dem.tif": 1_000_000})
+    _direct_block(conn, tmp_path, files)
+    _visible(conn)
+    _age_check(conn, 8)
+    files.asked.clear()
+    run = _run(conn, tmp_path, files, minutes=0)
+    assert files.asked == [] and run.converts[("all", "head_left")] == 1 and ("all", "head_visible") not in run.converts
+    assert _check(conn, "dem") == ("passed", "ok"), "nothing was recorded: the block stays due for the next run"
+    run = _run(conn, tmp_path, files)
+    assert run.converts[("all", "head_visible")] == 1 and files.asked == [("HEAD", "dem.tif")]
+    assert run_numbers(run)["converts"] == [["all", "head_visible", 1], ["direct", "confirmed", 1], ["direct", "taken", 1]]
+
+
+def test_a_visible_direct_block_whose_file_changed_is_hidden_at_the_next_head(conn: psycopg.Connection,
+                                                                             tmp_path: Path) -> None:
+    """Direct to direct: the file of the new version is a COG again, the job keeps its way, and the old version is not
+    shown meanwhile; a week after the last job it is asked for and the block comes back once that version passed."""
+    files = _Files({"dem.tif": 1_000_000}, body=COG)
+    old = _probed(conn, tmp_path, files)
+    assert _jobs(conn)[0][1] == "direct", "the probe reads this file in place"
+    _worker_done(conn, "dem", mode="direct", look={**LOOK, "mode": "direct"})
+    _run(conn, tmp_path, files)
+    _visible(conn)
+    assert _ready(conn, "dem")
+    files.etag = '"e2"'
+    _age_check(conn, 8)
+    run = _run(conn, tmp_path, files)
+    job = _job(conn, "dem")
+    assert run.converts[("all", "head_visible")] == 1
+    assert (run.converts[("direct", "kept")], run.converts[("direct", "held_newer")]) == (1, 1)
+    assert job["newer_version"] not in (None, old) and job["version"] == old and job["status"] == "done"
+    assert _block(conn, "dem")["state"] == "display_visible" and not _ready(conn, "dem")
+    newer = job["newer_version"]
+    conn.execute("UPDATE public.earthx_display_convert SET checked_at = checked_at - interval '8 days'")
+    run = _run(conn, tmp_path, files)
+    job = _job(conn, "dem")
+    assert run.converts[("direct", "requested")] == 1
+    assert (job["version"], job["mode"], job["status"], job["newer_version"]) == (newer, "direct", "queued", None)
+    assert not _ready(conn, "dem")
+    _worker_done(conn, "dem", mode="direct", look={**LOOK, "mode": "direct"})
+    _run(conn, tmp_path, files)
+    assert _block(conn, "dem")["version"] == newer and _ready(conn, "dem")
+
+
+def test_a_failed_job_of_the_same_version_notes_nothing(conn: psycopg.Connection, tmp_path: Path) -> None:
+    files = _Files({"dem.tif": 1_000_000})
+    _direct_block(conn, tmp_path, files)
+    conn.execute("UPDATE public.earthx_display_convert SET status = 'failed', reason = 'convert_timeout'")
+    run = _run(conn, tmp_path, files)
+    assert not any(way == "held_newer" for _, way in run.converts)
+    assert _job(conn, "dem")["newer_version"] is None
+
+
+def test_note_newer_takes_only_a_direct_job_and_only_another_version(conn: psycopg.Connection) -> None:
+    _entry(conn, "dem", "dem.tif")
+    assert note_newer(conn, "dem", "v0000002") is False, "no job"
+    asked = {"profile": "raster-file", "source": "https://data.example.org/dem/dem.tif", "host": "data.example.org",
+             "mode": "direct", "format_": "cog", "size": 1000}
+    request_convert(conn, "dem", version="v0000001", **asked)
+    assert note_newer(conn, "dem", "v0000001") is False, "the version of the job itself"
+    assert note_newer(conn, "dem", "v0000002") is True
+    assert note_newer(conn, "dem", "v0000003") is True
+    assert conn.execute("SELECT newer_version FROM public.earthx_display_convert").fetchone() == ("v0000003",)
+    conn.execute("UPDATE public.earthx_display_convert SET newer_version = NULL, newer_seen_at = NULL, mode = 'convert'")
+    assert note_newer(conn, "dem", "v0000002") is False, "a copy of ours"
+    assert conn.execute("SELECT newer_version FROM public.earthx_display_convert").fetchone() == (None,)
+
+
+def test_note_newer_never_touches_a_job_the_worker_runs(conn: psycopg.Connection) -> None:
+    """The step runs in one long transaction: a statement on a running row would hold the worker's heartbeat until it ends."""
+    _entry(conn, "dem", "dem.tif")
+    request_convert(conn, "dem", version="v0000001", profile="raster-file", source="https://data.example.org/dem/dem.tif",
+                    host="data.example.org", mode="direct", format_="cog", size=1000)
+    assert note_newer(conn, "dem", "v0000002") is True, "a queued job may take the note: the block is hidden anyway"
+    conn.execute("UPDATE public.earthx_display_convert SET newer_version = NULL, newer_seen_at = NULL,"
+                 " status = 'running', worker = 'w', claim = gen_random_uuid(), lease_until = now() + interval '1 min'")
+    assert note_newer(conn, "dem", "v0000003") is False
+    assert conn.execute("SELECT newer_version FROM public.earthx_display_convert").fetchone() == (None,)
+
+
+@pytest.mark.parametrize("sets", [
+    "newer_version = 'v0000002', newer_seen_at = NULL",
+    "newer_version = NULL, newer_seen_at = now()",
+    "newer_version = 'V 2', newer_seen_at = now()",
+    "newer_version = 'abc', newer_seen_at = now()",
+], ids=["no time", "no version", "bad characters", "too short"])
+def test_the_table_refuses_a_note_that_is_not_one(conn: psycopg.Connection, sets: str) -> None:
+    _entry(conn, "dem", "dem.tif")
+    request_convert(conn, "dem", version="v0000001", profile="raster-file", source="https://data.example.org/dem/dem.tif",
+                    host="data.example.org", mode="direct", format_="cog", size=1000)
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute(f"UPDATE public.earthx_display_convert SET {sets}")
 
 
 def test_a_direct_block_is_confirmed_by_the_rotation_only(conn: psycopg.Connection, tmp_path: Path) -> None:

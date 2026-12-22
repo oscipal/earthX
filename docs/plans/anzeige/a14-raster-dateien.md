@@ -1194,7 +1194,7 @@ entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
   Ausnahme. Siehe F-A14b-1.
 - **A2 Klassenfarben:** Klassen ohne eigene Farbtabelle in den 20 Farben von `tab20` (rio-tiler), in der Reihenfolge der
   Werte; der Leitfaden nennt keine Palette dafür.
-- **A3 Lücke bei F8:** Meldet `request_convert` `kept` (neue Fassung innerhalb von 7 Tagen nach der letzten), behält der
+- **A3 Lücke bei F8 (geschlossen in QS-6 PR 2, §4.2):** Meldet `request_convert` `kept` (neue Fassung innerhalb von 7 Tagen nach der letzten), behält der
   Auftrag die alte Fassung; der direkte Block bleibt dann sichtbar, obwohl die Quelle sich geändert hat, bis zum
   nächsten Auftrag. Siehe F-A14b-3.
 - **A4 robots.txt:** Die Policy hat `obey_robots`, GDAL fragt robots.txt aber nicht je Kachel; die Prüfung des Blocks
@@ -1226,7 +1226,7 @@ je Art (A12c §7) und passt nicht mehr in zwei PRs.
    **(Empfehlung)**: eigene kleine Aufgabe nach A14b
 2. Bleibt so: höchstens 7 Tage lang liest GDAL eine Fassung, die noch nicht geprüft ist
 
-→ **Antwort: 1**, als eigene kleine Aufgabe nach A14b. **Offen, noch nicht gebaut:** Bis dahin gilt die Lücke A3.
+→ **Antwort: 1**, als eigene kleine Aufgabe nach A14b. **Gebaut in QS-6 PR 2** (`qs6-kopf-direkter-cogs.md` §4): Der Lauf merkt die neue Fassung (Migration 064) und verbirgt den direkten Block. Sichtbare direkte Blöcke fragt der Lauf dafür höchstens einmal je 7 Tage per `HEAD` (§4.2).
 
 **F-A14b-4 — „Apply“ für die Raster-Ebene?** Die Zeile A14b in §10 nennt „Apply“ (Band, Streckung, Farbskala); der
 Auftrag vom 19.12. nennt es nicht, und eine gelistete Ebene hat bisher nichts einzustellen außer der Deckkraft. Die Route

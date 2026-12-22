@@ -21,6 +21,7 @@ from earthx.catalog.display_checks import servable_block, servable_hosts, servab
 from earthx.catalog.display_search import DisplayFilter, display_page, kinds_of
 from earthx.catalog.listed_search import ListedFilter, listed_page
 from earthx.catalog.listed_shown import listed_shown
+from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
 from tests.integration.display_rows import OFF, RASTER_VERSION, TERMS, block, raster_ready, shown
 from tests.integration.listed_rows import AsyncFace
 
@@ -101,6 +102,37 @@ def test_a_file_read_in_place_whose_source_changed_is_hidden_until_checked(conn:
     assert _everywhere(conn) == (False, False, False, False)
 
 
+def test_a_file_read_in_place_with_a_newer_version_noted_is_hidden_everywhere_until_it_is_gone(
+    conn: psycopg.Connection,
+) -> None:
+    """F-A14b-3: the job may not be replaced yet (a week), but the source already names another version."""
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct")
+    conn.execute("UPDATE public.earthx_display_convert SET newer_version = 'ffff0000', newer_seen_at = now()")
+    assert _everywhere(conn) == (False, False, False, False)
+    conn.execute("UPDATE public.earthx_display_convert SET newer_version = NULL, newer_seen_at = NULL")
+    assert _everywhere(conn) == (True, True, True, True)
+
+
+def test_a_note_equal_to_the_version_of_the_job_hides_nothing(conn: psycopg.Connection) -> None:
+    """An image from before migration 064 replaces a job without clearing the note; the note then names the job's version."""
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct")
+    conn.execute("UPDATE public.earthx_display_convert SET newer_version = version, newer_seen_at = now()")
+    assert _everywhere(conn) == (True, True, True, True)
+
+
+def test_the_local_check_counts_a_block_held_for_a_newer_version_as_waiting(conn: psycopg.Connection) -> None:
+    from earthx.api.listed_raster_check import _WAITING
+
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct")
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible'")
+    assert conn.execute(_WAITING).fetchone() == (0,)
+    conn.execute("UPDATE public.earthx_display_convert SET newer_version = 'ffff0000', newer_seen_at = now()")
+    assert conn.execute(_WAITING).fetchone() == (1,)
+
+
 def test_a_file_read_in_place_without_a_job_is_hidden(conn: psycopg.Connection) -> None:
     _raster(conn)
     raster_ready(conn, "dem", mode="direct")
@@ -152,3 +184,15 @@ def test_the_local_check_counts_what_a_tile_can_be_drawn_of(conn: psycopg.Connec
         "Kacheln möglich (zählen für A22): 1",
         "  convert geotiff grey: 1",
     ]
+
+
+def test_the_migration_of_the_newer_version_goes_back_and_forth(conn: psycopg.Connection) -> None:
+    columns = "SELECT column_name FROM information_schema.columns WHERE table_name = 'earthx_display_convert' ORDER BY 1"
+    before = conn.execute(columns).fetchall()
+    assert ("newer_version",) in before and ("newer_seen_at",) in before
+    conn.execute((MIGRATIONS_DIR / "down" / "064_display_convert_newer.sql").read_text(encoding="utf-8"))
+    after = conn.execute(columns).fetchall()
+    assert ("newer_version",) not in after and ("newer_seen_at",) not in after and len(after) == len(before) - 2
+    assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '064'").fetchone() is None
+    assert apply_migrations(conn) == ("064",)
+    assert conn.execute(columns).fetchall() == before
