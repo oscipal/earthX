@@ -1,4 +1,4 @@
-<#-- Copy of base/login/passkeys.ftl, Keycloak 26.8.3, sha256
+<#-- Copy of base/login/passkeys.ftl, Keycloak 26.8.4, sha256
      64acd32cc34fa1e4537912f0c54e1730bb8b7b29d04640804c8bf7a6029a2f01 (M6-34, docs/plans/m6/m6-34-csp-auth.md O2).
      Changed only where values stood in an inline script: the challenge of the request and the policy for the passkey
      on the login page; js/earthx-csp.js reads them from data- attributes. -->
