@@ -75,12 +75,13 @@ from earthx.catalog.search_index import check_embeddings, check_search_index
 from earthx.gateway import CachingResolver, ReadSlots, source_instances_from_env, user_agent_from_env
 from earthx.gateway.gdal import gdal_options
 from earthx.identity.config import from_environ as identity_config
-from earthx.logging import RequestIdMiddleware, configure_logging
+from earthx.logging import RequestIdMiddleware, configure_logging, drop_records
 from earthx.objectstore.results import Store
 from earthx.processing.index_presets import check_index_presets
 from earthx.processing.operators import REGISTRY as OPERATORS
 from earthx.processing.operators import OperatorRegistry
 from earthx.processing.quick_presets import check_quick_presets
+from earthx.readers.cog import SPLINE_WARNING_FILTER
 
 LOGGER = logging.getLogger("earthx.api.main")
 
@@ -277,6 +278,8 @@ def build_app(
     # (K-01/K-02) — the compose command starts it with `--no-access-log`, so
     # `RequestIdMiddleware` below is this process's only access log.
     configure_logging()
+    # M5-47 H21 = 1: as in the tiler; `api` reads GCP files for the area statistics and under `/keyed/`.
+    drop_records(SPLINE_WARNING_FILTER)
     # M4-13c-3: the CRS route answers from the local EPSG database; PROJ fetches nothing, whatever
     # `PROJ_NETWORK` says in the environment.
     switch_off_proj_network()

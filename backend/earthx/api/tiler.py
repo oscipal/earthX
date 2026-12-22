@@ -167,11 +167,11 @@ from earthx.gateway import (
     user_agent_from_env,
 )
 from earthx.gateway.gdal import crop_gdal_options, tile_gdal_options
-from earthx.logging import RequestIdMiddleware, configure_logging, get_request_id
+from earthx.logging import RequestIdMiddleware, configure_logging, drop_records, get_request_id
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
 from earthx.readers import AssetRejected, GeoreferenceMismatch
-from earthx.readers.cog import AssetPath
+from earthx.readers.cog import SPLINE_WARNING_FILTER, AssetPath
 from earthx.readers.limits import limit_reads
 from earthx.readers.reference_store import (
     TILER_CHUNK_CACHE_BYTES,
@@ -2523,6 +2523,8 @@ def build_app(
     # (K-01/K-02) — the compose command starts it with `--no-access-log`, so
     # `RequestIdMiddleware` below is this process's only access log.
     configure_logging()
+    # M5-47 H21 = 1: the one warning every tile of a GCP file gives with rasterio 1.5, and no other line.
+    drop_records(SPLINE_WARNING_FILTER)
     # The share of each source's cap per host this instance holds (M5-36 §5.1); a bad value stops the start.
     policy = policy_from_registry(registry, instances=source_instances_from_env())
     app = FastAPI(title="earthx-tiler", lifespan=lifespan)
