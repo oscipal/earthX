@@ -128,7 +128,7 @@ from earthx.discovery.display_queue import (
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
-from earthx.discovery.display_table import check_tables, head_tables
+from earthx.discovery.display_table import TABLE_MAX_CRAWL_DELAY_S, TableTurns, check_tables, head_tables
 from earthx.discovery.display_table import needs_head as table_needs_head
 from earthx.discovery.display_table import take_passed as take_passed_tables
 from earthx.discovery.display_vector import PENDING as IMPORT_PENDING
@@ -336,7 +336,9 @@ class DisplayRun:
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``, ``moved``, ``taken`` into a
     #: block, ``refused`` by the table of blocks; ``store_full``: tables the worker holds back while ``display/`` is full;
-    #: ``profile_missing``: due table blocks no one asks for, because the display profiles have no ``table-file``.
+    #: ``profile_missing``: due table blocks no one asks for, because the display profiles have no ``table-file``;
+    #: ``probe_left``, ``head_left``: tables and table blocks the budget of the run did not reach, a Crawl-delay waited
+    #: out among it (F44), due again in the next run.
     tables: Counter[str] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
@@ -451,32 +453,53 @@ async def _probe_all(
         limit = asyncio.Semaphore(PARALLEL)
         _, places = await places_of(plans, gateway, allowed, policy.max_connections_per_host)
 
+        turns = TableTurns(clock, lambda host: _crawl_delay(gateway, host))
+
+        async def ask(candidate: DisplayCandidate, resource: Mapping[str, Any]) -> Draft | Note:
+            try:
+                probe = PROBES[candidate.profile.name]
+                if candidate.profile.kind is DisplayKind.RASTER:
+                    # The probe of a file knows the limit of a copy (F3); the others take no rules.
+                    return await probe(resource, candidate.profile, labelled("file", fetch), rules=rules)
+                return await probe(resource, candidate.profile, fetch)
+            except Unanswered as error:
+                return Note(error.reason)
+            except Exception:  # one broken document must not end the run; only a code is kept
+                return Note("probe_error")
+
         async def one(candidate: DisplayCandidate) -> None:
-            async with places.hold(_host(candidate.resource.get("href")) if candidate.resource else ""), limit:
-                if clock() >= deadline or candidate.resource is None:
-                    return
-                try:
-                    probe = PROBES[candidate.profile.name]
-                    if candidate.profile.kind is DisplayKind.RASTER:
-                        # The probe of a file knows the limit of a copy (F3); the others take no rules.
-                        found = await probe(candidate.resource, candidate.profile, labelled("file", fetch), rules=rules)
-                    else:
-                        found = await probe(candidate.resource, candidate.profile, fetch)
-                    for resource in candidate.more:
-                        # The next table of the entry on the same host where this one got a note (A21 §8.1, F11).
-                        if not isinstance(found, Note) or clock() >= deadline:
+            if candidate.resource is None:
+                return
+            host = _host(candidate.resource.get("href"))
+            table = candidate.profile.kind is DisplayKind.TABLE
+            found: Draft | Note | None = None
+            async with places.hold(host):
+                # The next table of the entry on the same host where this one got a note (A21 §8.1, F11). Before each,
+                # a table waits the Crawl-delay of its host outside the parallel places, so that the other hosts go on
+                # (F44); one whose turn would come only after the deadline is left for the next run.
+                for resource in (candidate.resource, *candidate.more):
+                    if found is not None and not isinstance(found, Note):
+                        break
+                    if table and (note := turns.over(host)) is not None:
+                        found = note
+                        break
+                    if (table and not await turns.turn(host, deadline)) or clock() >= deadline:
+                        break
+                    async with limit:
+                        if clock() >= deadline:
                             break
-                        found = await probe(resource, candidate.profile, fetch)
-                except Unanswered as error:
-                    found = Note(error.reason)
-                except Exception:  # one broken document must not end the run; only a code is kept
-                    found = Note("probe_error")
-                # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11).
-                delay = _crawl_delay(gateway, _host(candidate.resource.get("href")))
-                if isinstance(found, Draft) and delay > max_crawl_delay:
-                    found = Note("crawl_delay", (f"delay:{delay:g}",))
-                _note_refusal(refused, gateway, _host(candidate.resource.get("href")), found)
-                results.append((candidate, found))
+                        found = await ask(candidate, resource)
+                    if table:
+                        turns.asked(host)
+            if found is None:
+                return
+            # A host that asks for a long Crawl-delay would load a tile every few seconds: no map image (F11). A table
+            # is one HEAD and one download: it waits up to the bound of the gateway (F44).
+            delay = _crawl_delay(gateway, host)
+            if isinstance(found, Draft) and delay > (TABLE_MAX_CRAWL_DELAY_S if table else max_crawl_delay):
+                found = Note("crawl_delay", (f"delay:{delay:g}",))
+            _note_refusal(refused, gateway, host, found)
+            results.append((candidate, found))
 
         await asyncio.gather(*(one(c) for c in due))
     return results
@@ -573,9 +596,6 @@ async def _head_raster_all(
                                   max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
 
 
-#: The longest Crawl-delay the check ``a21-import`` waits out for a table (B1): the bound of the gateway, past which a
-#: host rests; a test holds the two together.
-TABLE_CHECK_CRAWL_DELAY_S = 30.0
 #: What a ``HEAD`` of a table may bring of a body: none is read, the bound only has to be set.
 TABLE_HEAD_BYTES = 64 * 1024
 
@@ -594,9 +614,10 @@ async def _head_table_all(
     policy = display_policy(frozenset(b.host for b in blocks), hosts, probe=True, max_bytes=TABLE_HEAD_BYTES)
     async with open_gateway(policy) as gateway:
         _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
+        delay = lambda host: _crawl_delay(gateway, host)  # noqa: E731
         found = await head_tables(blocks, profile, labelled("file", gateway_fetch(gateway, "file")), deadline=deadline,
-                                  clock=clock, crawl_delay=lambda host: _crawl_delay(gateway, host),
-                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+                                  clock=clock, crawl_delay=delay, max_crawl_delay=TABLE_MAX_CRAWL_DELAY_S,
+                                  parallel=PARALLEL, hold=places.hold, turns=TableTurns(clock, delay))
         hosts_of = {block.dataset_id: block.host for block in blocks}
         for dataset_id, answer in found.items():
             _note_refusal(refused, gateway, hosts_of[dataset_id], answer)
@@ -768,9 +789,6 @@ def run_display(
     Otto 22.12.2026), and pins them for this run: a note of an earlier run does not keep them waiting."""
     if tables_only:
         profiles = {name: p for name, p in profiles.items() if p.kind is DisplayKind.TABLE}
-        # The check waits out a Crawl-delay up to the bound of the gateway instead of putting the table off: a table is
-        # asked once by HEAD, the 1 s of a map layer is for tiles (B1, Otto 22.12.2026). The gateway spaces by it.
-        rules = replace(rules, max_crawl_delay=TABLE_CHECK_CRAWL_DELAY_S)
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
     open_gateway = _counted(open_gateway, run.load)
@@ -817,8 +835,13 @@ def run_display(
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
         budget = PageBudget(rules.service_pages_per_host, _shared(plans))
         held_now: set[str] = set()
-        for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
-                                                       rules.max_crawl_delay, refused, rules, plans)):
+        probed = asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock, rules.max_crawl_delay, refused,
+                                        rules, plans))
+        # What did not fit into the budget of the run, a Crawl-delay waited out among it, is due again next run (F44).
+        if left := sum(c.profile.kind is DisplayKind.TABLE for c in queue.due) - sum(
+                c.profile.kind is DisplayKind.TABLE for c, _ in probed):
+            run.tables["probe_left"] = left
+        for candidate, found in probed:
             host = _host(candidate.resource.get("href") if candidate.resource else None)
             if isinstance(found, Draft) and found.type_by is not None:
                 run.type_by[(candidate.profile.name, found.type_by)] += 1
@@ -937,9 +960,11 @@ def run_display(
         if table_blocks and "table-file" not in profiles:
             # Without the profile no table is asked for: the blocks stay due, and the run says so (A21c §17.11).
             run.tables["profile_missing"] = len(table_blocks)
-        table_heads = asyncio.run(_head_table_all(
-            [b for b in table_blocks if table_needs_head(b, table_rows.get(b.dataset_id))], profiles, rules,
-            open_gateway, hosts, deadline, clock, plans, refused))
+        asked = [b for b in table_blocks if table_needs_head(b, table_rows.get(b.dataset_id))]
+        table_heads = asyncio.run(_head_table_all(asked, profiles, rules, open_gateway, hosts, deadline, clock, plans,
+                                                  refused))
+        if "table-file" in profiles and (left := sum(b.dataset_id not in table_heads for b in asked)):
+            run.tables["head_left"] = left
         table_checks, table_takes, table_actions = check_tables(
             conn, table_blocks, table_heads, table_rows, built=built_sets(conn), country=tables.country,
             retry_days=rules.retry_days)

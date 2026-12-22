@@ -94,3 +94,61 @@ def test_a_waiting_import_of_the_version_needs_no_head() -> None:
     assert not needs_head(_block(), _row(status="queued"))
     assert needs_head(_block(), _row(status="queued", version="v0"))
     assert needs_head(_block(), _row()) and needs_head(_block(), None)
+
+
+def _hosted(host: str, n: int) -> DueBlock:
+    address = BlockAddress(DisplayKind.TABLE, f"https://{host}/t{n}.csv", "v1", legend="style")
+    return DueBlock(f"src.{host}.{n}", "src", "table-file", address, BOX, "display_review")
+
+
+def _heads(blocks, delays, *, deadline: float = float("inf"), parallel: int = 1, read_with_first: bool = False):
+    import asyncio
+    import time
+
+    from earthx.catalog.display_profiles import read_display_profiles
+    from earthx.discovery.display_fetch import Answer
+    from earthx.discovery.display_table import TableTurns, head_tables
+
+    asked: list[tuple[str, float]] = []
+    start = time.monotonic()
+
+    known = {} if read_with_first else delays
+
+    async def fetch(href: str, **_: object) -> Answer:
+        asked.append((href.split("/")[2], time.monotonic() - start))
+        known.update(delays)  # the gateway reads robots.txt with the first request of a host
+        return Answer(200, "text/csv", b"", {"etag": '"1"', "content-length": "100"})
+
+    turns = TableTurns(time.monotonic, lambda host: known.get(host, 0.0))
+    found = asyncio.run(head_tables(blocks, read_display_profiles()["table-file"], fetch,
+                                    deadline=start + deadline, clock=time.monotonic,
+                                    crawl_delay=lambda host: known.get(host, 0.0), max_crawl_delay=30.0,
+                                    parallel=parallel, turns=turns))
+    return found, asked, turns
+
+
+def test_a_host_that_waits_out_its_crawl_delay_holds_no_place_of_the_other_hosts() -> None:
+    # F44: one parallel place; the slow host's second table waits its 0.4 s outside it, the fast host goes meanwhile.
+    blocks = [_hosted("slow.example.org", 1), _hosted("slow.example.org", 2), _hosted("fast.example.org", 1)]
+    found, asked, turns = _heads(blocks, {"slow.example.org": 0.4})
+    assert all(isinstance(answer, Draft) for answer in found.values()) and len(found) == 3
+    order = [host for host, _ in asked]
+    assert order.index("fast.example.org") < 2, "the fast host waited for the slow one"
+    slow = [t for host, t in asked if host == "slow.example.org"]
+    assert slow[1] - slow[0] >= 0.4, "never sooner than robots.txt asks"
+    assert turns.left == 0
+
+
+def test_a_table_whose_turn_comes_after_the_budget_is_left_for_the_next_run_without_a_note() -> None:
+    blocks = [_hosted("slow.example.org", 1), _hosted("slow.example.org", 2)]
+    found, asked, turns = _heads(blocks, {"slow.example.org": 5.0}, deadline=1.0)
+    assert len(asked) == 1 and len(found) == 1, "the second is not asked and gets no note"
+    assert turns.left == 1
+
+
+def test_above_the_bound_a_host_is_put_off_after_its_first_table_without_waiting() -> None:
+    blocks = [_hosted("far.example.org", n) for n in (1, 2, 3)]
+    found, asked, _ = _heads(blocks, {"far.example.org": 45.0}, read_with_first=True)
+    assert len(asked) == 1, "only the first request, which read the robots.txt"
+    assert {a.reason for a in found.values()} == {"crawl_delay"}
+    assert all(a.detail == ("delay:45",) for a in found.values())

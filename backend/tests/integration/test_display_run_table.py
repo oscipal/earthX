@@ -117,10 +117,10 @@ def _entry(conn: psycopg.Connection, dataset_id: str, *, title: str = "Einwohner
 
 
 def _run(conn: psycopg.Connection, tmp_path: Path, tables: _Tables, countries=COUNTRIES, profiles=PROFILES,
-         tables_only: bool = False, checks_only: bool = False, chosen=None):
+         tables_only: bool = False, checks_only: bool = False, chosen=None, minutes=None):
     return run_display(conn, rules=RULES, profiles=profiles, terms=TERMS, blocked=(), steering=Steering(), hosts={},
                        approvals=tmp_path, day=DAY, dry_run=False, open_gateway=_open(tables), countries=countries,
-                       tables_only=tables_only, checks_only=checks_only, chosen=chosen)
+                       tables_only=tables_only, checks_only=checks_only, chosen=chosen, minutes=minutes)
 
 
 def _import(conn: psycopg.Connection, dataset_id: str) -> tuple | None:
@@ -438,28 +438,26 @@ def test_a_run_of_tables_only_asks_no_map_and_stacks_nothing(conn, tmp_path, bui
     assert full.stack == {"src-1": 1}
 
 
-def test_the_check_waits_out_a_crawl_delay_of_a_table_that_a_full_run_puts_off(conn, tmp_path, built) -> None:
-    """B1: the 1 s of a map layer keeps a table of a host with 2 s out of a full run; the check a21-import waits."""
+def test_a_table_waits_out_a_crawl_delay_up_to_the_bound_of_the_gateway_in_every_run(conn, tmp_path, built) -> None:
+    """F44: a table is one HEAD and one download, so 2 s of GENESIS put it off in no run; above 30 s Otto decides."""
     _entry(conn, "t-pub")
     full = _run(conn, tmp_path, _Tables(delay=2.0))
-    assert full.notes == Counter({("table-file", "crawl_delay"): 1}) and _import(conn, "t-pub") is None
-    assert full.note_details == Counter({("table-file", "crawl_delay", "delay:2"): 1})
-    _entry(conn, "t-other")
+    assert full.notes == Counter() and _import(conn, "t-pub") is not None
+    assert run_numbers(full)["tables"] == {"requested": 1}
+    _entry(conn, "t-check")
     check = _run(conn, tmp_path, _Tables(delay=2.0), tables_only=True)
-    # the note of the full run keeps t-pub waiting; the new entry goes, its Crawl-delay waited out by the gateway
-    assert _import(conn, "t-other") is not None and _import(conn, "t-pub") is None
-    assert run_numbers(check)["tables"] == {"requested": 1}
+    assert _import(conn, "t-check") is not None and run_numbers(check)["tables"] == {"requested": 1}
     _entry(conn, "t-far")
-    over = _run(conn, tmp_path, _Tables(delay=31.0), tables_only=True)
-    # past the bound of the gateway, where the host rests anyway, the check puts the table off too
+    over = _run(conn, tmp_path, _Tables(delay=31.0))
     assert over.note_details == Counter({("table-file", "crawl_delay", "delay:31"): 1})
+    assert _import(conn, "t-far") is None
 
 
-def test_the_bound_of_the_check_is_that_of_the_gateway() -> None:
-    from earthx.discovery.display_run import TABLE_CHECK_CRAWL_DELAY_S
+def test_the_bound_of_a_table_is_that_of_the_gateway() -> None:
+    from earthx.discovery.display_table import TABLE_MAX_CRAWL_DELAY_S
     from earthx.gateway.client import MAX_CRAWL_DELAY_S
 
-    assert TABLE_CHECK_CRAWL_DELAY_S == MAX_CRAWL_DELAY_S
+    assert TABLE_MAX_CRAWL_DELAY_S == MAX_CRAWL_DELAY_S
 
 
 def test_the_chosen_tables_go_by_their_address_and_wait_for_no_earlier_note(conn, tmp_path, built) -> None:
@@ -468,10 +466,19 @@ def test_the_chosen_tables_go_by_their_address_and_wait_for_no_earlier_note(conn
     _entry(conn, "t-two", resources=[{"format": "CSV", "href": "https://stat.example.org/first.csv"},
                                      {"format": "CSV", "href": "https://stat.example.org/t-two.csv"}])
     _entry(conn, "t-not")
-    _run(conn, tmp_path, _Tables(delay=2.0))  # notes all three as crawl_delay
-    tables = _Tables(delay=2.0)
+    _run(conn, tmp_path, _Tables(delay=31.0))  # notes all three as crawl_delay
+    tables = _Tables()
     run = _run(conn, tmp_path, tables, tables_only=True,
                chosen={"t-pub": "https://stat.example.org/t-pub.csv", "t-two": "https://stat.example.org/t-two.csv"})
     assert sorted(tables.asked) == ["t-pub.csv", "t-two.csv"], "the chosen address of t-two, not its first"
     assert run_numbers(run)["tables"] == {"requested": 2} and _import(conn, "t-not") is None
     assert run.queue["tables_outside"] == {"not_chosen": 1}
+
+
+def test_what_a_crawl_delay_pushes_past_the_budget_is_counted_and_due_again(conn, tmp_path, built) -> None:
+    """F44: the budget of the run holds; a table whose turn comes after it is left for the next run, no note."""
+    for name in ("t-a", "t-b", "t-c"):
+        _entry(conn, name)
+    run = _run(conn, tmp_path, _Tables(delay=29.0), minutes=0.05)
+    assert run_numbers(run)["tables"] == {"requested": 1, "probe_left": 2} and run.notes == Counter()
+    assert sum(_import(conn, name) is not None for name in ("t-a", "t-b", "t-c")) == 1

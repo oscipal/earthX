@@ -47,7 +47,47 @@ from earthx.discovery.display_fetch import Fetch, Unanswered
 from earthx.discovery.display_probe import Draft, Note, probe_table_file
 from earthx.discovery.display_vector import UNANSWERED, share_inside
 
-__all__ = ["PENDING", "check_tables", "head_tables", "needs_head", "table_verdict", "take_passed"]
+__all__ = ["PENDING", "TABLE_MAX_CRAWL_DELAY_S", "TableTurns", "check_tables", "head_tables", "needs_head",
+           "table_verdict", "take_passed"]
+
+#: The longest Crawl-delay a table waits out, in the full run as in the check (F44, Otto 22.12.2026): the bound of the
+#: gateway, a test holds the two together. A table is asked by one ``HEAD`` and one download; the 1 s of
+#: ``max_crawl_delay`` is for the tiles of a map. Above it the table is put off and Otto decides on the host.
+TABLE_MAX_CRAWL_DELAY_S = 30.0
+
+class TableTurns:
+    """The turn of each host for the tables of one step (F44): after a table of a host, the next waits out the host's
+    Crawl-delay **before** it takes one of the parallel places, so that a host that asks for seconds holds no place the
+    other hosts need. The gateway keeps spacing by ``robots.txt`` and ``hosts.yaml`` as ever, so no request goes sooner
+    than they ask; this wait only moves where the waiting happens. A turn past ``deadline`` is not taken: the table is
+    left for the next run and counted in :attr:`left`, no failure."""
+
+    def __init__(self, clock: Callable[[], float], crawl_delay: Callable[[str], float]) -> None:
+        self._clock = clock
+        self._crawl_delay = crawl_delay
+        self._next: dict[str, float] = {}
+        self.left = 0
+
+    async def turn(self, host: str, deadline: float) -> bool:
+        """Wait for the turn of ``host``; ``False`` (and counted) where it would come only at or after ``deadline``."""
+        ready = self._next.get(host, 0.0)
+        if max(ready, self._clock()) >= deadline:
+            self.left += 1
+            return False
+        if ready > self._clock():
+            await asyncio.sleep(ready - self._clock())
+        return True
+
+    def asked(self, host: str) -> None:
+        """A table of ``host`` was asked: the next waits its Crawl-delay from now."""
+        self._next[host] = self._clock() + min(self._crawl_delay(host), TABLE_MAX_CRAWL_DELAY_S)
+
+    def over(self, host: str) -> Note | None:
+        """The note of a host whose robots.txt asks for more than :data:`TABLE_MAX_CRAWL_DELAY_S`, as the gateway read
+        it with the first table: its next tables are put off without a request or a wait (Otto decides on the host)."""
+        delay = self._crawl_delay(host)
+        return Note("crawl_delay", (f"delay:{delay:g}",)) if delay > TABLE_MAX_CRAWL_DELAY_S else None
+
 
 #: Waiting for the worker is no attempt (abort rule 17 counts failures and notes only), and no failure of the host.
 PENDING = Verdict("unchecked", "import_pending")
@@ -98,27 +138,36 @@ def table_verdict(
 async def head_tables(
     blocks: Sequence[DueBlock], profile: DisplayProfile, fetch: Fetch, *, deadline: float,
     clock: Callable[[], float], crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
-    hold: Hold | None = None,
+    hold: Hold | None = None, turns: TableTurns | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of each block's table (F32). A host that asks for a Crawl-delay above ``max_crawl_delay`` is a note
-    (A3 F11): the import itself waits out up to 30 s, the step does not."""
+    (A3 F11); up to that the next table of a host waits its turn in ``turns`` outside the parallel places (F44). A block
+    not asked before ``deadline`` has no answer and is due again in the next run."""
     found: dict[str, Draft | Note] = {}
     limit = asyncio.Semaphore(parallel)
 
     async def one(block: DueBlock) -> None:
-        async with hold(block.host) if hold is not None else nullcontext(), limit:
-            if clock() >= deadline:
+        async with hold(block.host) if hold is not None else nullcontext():
+            if turns is not None and (note := turns.over(block.host)) is not None:
+                found[block.dataset_id] = note
                 return
-            try:
-                answer = await probe_table_file({"href": block.address.endpoint}, profile, fetch)
-            except Unanswered as error:
-                answer = Note(error.reason)
-            except Exception:  # one broken answer must not end the run; only a code is kept
-                answer = Note("probe_error")
-            delay = crawl_delay(block.host)
-            if isinstance(answer, Draft) and delay > max_crawl_delay:
-                answer = Note("crawl_delay", (f"delay:{delay:g}",))
-            found[block.dataset_id] = answer
+            if turns is not None and not await turns.turn(block.host, deadline):
+                return
+            async with limit:
+                if clock() >= deadline:
+                    return
+                try:
+                    answer = await probe_table_file({"href": block.address.endpoint}, profile, fetch)
+                except Unanswered as error:
+                    answer = Note(error.reason)
+                except Exception:  # one broken answer must not end the run; only a code is kept
+                    answer = Note("probe_error")
+                if turns is not None:
+                    turns.asked(block.host)
+                delay = crawl_delay(block.host)
+                if isinstance(answer, Draft) and delay > max_crawl_delay:
+                    answer = Note("crawl_delay", (f"delay:{delay:g}",))
+                found[block.dataset_id] = answer
 
     await asyncio.gather(*(one(block) for block in blocks))
     return found
