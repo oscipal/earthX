@@ -31,6 +31,7 @@ __all__ = [
     "ConvertRow",
     "confirm_convert",
     "held_converts",
+    "note_newer",
     "read_converts",
     "request_convert",
     "take_convert",
@@ -76,7 +77,8 @@ SET profile = %(profile)s, version = %(version)s, source = %(source)s, host = %(
     format = %(format)s, source_bytes = %(size)s, status = 'queued', attempts = 0, claim = NULL, worker = NULL,
     lease_until = NULL, reason = NULL, detail = NULL, outcome = NULL, check_reason = NULL, deep_outcome = NULL,
     deep_reason = NULL, seconds = NULL, peak_mb = NULL, west = NULL, south = NULL, east = NULL, north = NULL,
-    min_zoom = NULL, max_zoom = NULL, look = NULL, checked_at = NULL, confirmed_at = NULL, requested_at = now(), updated_at = now()
+    min_zoom = NULL, max_zoom = NULL, look = NULL, checked_at = NULL, confirmed_at = NULL, newer_version = NULL,
+    newer_seen_at = NULL, requested_at = now(), updated_at = now()
 WHERE dataset_id = %(dataset)s AND ({condition})
 RETURNING 1
 """
@@ -117,11 +119,26 @@ def request_convert(
 
 
 def confirm_convert(conn: psycopg.Connection, dataset_id: str, version: str) -> bool:
-    """The step found ``version`` again at the source: the worker may extend its copy (adr/0032 §5.3)."""
+    """The step found ``version`` again at the source: the worker may extend its copy (adr/0032 §5.3). A newer version it
+    had noted for a file read in place is gone with it: the source names the version of the job again."""
     row = conn.execute(
-        "UPDATE public.earthx_display_convert SET confirmed_at = now(), updated_at = now()"
-        " WHERE dataset_id = %s AND version = %s AND status = 'done' RETURNING 1",
+        "UPDATE public.earthx_display_convert SET confirmed_at = now(), updated_at = now(), newer_version = NULL,"
+        " newer_seen_at = NULL WHERE dataset_id = %s AND version = %s AND status = 'done' RETURNING 1",
         (dataset_id, version),
+    ).fetchone()
+    return row is not None
+
+
+def note_newer(conn: psycopg.Connection, dataset_id: str, version: str) -> bool:
+    """The step found ``version`` at the source, a version other than that of the job, and the job of a file read in place
+    may not be replaced yet (a new version asks for a job once a week): the block is hidden until the job of the newest
+    version passed (F-A14b-3, QS-6). ``False`` for a copy, which stays, for the version of the job itself and for a job the worker is running: its row is
+    never locked here (the step runs in one long transaction), and the block of an older version is hidden anyway while a
+    job of another version waits or runs; the next run notes the version again."""
+    row = conn.execute(
+        "UPDATE public.earthx_display_convert SET newer_version = %s, newer_seen_at = now()"
+        " WHERE dataset_id = %s AND mode = 'direct' AND version <> %s AND status <> 'running' RETURNING 1",
+        (version, dataset_id, version),
     ).fetchone()
     return row is not None
 

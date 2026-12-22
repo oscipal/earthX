@@ -31,14 +31,16 @@ __all__ = [
 
 #: A raster block shows only what its values describe (migration 050, same version) and only where the file it reads is
 #: the one checked (A14a F8, Otto 05.12.2026): a copy is ours and stays; a direct block whose source the run found in a
-#: new version (the job of the entry names another one) is hidden until that version passed. As a condition over the
-#: block ``{d}``; true for every other kind.
+#: new version (the job of the entry names another one, or the run noted one as ``newer_version`` while the job may not
+#: be replaced yet, F-A14b-3; a note equal to the job's version means nothing) is hidden until that version passed. As a condition over the block ``{d}``; true for every
+#: other kind.
 RASTER_READY = """({d}.kind <> 'raster' OR EXISTS (
         SELECT 1 FROM public.earthx_display_raster r
         WHERE r.dataset_id = {d}.dataset_id AND r.version = {d}.version
           AND ((r.mode = 'convert' AND {d}.artifact IS NOT NULL)
                OR (r.mode = 'direct' AND EXISTS (SELECT 1 FROM public.earthx_display_convert c
-                                                 WHERE c.dataset_id = {d}.dataset_id AND c.version = {d}.version)))))"""
+                                                 WHERE c.dataset_id = {d}.dataset_id AND c.version = {d}.version
+                                                   AND (c.newer_version IS NULL OR c.newer_version = c.version))))))"""
 
 #: ``earthx:display`` of a listed entry, as a fragment of a query over ``earthx_listed_entry e``: what a map needs to
 #: name and place the layer, only for a visible block, and of a raster block the format of its file by the first bytes

@@ -36,7 +36,14 @@ import psycopg
 
 from earthx.catalog.display import DisplayRules
 from earthx.catalog.display_checks import DueBlock
-from earthx.catalog.display_converts import REFUSED, TAKEN, ConvertRow, request_convert, take_convert_outcome
+from earthx.catalog.display_converts import (
+    REFUSED,
+    TAKEN,
+    ConvertRow,
+    note_newer,
+    request_convert,
+    take_convert_outcome,
+)
 from earthx.catalog.display_imports import TRANSIENT_IMPORT
 from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
@@ -186,6 +193,11 @@ def check_rasters(
                                 source=block.address.endpoint, host=block.host, mode=way.mode, format_=way.format,
                                 size=way.size, retry_days=retry_days)
         actions[(way.mode, asked)] += 1
+        if (asked == "kept" and action == "request" and row is not None and version != row.version
+                and note_newer(conn, block.dataset_id, version)):
+            # A new version within the week of the last job: the job waits, the block of a file read in place does not
+            # show the old version meanwhile (F-A14b-3).
+            actions[(row.mode, "held_newer")] += 1
         if action == "take" and asked == "confirmed" and row is not None:
             takes[block.dataset_id] = row
         elif action == "take":
