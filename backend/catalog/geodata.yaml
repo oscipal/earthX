@@ -40,6 +40,11 @@ geo_terms: ["*messstelle", "*messstellen", "*messnetz", "*zaehlstelle", "*zaehls
             prtr]
 # Publishers whose finds are geodata whatever they are called (Otto, 20.11.2026): a geo signal in the publisher's name.
 geo_publishers: [EnviDat]
+# Kinds of display block whose passed check is a geo signal (A21 plan §8.5, F1 = 1, F41 = 1, Otto 20.12.2026): a table of a
+# statistics office whose keys matched a built boundary set lies on a map. The signal lifts the hiding as no geodata and
+# nothing else: the find goes through its licence, its warning signs (W2 for a statistics office) and the approval like
+# every other one, and is published only by an approval.
+geo_display_kinds: [table]
 
 # --- Non-geo signals: one of them hides a find without any geo signal -------------------------------------------------
 # EU data themes (codes) of administration, economy, justice, education, international affairs, technology.

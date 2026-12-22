@@ -223,7 +223,8 @@ def test_too_few_areas_of_a_level_are_no_map() -> None:
 def test_a_key_that_comes_twice_has_no_one_value() -> None:
     rows = text("genesis_destatis_kreise.csv").splitlines()
     index = next(i for i, row in enumerate(rows) if row.startswith('"99002"'))
-    table = read_csv("\n".join([*rows[: index + 1], rows[index], *rows[index + 1 :]]).encode(), country="DE")
+    other = '"99002";"Betakreis";"1";"2";"3,00"'
+    table = read_csv("\n".join([*rows[: index + 1], other, *rows[index + 1 :]]).encode(), country="DE")
     assert match_regions(table, [districts()]).note == "key_duplicate"
 
 
@@ -341,3 +342,10 @@ def test_names_with_many_opening_brackets_cost_no_quadratic_time() -> None:
     started = time.monotonic()
     normal_name("(" * 130_000)
     assert time.monotonic() - started < 1
+
+
+def test_rows_of_a_level_that_rests_are_off_the_map_and_counted_apart() -> None:
+    # F40: a Regierungsbezirk (3 digits) and a Gemeindeverband (9 digits) between the districts are no miss.
+    rows = ["Kreis;Name;Wert", "991;Bezirk;1", "990010001;Verband;2"] + [f"99{i:03d};Kreis {i};{i}" for i in range(1, 13)]
+    match = match_regions(read_csv("\n".join(rows).encode(), country="DE"), [districts()])
+    assert match.ok and match.matched == 12 and (match.rows_other_level, match.rows_resting) == (2, 2)

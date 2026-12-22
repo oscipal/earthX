@@ -858,7 +858,9 @@ class Gateway:
         rules = RobotsRules.parse(response.content, product, self._policy.former_tokens)
         self._robots_fingerprints[host] = robots_fingerprint(response.content, (product, *self._policy.former_tokens))
         if rules.crawl_delay is not None and rules.crawl_delay > MAX_CRAWL_DELAY_S:
-            return HostResting("robots.txt asks for a longer crawl delay than we wait", host=host)
+            return HostResting(
+                f"robots.txt asks for a crawl delay of {round(rules.crawl_delay, 3):g} s, longer than we wait", host=host
+            )
         return rules
 
     def _group(self, checked: CheckedUrl) -> _Group | None:

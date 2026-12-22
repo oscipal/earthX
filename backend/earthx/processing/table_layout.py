@@ -22,8 +22,16 @@ column or row names comes from a preamble line with ``Stichtag`` or ``Jahr``.
 the country given).
 
 Limits (plan §5.2, §5.5): 30 measures, the newest 50 periods (``truncated``), 500 columns, a million rows, five million
-cells; beyond them ``too_large``. A key that comes twice for one period and measure counts as ``duplicates``; the match
-refuses such a table (``key_duplicate``): it has no one value for that area.
+cells; beyond them ``too_large``.
+
+**A key that comes twice** for one period and measure gets a cause (A21c F37, Otto 20.12.2026; ``repeats``): a text
+column that tells the repeats apart and holds periods becomes the time column (``periods``); one that holds other words is
+a breakdown (``breakdown``: sex, age …) and becomes part of the measures, ``Insgesamt`` (``zusammen``, ``total`` …) first,
+the default of the map; a breakdown without such a total is ``key_breakdown``, never summed up. Repeats with the same
+cells are one row (``copy``). Any other repeat counts as ``duplicates``, and the match refuses the table: it has no
+one value for that area. Where text columns differ within every repeat, the table is long with more than one further
+dimension (``dimensions``; the match says ``extra_dimension``, Otto 21.12.2026: A6, read only in A21d/e), else
+``key_duplicate``.
 
 Pure functions, no I/O (B9).
 """
@@ -32,7 +40,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left, bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -49,10 +57,17 @@ from earthx.processing.table_cells import (
     split_unit,
     value_kind,
 )
-from earthx.processing.table_keys import MIN_AREAS, StatedStand, key_cell, normal_name, stated_stands
+from earthx.processing.table_keys import (
+    MIN_AREAS,
+    RESTING_LENGTHS,
+    StatedStand,
+    key_cell,
+    normal_name,
+    stated_stands,
+)
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["DEFAULT_LIMITS", "Measure", "Region", "Table", "TableLimits", "read_grid"]
+__all__ = ["DEFAULT_LIMITS", "Measure", "Region", "Table", "TableLimits", "genesis_frame", "read_grid"]
 
 _HINT = re.compile(
     r"\b(ags|ars|rs|regionalschl\w*|gemeindeschl\w*|schl\w*ssel|kennziffer|gkz|bfs|gdenr|gemeindenummer|gemeinde-?nr\w*|nuts"
@@ -63,9 +78,15 @@ _UNIT_HEAD = re.compile(r"^(einheit|masseinheit|unit|unite)$")
 _MEASURE_HEAD = re.compile(r"^(merkmal|variable|indikator|kennzahl|kennwert|measure|indicator|indicateur|indicatore)$")
 #: A column of codes is no measure even where its cells are numbers (``Statistik_Code`` of a GENESIS flat file).
 _CODE_HEAD = re.compile(r"(^|[_ ])(code|schluessel|nr|nummer|id|kennziffer)$")
+#: The category of a breakdown that is the whole (F37): the default of the map.
+_TOTAL = re.compile(r"^(insgesamt|zusammen|gesamt|total|alle|summe|ensemble|totale)\b")
 _VALUE_HEAD = re.compile(r"^(wert|value|zahlenwert|obs_value|valeur|valore)$")
 _FOOTER = re.compile(r"^(_{3,}|-{5,}|stand\s*:|©|zeichenerkl|quelle\s*:)", re.IGNORECASE)
-_GENESIS = re.compile(r"genesis|zeichenerkl|(^|\n)\s*\"?\d{5}-\d{2,4}\b")
+_GENESIS = re.compile(r"genesis|zeichenerkl|destatis|statistisches bundesamt|(^|\n)\s*\"?\d{5}-\d{2,4}\b")
+#: The line that ends the table of a GENESIS output, before the copyright and the notes (F36).
+_RULE = re.compile(r"^_{3,}$")
+#: The notes after that line at most.
+_MAX_FOOT_ROWS = 8
 _PREAMBLE_PERIOD = re.compile(r"stichtag|jahr|zeitraum|zeitpunkt|berichtszeit")
 _MAX_HEAD_ROWS = 8
 
@@ -128,6 +149,10 @@ class Table:
     duplicates: int = 0
     truncated: bool = False
     symbols: tuple[tuple[str, str], ...] = ()
+    #: Why a key came more than once and how it was read (F37): ``periods``, ``breakdown``, ``copy``; ``""`` for none.
+    repeats: str = ""
+    #: Whether most keys stood with their name in one cell (``09162 München``): a sheet of contents looks like that (F38).
+    keys_in_name: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +206,8 @@ def _region_column(grid: Sequence[Row], country: str, width: int) -> tuple[int, 
             hinted, timed = _hints(grid, rows[0], column)
             if not hinted and (timed or country == "CH") and (repair or country == "CH"):
                 continue
+            if country == "DE" and not repair and not hinted and not _keys_plausible(grid, rows, column):
+                continue
             # a column of 4, 7 or 11 digits is far more often a count than a key that lost its zero: only where the
             # head names a key or nothing stands to its left
             leftmost = not any(_text(grid[i], k) for i in range(rows[0], rows[-1] + 1) for k in range(column))
@@ -191,6 +218,63 @@ def _region_column(grid: Sequence[Row], country: str, width: int) -> tuple[int, 
     for form in forms:
         if options[form]:
             return min(options[form])[1], form
+    return None
+
+
+def _few_keys(grid: Sequence[Row], country: str, width: int) -> str | None:
+    """Why a grid without a column of keys has some all the same (A4, Otto 21.12.2026): a column of at least three and
+    fewer than :data:`MIN_AREAS` different keys is ``level_resting`` where they all have the length of a level that
+    rests (Regierungsbezirk, Gemeindeverband: A21f), else ``too_few_areas``; ``None`` where no column has three."""
+    best: set[str] = set()
+    for column in range(width):
+        rows = [i for i, row in enumerate(grid) if key_cell(_text(row, column), country) is not None]
+        if not rows:
+            continue
+        # as for a column of keys: nearly every cell with a digit between the first and the last key is one, and
+        # nothing stands to its left, so that a few small numbers among the values are no keys
+        span = [_text(grid[i], column) for i in range(rows[0], rows[-1] + 1)]
+        if len(rows) / sum(1 for cell in span if re.search(r"\d", cell)) < 0.9 or any(
+            _text(grid[i], k) for i in rows for k in range(column)
+        ):
+            continue
+        keys = {found[0] for i in rows if (found := key_cell(_text(grid[i], column), country)) is not None}
+        if len(keys) > len(best):
+            best = keys
+    if not 3 <= len(best) < MIN_AREAS:
+        return None
+    resting = country == "DE" and all(len(key) in RESTING_LENGTHS for key in best)
+    return "level_resting" if resting else "too_few_areas"
+
+
+def _keys_plausible(grid: Sequence[Row], rows: Sequence[int], column: int) -> bool:
+    """Whether a column of German keys that no head names is one (F36): no column to its left holds names, text in most
+    of its rows with at least :data:`MIN_AREAS` different values, as the names of a GENESIS table do before their
+    counts. A count of three or five digits has the length of a key and would be read as one otherwise, its repeats as
+    ``key_duplicate`` and its three digits as Regierungsbezirk. A constant label (the name of the statistic, a level)
+    is no name."""
+    for left in range(column):
+        texts = [t for i in rows if (t := _text(grid[i], left))
+                 and parse_cell(t, "comma").state == "text" and not _is_period(t)]
+        if len(texts) >= 0.8 * len(rows) and len(set(texts)) >= MIN_AREAS:
+            return False
+    return True
+
+
+def genesis_frame(grid: Sequence[Row]) -> int | None:
+    """The row of the line that ends a GENESIS output (F36), or ``None``: a preamble of rows with at most one cell, then
+    the table, then a line of underscores alone in its row and at most :data:`_MAX_FOOT_ROWS` rows of one cell (the
+    copyright, the notes). The rows from that line on are no part of the table."""
+    filled = [sum(1 for cell in row if str(cell).strip()) for row in grid]
+    first = next((i for i, n in enumerate(filled) if n >= 2), None)
+    if first is None or first == 0:  # no preamble
+        return None
+    for i in range(len(grid) - 1, first, -1):
+        if filled[i] == 1 and _RULE.match(_first_text(grid[i])):
+            after = filled[i + 1 :]
+            table = sum(1 for n in filled[first:i] if n >= 2)
+            return i if len(after) <= _MAX_FOOT_ROWS and all(n <= 1 for n in after) and table >= MIN_AREAS else None
+        if filled[i] >= 2:
+            return None
     return None
 
 
@@ -260,10 +344,16 @@ def read_grid(
     limits: TableLimits = DEFAULT_LIMITS,
     destatis_signs: bool | None = None,
     style: str = "comma",
+    frame: bool = True,
 ) -> Table:
     """Read a grid of cell texts into a :class:`Table` (see the module text). ``style`` is the decimal sign a column
     without a clear one falls back to (the CSV reader sets it from the delimiter). ``destatis_signs`` says that a dash
-    is zero (plan §5.4); ``None``: only for a German table with the marks of a GENESIS output."""
+    is zero (plan §5.4); ``None``: only for a German table with the marks of a GENESIS output. ``frame``: whether a GENESIS
+    output may be told by its frame (:func:`genesis_frame`; the CSV reader asks for it only with a semicolon); it is then
+    ``genesis`` and its notes are cut off."""
+    framed = genesis_frame(grid) if frame else None
+    if framed is not None:
+        grid = grid[:framed]
     width = max((len(row) for row in grid), default=0)
     if width == 0:
         raise ImportFailed("empty")
@@ -271,7 +361,12 @@ def read_grid(
         raise ImportFailed("too_large")
     located = _region_column(grid, country, width)
     if located is None:
-        return _read_named(grid, country, title, limits, destatis_signs, style, width)
+        try:
+            return _read_named(grid, country, title, limits, destatis_signs, style, width, framed is not None)
+        except ImportFailed as failed:
+            if failed.code != "no_region_key" or (few := _few_keys(grid, country, width)) is None:
+                raise
+            raise ImportFailed(few) from None
     column, key_form = located
     repair = key_form == "repairable"
     keyed = [i for i, row in enumerate(grid) if key_cell(_text(row, column), country, repair=repair)]
@@ -295,7 +390,8 @@ def read_grid(
     preamble = grid[:top]
     footer = [row for row in grid[keyed[-1] + 1 :] if any(cell.strip() for cell in row)]
     context = "\n".join(" ".join(c for c in row if c.strip()) for row in [*preamble, *head, *footer])
-    genesis = bool(_GENESIS.search(plain(context))) or any("_code" in plain(_text(r, c)) for r in head for c in columns.other)
+    genesis = (framed is not None or bool(_GENESIS.search(plain(context)))
+               or any("_code" in plain(_text(r, c)) for r in head for c in columns.other))
     destatis = (country == "DE" and genesis) if destatis_signs is None else destatis_signs
     stated = stated_stands(f"{title or ''}\n{context}")
 
@@ -305,8 +401,10 @@ def read_grid(
         digits, rest = found
         return digits, digits, rest or (_text(row, name_column) if name_column is not None else "") or None
 
+    in_name = name_column is None and sum(1 for row in rows if identify(row)[2]) > len(rows) / 2
     return _build(
-        rows, identify, head, preamble, columns, country, key_form, genesis, destatis, stated, unkeyed, limits
+        rows, identify, head, preamble, columns, country, key_form, genesis, destatis, stated, unkeyed, limits,
+        keys_in_name=in_name,
     )
 
 
@@ -367,30 +465,52 @@ def _read_named(
     destatis_signs: bool | None,
     style: str,
     width: int,
+    framed: bool = False,
 ) -> Table:
-    """A table without keys (plan §3.3): the first row with two cells is the head, the first column of text that differs
-    in every row holds the names; they are matched exactly by :func:`~earthx.processing.table_keys.match_regions`."""
+    """A table without keys (plan §3.3): the first row with two cells starts the head, which goes on over the rows that
+    leave the first column empty (the head of a GENESIS output over several rows, F36); the rows after it up to a footer
+    hold the areas. The names are in the column of text that differs in every row, or else in the column of text with
+    the most names when a name comes again, as a Land does per year in a GENESIS output: the cause of that repeat (F37)
+    then tells the rows apart, or the table has no one value per area (``key_duplicate``). Names are matched exactly by
+    :func:`~earthx.processing.table_keys.match_regions`."""
     start = next((i for i, row in enumerate(grid) if sum(1 for cell in row if cell.strip()) >= 2), None)
-    rows = [row for row in grid[start + 1 :] if any(cell.strip() for cell in row)] if start is not None else []
+    if start is None:
+        raise ImportFailed("no_region_key")
+    body = start + 1
+    while body < len(grid) and body - start < _MAX_HEAD_ROWS and not _text(grid[body], 0) and any(
+        cell.strip() for cell in grid[body]
+    ):
+        body += 1
+    head = list(grid[start:body])
+    rows: list[Row] = []
+    for row in grid[body:]:
+        if _FOOTER.match(_first_text(row)):
+            break
+        if any(cell.strip() for cell in row):
+            rows.append(row)
     if len(rows) < MIN_AREAS:
         raise ImportFailed("no_region_key")
 
-    def is_name(column: int) -> bool:
-        texts = [_text(row, column) for row in rows]
-        filled = [text for text in texts if text]
-        return (
-            len(filled) >= 0.95 * len(rows)
-            and len(set(filled)) >= 0.95 * len(rows)
-            and all(parse_cell(text, style).state == "text" for text in filled)
-        )
+    def names_in(column: int) -> int:
+        """The number of different names of a column of names, else 0."""
+        filled = [_text(row, column) for row in rows if _text(row, column)]
+        if len(filled) < 0.95 * len(rows) or not all(
+            parse_cell(text, style).state == "text" and not _is_period(text) for text in filled
+        ):
+            return 0
+        return len(set(filled))
 
-    name_column = next((c for c in range(width) if is_name(c)), None)
+    counts = [names_in(c) for c in range(width)]
+    name_column = next((c for c in range(width) if counts[c] >= 0.95 * len(rows)), None)
+    if name_column is None and max(counts, default=0) >= MIN_AREAS:
+        name_column = max(range(width), key=lambda c: (counts[c], -c))
     if name_column is None:
         raise ImportFailed("no_region_key")
-    assert start is not None
     columns = _analyse(rows, [c for c in range(width) if c != name_column], style)
     preamble = grid[:start]
     context = "\n".join(" ".join(c for c in row if c.strip()) for row in preamble)
+    genesis = framed or bool(_GENESIS.search(plain(context)))
+    destatis = (country == "DE" and genesis) if destatis_signs is None else destatis_signs
 
     def identify(row: Row) -> tuple[str, str, str | None]:
         name = " ".join(_text(row, name_column).split())
@@ -399,13 +519,13 @@ def _read_named(
     return _build(
         rows,
         identify,
-        [grid[start]],
+        head,
         preamble,
         columns,
         country,
         "none",
-        False,
-        bool(destatis_signs),
+        genesis,
+        destatis,
         stated_stands(f"{title or ''}\n{context}"),
         0,
         limits,
@@ -425,6 +545,8 @@ def _build(
     stated: tuple[StatedStand, ...],
     unkeyed: int,
     limits: TableLimits,
+    *,
+    keys_in_name: bool = False,
 ) -> Table:
     other = analysis.other
     heads = _head_parts(head, other)
@@ -446,9 +568,19 @@ def _build(
         preferred = [c for c in value_columns if _VALUE_HEAD.match(plain(" ".join(heads[c])))]
         value_columns = preferred or value_columns
         if len(value_columns) != 1:
-            raise ImportFailed("layout_unknown")
+            # a column that names the measure stands beside one column of values, not several (B3: their number and
+            # the columns besides key and name)
+            raise ImportFailed("layout_unknown", (f"cause:label-values-{min(len(value_columns), 99)}",
+                                                  f"cols:{min(len(other), 999)}"))
     if not value_columns:
-        raise ImportFailed("layout_unknown")
+        raise ImportFailed("layout_unknown", ("cause:no-values", f"cols:{min(len(other), 999)}"))
+    # A column of years among the values may be the time that tells repeats apart (F37), so long as values stay.
+    years = [c for c in value_columns if len(value_columns) > 1 and _all_periods([_text(r, c) for r in rows])]
+    time_column, breakdown, total, repeats = _repeats(
+        rows, identify, [c for c in other if (c not in value_columns and c not in role) or c in years], time_column,
+        label_column, [c for c in value_columns if c not in years],
+    )
+    value_columns = [c for c in value_columns if c != time_column]
     default_period = _preamble_period([*preamble, *head]) or ""
     specs = [
         _Column(c, *(("", None, None) if label_column is not None else _classify(heads[c], f"Column {c + 1}")), analysis.styles[c])
@@ -459,6 +591,17 @@ def _build(
         if time_column is not None:
             return extract_period(_text(row, time_column))[0]
         return spec.period if spec.period is not None else default_period
+
+    def category_of(row: Row) -> str:
+        return clean_label(_text(row, breakdown)) if breakdown is not None else ""
+
+    def named(name: str, category: str) -> str:
+        return f"{name} / {category}" if category else name
+
+    categories = [""]
+    if breakdown is not None:
+        seen = list(dict.fromkeys(category_of(row) for row in rows if category_of(row)))
+        categories = [total, *(category for category in seen if category != total)]
 
     # regions, in order of first appearance
     region_at: dict[str, int] = {}
@@ -484,8 +627,9 @@ def _build(
             measures.append(Measure(name, unit, value_kind(name, unit)))
 
     if label_column is None:
-        for spec in specs:
-            add_measure(spec.measure, spec.unit)
+        for category in categories:
+            for spec in specs:
+                add_measure(named(spec.measure, category), spec.unit)
     else:
         for row in rows:
             label = clean_label(_text(row, label_column))
@@ -493,7 +637,9 @@ def _build(
                 name, unit = split_unit(label)
                 unit_text = _text(row, unit_column) if unit_column is not None else ""
                 label_of[label] = (name, unit_text or unit)
-                add_measure(*label_of[label])
+        for category in categories:
+            for name, unit in label_of.values():
+                add_measure(named(name, category), unit)
     if time_column is None and label_column is None:
         period_set = {s.period if s.period is not None else default_period for s in specs}
     else:
@@ -517,14 +663,17 @@ def _build(
             text = _text(row, spec.index)
             if period not in period_at or not text:
                 continue
-            measure = measure_at[label_of[label]] if label_column is not None and label in label_of else None
-            if label_column is None:
-                measure = measure_at[(spec.measure, spec.unit)]
+            category = category_of(row)
+            if label_column is not None:
+                pair = label_of.get(label)
+                measure = measure_at.get((named(pair[0], category), pair[1])) if pair is not None else None
+            else:
+                measure = measure_at[(named(spec.measure, category), spec.unit)]
             if measure is None or measure >= len(measures):
                 continue
             column = store.setdefault((measure, period_at[period]), [None] * len(keys))
             if column[region] is not None:
-                duplicates += 1
+                duplicates += repeats != "copy"
                 continue
             column[region] = cell = parse_cell(text, spec.style, destatis=destatis)
             counts[cell.state] += 1
@@ -547,7 +696,52 @@ def _build(
         rows_unkeyed=unkeyed,
         duplicates=duplicates,
         truncated=truncated,
+        repeats=repeats,
+        keys_in_name=keys_in_name,
     )
+
+
+def _repeats(
+    rows: Sequence[Row],
+    identify: Callable[[Row], tuple[str, str, str | None]],
+    candidates: Sequence[int],
+    time_column: int | None,
+    label_column: int | None,
+    value_columns: Sequence[int],
+) -> tuple[int | None, int | None, str, str]:
+    """The cause of rows that repeat a key for one measure and period (F37): the time column (perhaps a column of
+    periods that tells them apart), the column of a breakdown and its total, and the cause (``periods``, ``breakdown``,
+    ``copy``, ``dimensions`` where a column differs within every repeat but none tells them apart alone, or ``""``).
+    ``key_breakdown`` for a breakdown without a total."""
+    groups: defaultdict[tuple[str, str, str], list[Row]] = defaultdict(list)
+    for row in rows:
+        label = _text(row, label_column) if label_column is not None else ""
+        period = _text(row, time_column) if time_column is not None else ""
+        groups[(identify(row)[0], label, period)].append(row)
+    clashes = [group for group in groups.values() if len(group) > 1]
+    if not clashes:
+        return time_column, None, "", ""
+    telling = next(
+        (c for c in candidates if all(len({_text(row, c) for row in group}) == len(group) for group in clashes)), None
+    )
+    if telling is not None:
+        texts = [_text(row, telling) for row in rows if _text(row, telling)]
+        if time_column is None and _all_periods(texts):
+            return telling, None, "", "periods"
+        total = next((clean_label(t) for t in dict.fromkeys(texts) if _TOTAL.match(plain(clean_label(t)))), None)
+        if total is None:
+            raise ImportFailed("key_breakdown")
+        return time_column, telling, total, "breakdown"
+    if all(len({tuple(_text(row, c) for c in value_columns) for row in group}) == 1 for group in clashes):
+        return time_column, None, "", "copy"
+    if any(all(len({_text(row, c) for row in group}) > 1 for group in clashes) for c in candidates):
+        return time_column, None, "", "dimensions"
+    return time_column, None, "", ""
+
+
+def _all_periods(texts: Sequence[str]) -> bool:
+    filled = [text for text in texts if text]
+    return bool(filled) and all(_is_period(text) for text in filled)
 
 
 def _is_period(text: str) -> bool:

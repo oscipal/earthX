@@ -53,6 +53,7 @@ RETRYABLE = frozenset(
     {
         "child_crashed",
         "disk_space",
+        "host_busy",
         "host_resting",
         "lease_lost",
         "memory_limit",
@@ -82,10 +83,11 @@ _LEASE_LOST = "lease_lost"
 #: At most this many details of a failure, each a short token (``ext:.gdb``, ``ctype:text/html``, ``rule:root``,
 #: ``step:tiles``).
 MAX_DETAIL = 16
-#: The kinds of detail there are (`processing.vector_import`, `processing.raster_convert`, `gateway.robots`); a value never
-#: holds ``//``, so no address passes for one.
+#: The kinds of detail there are (`processing.vector_import`, `processing.raster_convert`, `gateway.robots`, why a host
+#: rests: `gateway.errors`, the shape a table reader refused: `processing.table_layout`, `processing.table_xlsx`); a
+#: value never holds ``//``, so no address passes for one.
 _DETAIL = re.compile(
-    r"^(ext|dir|ctype|head|json|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal|cause)"
+    r"^(ext|dir|ctype|head|json|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal|cause|rest|cols|sheets?)"
     r":(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$"
 )
 #: The numbers of the pages of a feature service and of what the conversion dropped (``processing.vector_import``;

@@ -19,7 +19,8 @@ from earthx.processing.vector_import import ImportFailed
 
 HREF = "https://stat.example.org/tables/secret-path.csv?id=7"
 DRAFT = {"number": 3, "stratum": "genesis", "host": "stat.example.org", "country": "DE", "spacing": 1.5, "size": 900,
-         "marks": ["etag"], "href": HREF, "level": "district", "queue": True}
+         "marks": ["etag"], "href": HREF, "level": "district", "queue": True,
+         "dataset_id": "src.entry-3"}
 SERIES = "Kreis;Jahr;Wert\r\n" + "".join(f"99{i:03d};{year};{i}\r\n" for year in (2020, 2022) for i in range(1, 13))
 
 
@@ -39,7 +40,8 @@ def test_the_drafts_are_read_once_and_deleted(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "change",
     [{"href": "http://stat.example.org/t.csv"}, {"country": "de"}, {"country": None}, {"level": "Kreise!"}, {"queue": "yes"}, {"spacing": 0.5}, {"spacing": True},
-     {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"}],
+     {"number": 0}, {"stratum": "Genesis!"}, {"host": "Stat Example"}, {"size": -1}, {"marks": "etag"},
+     {"dataset_id": ""}, {"dataset_id": None}, {"dataset_id": "x" * 301}],
 )
 def test_a_broken_draft_is_refused_and_the_file_still_deleted(tmp_path: Path, change: dict) -> None:
     path = _drafts(tmp_path, [{**DRAFT, **change}])
@@ -84,14 +86,15 @@ READ = {"outcome": "read", "bytes": 2048, "format": "csv", "layout": "long", "ge
 def test_every_table_runs_in_a_child_with_the_country_and_the_sets(tmp_path: Path, capsys) -> None:  # noqa: ANN001
     importer = _Importer([READ, Failed("http_404"), {**READ, "outcome": "failed", "code": "no_region_key",
                                                       "format": "xlsx"}])
-    sets = tmp_path / "sets.json"
+    sets = {"DE": tmp_path / "sets-DE.json"}
     drafts = [DRAFT, {**DRAFT, "number": 4}, {**DRAFT, "number": 5, "country": "CH", "host": "other.example.org"}]
     files = trial.run_drafts(drafts, importer, tmp_path, sets, time.monotonic() + 60,  # type: ignore[arg-type]
                              lambda draft, numbers: print(trial._line(draft, numbers)))
     # The hosts in turn: the second table of stat.example.org waits its spacing while the other host is read.
     assert [job["country"] for job in importer.jobs] == ["DE", "CH", "DE"]
     assert [f["number"] for f in files] == [3, 5, 4]
-    assert {job["sets"] for job in importer.jobs} == {str(sets)}
+    # The sets of the table's country, none for a country without a built set (F31).
+    assert [job["sets"] for job in importer.jobs] == [str(sets["DE"]), None, str(sets["DE"])]
     assert {job["level"] for job in importer.jobs} == {"district"} and not any("mode" in job for job in importer.jobs)
     assert [f.get("code") for f in files] == [None, "http_404", "no_region_key"]
     shown = capsys.readouterr().out
@@ -194,6 +197,110 @@ def test_the_summary_counts_the_misses_of_what_the_queue_takes() -> None:
     unlevelled = {**read, "queue": False, "misses": {"title_level": None, "rows": 5, "hit": 0, "top": [["absent", 5]]}}
     failed = {"outcome": "failed", "code": "layout_unknown", "looks": "html", "queue": True}
     summary = trial.summarize([read, unlevelled, failed])
-    assert summary["queue"] == {"read": 1, "read_with_level": 1, "rows": 40, "hits": 30,
+    assert summary["queue"] == {"read": 1, "read_with_level": 1, "rows": 40, "hits": 30, "resting": 0,
                                 "misses": {"not_in_set": 6, "key_length": 4}}
     assert summary["looks"] == {"html": 1}
+
+
+def test_a_refused_file_shows_its_form_and_a_read_one_its_repeats_and_check() -> None:
+    form = {"delimiter": "semicolon", "quoted_lines": 0, "rows": 18, "width": 3, "width_share": 0.78,
+            "widths": [[3, 14], [1, 4]], "head": 2, "foot": 2, "blank": 0, "single": 4, "rules": 1, "key_column": None,
+            "key_name_column": [0, 12], "columns": [{"blank": 2, "key_name": 12}, {"blank": 14}, {"number": 12}]}
+    failed = {"outcome": "failed", "code": "no_region_key", "format": "csv", "bytes": 900, "looks": "text",
+              "form": form, "seconds": 1.0, "peak_mb": 50.0}
+    shown = trial._line(DRAFT, failed)  # type: ignore[arg-type]
+    assert "Form: Trennzeichen semicolon" in shown and "Kopf 2, Fuss 2" in shown and "kn12" in shown
+    sheets = {**failed, "format": "xlsx", "form": {"sheets": [form, {"rows": 0, "width": 0}]}}
+    assert "Blatt 1:" in trial._line(DRAFT, sheets) and "Blatt 2: 0 Zeilen" in trial._line(DRAFT, sheets)  # type: ignore[arg-type]
+    read = {**READ, "duplicates": 3, "repeats": "breakdown",
+            "import": {"check": "ok", "measures_kept": 1, "values_kb": 2.5, "seconds": 0.2}}
+    line = trial._line(DRAFT, read)  # type: ignore[arg-type]
+    assert "doppelte Schluessel 3, Wiederholung breakdown" in line and "Import: Pruefung ok, 1 Messgroessen" in line
+    summary = trial.summarize([read, failed])
+    assert summary["repeats"] == {"breakdown": 1} and summary["duplicates"] == 1
+    assert summary["imports"] == {"ok": 1} and summary["forms"] == {"csv": 1}
+
+
+def test_why_a_host_rested_is_counted_and_a_crawl_delay_over_30_s_left_to_otto() -> None:
+    rested = {"outcome": "failed", "code": "host_resting", "detail": ["rest:crawl-delay-45"], "host": "slow.example.org"}
+    status = {"outcome": "failed", "code": "host_resting", "detail": ["rest:robots-503"], "host": "down.example.org"}
+    allowed = {"outcome": "failed", "code": "http_404", "detail": ["rest:crawl-delay-20"], "host": "ok.example.org"}
+    assert trial.crawl_delays([rested, status, allowed]) == {"slow.example.org": 45.0}
+    summary = trial.summarize([rested, status])
+    assert summary["rest"] == {"rest:crawl-delay-45": 1, "rest:robots-503": 1}
+    assert summary["crawl_delay_over_30"] == {"slow.example.org": 45.0}
+    shown = trial._line({**DRAFT, "host": "slow.example.org"}, rested)  # type: ignore[arg-type]
+    assert "host_resting rest:crawl-delay-45 (Crawl-delay ueber 30 s: Otto entscheidet)" in shown
+
+
+class _Conn:
+    read_only = False
+
+    def __enter__(self) -> _Conn:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def test_the_sets_are_written_once_per_country_of_the_drafts_in_the_shape_of_the_import(
+        tmp_path: Path, monkeypatch, capsys) -> None:  # noqa: ANN001
+    written: list[str] = []
+
+    def write_sets(conn: _Conn, country: str, path: Path) -> int:
+        assert conn.read_only
+        written.append(country)
+        document = [{"set_id": "de-district", "stand": "2025-12-31", "keys": {"99001": ["A", 1, 0, 0, 1, 1]}}]
+        path.write_text(json.dumps(document if country == "DE" else []))
+        return 1 if country == "DE" else 0
+
+    monkeypatch.setattr(trial.psycopg, "connect", lambda **_: _Conn())
+    monkeypatch.setattr(trial, "write_sets", write_sets)
+    assert trial._sets(False, ["DE", "CH", "DE"], tmp_path) == {"DE": tmp_path / "sets-DE.json"}
+    assert written == ["CH", "DE"]
+    shown = capsys.readouterr().out
+    assert "Grenzen DE: de-district 2025-12-31 (1)" in shown and "99001" not in shown
+    assert trial._sets(True, ["DE"], tmp_path) is None
+
+
+def test_a_database_that_cannot_be_reached_leaves_only_reading_without_its_address(
+        tmp_path: Path, monkeypatch, capsys) -> None:  # noqa: ANN001
+    def refuse(**_: object) -> None:
+        raise trial.psycopg.OperationalError("connection to server at 10.0.0.9 failed")
+
+    monkeypatch.setattr(trial.psycopg, "connect", refuse)
+    assert trial._sets(False, ["DE"], tmp_path) is None
+    shown = capsys.readouterr().out
+    assert "OperationalError" in shown and "10.0.0.9" not in shown
+
+
+def test_the_kept_drafts_carry_the_check_of_each_table_and_the_output_none_of_them(tmp_path: Path, capsys) -> None:
+    other = {**DRAFT, "number": 4, "dataset_id": "src.entry-4", "href": "https://stat.example.org/u.csv"}
+    files = [{"number": 3, "outcome": "read", "import": {"check": "ok"}},
+             {"number": 4, "outcome": "failed", "code": "layout_unknown"}]
+    kept = trial.kept_drafts([trial.Draft(**DRAFT), trial.Draft(**other)], files)
+    assert kept == {"drafts": [
+        {"number": 3, "dataset_id": "src.entry-3", "href": HREF, "host": "stat.example.org", "queue": True,
+         "check": "ok"},
+        {"number": 4, "dataset_id": "src.entry-4", "href": "https://stat.example.org/u.csv",
+         "host": "stat.example.org", "queue": True, "check": None}]}
+
+
+def test_main_keeps_the_drafts_only_in_its_own_file_readable_by_its_owner(tmp_path: Path, monkeypatch, capsys) -> None:
+    import os
+
+    def run_drafts(drafts, *_, **__):
+        return [{"number": d["number"], "stratum": d["stratum"], "queue": d["queue"], "host": d["host"],
+                 "marks": d["marks"], "outcome": "skipped", "import": {"check": "ok"}} for d in drafts]
+
+    monkeypatch.setattr(trial, "run_drafts", run_drafts)
+    out, kept = tmp_path / "a21-probe-2.json", tmp_path / "table-drafts.json"
+    argv = ["--drafts", str(_drafts(tmp_path, [DRAFT])), "--no-boundaries", "--json", str(out), "--keep-drafts",
+            str(kept)]
+    assert trial.main(argv) == 0
+    assert json.loads(kept.read_text())["drafts"][0]["dataset_id"] == "src.entry-3"
+    assert os.stat(kept).st_mode & 0o777 == 0o600
+    text = capsys.readouterr().out
+    assert "nicht weitergeben): 1 bestanden" in text
+    for shown in (text, out.read_text()):
+        assert "src.entry-3" not in shown and HREF not in shown

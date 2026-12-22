@@ -52,8 +52,8 @@ MIN_DAYS_BETWEEN_VERSIONS = 7
 #: holds the two together). After its last attempt such an import is asked again once ``retry_days`` passed.
 TRANSIENT_IMPORT = frozenset(
     {
-        "child_crashed", "disk_space", "host_resting", "lease_lost", "memory_limit", "stalled", "time_limit", "timeout",
-        "tool_failed", "unknown", "unreachable", "upload_failed", "readback_failed", "http_429", "http_500",
+        "child_crashed", "disk_space", "host_busy", "host_resting", "lease_lost", "memory_limit", "stalled", "time_limit",
+        "timeout", "tool_failed", "unknown", "unreachable", "upload_failed", "readback_failed", "http_429", "http_500",
         "http_502", "http_503", "http_504", "http_5xx",
     }
 )

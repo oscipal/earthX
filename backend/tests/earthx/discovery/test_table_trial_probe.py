@@ -17,7 +17,7 @@ from earthx.catalog.display_profiles import DISPLAY_PROFILES_DIR
 from earthx.catalog.table_scope import TableScope
 from earthx.discovery import table_trial_probe as probe
 from earthx.discovery.display_probe import Draft, Note
-from earthx.gateway import GatewayResponse, HostResting
+from earthx.gateway import GatewayResponse, HostResting, RobotsDisallowed
 
 SCOPE = TableScope.of([("DE", "district"), ("DE", "municipality"), ("DE", "state")], {"de": "DE", "ch": "CH"},
                       ["Statistikamt Muster"])
@@ -111,6 +111,7 @@ def test_the_sample_keeps_its_strata_and_limits_and_repeats_itself() -> None:
     assert not any(p.host == "lib.example.org" for p in picked)
     assert not any(p.host == "bfs.example.org" for p in picked)
     assert probe.pick_sample(items, SCOPE, "a21") == picked
+    assert all(p.dataset_id == f"e{p.href.rsplit('/', 1)[-1].strip('t').split('.')[0]}" for p in picked)
     assert probe.pick_sample(items, SCOPE, "other") != picked
 
 
@@ -140,8 +141,8 @@ def _open(answers: dict[str, GatewayResponse | Exception], seen: list, delays: d
 
 
 def test_the_head_of_each_table_is_judged_and_its_marks_counted_per_host() -> None:
-    picked = [probe.Picked(1, "genesis", "stat.example.org", "https://stat.example.org/a.csv", "DE"),
-              probe.Picked(2, "general", "stat.example.org", "https://stat.example.org/b.csv", "DE"),
+    picked = [probe.Picked(1, "genesis", "stat.example.org", "https://stat.example.org/a.csv", "DE", dataset_id="src.e1"),
+              probe.Picked(2, "general", "stat.example.org", "https://stat.example.org/b.csv", "DE", dataset_id="src.e2"),
               probe.Picked(3, "general", "page.example.org", "https://page.example.org/c.csv", "DE")]
     answers = {"a.csv": GatewayResponse(200, {"etag": '"1"', "content-length": "100", "content-type": "text/csv"}, b""),
                "b.csv": GatewayResponse(200, {"content-type": "text/csv"}, b""),
@@ -158,6 +159,9 @@ def test_the_head_of_each_table_is_judged_and_its_marks_counted_per_host() -> No
     assert heads["page.example.org"]["status"] == {"200": 1}
     drafts = probe.drafts_of(probed, {})
     assert [(d["number"], d["spacing"], d["size"]) for d in drafts] == [(1, 1.0, 100), (2, 1.0, None)]
+    # The entry goes into the drafts for a21-import (B2), never into what the output shows.
+    assert [d["dataset_id"] for d in drafts] == ["src.e1", "src.e2"]
+    assert "src.e1" not in json.dumps([p.summary() for p in probed])
     summaries = json.dumps([p.summary() for p in probed])
     assert "a.csv" not in summaries and probed[2].summary()["detail"] == ["html"]
 
@@ -187,10 +191,34 @@ def test_a_resting_host_gives_up_its_tables_to_others_of_the_same_stratum() -> N
     probed = asyncio.run(probe.probe_sample(fresh, _open(answers, []), {}, deadline=float("inf")))
     rested = [p for p in probed if p.code == "host_resting"]
     # One probe of the resting host, its reason kept; four tables of other hosts in the place of the sample.
-    assert len(rested) == 1 and rested[0].summary()["detail"] == ["robots_503"]
+    assert len(rested) == 1 and rested[0].summary()["detail"] == ["robots-503"]
     assert sum(1 for p in probed if p.code == "draft") == 4
-    assert probe.head_counts(probed)["rest.example.org"]["resting"] == {"robots_503": 1}
+    assert probe.head_counts(probed)["rest.example.org"]["resting"] == {"robots-503": 1}
     assert len({p.picked.number for p in probed}) == len(probed)
+
+
+def test_a_host_whose_robots_txt_refuses_gives_up_its_tables_and_says_which_rule() -> None:
+    items = ([_candidate(i, host="shut.example.org") for i in range(4)]
+             + [_candidate(10 + i, host=f"ok{i}.example.org") for i in range(8)])
+    answers: dict[str, GatewayResponse | Exception] = {
+        f"t{n}.csv": GatewayResponse(200, {"content-type": "text/csv"}, b"") for n in range(20)}
+    for n in range(4):
+        answers[f"t{n}.csv"] = RobotsDisallowed(host="shut.example.org", rule=("rule:prefix", "depth:2"))
+    probed = asyncio.run(probe.probe_sample(probe.Sampler(items, SCOPE, "a21", total=4), _open(answers, []), {},
+                                            deadline=float("inf")))
+    refused = [p for p in probed if p.code == "robots"]
+    assert len(refused) == 1 and refused[0].summary()["detail"] == ["disallow", "rule:prefix", "depth:2"]
+    assert sum(1 for p in probed if p.code == "draft") == 4
+    assert probe.head_counts(probed)["shut.example.org"]["resting"] == {"disallow rule:prefix depth:2": 1}
+    assert "t0" not in json.dumps([p.summary() for p in probed])
+
+
+def test_the_tables_the_queue_would_take_are_counted_per_refused_host() -> None:
+    items = [_candidate(1, host="shut.example.org"), _candidate(2, host="shut.example.org"),
+             _candidate(3, host="shut.example.org", title="Einwohner"),  # no level in the title: not taken anyway
+             _candidate(4, host="open.example.org")]
+    assert probe.robots_hosts(items, SCOPE, {"shut.example.org", "gone.example.org"}) == {
+        "gone.example.org": 0, "shut.example.org": 2}
 
 
 def test_a_host_whose_first_answer_is_a_page_keeps_two_tables() -> None:
@@ -203,10 +231,10 @@ def test_a_host_whose_first_answer_is_a_page_keeps_two_tables() -> None:
 
 @pytest.mark.parametrize(
     ("reason", "code"),
-    [("robots.txt answered 503", "robots_503"), ("robots.txt is not readable (UpstreamUnreachable)",
-                                                 "robots_unreadable_UpstreamUnreachable"),
-     ("robots.txt asks for a longer crawl delay than we wait", "robots_crawl_delay"),
-     ("its address rests for the run after a failed connection", "connect_failed"),
+    [("robots.txt answered 503", "robots-503"), ("robots.txt is not readable (UpstreamUnreachable)",
+                                                 "robots-unreadable"),
+     ("robots.txt asks for a crawl delay of 45.5 s, longer than we wait", "crawl-delay-45.5"),
+     ("its address rests for the run after a failed connection", "connect-failed"),
      ("the host was paused after repeated failures", "paused"),
      ("the host's next turn is more than a minute away (paused or crowded)", "crowded"),
      ("something new", "other")],

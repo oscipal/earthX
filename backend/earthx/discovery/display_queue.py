@@ -173,6 +173,8 @@ class DisplayQueue:
     with_block: int = 0
     #: Tables of entries hidden as ``not_geodata`` the queue leaves out, by code of :meth:`TableScope.stop` (A21c).
     tables_outside: Counter[str] = field(default_factory=Counter)
+    #: Per host, the tables the queue leaves out because the host's robots.txt refused us and is unchanged (A21c F39).
+    tables_robots: Counter[str] = field(default_factory=Counter)
 
     def numbers(self) -> dict[str, Any]:
         """The queue as counts for the files of a run: per profile and licence class, per stop and profile."""
@@ -187,6 +189,7 @@ class DisplayQueue:
             "later": dict(sorted(Counter(c.profile.name for c in self.later).items())),
             "with_block": self.with_block,
             "tables_outside": dict(sorted(self.tables_outside.items())),
+            "tables_robots": dict(sorted(self.tables_robots.items())),
         }
 
 
@@ -395,6 +398,10 @@ def _decide(
     more: tuple[Mapping[str, Any], ...] = ()
     if profile.kind is DisplayKind.TABLE:
         host = _host(resource.get("href"))
+        if host in robots_known and row.dataset_id not in steering.pin:
+            # A host whose robots.txt refused us gives no table while that robots.txt stands (A21c F39): its tables
+            # sit under the same paths, and each would only be refused and stay due.
+            return DisplayCandidate(row, profile, licence_class, resource=resource, stop="robots_host")
         seen = {str(resource.get("href")).strip()}
         rest = []
         for p, r in ready:
@@ -495,7 +502,8 @@ def build_display_queue(
 ) -> DisplayQueue:
     """The queue of one run from the published entries (:func:`read_rows`); ``host_intervals`` are the spacings of
     ``hosts.yaml``, for the amount per host; ``robots_known`` the hosts whose robots.txt is still the one that refused
-    (A3b F17): an entry it refused stops there (``robots_known``). ``address_of`` names the address each host
+    (A3b F17): an entry it refused stops there (``robots_known``), and every table at such a host (``robots_host``,
+    counted per host in ``tables_robots``, A21c F39). ``address_of`` names the address each host
     shares with others (``None``: it stands alone): the hosts of one address together take what fits into the budget
     at the spacing of one host (:func:`host_cap`), as the gateway lets them send no more than one host would.
     ``tables`` says which tables go (A21c, :class:`~earthx.catalog.table_scope.TableScope`; without it none): a table
@@ -516,6 +524,8 @@ def build_display_queue(
         for art, group in _by_art(row, found):
             if row.has_block_of(art):
                 queue.with_block += 1
+                if scope.chosen is not None and row.dataset_id in scope.chosen and group[0][0].kind is DisplayKind.TABLE:
+                    queue.tables_outside["chosen_with_block"] += 1
                 continue
             if group[0][0].kind is DisplayKind.TABLE:
                 if (why := scope.stop(row.state, row.source_id, row.publisher, row.title)) is not None:
@@ -524,6 +534,14 @@ def build_display_queue(
                     else:
                         queue.tables_outside[why] += 1
                     continue
+                if scope.chosen is not None:
+                    # the check a21-import takes only the tables it names, each by its address; the others are
+                    # counted, not stopped, so that no block remembers them (B2)
+                    href = scope.chosen.get(row.dataset_id)
+                    group = [pair for pair in group if str(pair[1].get("href") or "").strip() == href]
+                    if not group:
+                        queue.tables_outside["not_chosen" if href is None else "chosen_gone"] += 1
+                        continue
                 group = sorted(group, key=lambda pair: table_rank(pair[1]))
             state = ArtState() if row.arts is None or art is None else row.arts.get(art, ArtState())
             candidates.append(_decide(
@@ -533,6 +551,8 @@ def build_display_queue(
                 group, terms=terms, rules=rules, blocked=blocked, steering=steering, probes=probes, now=now,
                 robots_known=robots_known, entries=entries.get(row.dataset_id)))
         queue.stopped.extend(c for c in candidates if c.stop)
+        queue.tables_robots.update(_host(c.resource.get("href")) or "" for c in candidates
+                                   if c.stop == "robots_host" and c.resource is not None)
         # A run takes one block of an entry (A23): the art checked longest ago (never checked first, then the cheaper
         # profile), so a source that never answers does not keep the other art of its entry out; the others come at
         # the next run.

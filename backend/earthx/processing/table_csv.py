@@ -96,5 +96,6 @@ def read_csv(
     while grid and not any(grid[-1]):
         grid.pop()
     return read_grid(
-        grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=_STYLE[delimiter]
+        grid, country=country, title=title, limits=limits, destatis_signs=destatis_signs, style=_STYLE[delimiter],
+        frame=delimiter == ";",
     )

@@ -52,6 +52,10 @@ liegen mit LF im Repo; die Tests (`tests/earthx/processing/tables.py`) lesen sie
   kein Fuß.
 - `genesis_sachsen_kreise_flat.csv`: Flat-File mit `_Code`/`_Label`-Paaren und einer Zeitspalte.
 - `genesis_nrw_gemeinden.csv`: Schlüssel und Name getrennt, Jahre im Kopf, „Gebietsstand: 31.12.2024“.
+- `genesis_destatis_laender_jahre.csv` (A21c §17.11): Tabellenausgabe von Destatis nach der Form, die `a21-probe` an
+  echten Dateien gemessen hat: Vorspann aus fünf Einzelzellen, zweizeiliger Kopf mit leeren ersten Zellen, Ländernamen
+  ohne Schlüssel, je Name vier Jahre in der zweiten Spalte, Zählwerte mit fünf Ziffern, Fuß aus Linie, Copyright und
+  Zeichenerklärung.
 - `bfs_gemeinden.csv`: `,` als Trenner, Punkt als Dezimalzeichen, Apostroph als Tausendertrenner, Strich und `…` als
   fehlend, BFS-Nummern.
 - `excel_lost_zero.csv`: Schlüssel, deren führende Null Excel verloren hat (`7901…` statt `07901…`).

@@ -2025,7 +2025,7 @@ Offen gelassen:
 - **H11:** Die Probe liest `.json` als DE. Eine österreichische JSON-stat mit fünfstelliger GKZ hätte die Form deutscher
   Kreisschlüssel; es schützt nur die Schwelle von 90 %. In A21c kommt das Land aus der Quelle.
 
-## 17. A21c: Harvest (Stand 20.12.2026, Fragen beantwortet, PR 1 gebaut)
+## 17. A21c: Harvest (Stand 20.12.2026, PR 1 gemergt, PR 2 im Bau)
 
 - **Auftrag (Otto, 20.12.2026):** Tabellen von Statistikämtern ernten. Welche Einträge des Harvest Tabellen mit
   Gebietsschlüsseln sind (Format, Größe, Herausgeber); Abruf über `gateway` mit Takt je Adresse und den bestehenden
@@ -2243,8 +2243,8 @@ selben Container, wie `a14-probe` (§10a von A14):
    - **`HEAD` je Tabelle** wie im Schritt, über `gateway`: eine Verbindung je Host, mindestens 1 s und der Abstand aus
      `hosts.yaml`, `robots.txt` gilt; je Host Status, Medientyp und welche von `ETag`, `Last-Modified`,
      `Content-Length` kommen (F32), Größe in KB. Die erste Tabelle jedes Hosts geht zuerst: Ruht ein Host, nennt die
-     Ausgabe den Grund (`robots_503`, `robots_unreadable_…`, `robots_crawl_delay`, `connect_failed`, `paused`,
-     `crowded`), seine übrigen Tabellen fallen weg, und andere derselben Schicht treten an ihre Stelle. Die Ruhe
+     Ausgabe den Grund (seit PR 2 mit Wert, F39: `robots-503`, `robots-unreadable`, `crawl-delay-45`,
+     `connect-failed`, `paused`, `crowded`, `address-busy`), seine übrigen Tabellen fallen weg, und andere derselben Schicht treten an ihre Stelle. Die Ruhe
      selbst bleibt. Antwortet ein Host zuerst mit einer Notiz (Seite, Umleitung), bleiben ihm höchstens 2 Tabellen.
      Höchstens 5 min und 90 `HEAD`.
 2. **Lesen** (`earthx.jobs.table_harvest_trial`): jede Tabelle, die der `HEAD` durchließ, in einem eigenen Kind
@@ -2274,13 +2274,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- local-check:a21-probe -->
 ```powershell
 $ErrorActionPreference = 'Continue'
-foreach ($name in @('a21-probe.txt', 'a21-probe-1.json', 'a21-probe-2.json', 'dauer.txt')) {
+foreach ($name in @('a21-probe.txt', 'a21-probe-1.json', 'a21-probe-2.json', 'table-drafts.json', 'dauer.txt')) {
     Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
 }
 Write-Host 'Tabellen-Probe: erst Zaehlung und HEAD der Stichprobe, dann hoechstens 60 Tabellen je in einem Kind; hoechstens 20 min ...'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $log = Join-Path $out 'a21-probe.txt'
-$steps = 'python -m earthx.discovery.table_trial_probe --drafts /tmp/table-drafts.json --json /run/a21-probe-1.json && python -m earthx.jobs.table_harvest_trial --drafts /tmp/table-drafts.json --json /run/a21-probe-2.json'
+$steps = 'python -m earthx.discovery.table_trial_probe --drafts /tmp/table-drafts.json --json /run/a21-probe-1.json && python -m earthx.jobs.table_harvest_trial --drafts /tmp/table-drafts.json --json /run/a21-probe-2.json --keep-drafts /run/table-drafts.json'
 $start = Get-Date
 docker compose run --rm --no-deps -T --build -v "${out}:/run" worker sh -c $steps 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
     $text = "$_"
@@ -2433,3 +2433,517 @@ vier fand er in keinem Blatt eine solche Spalte.
    gezeigt, wenn die Zeilen der Ebene des Titels treffen. **(Empfehlung)**
 2. Sie zählen als Nicht-Treffer und drücken den Anteil der Treffer.
 3. Gemeindeverbände und Regierungsbezirke schon in A21c als Grenzsätze bauen (das wäre A21f vorweggenommen).
+
+**Antworten F36–F40 (Otto, 20.12.2026, nach dem Merge von PR 1 [#597](https://github.com/oscipal/earthX/pull/597)):**
+
+| | Antwort | Festlegung |
+|---|---|---|
+| F36 | 1 | Der Prüfblock gibt zuerst die Form der abgelehnten GENESIS-CSV aus, ohne Inhalt; danach Fixtures und Regel |
+| F37 | 1 | Jede Wiederholung bekommt eine Ursache; eine unterscheidende Spalte wird zur Dimension, „insgesamt“ ist die Voreinstellung. Gibt es kein „insgesamt“, wird nicht summiert: die Tabelle wird mit eigenem Code abgelehnt (`key_breakdown`) |
+| F38 | 1 | Form je Blatt ausgeben, dann die Regel für Blatt und Kopf |
+| F39 | 1 | Grund aus `robots.txt` als Code mit Wert, ohne zusätzliche Anfrage. Ein Verbot gilt immer; über einen `Crawl-delay` über 30 s entscheidet Otto nach dem Lauf |
+| F40 | 1 | `level_resting` fällt aus der Karte, zählt nicht als Nicht-Treffer und wird getrennt genannt |
+
+PR 2 liegt auf einem zweiten Branch von `main`; nächste freie Migration nach A24b: `063`.
+
+### 17.9 PR 2: Entwurf und Fragen vor dem Bau (20.12.2026)
+
+§17.6 sieht zwei Fragen aus dem Review vor, die PR 2 stellt, bevor es baut. Dazu kommt eine Frage zu den Prüfläufen.
+Am Code bestätigt [P, `main` aad1e00]: `due_blocks`, `stack_rows`, `guard_checks` und `servable_sql`
+(`catalog/display_checks.py`) verlangen `e.state = 'published'`. Die Einstufung R-G (`discovery/geodata.py`) ist rein
+und läuft im Harvest; der Lauf müsste ihr die Einträge mit bestandenem Tabellen-Block mitgeben (§17.4, §8.5).
+
+**Entwurf PR 2** (gilt mit den Antworten; Einwände im PR):
+- **Faden und Kind im Worker** wie der Vektor-Import (A4: `jobs/display_imports.py`, `display_import.py`,
+  `display_child.py`): eigener Faden für `earthx_table_import`, Deckel `EARTHX_DISPLAY_STORE_CAP_GB` vor jedem
+  Auftrag, Takt des Hosts aus Postgres, Kind ohne Datenbank und Speicher (B9), Schlüssel der gebauten Sätze als Datei.
+- **Kern `processing/table_import.py`:** Lesen (A21b), Schlüssel und Stand, F37 (Ursache je Wiederholung,
+  `key_breakdown`), F40 (`level_resting` getrennt), Klassen aus `table_classes.py`, Dichte aus `area_km2` des Satzes,
+  `values.json` (gzip) und `result.json`, Stichprobe von 3 Gebieten an Werten (§8.4).
+- **Hülle:** Upload nach `display/{id}/{fassung}/values.json`, Ergebnis in `earthx_table_import`, Übernahme in den
+  Block mit Satz und Stand; Prüfung §8.4; die Sperre aus §17.6 Abweichung 6 fällt.
+- **Nachprüfung (F32, F35):** `HEAD`; mit Merkmalen nur bei Änderung neuer Import, ohne Merkmale Fassung aus Adresse und
+  Monat.
+- **Geo-Signal (F1):** `geo_display_kinds: [table]` in `geodata.yaml` (Otto prüft mit `-Classify`), Nachtrag
+  `adr/0033` §5/§8.5, Zählung im Bericht; Notizen in `docs/harvest/befunde.md`.
+- **Leser:** Regeln aus F36 und F38 nach dem ersten Prüflauf, mit synthetischen Fixtures der gezählten Form.
+- **Migration `063`** nur, wenn der Bau eine Spalte braucht (etwa für die Ursache aus F37); sonst keine.
+- **Größe [A]:** rund 1 500 bis 2 000 Zeilen ohne Tests und Doku, weit über dem Richtwert von 400. Mehr als zwei PRs
+  gibt es nicht (Otto, 20.12.2026); die Abweichung steht im PR.
+
+**F41, Tabellen-Blöcke verborgener Einträge (`not_geodata`, F1):** Heute wird ihr Block nie geprüft, gestapelt oder
+gezeigt.
+1. Prüfen und Deckel (`due_blocks`, `guard_checks`) auch für `not_geodata`, nur Art `table`. Stapeln und Zeigen bleiben
+   bei `published`. Ein bestandener Block ist das Geo-Signal; der nächste Harvest stuft den Eintrag nach R-G neu ein, und
+   erst als `published` kommt er wie jeder andere durch Linkprüfung, Regeln und Stapel **(Empfehlung)**.
+2. Verborgene Einträge mit bestandenem Tabellen-Block in allen vier Abfragen wie `published` behandeln, ohne neue
+   Einstufung durch R-G.
+3. In PR 2 nur Tabellen von `published`-Einträgen; der Teil von F1 für verborgene Einträge ruht.
+
+**F42, `servable_sql` und die Art `table`:** Ein sichtbarer Tabellen-Block braucht Satz und Stand, die PR 2 erstmals
+setzt; ohne Route (A21d) darf er nirgends als zeigbar gelten.
+1. PR 2 schließt `table` in `servable_sql` ausdrücklich aus, wie `NOT_YET_SHOWN` in `listed_shown`; A21d hebt beides
+   mit seiner Route auf **(Empfehlung)**.
+2. Nichts ändern; A21d legt es vor der Route fest.
+
+**F43, Prüfläufe von PR 2:**
+1. Zwei Läufe:
+   - Erst `a21-probe` erweitert: Form der abgelehnten GENESIS-CSV (F36) und je Blatt der XLSX (F38), Ursache der
+     Wiederholungen (F37), Grund aus `robots.txt` mit Wert (F39), `level_resting` getrennt (F40), dazu der Kern des
+     Imports im Kind mit Zeit, Speicher und Größe von `values.json`. Schreibt nichts.
+   - Nach den Regeln `a21-import`: ein begrenzter Lauf des Schritts mit höchstens 20 Tabellen auf Ottos lokaler
+     Instanz, mit Block, `values.json` im lokalen Objektspeicher und Prüfung §8.4; Ausgabe ohne Adresse, ID oder
+     Gebietsname. **(Empfehlung)**
+2. Nur `a21-probe` erweitert, zweimal (vor und nach den Regeln); der ganze Weg erst bei A21d.
+3. Nur `a21-import`; die Formen aus F36 und F38 zählt dann dieser Lauf.
+
+**Antworten F41–F43 (Otto, 20.12.2026):**
+
+| | Antwort | Festlegung |
+|---|---|---|
+| F41 | 1, mit Bedingung | Ein bestandener Tabellen-Block ist nur ein Geo-Signal: Er hebt die Verbergung auf, veröffentlicht aber nichts. Danach läuft der Eintrag wie jeder andere durch Lizenz-Einstufung und Freigabe nach `adr/0033` (Freigabedateien, Stichprobe, Ausschlüsse). Die Neueinstufung umgeht keine Freigabe und keinen Ausschluss, auch nicht W2 „Statistik“ in bestehenden Freigabedateien; ein Test sichert das ab, der Nachtrag zu `adr/0033` nennt es ausdrücklich |
+| F42 | 1 | `table` in `servable_sql` bis A21d ausdrücklich ausgeschlossen, mit Test |
+| F43 | 1 | Zuerst `a21-probe` erweitert (schreibt nichts), danach `a21-import` auf Ottos lokaler Instanz mit höchstens 20 Tabellen. Beide halten Takt und `robots.txt` ein; die Ausgaben gehen an Otto, nicht ins Repo |
+
+Größe über dem Richtwert angenommen, weil es nur zwei PRs gibt; Commits thematisch getrennt (Kern, Worker und Kind,
+Upload, Prüfung §8.4, Nachprüfung, Geo-Signal, Regeln F36/F38, Prüfblöcke). Migration nur, wenn nötig: `063`, falls
+A24b mit `062` vorher gemergt wird, sonst die nächste freie Nummer auf `main`.
+
+### 17.10 Umsetzung PR 2 bis zum Prüflauf (20.12.2026)
+
+Stand des Branches `claude/a21c-pr2-1797786074` (#601), thematisch getrennte Commits; keine Migration (auf `main` ist
+`061` die letzte Nummer, nichts braucht eine Spalte):
+
+1. **F37, F40** (`table_layout.py`, `table_keys.py`): Jede Wiederholung eines Schlüssels bekommt eine Ursache
+   (`periods`, `breakdown`, `copy`); eine unterscheidende Spalte wird zur Dimension mit „insgesamt“ als Voreinstellung,
+   ohne „insgesamt“ wird nicht summiert, sondern abgelehnt (`key_breakdown`). Zeilen ruhender Ebenen
+   (Regierungsbezirk, Gemeindeverband) zählen getrennt und nicht als Nicht-Treffer.
+2. **Kern** `processing/table_import.py`: Lesen, Zuordnung, Messgrößen mit mindestens `MIN_AREAS` Gebieten, Klassen und
+   Dichte, Prüfung §8.4 (`values_sparse`, `values_constant`, `no_extent`, Stichprobe von 3 Gebieten gegen die
+   geschriebene Datei: `sample_differs`), `values.json.gz` höchstens 5 MB (letzte Messgrößen fallen, `truncated`),
+   `result.json` nur mit Codes und Zahlen.
+3. **Upload** (`objectstore/display.py`): `values.json.gz` neben den anderen Dateien der Anzeige; Löschen nur dieser
+   Datei, wenn ein Block aufgegeben wird.
+4. **Worker und Kind** (`jobs/table_imports.py`, `table_import.py`, `table_child.py`): eigener Faden für
+   `earthx_table_import` wie beim Vektor-Import, Deckel vor jedem Auftrag, Takt des Hosts, `Crawl-delay` bis 30 s
+   abgewartet; das Kind kennt weder Datenbank noch Speicher (B9) und bekommt die Schlüssel der gebauten Sätze des
+   Landes als Datei (Name, km², Rahmen). Upload mit vollständigem Zurücklesen; Logs ohne Adresse, ID und Schlüssel.
+5. **Prüfung §8.4 und Übernahme** (`discovery/display_table.py`, `catalog/table_imports.py`): Ein bestandener Import
+   geht mit Satz, Stand, Rahmen und Legende in den Block; abgelehnt werden `boundary_gone`, `no_extent`,
+   `outside_extent` und die Gründe des Imports. Tabellen-Blöcke von `not_geodata` werden geprüft (F41), gestapelt und
+   gezeigt wird nur `published`. `table` ist in `servable_sql` bis A21d ausgeschlossen (F42), mit Test.
+6. **Nachprüfung (F32, F35):** Die Fassung einer Tabelle ohne `ETag`, `Last-Modified` und Größe, oder ohne `HEAD`
+   (405, 501), ist Adresse und Monat (`table_version`); sie wechselt also monatlich, und die Nachprüfung importiert neu.
+   Mit Merkmalen importiert sie nur bei Änderung. Eine gezeigte Datei wird vor Ablauf der Frist bestätigt.
+7. **Geo-Signal (F41)** (`discovery/geodata.py`, `report.py`, `geodata.yaml`): Ein bestandener Tabellen-Block ist ein
+   starkes Signal `display:table` für R-G. Er hebt die Verbergung auf und veröffentlicht nichts; der Eintrag geht durch
+   Lizenz-Einstufung und Freigabe nach `adr/0033`, W2 „Statistik“ schließt ihn in bestehenden Freigabedateien weiter
+   aus. Ein Test sichert das ab; Nachtrag in `adr/0033` §5 und §8.5, Befund `H-2026-12-20-01` in
+   `docs/harvest/befunde.md`.
+8. **F39** (`gateway/errors.py`, `readers/vector_source.py`): Der Grund einer Ruhe geht als Detail `rest:<grund>` mit
+   dem Fehler, aus dem `gateway` selbst und ohne zusätzliche Anfrage: `robots-<status>`, `robots-unreadable`,
+   `crawl-delay-<sekunden>`, `connect-failed`, `paused`, `crowded`, `address-busy`. Ein Verbot bleibt der Code
+   `robots` mit seiner Regel. Imports speichern das Detail, die Probe zählt es je Host.
+9. **Prüfblock `a21-probe` erweitert** (F36–F40, F43; schreibt nichts in Postgres oder den Objektspeicher):
+   - **Form einer abgelehnten Datei** (F36, F38), nur Zahlen: bei Text Trennzeichen, Zeilen mit Anführung, Zeilen,
+     die häufigste Breite und ihr Anteil, Kopf (Zeilen vor der ersten Zeile dieser Breite) und Fuß (danach), leere
+     Zeilen, Zeilen mit einer Zelle, Linien (`___`, `===`), je Spalte der ersten 12 die Art der Zellen (`k` Schlüssel,
+     `kn` Schlüssel und Name in einer Zelle, `n` Zahl, `s` Zeichen, `t` Text, `b` leer) sowie die Spalte mit den
+     meisten Schlüsseln und die mit den meisten Schlüsseln samt Name; bei XLSX dasselbe je sichtbarem Blatt. Als
+     Schlüssel zählt eine Ziffernfolge der Länge 2, 3, 5, 8, 9 oder 12.
+   - **Wiederholte Schlüssel** (F37): Ursache je Tabelle und Zahl der doppelten.
+   - **Import-Prüfung im Kind** (F43): Für jede gelesene Tabelle läuft die Prüfung des Imports (§8.4) in einem
+     temporären Ordner, der gleich wieder gelöscht wird: Grund, behaltene Messgrößen, Größe von `values.json.gz`,
+     Sekunden. Die Sätze bekommt das Kind wie beim Import, je Land eine Datei.
+   - **Ruhe** (F39): Grund mit Wert je Tabelle und summiert; Hosts mit `Crawl-delay` über 30 s stehen in einer eigenen
+     Zeile „Otto entscheidet“. Ein Verbot gilt immer.
+   - **`level_resting`** (F40) bleibt getrennt genannt.
+
+**Abweichungen vom Entwurf §17.9:**
+- Die Datei heißt `values.json.gz`, nicht `values.json`: Sie liegt gepackt im Speicher, die Route von A21d liefert sie
+  aus.
+- Die Ursache aus F37 steht als Detail (`repeats:…`, `resting:N`) in `earthx_table_import.detail`, nicht in einer neuen
+  Spalte; deshalb keine Migration.
+- `a21-import` ist noch nicht gebaut: Nach F36, F38 und F43 kommen erst die Formen aus dem Lauf unten, dann die Regeln
+  mit synthetischen Fixtures, dann der Block `a21-import` mit höchstens 20 Tabellen auf Ottos lokaler Instanz.
+
+#### 17.10.1 Prüflauf `a21-probe` für PR 2
+
+Derselbe Block wie in §17.7 (`<!-- local-check:a21-probe -->`), jetzt mit PR 601. Höchstens 60 Tabellen, 8 je Host,
+Abstand nach `hosts.yaml` (mindestens 1 s) und `Crawl-delay` bis 30 s, Abbruch nach 20 min; `robots.txt` gilt. Die
+Ausgaben gehen an Otto, nicht ins Repo; keine Adresse, ID, kein Titel, Schlüssel oder Gebietsname.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-probe
+```
+
+Erwartet zusätzlich zu §17.7: „Grenzen DE: …“ mit den drei Sätzen 2025-12-31; unter einer abgelehnten CSV eine Zeile
+„Form: Trennzeichen …“, unter einer abgelehnten XLSX je Blatt „Blatt <n>: …“; bei gelesenen Tabellen „doppelte
+Schluessel <n>, Wiederholung <ursache>“ und, wo die Zuordnung trifft, „Import: Pruefung <grund>, <n> Messgroessen,
+Werte <kb> KB, <s> s“; bei einem ruhenden Host `host_resting rest:<grund>`. Am Ende die Zeilen „Wiederholte
+Schluessel“, „Import-Pruefung“ und „Ruhe der Hosts … Crawl-delay ueber 30 s (Otto entscheidet)“.
+
+**Was ich danach brauche:** `a21-probe.txt`, `a21-probe-1.json`, `a21-probe-2.json`. Daraus folgen die Regeln für
+GENESIS-CSV (F36) und Blatt und Kopf der XLSX (F38), mit synthetischen Fixtures derselben Form; danach `a21-import`.
+Über Hosts mit `Crawl-delay` über 30 s entscheidet Otto nach dem Lauf.
+
+
+### 17.11 Lauf von `a21-probe` für PR 2, Regeln F36/F38 und `a21-import` (Otto, 21.12.2026)
+
+**Befund (Otto, 21.12. 18:50, 321 s):** Die Formen sind da. Gelesen 9 von 24, davon 8 mit Ebene im Titel, 2208 von
+3907 Zeilen treffen; zwei Gemeindetabellen des Statistikamts Nord bekommen eine Karte. Sechs Punkte, je mit Erklärung
+und Änderung:
+
+1. **`robots` ohne Wert** (`www.regionalstatistik.de`, `www.landesdatenbank.nrw.de`): Stufe 1 fing nur die Ruhe eines
+   Hosts ab (`HostResting`), nicht das Verbot (`RobotsDisallowed`). Das kam als Code `robots` ohne Detail, und die Zeile
+   „Ruhe der Hosts“ zählt nur Stufe 2, die diese Tabellen gar nicht erreichen. Jetzt:
+   - Stufe 1 nennt das Verbot mit seinem Wert: `disallow` mit der Art der Regel (`rule:root`, `rule:prefix`,
+     `rule:pattern`, `depth:<n>`), nie den Pfad. Eine Ruhe bleibt `robots-<status>`, `robots-unreadable`,
+     `crawl-delay-<s>` …
+   - Ein Host mit Verbot gibt seine übrigen Tabellen an seine Schicht ab, wie ein ruhender.
+   - Neue Zeilen „Ruhe der Hosts (Stufe 1)“ und „Verbot aus robots.txt“: Die zweite zählt je Host mit Verbot (jetzt
+     gesehen oder aus dem Gedächtnis des Schritts, A3b F17) die Tabellen, die die Warteschlange dort nähme.
+   - **Warteschlange:** Solange die `robots.txt`, die uns abwies, unverändert ist, nimmt sie keine Tabelle dieses Hosts
+     (`robots_host`, je Host gezählt in `tables_robots` und im Bericht des Laufs). Der `HEAD` eines Tabellen-Blocks
+     merkt sich eine Abweisung wie jeder andere Block, also bleibt nichts ewig fällig. Eine geänderte `robots.txt` gibt
+     den Host frei; ein angehefteter Eintrag (`pin`) wird trotzdem gefragt.
+   - **Grenze:** Gesperrt wird der ganze Host, auch wenn die Regel nur einen Teil des Pfads verbietet. Die Ausgabe nennt
+     die Art der Regel; ist es `rule:prefix` mit großer Tiefe, wäre eine Sperre nach Pfad die genauere Lösung (Frage für
+     A21e, falls es vorkommt).
+2. **`genesis: false` bei genesis.destatis.de:** Das Kennzeichen kam nur aus Zeichen im Vorspann (Wort „GENESIS“,
+   „Zeichenerklärung“ oder ein Tabellencode am Zeilenanfang). Die abgelehnten Dateien kamen gar nicht so weit; bei den
+   gelesenen stand keines dieser Zeichen im Vorspann (den Inhalt sieht der Lauf nicht, nur die Form). **Regel F36:** Eine
+   Datei mit `;`, einem Vorspann aus Zeilen mit höchstens einer Zelle, einer Linie aus Unterstrichen allein in ihrer
+   Zeile und danach höchstens 8 Zeilen mit höchstens einer Zelle ist eine GENESIS-Ausgabe; sie wird an der Linie
+   abgeschnitten, `genesis` ist gesetzt. Fixture `genesis_destatis_laender_jahre.csv` nach der gemessenen Form (Vorspann
+   5, zweizeiliger Kopf mit leeren ersten Zellen, Name und Jahr in den ersten Spalten, Fuß aus Linie, Copyright,
+   Zeichenerklärung).
+3. **`key_duplicate` ohne Ursache (Tabellen 4 und 25):** Der Leser nahm eine Spalte mit Zählwerten als Schlüsselspalte.
+   Zahlen mit 2, 3 oder 5 Ziffern haben die Länge eines Schlüssels. Die Namen der Gebiete standen links davon, die
+   Tabellen haben keine Schlüssel. Gleiche Zahlen wurden „doppelte Schlüssel“, und F37 fand keine Ursache, weil sich die
+   Zeilen nicht durch Zeitpunkt oder Untergliederung unterschieden, sondern durch den Namen. **Regel:** Eine
+   Schlüsselspalte ohne Kopf, der sie nennt, zählt nur, wenn links von ihr keine Spalte mit Namen steht (Text in
+   mindestens 80 % der Zeilen mit mindestens 10 verschiedenen Werten; eine gleichbleibende Beschriftung wie im
+   Flat-File von Sachsen zählt nicht). Sonst wird die Tabelle nach Namen gelesen. Wiederholt sich ein Name je Jahr, ist
+   das die Ursache `periods`, mit dem Jahr als Zeitpunkt.
+4. **`resting` bei Ländertabellen (Tabelle 4: 81 von 94, Tabelle 26: 20 von 20):** Ja, dieselbe Ursache:
+   Dreistellige Zählwerte galten als Schlüssel eines Regierungsbezirks. Die Regel aus Punkt 3 behebt beides; ein Test
+   prüft Zahlen mit 3 und mit 5 Ziffern.
+5. **XLSX des Statistikamts Nord (Daten auf Blatt 6–9):** **Regel F38:** Das Blatt mit den meisten Schlüsselzeilen
+   gewinnt, sonst das mit den meisten Namen. Ein Blatt, auf dem Schlüssel und Name in einer Zelle stehen (Verzeichnis),
+   zählt nur, wenn kein anderes Blatt eine Tabelle hat. **Abweichung:** nachrangig statt ganz ausgeschlossen, weil
+   Bayern seine Tabellen in dieser Form liefert (Fixture `genesis_bayern_gemeinden.csv`) und eine Mappe nur mit einem
+   solchen Blatt sonst nichts ergäbe. Die Datenblätter des Statistikamts Nord haben Namen in Spalte 0 und Zahlen
+   dahinter; die Regel aus Punkt 3 verhindert, dass dort eine Zahlenspalte als Schlüssel gilt.
+6. **Profil `table-file` fehlt:** Der Lauf zählt fällige Tabellen-Blöcke als `profile_missing` in „Tabellen-Importe“,
+   statt still zu warten.
+
+**Was das am Ergebnis ändert [A]:** Die gelesenen GENESIS-Tabellen ohne Schlüssel werden nach Namen zugeordnet (Länder
+und Kreise mit eindeutigem Namen); Tabellen 4, 25 und 26 sollten statt `key_duplicate` und `resting` Treffer nach Namen
+zählen. Die vier XLSX des Statistikamts Nord mit `no_region_key` lesen jetzt ein Datenblatt. Ob die Namen treffen, zeigt
+erst der Lauf.
+
+**Danach ein Lauf von `a21-probe`** (die Regeln haben sich geändert, also einmal):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-probe
+```
+
+Erwartet zusätzlich: „Ruhe der Hosts (Stufe 1)“ mit `disallow rule:… depth:…` für die beiden Hosts, „Verbot aus
+robots.txt“ mit der Zahl der Tabellen je Host; bei GENESIS-Dateien `genesis` wahr und weniger `no_region_key`; keine
+`key_duplicate` ohne Ursache.
+
+#### 17.11.1 Prüfblock `a21-import`
+
+Der ganze Weg auf Ottos lokaler Instanz, höchstens 20 Tabellen (F43). **Abweichung von `docs/lokale-pruefung.md`:** Der
+Block schreibt in die lokale Datenbank und den lokalen Objektspeicher, wie es F43 verlangt („mit Block, `values.json`
+im lokalen Objektspeicher und Prüfung §8.4“). Er wendet keine Migration an (keine in PR 2; `061` und `062` sind auf
+`main`) und nutzt nur `docker compose run --rm --no-deps`. Drei Schritte, dann eine Zählung:
+
+1. **Probe und Auftrag** (`harvest-display --tables-only --max-per-profile 20`): die Warteschlange nur mit dem Profil
+   `table-file`, höchstens 20 neue Einträge, `HEAD` über `gateway` mit Takt und `robots.txt`; Block (`display_review`,
+   unsichtbar) und Auftrag des Imports. Fällige Blöcke anderer Arten fragt er nicht. Er stapelt nichts und schreibt keine
+   Freigabedatei.
+2. **Import** (`worker`, `earthx.jobs.table_import_trial`): die wartenden Tabellen nacheinander durch den Import des
+   Workers, höchstens 20 in 20 min: Kind ohne Datenbank, Download über `gateway` auf dem Takt des Hosts, `Crawl-delay`
+   bis 30 s abgewartet, Deckel von `display/`, Upload von `values.json.gz` mit Zurücklesen. Je Tabelle eine Zeile mit
+   Host, Ende, Prüfung, Format, Satz und Stand, Treffern, Messgrößen, Zeitpunkten, Größe von Quelle und Werten, Zeit,
+   Spitze des Speichers und Details (`resting:N`, `repeats:…`).
+3. **Übernahme** (`harvest-display --tables-only --checks-only`): kein neuer Eintrag; je Tabellen-Block ein `HEAD`, dann
+   Prüfung §8.4 und Übernahme der bestandenen Importe in den Block mit Satz, Stand, Rahmen und Legende.
+4. **Zählung** (`table_import_trial --blocks`, nur lesend): Tabellen-Blöcke je Zustand von Eintrag und Block, Satz,
+   Legende und Rahmen.
+
+- **Was bleibt:** Zeilen in `earthx_display_check`, `earthx_listed_display` (Art `table`, `display_review`),
+  `earthx_table_import`, das Gedächtnis von `robots.txt`, `display/{id}/{fassung}/values.json.gz` (Regel des Buckets:
+  31 Tage). Zu sehen ist nichts: `table` ist bis A21d aus `servable_sql` ausgeschlossen (F42). Der nächste volle Lauf
+  des Schritts stapelt bestandene Blöcke von `published` wie jeden anderen Block; Otto entscheidet über den Stapel.
+- **Ausgaben** nennen Nummer im Lauf, Host, Codes und Zahlen; keine Adresse, ID, kein Titel, Schlüssel oder
+  Gebietsname. Die Zeilen des `gateway` (mit Pfaden in `harvest-display`) bleiben heraus.
+
+Aufruf aus dem Wurzelverzeichnis, nach dem Lauf von `a21-probe` oben:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-import
+```
+
+<!-- local-check:a21-import -->
+```powershell
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('a21-import.txt', 'a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+# B2: genau die Tabellen, die in a21-probe (gleicher PR) die Pruefung des Imports bestanden; nur lesend eingehaengt
+$probeOut = Join-Path (Split-Path $out -Parent) ((Split-Path $out -Leaf) -replace 'a21-import$', 'a21-probe')
+if (-not (Test-Path -LiteralPath (Join-Path $probeOut 'table-drafts.json'))) { throw 'table-drafts.json des Laufs a21-probe fehlt; erst a21-probe laufen lassen' }
+Write-Host 'Tabellen-Import: Probe und Auftrag (die bestandenen Tabellen der Probe, hoechstens 20), Import im Worker, Uebernahme in den Block; hoechstens 40 min ...'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'a21-import.txt'
+$start = Get-Date
+$steps = @(
+    @('Schritt 1: Probe und Auftrag', 'harvest-display', '--tables-only --from-drafts /probe/table-drafts.json --max-per-profile 20 --minutes 10 --json /run/a21-import-1.json', $true),
+    @('Schritt 2: Import', 'worker', 'python -m earthx.jobs.table_import_trial --max-tables 20 --minutes 20 --json /run/a21-import-2.json', $false),
+    @('Schritt 3: Uebernahme', 'harvest-display', '--tables-only --checks-only --minutes 10 --json /run/a21-import-3.json', $false),
+    @('Schritt 4: Bloecke', 'worker', 'python -m earthx.jobs.table_import_trial --blocks --json /run/a21-import-4.json', $false)
+)
+foreach ($step in $steps) {
+    [System.IO.File]::AppendAllText($log, '== ' + $step[0] + "`n", $utf8)
+    Write-Host $step[0]
+    $mounts = @('-v', "${out}:/run")
+    if ($step[3]) { $mounts += @('-v', "${probeOut}:/probe:ro") }
+    $arguments = @('compose', 'run', '--rm', '--no-deps', '-T', '--build') + $mounts + @($step[1]) + ($step[2] -split ' ')
+    & docker @arguments 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object {
+        $text = "$_"
+        [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+        $text
+    }
+    if ($LASTEXITCODE -ne 0) { throw ($step[0] + " endete mit Exit-Code $LASTEXITCODE") }
+}
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+foreach ($name in @('a21-import-1.json', 'a21-import-2.json', 'a21-import-3.json', 'a21-import-4.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $out $name))) { throw "$name fehlt" }
+}
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: In Schritt 1 zuerst „Tabellen nur an den Hosts, die in der Probe bestanden: …“, dann die Zeilen des Laufs mit
+„Tabellen-Importe: {'requested': n}“ (n höchstens 20) und „Tabellen
+nicht genommen, weil robots.txt …“; in Schritt 2 „n warten“, je Tabelle eine Zeile und „Ergebnis: …“ mit Prüfung, Formaten
+und Sätzen (`de-municipality 2025-12-31` …), Spitze unter rund 500 MB, Werte höchstens 5 MB; in Schritt 3 „Tabellen-Importe“
+mit `confirmed` und `taken`; in Schritt 4 Blöcke mit Satz und Legende für die bestandenen, ohne Satz für die
+abgelehnten. Dauer unter 40 min.
+
+**Was ich danach brauche:** `a21-import.txt` und die vier JSON. Daraus folgt, ob der ganze Weg trägt (Block mit Satz,
+`values.json.gz` im Speicher), wie lange ein Import braucht und wie viel Speicher, und was A21d für die Route
+vorfindet.
+
+### 17.12 Lauf von `a21-import` (Otto, 21.12.2026 20:21 und 20:28) und was sich danach geändert hat
+
+**Befund:** Die Probe ist gut: GENESIS wird gelesen, 5 Karten, 4 Prüfungen `ok`, `robots` ist überall ein Verbot für
+alles. Der Import scheitert aber fünfmal: 4× `keys_unmatched` bei `geoserver.digitale-mrn.de`, 1× `no_region_key`. Vor
+dem Merge fehlt der Erfolgsweg. Sechs Punkte, je mit Erklärung und Änderung:
+
+1. **A1 Erfolgsweg:** Die Warteschlange nahm die Tabellen in ihrer eigenen Reihenfolge, und die ersten waren die der
+   Metropolregion. Jetzt nimmt Schritt 1 nur Tabellen der Hosts, deren Tabellen in `a21-probe-2.json` die Prüfung des
+   Imports bestanden haben und in der Warteschlange liegen (`--from-probe`). Die Tabellen anderer Hosts zählt der Lauf
+   als `host_not_chosen` unter „Tabellen außerhalb“. Er hält sie nicht als Stopp fest, damit sich kein Block an sie
+   erinnert. Der Block kopiert `a21-probe-2.json` aus dem Ordner von `a21-probe` desselben PR nach `$out`. Fehlt die
+   Datei, bricht er ab. Höchstens 20 Tabellen, Takt und `robots.txt` wie bisher; die Blöcke bleiben unsichtbar.
+   **Grenze:** Der Filter wählt Hosts, nicht Tabellen. Die Ausgabe der Probe nennt mit Absicht keine Kennung. Die
+   Warteschlange kann deshalb andere Tabellen desselben Hosts nehmen als die Probe. Bei den Gemeindetabellen des
+   Statistikamts Nord bestanden 2 von 8. Mit A4 und A5 sollten es mehr werden. Ob es mindestens 2 werden, zeigt erst der
+   Lauf.
+2. **A2 Metropolregion (291 Gebiete, 0 Treffer, kein Satz):** Die neuen Ausgaben von 20:21 und 20:28 liegen mir nicht
+   vor. Was im Code feststeht:
+   - „0 Treffer“ und „kein Satz“ sind bei einer abgelehnten Tabelle nicht gemessen. Ohne Zuordnung schreibt der Import
+     immer 0 und keinen Satz, gleich was die Schlüssel getroffen haben.
+   - `keys_unmatched` und nicht `too_few_areas` heißt: Mindestens 10 verschiedene Schlüssel haben die Länge einer gebauten
+     Ebene (2, 5, 8 oder 12 Ziffern, oder eine Ziffer weniger mit verlorener Null). Kein Satz hält davon mindestens 90 %.
+   - Was die Schlüssel sind, zeigt der nächste Lauf: Das Ergebnis jedes Imports nennt jetzt als Details die Form
+     (`form:strict|repairable|none`), die drei häufigsten Längen mit Anzahl (`keylen:8:290`) und je Ebene den besten
+     Anteil eines Satzes in Prozent (`share:municipality:0`), ohne einen Schlüssel.
+   - Steht dort eine Länge von 8 oder 12 Ziffern mit einem Anteil nahe 0, sind es eigene Kennungen der Metropolregion.
+     Dann ist `keys_unmatched` richtig und bleibt so.
+3. **A3 dieselbe Datei für zwei Einträge:** Zeigen zwei Einträge auf dieselbe Adresse, haben sie dieselbe Fassung (aus
+   Adresse und Merkmalen des `HEAD`). Ist der Import des einen `done`, übernimmt der andere dessen Ergebnis (Detail
+   `reused`, gleicher Zeitpunkt der Prüfung). Ist er bestanden, kopiert der Worker `values.json.gz` im Speicher unter das
+   Präfix des anderen Eintrags und liest es zurück. Geladen wird die Datei nur einmal. Neu geladen wird, wenn die Datei des
+   Zwillings fehlt oder sein Import mit einem Code endete (etwa ein Abruf, der scheiterte).
+4. **A4 Statistikamt Nord, Tabellen 13/15/31/32:**
+   - **Warum `no_region_key`:** Eine Spalte gilt erst ab 10 verschiedenen Schlüsseln als Schlüsselspalte (`MIN_AREAS`,
+     §5.2). Mit 8 Schlüsseln las der Leser das Blatt nach Namen, und das scheiterte an weniger als 10 Zeilen. Dazu meldete
+     die Mappe den Code ihres ersten abgelehnten Blatts, also des Deckblatts.
+   - **Neu:** Hat ein Raster keine Schlüsselspalte, aber eine Spalte mit 3 bis 9 verschiedenen Schlüsseln, heißt das
+     `too_few_areas`. Haben alle diese Schlüssel die Länge einer ruhenden Ebene (3 Ziffern für den Regierungsbezirk,
+     9 für den Gemeindeverband), heißt es `level_resting`. Gezählt wird wie bei einer Schlüsselspalte: ganz links und
+     fast jede Zelle mit Ziffern dazwischen ein Schlüssel. Wenige kleine Zahlen zwischen den Werten zählen also nicht.
+   - Eine Mappe ohne Tabelle meldet jetzt den Code ihres aussagekräftigsten Blatts: wenige Schlüssel vor anderen Codes,
+     vor `no_region_key` und `empty`.
+   - **Hamburger Bezirke:** Hamburg hat 7 Bezirke. 8 Schlüssel passen zu den Bezirken mit einer Zeile für Hamburg. Die
+     Bezirke haben aber keinen Schlüssel einer ruhenden Ebene, also wird das `too_few_areas`, nicht `level_resting`. Was
+     es ist, zeigt der nächste Lauf.
+5. **A5 `values_constant` (Tabelle 23):** Die Regel galt nur für die erste Messgröße im neuesten Zeitpunkt. War diese
+   gleich für alle Gebiete, fiel die ganze Tabelle. Jetzt gilt sie je Messgröße:
+   - Eine Messgröße mit einem einzigen Wert über alle Gebiete und Zeitpunkte fällt allein weg und wird gezählt (Detail
+     `constant:<n>`).
+   - Voreinstellung der Karte ist die erste Messgröße, die sich im neuesten Zeitpunkt unterscheidet. Sonst bleibt die
+     Reihenfolge, „Insgesamt“ einer Untergliederung zuerst.
+   - `values_constant` heißt es nur noch, wenn keine Messgröße bleibt oder auch die Voreinstellung im neuesten Zeitpunkt
+     überall gleich ist.
+6. **A6 `key_duplicate` bei Tabelle 2 (61 253) und 16 (360):** Ändert sich eine Textspalte innerhalb jeder Gruppe
+   doppelter Schlüssel, ohne sie allein zu trennen, ist die Tabelle eine Langform mit mehr als einer weiteren Dimension
+   (Ursache `dimensions`). Die Zuordnung lehnt sie als `extra_dimension` ab, nicht als `key_duplicate`. Das Lesen folgt in
+   A21d/e. Ohne eine solche Spalte bleibt es `key_duplicate`.
+
+Gebiete als Spalten (GENESIS 24/26) und ältere Grenzsätze (Stand 2023) bleiben bei A21d/e.
+
+**Ein neuer Lauf von `a21-probe` ist für `a21-import` nicht nötig.** Die Regeln haben sich geändert:
+- A4 und A6 benennen Ablehnungen genauer.
+- A5 lässt mehr Tabellen bestehen.
+
+Keine Änderung macht aus einem Host mit bestandener Tabelle einen ohne. Die Datei von 20:21 nennt also weiter die
+richtigen Hosts. Die neuen Codes zeigt dann der Lauf von `a21-import` selbst (Details der Importe). Ein Lauf von
+`a21-probe` zeigte sie nur für die Stichprobe.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-import
+```
+
+Erwartet: Wie in §17.11.1, und dazu:
+- Schritt 1 nennt die Hosts der Probe.
+- Mindestens 2 Importe `passed`.
+- In Schritt 4 Blöcke mit Satz, Stand, Legende und Rahmen.
+- Die Details der Importe mit `form`, `keylen` und `share`, bei zwei Einträgen derselben Adresse `reused`.
+
+
+### 17.13 Lauf von `a21-import` (Otto, 22.12.2026 17:51) und was sich danach geändert hat
+
+**Befund:** Mit `--from-probe` war wieder kein Import bestanden. Schritt 1 nahm 20 Tabellen an `genesis.destatis.de`
+und `statistik-nord.de`. 18 davon schob er als `crawl_delay` auf, eine endete mit `http_404`. Importiert wurde nur eine
+Tabelle des Statistikamts Nord, und sie endete mit `layout_unknown`.
+
+1. **B1 `crawl_delay`:**
+   - **Warum aufgeschoben:** Schritt 1 behandelte eine Tabelle wie eine Kartenebene. Eine Karte lädt viele Kacheln, deshalb
+     nimmt der Schritt keinen Host, dessen `robots.txt` mehr als 1 s verlangt (`max_crawl_delay` in
+     `display_rules.yaml`, F11). GENESIS nennt 2 s und liegt darüber.
+   - **Neu:** Mit `--tables-only` wartet der Schritt einen Crawl-delay bis zur Grenze des `gateway` (30 s) ab, statt
+     aufzuschieben. Eine Tabelle braucht nur einen `HEAD`. Das `gateway` hält den Abstand nach `robots.txt` und
+     `hosts.yaml` wie bisher. Er wird nie kürzer, als `robots.txt` verlangt. Über 30 s schiebt auch der Prüflauf auf;
+     dort ruht der Host im `gateway` ohnehin.
+   - Ein Test hält die 30 s des Schritts und die des `gateway` gleich.
+   - Die Notiz `crawl_delay` nennt jetzt den Wert (`delay:<s>`), auch bei der Prüfung eines Blocks.
+   - **Nord ohne Crawl-delay:** Ohne Wert ist der Crawl-delay 0, und die Tabelle wird nicht aufgeschoben. Ob unter den
+     18 auch Tabellen des Statistikamts Nord waren, steht nicht in den Ausgaben, die mir vorliegen. Der nächste Lauf zeigt
+     es mit `delay:<s>` je Host.
+   - Der volle Lauf des Anzeige-Schritts bleibt bei 1 s, auch für Tabellen. Ob das gelten soll, ist Frage F44 unten.
+2. **B2 genau die bestandenen Tabellen:**
+   - **Warum andere Tabellen:** Der Filter von A1 wählte Hosts, nicht Tabellen (§17.12, Grenze). Die Warteschlange nahm
+     deshalb andere Tabellen derselben Hosts. Die Tabelle mit `layout_unknown` war also wohl keine, die die Probe gelesen
+     hatte.
+   - **Neu:** Stufe 1 von `a21-probe` trägt den Eintrag in ihre Entwürfe ein. Stufe 2 schreibt sie mit dem Ergebnis der
+     Prüfung des Imports nach `table-drafts.json` im Ausgabeordner (`--keep-drafts`, nur für den Besitzer lesbar).
+   - Die Datei hält Einträge und Adressen. Sie bleibt im Ausgabeordner, geht nicht ins Repo und nicht an Claude. Die
+     Ausgaben `a21-probe.txt`, `a21-probe-1.json` und `a21-probe-2.json` nennen weiter keinen Eintrag und keine Adresse.
+   - `a21-import` hängt den Ordner von `a21-probe` nur lesend ein und nimmt mit `--from-drafts` genau die Einträge, deren
+     Tabelle bestanden hat und in der Warteschlange liegt, jeweils mit genau dieser Adresse.
+   - Für diesen Lauf gelten sie als vorgezogen (`pin`). Eine Notiz eines früheren Laufs lässt sie also nicht warten.
+     `robots.txt`, Takt und Abstand gelten wie bisher.
+   - Die anderen Einträge zählt der Lauf unter „Tabellen außerhalb“ als `not_chosen`, ohne Stopp. Ist die gewählte Adresse
+     nicht mehr im Eintrag, heißt das `chosen_gone`; hat der Eintrag schon einen Block, `chosen_with_block`.
+   - `--from-probe` und der Filter nach Host sind entfernt.
+3. **B3 Nord `layout_unknown`:**
+   - **Wann der Code kommt:** Der Leser hat eine Schlüsselspalte gefunden, kann aber die übrigen Spalten nicht einteilen.
+     Dafür gibt es zwei Fälle: Es gibt keine Spalte mit Werten, oder eine Spalte nennt die Messgröße (`Merkmal`,
+     `Indikator`) und daneben stehen mehrere Spalten mit Werten. Der zweite Fall ist eine Kreuztabelle mit Messgrößen in
+     den Zeilen und meist Jahren oder Untergliederungen in den Spalten.
+   - Bei einer Mappe meldet der Leser den Code des aussagekräftigsten Blatts. `layout_unknown` geht dabei vor
+     `no_region_key` von Deckblatt und Verzeichnis.
+   - **Form der Datei:** Die liegt mir nicht vor. Die Probe gab die Form nur für Dateien ihrer Stichprobe aus, und diese
+     Tabelle war nach B2 wohl nicht darunter.
+   - **Neu:** `layout_unknown` nennt als Details die Ursache (`cause:no-values` oder `cause:label-values-<n>`), die
+     Zahl der Spalten neben Schlüssel und Name (`cols:<n>`) und bei einer Mappe das Blatt, das den Code meldete, und die
+     Zahl der Blätter (`sheet:<i>`, `sheets:<n>`). Es sind nur Zahlen, keine Zelle.
+   - **Einordnung:** Bei `cause:label-values-<n>` gehört die Tabelle zu den Rezepten (A28) beziehungsweise zum Lesen von
+     Kreuztabellen in A21d/e; der Code reicht. `cause:no-values` wäre ein Fehler des Lesers; das klärt der nächste Lauf.
+
+**F44 = 1 (Otto, 22.12.2026), umgesetzt:** Für Tabellen gilt in jedem Lauf die Grenze des `gateway` (30 s), für
+Karten weiter 1 s. Umsetzung:
+- Die nächste Tabelle eines Hosts wartet dessen Crawl-delay ab, bevor sie einen der parallelen Plätze nimmt
+  (`TableTurns`). Ein langsamer Host hält also die anderen nicht auf. Das `gateway` hält den Abstand nach `robots.txt`
+  und `hosts.yaml` wie bisher; nie geht eine Anfrage früher, als sie verlangen.
+- Das Zeitbudget des Laufs gilt weiter. Eine Tabelle, deren Zug erst nach dem Ende käme, wird nicht gefragt und
+  bekommt keine Notiz. Der Lauf zählt sie als `probe_left` (Probe der Warteschlange) oder `head_left` (Prüfung eines
+  Blocks); im nächsten Lauf ist sie wieder fällig.
+- Über 30 s: Nach der ersten Tabelle, mit der das `gateway` die `robots.txt` liest, werden die weiteren dieses Hosts
+  ohne Anfrage und ohne Warten als `crawl_delay` mit `delay:<s>` aufgeschoben. Über den Host entscheidet Otto.
+- Tests: ein langsamer Host neben einem schnellen mit einem einzigen Platz, der Abstand nie kürzer als verlangt, das
+  Budget mit `probe_left`, über 30 s nur eine Anfrage, beide Grenzen gleich.
+
+Die Frage lautete: Der volle Lauf des Anzeige-Schritts schiebt Tabellen von Hosts mit
+mehr als 1 s Crawl-delay weiter auf. Die Tabellen von GENESIS (2 s) kämen damit nur über den Prüflauf.
+1. Für Tabellen gilt auch im vollen Lauf die Grenze des `gateway` (30 s), für Karten weiter 1 s; eine Tabelle braucht
+   nur einen `HEAD` und einen Download. **(Empfehlung)**
+2. Wie jetzt: nur der Prüflauf wartet.
+3. Eine eigene Grenze für Tabellen in `display_rules.yaml`, etwa 10 s.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-probe
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 601 -Name a21-import
+```
+
+Erwartet:
+- `a21-probe` wie in §17.11.1. Zusätzlich steht `table-drafts.json` im Ausgabeordner; diese Datei nicht weitergeben.
+- Schritt 1 von `a21-import` nennt „Genau die <n> Tabellen, die in der Probe bestanden“ mit den Hosts, und alle
+  angefragt, keine als `crawl_delay`.
+- Mindestens 2 Importe bestanden.
+- In Schritt 4 Blöcke mit Satz, Stand, Legende und Rahmen; die Blöcke bleiben unsichtbar.
+- Ein `layout_unknown` mit `cause`, `cols`, `sheet` und `sheets`.
+
+### 17.14 Lauf von `a21-import` (Otto, 22.12.2026 19:52): B4, ein Import wartete 10 min auf seinen Host
+
+**Befund:** Der Erfolgsweg ist gezeigt. 4 von 5 Importen sind `ok`: 2× GENESIS mit `de-state` 16/16 und 2× Nord mit
+`de-municipality`. Die Blöcke haben Satz, Stand und Rahmen, und keine Tabelle wurde wegen `crawl_delay` aufgeschoben.
+Import 4 (`genesis.destatis.de`) lief aber 601,5 s, endete mit `host_resting` und steht wieder auf `queued`.
+
+**Ursache:**
+- **Die Frist:** 601,5 s sind die Frist `MAX_TURN_WAIT_S` (600 s) des Supervisors und ein wenig Anlauf. Das Kind bat um
+  seinen ersten Zug am Host und bekam ihn in 10 min nicht.
+- **Wovon der Zug abhängt:** Den Zug gibt der `TurnKeeper` nach dem gemeinsamen Stand in der Datenbank. Dazu gehören der
+  Abstand des Hosts und seiner Adresse, eine Pause nach Fehlern oder nach `Retry-After` und ein freier Platz. Ein Host
+  hat auf dem Anzeigeweg einen Platz.
+- **Die Frist war nicht für Tabellen gedacht:** Sie stammt vom Vektor-Import. Dort darf ein Host eine Pause von einigen
+  Minuten haben, bevor der Import aufgibt. Für Tabellen galt sie mit. Der einzige Faden der Tabellen-Importe wartete
+  also 10 min, und die Tabellen anderer Hosts warteten mit ihm. Einen Platz an der Quelle hielt er dabei nicht, denn den
+  gibt es erst mit dem Zug.
+- **„Ruhend“ war nur der Name:** `host_resting` hieß bisher „Zug nicht in der Frist“. Der Code unterschied nicht, ob der
+  Host wirklich pausierte oder ob ein anderer Halter seinen Platz hatte. Was es diesmal war, steht nicht in den Ausgaben,
+  die mir vorliegen.
+- **Zwei Möglichkeiten:** Eine Pause nach drei Fehlern von GENESIS (`PAUSE_S` 300 s, bei weiteren Fehlern länger). Oder
+  ein zweiter Halter: Läuft der Dienst `worker` deiner Instanz neben dem Prüfblock, nimmt er Tabellen-Importe aus
+  derselben Warteschlange und hält beim Download den einen Platz von GENESIS.
+- **Warum `queued`:** `host_resting` ist wiederholbar. Der erste von zwei Versuchen war damit verbraucht, und der Import
+  wäre eine Stunde später wieder fällig gewesen.
+
+**Änderung:**
+- **Kurze Frist:** Ein Tabellen-Import wartet höchstens 45 s auf seinen Zug (`TURN_WAIT_S`). Das ist der längste
+  Crawl-delay, den er abwartet (30 s), und eine Zugabe für Abstand und Platz.
+- **Sofort aufgeben:** Liegt der Zug schon beim Bitten weiter weg als die verbleibende Frist (eine Pause, ein ferner
+  Zug), gibt der Import sofort auf. Er wartet nicht erst ab.
+- **Grund mit Art:** Der Code nennt jetzt, was den Zug aufhielt:
+  - `host_resting` mit `rest:pause` (Pause) oder `rest:turn` (Abstand oder Crawl-delay);
+  - `host_busy` mit `rest:place` (alle Plätze des Hosts belegt) oder `rest:address` (die Plätze seiner Adresse).
+- **Zurück in die Warteschlange:** Der Import geht wie `address_busy` sofort zurück, ohne einen Versuch zu verbrauchen.
+  Er ist nach 10 min wieder fällig (`TURN_RETRY_S`), die Importe anderer Hosts gehen vor. Der Faden hält in der
+  Zwischenzeit nichts.
+- **Vektor-Importe:** Sie behalten ihre Frist von 600 s. Ein Zug, der schon jenseits davon liegt, lässt jetzt auch sie
+  sofort aufgeben. `host_busy` ist wie `host_resting` wiederholbar.
+- **Tests:** Eine Pause von einer Stunde gibt die Tabelle sofort zurück, schneller als die Frist und ohne Versuch, und
+  sie ist erst später wieder fällig. Belegte Plätze geben sie nach der kurzen Frist mit `host_busy` und `rest:place`
+  zurück. Der Grund wird je Art erkannt (Pause, Abstand, Platz).
+
+Ein Prüfblock ist dafür nicht nötig, die Tests decken den Weg ab. Der nächste Lauf von `a21-import` zeigt bei einem
+solchen Import den Grund (`rest:…`) in den Details.

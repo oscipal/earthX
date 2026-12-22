@@ -1,5 +1,6 @@
-"""The core of the table trials (A21b, A21c ``a21-probe``): counts of one table, the keys a set lacks per period, and the
-file the child reads. Synthetic tables only; keys start with ``99``."""
+"""The core of the table trials (A21b, A21c ``a21-probe``): counts of one table, the keys a set lacks per period, the
+form of a refused file (F36, F38), the cause of repeated keys (F37), the check of the import (F43) and the file the child
+reads. Synthetic tables only; keys start with ``99``."""
 
 from __future__ import annotations
 
@@ -8,7 +9,16 @@ from pathlib import Path
 
 import pytest
 
-from earthx.processing.table_trial import JOB_NAME, SOURCE_NAME, describe, read_sets, run_trial_file
+from earthx.processing.table_keys import BoundaryKeys
+from earthx.processing.table_trial import (
+    JOB_NAME,
+    SOURCE_NAME,
+    describe,
+    grid_form,
+    run_trial_file,
+    sheet_forms,
+    text_form,
+)
 from earthx.processing.vector_import import ImportFailed
 from tests.earthx.processing.tables import FIXTURES, NAMES, districts, states
 
@@ -48,10 +58,17 @@ def _job(workdir: Path, sets: Path | None, country: str = "DE") -> None:
                                                 "max_bytes": 1000, "sets": str(sets) if sets else None}))
 
 
-def test_the_child_core_fetches_describes_and_deletes_the_table(tmp_path: Path) -> None:
-    sets = tmp_path / "sets.json"
-    keys = districts("2025-12-31")
-    sets.write_text(json.dumps([{"set_id": keys.set_id, "stand": keys.stand, "keys": dict(keys.keys)}]))
+def _area_sets(path: Path, *sets: BoundaryKeys) -> Path:
+    """The sets in the shape the worker's import writes: name, km², extent per key."""
+    path.write_text(json.dumps([
+        {"set_id": s.set_id, "stand": s.stand,
+         "keys": {key: [name, 10.0 + i, 9.0 + i, 50.0, 9.5 + i, 50.5] for i, (key, name) in enumerate(s.keys.items())}}
+        for s in sets]))
+    return path
+
+
+def test_the_child_core_fetches_describes_checks_and_deletes_the_table(tmp_path: Path) -> None:
+    sets = _area_sets(tmp_path / "sets.json", districts("2025-12-31"))
     workdir = tmp_path / "w"
     workdir.mkdir()
     _job(workdir, sets)
@@ -66,6 +83,10 @@ def test_the_child_core_fetches_describes_and_deletes_the_table(tmp_path: Path) 
     assert asked == [("https://stat.example.org/t.csv", 1000)]
     assert (result["media"], result["match"]["set"], result["regions"]) == ("text/csv", "de-district", 12)
     assert result["read_seconds"] >= 0 and not (workdir / SOURCE_NAME).exists()
+    # F43: the check of the import ran on the table, and its file of values is gone again.
+    checked = result["import"]
+    assert checked["check"] == "ok" and checked["measures_kept"] == 1 and checked["values_kb"] > 0
+    assert sorted(p.name for p in workdir.iterdir()) == [JOB_NAME]
     text = json.dumps(result)
     assert "99001" not in text and "example.org" not in text and "kreis" not in text.lower()
 
@@ -82,24 +103,70 @@ def test_a_failed_fetch_leaves_no_file(tmp_path: Path) -> None:
     assert not (tmp_path / SOURCE_NAME).exists()
 
 
-@pytest.mark.parametrize(
-    "document",
-    [{}, [{"set_id": "DE-district", "stand": "2025-12-31", "keys": {}}], [{"set_id": "de-district", "keys": {}}],
-     [{"set_id": "de-district", "stand": "2025-12-31", "keys": []}]],
-)
-def test_a_broken_sets_file_is_refused(tmp_path: Path, document: object) -> None:
-    path = tmp_path / "sets.json"
-    path.write_text(json.dumps(document))
-    with pytest.raises((ValueError, AttributeError)):
-        read_sets(path)
+def test_a_table_that_does_not_match_names_the_note_as_its_check_and_none_without_sets() -> None:
+    text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
+    lacking = districts("2025-12-31", drop=6)
+    found = describe(text.encode(), "DE", [lacking], "district", {(lacking.set_id, lacking.stand): {}})
+    assert found["import"] == {"check": "keys_unmatched"}
+    assert "import" not in describe(text.encode(), "DE", [lacking], "district")
+
+
+def test_a_matched_table_without_extents_fails_the_check_as_no_extent() -> None:
+    text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
+    keys = districts("2025-12-31")
+    assert describe(text.encode(), "DE", [keys], "district", {})["import"]["check"] == "no_extent"
+
+
+def test_a_key_that_repeats_with_the_same_cells_is_a_copy() -> None:
+    text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13)) + "99001;1\r\n"
+    found = describe(text.encode(), "DE", [districts()])
+    assert found["repeats"] == "copy"
+    assert describe(SERIES.encode(), "DE", None)["repeats"] in (None, "periods")
+
+
+#: The shape GENESIS gives a CSV in the trial: two lines of head, key and name in one cell, a rule and a note below.
+GENESIS_LIKE = ("GENESIS-Tabelle: Probe\r\nEinwohner: Kreise, Stichtag\r\n;;Stichtag\r\n;;31.12.2023\r\n"
+                + "".join(f"99{i:03d} Kreis {i};;{1000 + i}\r\n" for i in range(1, 13))
+                + "__________\r\n(C)opyright Probe\r\n")
+
+
+def test_the_form_of_a_text_table_counts_head_foot_rules_and_the_kind_of_each_column() -> None:
+    form = text_form(GENESIS_LIKE.encode())
+    assert (form["delimiter"], form["rows"], form["width"], form["head"], form["foot"]) == ("semicolon", 18, 3, 2, 2)
+    assert form["rules"] == 1 and form["single"] == 4 and form["key_name_column"] == [0, 12]
+    assert form["key_column"] is None  # values of four digits are no key
+    assert form["columns"][0] == {"blank": 2, "key_name": 12} and form["columns"][2]["number"] == 12
+    assert "Kreis" not in json.dumps(form) and "99001" not in json.dumps(form)
+
+
+def test_a_refused_text_file_carries_its_form_and_a_page_none() -> None:
+    found = describe("Wort Wort\nnoch ein Wort\n".encode(), "DE", [districts()])
+    assert found["outcome"] == "failed" and found["form"]["delimiter"] == "semicolon"
+    assert found["form"]["width"] == 1 and "Wort" not in json.dumps(found)
+    assert "form" not in describe(b"<html><body>portal</body></html>", "DE", [districts()])
+
+
+def test_the_form_of_a_workbook_is_given_per_visible_sheet() -> None:
+    form = sheet_forms((FIXTURES / "xlsx_kreise.xlsx").read_bytes())
+    assert len(form["sheets"]) >= 1
+    assert any(sheet.get("key_column") for sheet in form["sheets"])
+    assert sheet_forms(b"PK\x03\x04 broken") == {"error": "xlsx_invalid"}
+    assert "kreis" not in json.dumps(form).lower()
+
+
+def test_a_form_of_nothing_or_of_blank_rows_has_no_width() -> None:
+    assert grid_form([]) == {"rows": 0, "width": 0}
+    assert grid_form([["", " "], []]) == {"rows": 2, "width": 0}
+    assert text_form(b"%PDF-1.7") == {"error": "not_a_table"}
 
 
 def test_the_rows_of_a_keyed_table_are_counted_by_hit_or_class_of_miss() -> None:
     # Twelve districts, the set lacks the last; a state row and a Regierungsbezirk (three digits, A21f) beside them.
     text = "Kreis;Wert\r\n99;1\r\n991;7\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
     found = describe(text.encode(), "DE", [districts("2025-12-31", drop=1)], "district")
-    assert found["misses"] == {"title_level": "district", "rows": 14, "hit": 11,
-                               "top": [["level_mismatch", 1], ["level_resting", 1], ["not_in_set", 1]]}
+    # F40: the row of a level that rests is no miss and counted apart.
+    assert found["misses"] == {"title_level": "district", "rows": 14, "hit": 11, "resting": 1,
+                               "top": [["level_mismatch", 1], ["not_in_set", 1]]}
     assert "99001" not in json.dumps(found)
 
 
@@ -125,7 +192,7 @@ def test_the_names_of_a_table_are_counted_by_hit_suffix_umlaut_or_absent() -> No
 def test_misses_name_no_class_without_a_set_of_the_country() -> None:
     text = "Kreis;Wert\r\n" + "".join(f"99{i:03d};{i}\r\n" for i in range(1, 13))
     misses = misses_of(text, [])
-    assert misses == {"title_level": None, "rows": 12, "hit": 0, "top": [["no_boundaries", 12]]}
+    assert misses == {"title_level": None, "rows": 12, "hit": 0, "resting": 0, "top": [["no_boundaries", 12]]}
 
 
 def misses_of(text: str, sets: list) -> dict:

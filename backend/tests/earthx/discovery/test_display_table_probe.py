@@ -12,7 +12,15 @@ from earthx.catalog.display import DisplayKind
 from earthx.catalog.display_profiles import read_display_profiles
 from earthx.discovery import display_run
 from earthx.discovery.display_fetch import Answer, Unanswered
-from earthx.discovery.display_probe import PROBES, Draft, Note, judge_table_head, probe_table_file, vector_version
+from earthx.discovery.display_probe import (
+    PROBES,
+    Draft,
+    Note,
+    judge_table_head,
+    probe_table_file,
+    table_version,
+    vector_version,
+)
 from earthx.discovery.display_queue import DisplayCandidate, ListedRow
 
 PROFILE = read_display_profiles()["table-file"]
@@ -39,13 +47,27 @@ def test_a_table_is_asked_with_one_head_and_becomes_a_table_block() -> None:
     assert PROBES["table-file"] is probe_table_file
 
 
-def test_a_server_without_head_or_marks_versions_the_table_by_its_address() -> None:
-    by_address = vector_version(HREF, {})
-    assert judge_table_head(HREF, 405, {"ETag": "y"}, None, LIMIT).address.version == by_address
-    assert judge_table_head(HREF, 501, {}, None, LIMIT).address.version == by_address
-    assert judge_table_head(HREF, 200, {}, "text/csv", LIMIT).address.version == by_address
-    # A mark changes the version: the recheck can tell a new table without reading it (Otto, 20.12.2026).
-    assert judge_table_head(HREF, 200, {"Last-Modified": "Mon"}, None, LIMIT).address.version != by_address
+def test_a_server_without_head_or_marks_versions_the_table_by_its_address_and_the_month() -> None:
+    """F35 (Otto, 20.12.2026): without HEAD, or without ETag, Last-Modified and size, the version is the address and the
+    month, so the recheck imports such a table anew about every 30 days; a mark versions it by the mark (F32)."""
+    december = table_version(HREF, {}, "2026-12")
+    assert judge_table_head(HREF, 405, {"ETag": "y"}, None, LIMIT, "2026-12").address.version == december
+    assert judge_table_head(HREF, 501, {}, None, LIMIT, "2026-12").address.version == december
+    assert judge_table_head(HREF, 200, {}, "text/csv", LIMIT, "2026-12").address.version == december
+    assert judge_table_head(HREF, 200, {}, "text/csv", LIMIT, "2027-01").address.version != december
+    assert december != vector_version(HREF, {}), "not the version of a vector file by its address alone"
+    marked = judge_table_head(HREF, 200, {"Last-Modified": "Mon"}, None, LIMIT, "2026-12").address.version
+    assert marked == judge_table_head(HREF, 200, {"Last-Modified": "Mon"}, None, LIMIT, "2027-01").address.version
+    assert marked == vector_version(HREF, {"last-modified": "Mon"}) != december
+    for name in ("ETag", "Content-Length"):
+        assert table_version(HREF, {name.lower(): "7"}, "2026-12") != december
+
+
+def test_without_a_month_the_current_one_counts() -> None:
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC).strftime("%Y-%m")
+    assert judge_table_head(HREF, 200, {}, "text/csv", LIMIT).address.version == table_version(HREF, {}, now)
 
 
 @pytest.mark.parametrize(
