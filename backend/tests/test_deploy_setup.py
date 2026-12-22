@@ -40,6 +40,7 @@ HARVEST_STOP = DEPLOY / "harvest-stop.sh"
 NETBLOCK = DEPLOY / "firewall" / "netblock.sh"
 AUTH_START = DEPLOY / "auth" / "start.sh"
 AUTH_DB = DEPLOY / "auth" / "db.sh"
+AUTH_RESET_FLOW = DEPLOY / "auth" / "reset-flow.sh"
 IDENTITY_DB = DEPLOY / "identity" / "db.sh"
 PRUNE = DEPLOY / "harvest-prune.sh"
 DUMP_PRUNE = DEPLOY / "dump-prune.sh"
@@ -47,7 +48,7 @@ WAL = DEPLOY / "backup" / "earthx-wal.sh"
 WAL_START = DEPLOY / "pgbackrest" / "start.sh"
 SCRIPTS = [
     SETUP, DOCKER_USER, HW_EVENT, REBOOT, CHECK_SECRETS, RELEASE, SHIP, BACKUP, PG_STEPS, PROBE, WATCH, HEARTBEAT, HARVEST, PRUNE,
-    DUMP_PRUNE, AUTH_START, AUTH_DB, IDENTITY_DB, HARVEST_STOP, NETBLOCK, WAL, WAL_START,
+    DUMP_PRUNE, AUTH_START, AUTH_DB, AUTH_RESET_FLOW, IDENTITY_DB, HARVEST_STOP, NETBLOCK, WAL, WAL_START,
 ]  # fmt: skip
 
 

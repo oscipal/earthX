@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 AUTH = ROOT / "deploy" / "auth"
 START = AUTH / "start.sh"
 DB = AUTH / "db.sh"
+RESET_FLOW = AUTH / "reset-flow.sh"
 
 DB_VALUE = "d" * 40
 ADMIN_VALUE = "a" * 48
@@ -377,6 +379,14 @@ def _flow(alias: str) -> list[tuple[str, str]]:
     return [(e.get("flowAlias") or e["authenticator"], e["requirement"]) for e in flow["authenticationExecutions"]]
 
 
+def _condition(alias: str) -> dict[str, str]:
+    """The config of the condition a sub-flow starts with."""
+    (flow,) = [f for f in REALM["authenticationFlows"] if f["alias"] == alias]
+    name = flow["authenticationExecutions"][0]["authenticatorConfig"]
+    (config,) = [c["config"] for c in REALM["authenticatorConfig"] if c["alias"] == name]
+    return config
+
+
 def test_an_operator_logs_in_with_a_second_factor() -> None:
     """adr/0043 I3 = 1, K6 = 1: passkey or TOTP for the role operator; voluntary passkeys for everyone else."""
     assert REALM["browserFlow"] == "earthx browser"
@@ -386,11 +396,113 @@ def test_an_operator_logs_in_with_a_second_factor() -> None:
     assert _flow("earthx operator second factor") == [
         ("conditional-user-role", "REQUIRED"), ("webauthn-authenticator", "ALTERNATIVE"), ("auth-otp-form", "ALTERNATIVE"),
     ]
-    (config,) = REALM["authenticatorConfig"]
-    assert config == {"alias": "earthx operator", "config": {"condUserRole": "operator", "negate": "false"}}
+    assert _condition("earthx operator second factor") == {"condUserRole": "operator", "negate": "false"}
     assert [r["name"] for r in REALM["roles"]["realm"]] == ["operator"]
     assert REALM["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
     assert REALM["webAuthnPolicyPasswordlessUserVerificationRequirement"] == "required"
+
+
+def test_forgot_password_is_closed_for_operators() -> None:
+    """M6-37: Keycloak's own flow signs an operator in with the mailbox alone, without the second factor. The refusal
+    comes after the link of the mail, so the form for the address tells nobody who is an operator, and before the new
+    password. The last step is Keycloak's own for accounts with an OTP."""
+    assert REALM["resetCredentialsFlow"] == "earthx reset credentials"
+    assert _flow("earthx reset credentials") == [
+        ("reset-credentials-choose-user", "REQUIRED"), ("reset-credential-email", "REQUIRED"),
+        ("earthx operator reset", "CONDITIONAL"), ("reset-password", "REQUIRED"), ("earthx reset OTP", "CONDITIONAL"),
+    ]
+    assert _flow("earthx operator reset") == [("conditional-user-role", "REQUIRED"), ("deny-access-authenticator", "REQUIRED")]
+    assert _condition("earthx operator reset") == {"condUserRole": "operator", "negate": "false"}
+    assert _flow("earthx reset OTP") == [("conditional-user-configured", "REQUIRED"), ("reset-otp", "REQUIRED")]
+
+
+def test_the_steps_of_every_flow_run_in_the_order_of_the_file() -> None:
+    """Keycloak sorts by priority, the tests above read the order of the file."""
+    for flow in REALM["authenticationFlows"]:
+        priorities = [e["priority"] for e in flow["authenticationExecutions"]]
+        assert priorities == sorted(set(priorities)), flow["alias"]
+
+
+# --- reset-flow.sh: the same flow on a realm imported before (M6-37) ------------------------------------------------
+
+def _rows(alias: str, level: int = 0) -> list[str]:
+    """The flow as `get …/executions` of the admin API lists it: level,priority,requirement,provider."""
+    (flow,) = [f for f in REALM["authenticationFlows"] if f["alias"] == alias]
+    rows = []
+    for e in flow["authenticationExecutions"]:
+        rows.append(f"{level},{e['priority']},{e['requirement']},{e.get('authenticator', '')}")
+        if e["authenticatorFlow"]:
+            rows += _rows(e["flowAlias"], level + 1)
+    return rows
+
+
+def _reset_flow(box: Path, bound: str, rows: list[str], role: str = "operator") -> subprocess.CompletedProcess[str]:
+    """Runs the script with a kcadm that answers as Keycloak would and writes down every change."""
+    (box / "rows").write_text("\n".join(rows) + "\n")
+    (box / "bound").write_text(bound + "\n")
+    (box / "kcadm.config").write_text("{}")
+    kcadm = _stub(box / "kcadm", """cat > /dev/null
+case "$1" in create | update | delete) printf '%s\n' "$*" >> "$OUT/calls" ;; esac
+case "$*" in
+  "get realms/earthx "*) cat "$OUT/bound" ;;
+  "get authentication/flows "*) echo old-id,'earthx reset credentials' ;;
+  *"--fields level,"*) cat "$OUT/rows" ;;
+  *"--fields id,displayName"*) printf '%s\n' 'deny-id,earthx operator reset' 'otp-id,earthx reset OTP' ;;
+  *"--fields providerId,authenticationConfig"*) printf '%s\n' reset-credential-email, conditional-user-role,config-id ;;
+  "get authentication/config/config-id "*) printf '{ "config" : { "condUserRole" : "%s", "negate" : "false" } }\n' "$ROLE" ;;
+  "create "*/execution*) echo step-id ;;
+  "update realms/earthx "*) echo 'earthx reset credentials' > "$OUT/bound" ;;
+esac
+""")
+    env = {"PATH": os.environ["PATH"], "OUT": str(box), "ROLE": role, "KCADM": str(kcadm),
+           "KCADM_CONFIG": str(box / "kcadm.config")}
+    # As in docs/betrieb.md: the script comes in on stdin, which no kcadm may eat.
+    return subprocess.run(["bash", "-s"], input=RESET_FLOW.read_text(encoding="utf-8"), capture_output=True, text=True,
+                          env=env, check=False)
+
+
+def _calls(box: Path) -> list[str]:
+    return (box / "calls").read_text().splitlines() if (box / "calls").exists() else []
+
+
+def test_the_script_builds_the_flow_of_the_realm_file_and_binds_it_last(tmp_path: Path) -> None:
+    result = _reset_flow(tmp_path, "reset credentials", _rows("earthx reset credentials"))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "reset flow: built and bound\n"
+    calls = _calls(tmp_path)
+    assert calls[0].startswith("delete authentication/flows/old-id "), "a run that stopped half way starts over"
+    assert calls[-1].startswith("update realms/earthx ") and "resetCredentialsFlow=earthx reset credentials" in calls[-1]
+    assert sum(call.startswith("update realms/earthx ") for call in calls) == 1
+    steps = [re.search(r"provider=(\S+)", call)[1] for call in calls if "provider=" in call]
+    assert steps == [row.split(",")[3] for row in _rows("earthx reset credentials") if not row.endswith(",")]
+    assert sum('"requirement":"REQUIRED"' in call for call in calls) == len(steps)
+    assert sum('"requirement":"CONDITIONAL"' in call for call in calls) == 2
+
+
+@pytest.mark.parametrize(("change", "role"), [
+    (lambda rows: [row.replace("1,20,REQUIRED,deny", "1,20,DISABLED,deny") for row in rows], "operator"),
+    (lambda rows: [row for row in rows if "deny-access" not in row], "operator"),
+    (lambda rows: rows, "somebody"),
+], ids=["refusal disabled", "refusal missing", "condition for another role"])
+@pytest.mark.parametrize("bound", ["reset credentials", "earthx reset credentials"])
+def test_the_script_never_accepts_a_flow_that_lets_operators_through(
+    tmp_path: Path, bound: str, change: Callable[[list[str]], list[str]], role: str,
+) -> None:
+    result = _reset_flow(tmp_path, bound, change(_rows("earthx reset credentials")), role)
+    assert result.returncode == 1 and "reset flow: " in result.stderr
+    assert not [call for call in _calls(tmp_path) if call.startswith("update realms/earthx ")]
+
+
+def test_the_script_changes_nothing_when_the_flow_is_bound(tmp_path: Path) -> None:
+    result = _reset_flow(tmp_path, "earthx reset credentials", _rows("earthx reset credentials"))
+    assert result.returncode == 0 and result.stdout == "reset flow: already bound, as expected\n"
+    assert _calls(tmp_path) == []
+
+
+def test_the_script_stops_without_a_login(tmp_path: Path) -> None:
+    result = subprocess.run(["bash", str(RESET_FLOW)], capture_output=True, text=True, check=False,
+                            env={"PATH": os.environ["PATH"], "KCADM": "false", "KCADM_CONFIG": str(tmp_path / "none")})
+    assert result.returncode == 1 and "no login" in result.stderr
 
 
 # --- theme and blacklist (plan §3.6, K7 = 1) ----------------------------------------------------------------------
