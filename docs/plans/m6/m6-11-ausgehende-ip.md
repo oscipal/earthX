@@ -157,6 +157,14 @@ if ($code -ne 0) { throw "Pruefung des Proxys mit Exit $code; Einzelheiten in pr
 
 Erwartet: 54 Zeilen `ok`, darunter zehn `Seite: …` und sieben `/about/crawler …`, zuletzt `alles ok` (Stand §7f; vorher 52 und acht). Die Ausgabe in `..\earthx-ausgaben\494-m6-11-proxy\proxy-check.txt` enthält keine Adressen.
 
+**Nachtrag 22.12.2026** ([#606](https://github.com/oscipal/earthX/pull/606)): Die Tabelle der Seite hat seit `0047676cf` fünf Spalten („Harvest spacing“, `harvest_interval_s`); `check.sh` erwartete noch vier Zellen und meldete `FEHLER  Seite: Werte aus hosts.yaml nicht maskiert`. Die Zeile im Check hat jetzt fünf Zellen, auch die neue mit Zeichen, die HTML maskieren muss. Derselbe Block, Aufruf:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 606 -Name m6-11-proxy
+```
+
+Erwartet: 121 Zeilen `ok`, darunter elf `Seite: …` (auch `Seite: Werte aus hosts.yaml maskiert`) und acht `/about/crawler …`, zuletzt `alles ok`. Die Ausgabe liegt in `..\earthx-ausgaben\606-m6-11-proxy\proxy-check.txt`.
+
 ## 6. Go-Live (für M6-13)
 
 `docs/betrieb.md` §10.2: N1–N3 vor §10 Schritt 4, N4–N6 vor dem ersten Deploy (Schritt 19), N7–N10 danach.
