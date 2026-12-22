@@ -9,6 +9,7 @@ cache, the breaker per host, what the output never names, and the shape of the w
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import subprocess
 from collections.abc import Iterator, Sequence
@@ -26,6 +27,7 @@ from rasterio.io import MemoryFile
 from rio_tiler.constants import WEB_MERCATOR_TMS
 
 from earthx.api.intake import accept_order
+from earthx.api.item_source import OrderRefused
 from earthx.catalog.registry import DatasetConfig, DatasetRegistry
 from earthx.discovery.health import Row as HealthRow
 from earthx.gateway import UpstreamError, host_of
@@ -438,3 +440,121 @@ def test_the_workflow_runs_the_directory_of_the_check_and_nothing_else(workflow:
     assert any("python -m earthx.catalog.load" in run for run in runs)
     assert not any("tests_live" in run for run in runs)
     assert job["timeout-minutes"] <= 60
+
+
+# --- an entry read with a user's key: the lock, never a key (adr/0031 Nachtrag 22.12.2026, M5-47 §9a) -----------------
+
+KEYED = REGISTRY.get("sentinel-1-grd-cdse")
+KEY_PROVIDER = REGISTRY.key_provider(KEYED)
+CDSE_PAGE = REPO / "backend" / "tests" / "fixtures" / "cdse" / "search_page.json"
+
+
+def _keyed_item() -> dict[str, Any]:
+    """The first item of the synthetic CDSE search page, as the search hands it over for the entry."""
+    (item, *_) = json.loads(CDSE_PAGE.read_text("utf-8"))["features"]
+    return {**item, "collection": KEYED.dataset_id}
+
+
+def _keyed_seams(tiler: Any, *, job: Any = None) -> tuple[check.Seams, list[str]]:
+    item = _keyed_item()
+    calls: list[str] = []
+
+    async def reach(config: DatasetConfig) -> HealthRow:
+        return _ok(config)
+
+    async def items(config: DatasetConfig) -> list[dict[str, Any]]:
+        return [item]
+
+    async def intake(config: DatasetConfig, item: dict[str, Any], order: str) -> dict[str, Any]:
+        """The real intake, as the check's own job seam calls it; a core run after it would be a failure."""
+        calls.append("intake")
+
+        async def item_source(dataset_id: str, item_id: str) -> dict[str, Any]:
+            return item
+
+        await accept_order(order, registry=REGISTRY, operators=OPERATORS, item_source=item_source, gateway=None)
+        calls.append("core")
+        return {"valid_pixels": 4, "is_cog": True, "kilobytes": 1, "properties": {}}
+
+    return check.Seams(reach=reach, items=items, tiler=tiler, job=job or intake), calls
+
+
+def test_an_entry_with_a_key_passes_when_every_read_without_a_key_meets_the_lock() -> None:
+    """The real tiler and the real intake: tile and statistics ``403`` with the lock, the job ``409``, no core run."""
+    with tiler_client(REGISTRY, _keyed_item()) as tiler:
+        seams, calls = _keyed_seams(tiler)
+        (row,) = _run([KEYED.dataset_id], seams)
+    assert row.result == "ok", row.reason
+    assert [(step.name, step.result) for step in row.steps] == [(name, "ok") for name in check.STEPS]
+    notes = {step.name: step.note for step in row.steps}
+    assert notes["tile"] == notes["statistics"] == f"locked without a key (403, {KEY_PROVIDER.provider_id})"
+    assert notes["job"] == "refused without a key (409)"
+    assert calls == ["intake"]
+
+
+def test_a_tile_without_a_key_of_an_entry_with_a_key_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tile with data where a key is needed: the lock would not hold."""
+    monkeypatch.setattr(check, "visible_pixels", lambda png: 10)
+    seams, _ = _keyed_seams(FakeTiler(tile=(200, _transparent_png())))
+    (row,) = _run([KEYED.dataset_id], seams)
+    assert (row.result, row.reason) == ("failed", "tile: answered 200 without a key: the lock does not hold")
+    assert [step.result for step in row.steps] == ["ok", "ok", "failed", "not reached", "not reached"]
+
+
+@dataclass
+class LockingTiler:
+    """Answers every read ``status`` with ``headers``."""
+
+    status: int
+    headers: dict[str, str]
+
+    def get(self, url: str, *, params: Any = None) -> httpx.Response:
+        return httpx.Response(self.status, headers=self.headers, json={"detail": "locked"})
+
+
+LOCK = {"X-EarthX-Locked": "cdse", "Cache-Control": "private, no-store"}
+
+
+@pytest.mark.parametrize(
+    ("tiler", "reason"),
+    [
+        (LockingTiler(404, LOCK), "tile: answered 404, expected the lock 403"),
+        (LockingTiler(502, LOCK), "tile: answered 502, expected the lock 403"),
+        (LockingTiler(403, {"Cache-Control": "private, no-store"}), "tile: answered 403 without the lock of cdse"),
+        (LockingTiler(403, {**LOCK, "X-EarthX-Locked": "other"}), "tile: answered 403 without the lock of cdse"),
+        (LockingTiler(403, {"X-EarthX-Locked": "cdse"}), "tile: the lock of cdse may be cached"),
+    ],
+)
+def test_any_other_answer_to_a_tile_without_a_key_is_a_failure(tiler: LockingTiler, reason: str) -> None:
+    seams, _ = _keyed_seams(tiler)
+    (row,) = _run([KEYED.dataset_id], seams)
+    assert (row.result, row.reason) == ("failed", reason)
+
+
+def test_a_job_without_a_key_that_runs_or_is_refused_otherwise_is_a_failure() -> None:
+    async def ran(config, item, order) -> dict[str, Any]:
+        return {"valid_pixels": 4, "is_cog": True, "kilobytes": 1, "properties": {}}
+
+    seams, _ = _keyed_seams(LockingTiler(403, LOCK), job=ran)
+    (row,) = _run([KEYED.dataset_id], seams)
+    assert row.reason == "job: a job ran without a key: the lock does not hold"
+
+    async def licence(config, item, order) -> dict[str, Any]:
+        raise OrderRefused(403, "licence", "license")
+
+    seams, _ = _keyed_seams(LockingTiler(403, LOCK), job=licence)
+    (row,) = _run([KEYED.dataset_id], seams)
+    assert row.reason == "job: refused with 403, expected 409"
+
+
+def test_a_request_without_a_key_that_reaches_a_key_host_is_a_failure() -> None:
+    (key_host,) = sorted(KEY_PROVIDER.key_hosts)
+
+    async def reach(config: DatasetConfig) -> HealthRow:
+        logging.getLogger("earthx.gateway").info("gateway request", extra={"gateway_host": key_host})
+        return _ok(config)
+
+    seams, _ = _keyed_seams(LockingTiler(403, LOCK))
+    seams.reach = reach
+    (row,) = _run([KEYED.dataset_id], seams)
+    assert (row.result, row.reason) == ("failed", "a request without a key reached a key host")
