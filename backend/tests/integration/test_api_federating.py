@@ -23,7 +23,7 @@ import pytest
 from earthx.api.main import build_app
 from earthx.catalog.pgstac import load_collection, use_pgstac_search_path
 from earthx.gateway import Gateway, Policy
-from tests.catalog.entries import SENTINEL_2_L2A
+from tests.catalog.entries import REGISTRY, SENTINEL_2_L2A
 from tests.catalog.synthetic_zarr import SYNTHETIC_ZARR, registry_with_zarr
 from tests.conftest import format_without_timestamp
 
@@ -32,10 +32,14 @@ pytestmark = pytest.mark.anyio
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "earth_search"
 HOST = "earth-search.aws.element84.com"
 ZARR_HOST = "stac.example.invalid"
+# The catalogue of the entry read with a user's key (M5-47): searched without a key, but only when a search names the
+# entry (H20 = 1: it has `coverage.same_as`, the scenes of `sentinel-1-grd`).
+CDSE_ID = "sentinel-1-grd-cdse"
+CDSE_HOST = httpx.URL(REGISTRY.get(CDSE_ID).source.endpoint).host
 POLICY = Policy(allowed_hosts=frozenset({HOST}))
 # M3-13: the two-federated-sources tests below now reach both collections at once
 # (a mixed search, no longer rejected), so their own policy allows both hosts.
-MIXED_POLICY = Policy(allowed_hosts=frozenset({HOST, ZARR_HOST}))
+MIXED_POLICY = Policy(allowed_hosts=frozenset({HOST, ZARR_HOST, CDSE_HOST}))
 DATASET_ID = SENTINEL_2_L2A.dataset_id
 ZARR_DATASET_ID = SYNTHETIC_ZARR.dataset_id
 
@@ -323,6 +327,7 @@ class TestFederatedSearch:
             {
                 HOST: httpx.Response(200, json=load_fixture("search_empty")),
                 ZARR_HOST: httpx.Response(200, json=load_fixture("search_empty")),
+                CDSE_HOST: httpx.Response(200, json=load_fixture("search_empty")),
             }
         )
         async with _client(handler, policy=MIXED_POLICY) as client:
@@ -330,6 +335,28 @@ class TestFederatedSearch:
         assert response.status_code == 200
         assert response.json()["features"] == []
         assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST}
+
+    async def test_an_entry_with_the_scenes_of_another_is_asked_only_when_named(
+        self, require_catalog_loaded: None
+    ) -> None:
+        """M5-47 H20 = 1 (Otto, 20.12.2026): `sentinel-1-grd-cdse` has `coverage.same_as` (the scenes of
+        `sentinel-1-grd`), so a search naming no collection leaves it out; one that names it asks it."""
+        handler, seen = _answering_by_host(
+            {
+                HOST: httpx.Response(200, json=load_fixture("search_empty")),
+                ZARR_HOST: httpx.Response(200, json=load_fixture("search_empty")),
+                CDSE_HOST: httpx.Response(200, json=load_fixture("search_empty")),
+            }
+        )
+        async with _client(handler, policy=MIXED_POLICY) as client:
+            unnamed = await client.post("/stac/search", json={"bbox": [10, 45, 11, 46]})
+            asked_unnamed = {request.headers["host"] for request in seen}
+            named = await client.post(
+                "/stac/search", json={"collections": [DATASET_ID, CDSE_ID], "bbox": [10, 45, 11, 46]}
+            )
+        assert unnamed.status_code == 200 and named.status_code == 200
+        assert CDSE_HOST not in asked_unnamed
+        assert CDSE_HOST in {request.headers["host"] for request in seen}
 
     async def test_naming_both_federated_collections_answers_a_merged_page(
         self, require_catalog_loaded: None
@@ -511,6 +538,68 @@ def _answering_names(
     return handler, seen
 
 
+class TestAPacedSourceUnderLoad:
+    """M5-47 (Otto, 20.12.2026): a search never waits for CDSE. Its catalogue keeps one request a second over all
+    instances (S5, ``search_interval_s``); while that turn is taken a mixed search answers without CDSE and names it in
+    ``incomplete_collections`` as a source not reached, and a search of CDSE alone is a ``503`` with ``Retry-After``.
+    The clock stands still, so every turn after the first is taken; ``sleep`` records any wait there would be."""
+
+    PAGES = {
+        HOST: load_fixture("search_empty"),
+        ZARR_HOST: load_fixture("search_empty"),
+        CDSE_HOST: load_fixture("search_empty"),
+    }
+
+    @asynccontextmanager
+    async def _paced_client(self, seen: list[str], slept: list[float]) -> AsyncIterator[httpx.AsyncClient]:
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.headers["host"])
+            return httpx.Response(200, json=self.PAGES[request.headers["host"]])
+
+        async def sleep(seconds: float) -> None:
+            slept.append(seconds)
+
+        policy = Policy(allowed_hosts=MIXED_POLICY.allowed_hosts, host_intervals={CDSE_HOST: 1.0})
+        async with app.router.lifespan_context(app):
+            app.state.earthx_gateway = Gateway(
+                policy, transport=httpx.MockTransport(handler), resolve=_public, sleep=sleep, clock=lambda: 1000.0
+            )
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                yield client
+
+    async def test_a_mixed_search_goes_on_without_cdse_while_its_turn_is_taken(
+        self, require_catalog_loaded: None
+    ) -> None:
+        seen: list[str] = []
+        slept: list[float] = []
+        async with self._paced_client(seen, slept) as client:
+            both = f"{DATASET_ID},{ZARR_DATASET_ID},{CDSE_ID}"
+            first = await client.get("/stac/search", params={"collections": both, "bbox": "10,45,11,46"})
+            asked_first = list(seen)
+            second = await client.get("/stac/search", params={"collections": both, "bbox": "12,47,13,48"})
+        asked_second = seen[len(asked_first):]
+        assert first.status_code == 200 and "incomplete_collections" not in first.json()
+        assert second.status_code == 200
+        assert second.json()["incomplete_collections"] == [{"collection": CDSE_ID, "reason": "unreachable"}]
+        assert CDSE_HOST in asked_first and CDSE_HOST not in asked_second
+        assert sorted(asked_second) == sorted(host for host in asked_first if host != CDSE_HOST)
+        assert all(seconds <= 0 for seconds in slept)
+
+    async def test_a_search_of_cdse_alone_is_a_503_with_retry_after_instead_of_a_wait(
+        self, require_catalog_loaded: None
+    ) -> None:
+        seen: list[str] = []
+        slept: list[float] = []
+        async with self._paced_client(seen, slept) as client:
+            first = await client.post("/stac/search", json={"collections": [CDSE_ID], "bbox": [10, 45, 11, 46]})
+            second = await client.post("/stac/search", json={"collections": [CDSE_ID], "bbox": [12, 47, 13, 48]})
+        assert first.status_code == 200
+        assert second.status_code == 503
+        assert second.headers["retry-after"] == "1"
+        assert seen == [CDSE_HOST]
+        assert all(seconds <= 0 for seconds in slept)
+
+
 class TestSceneNameWithoutCollections:
     """UI-13 (Otto, 09.12.2026, F2 = 1): a scene name with no dataset chosen is one `POST /stac/search` with `ids`
     and nothing else; every full dataset is asked, each federated source through the gateway."""
@@ -523,6 +612,7 @@ class TestSceneNameWithoutCollections:
         async with _client(handler, policy=MIXED_POLICY) as client:
             response = await client.post("/stac/search", json={"ids": [self.NAME]})
         assert response.status_code == 200
+        # Not the CDSE entry: it has `coverage.same_as` and is asked only when named (M5-47 H20 = 1).
         assert {request.headers["host"] for request in seen} == {HOST, ZARR_HOST}
         for request in seen:
             body = body_of(request)

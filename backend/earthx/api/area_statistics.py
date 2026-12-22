@@ -41,6 +41,7 @@ import earthx
 from earthx.access.aoi_upload import MAX_AOI_POINTS
 from earthx.access.tiles import StatsCache
 from earthx.api.item_source import OrderRefused
+from earthx.api.key_lock import refuse_keyed
 from earthx.objectstore.results import RESULT_TTL
 
 __all__ = [
@@ -218,9 +219,12 @@ def area_statistics_endpoint(cache_dependency: Callable[..., Any]) -> Callable[.
         from earthx.api.intake import estimate_order
         from earthx.processing.operators import REGISTRY
 
+        state = request.app.state
+        if dataset in state.earthx_registry:
+            # Before the body is read: the lock on an entry read with a user's key (M5-47 §3.4).
+            refuse_keyed(state.earthx_registry, state.earthx_registry.get(dataset))
         raw = await _read_body(request)
         _check_order(raw, dataset)
-        state = request.app.state
         try:
             recipe = (
                 await estimate_order(

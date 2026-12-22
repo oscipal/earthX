@@ -46,6 +46,7 @@ import pytest
 from earthx.api.coverage_route import IMPLEMENTED_PROVIDERS
 from earthx.catalog.coverage import Completeness, check_completeness
 from earthx.catalog.registry import (
+    AccountPath,
     ConfigError,
     CoverageProvider,
     DataClass,
@@ -173,8 +174,13 @@ def _point_6_access(config: DatasetConfig, today: date) -> Finding | None:
     """The check happened, and it happened in the past.
 
     The date is mandatory on the entry, so its presence is not the question. A date
-    in the future is: it would be a plan rather than a check.
+    in the future is: it would be a plan rather than a check. An entry read with a user's key has no anonymous check;
+    its check is the provider's ``path_checked_at``, which the registry asks for (adr/0034 §8.1).
     """
+    if config.access.token_free_checked_at is None:
+        if AccountPath.W3 in config.access.account_paths:
+            return None
+        return Finding(6, "no anonymous access check and no user's key")
     if config.access.token_free_checked_at > today:
         return Finding(6, f"the anonymous access check is dated {config.access.token_free_checked_at}, in the future")
     return None

@@ -110,4 +110,4 @@ TEST_ENTRIES: tuple[DatasetConfig, ...] = (*REGISTRY, SYNTHETIC_ZARR)
 
 def registry_with_zarr() -> DatasetRegistry:
     """The platform's registry and the synthetic Zarr entry, retired datasets included."""
-    return DatasetRegistry(TEST_ENTRIES, retired=tuple(REGISTRY.retired))
+    return DatasetRegistry(TEST_ENTRIES, retired=tuple(REGISTRY.retired), providers=REGISTRY.providers)

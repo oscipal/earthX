@@ -59,7 +59,7 @@ WITH_TIME_AXIS = replace(
 )
 
 # Routing reads the registry (M4-01a), so the app has to know these collections.
-app = build_app(DatasetRegistry((*REGISTRY, NO_TIME_AXIS, WITH_TIME_AXIS)))
+app = build_app(DatasetRegistry((*REGISTRY, NO_TIME_AXIS, WITH_TIME_AXIS), providers=REGISTRY.providers))
 
 
 def _item(collection_id: str, item_id: str, datetime_value: str) -> dict[str, Any]:

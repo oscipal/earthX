@@ -39,7 +39,9 @@ from tests.earthx.discovery import mini_archive
 
 pytestmark = pytest.mark.anyio
 
-ENTRIES = list(TEST_ENTRIES)
+# Point 9 over the tiler and the worker: an entry read with a user's key is locked there until M5-47 PR 2 and M5-48,
+# and runs its own chain (search, lock, keyed read: tests/catalog/test_keyed_entry_chain.py).
+ENTRIES = [config for config in TEST_ENTRIES if not config.access.account_paths]
 ENTRY_IDS = [config.dataset_id for config in ENTRIES]
 
 

@@ -29,7 +29,7 @@ from earthx.catalog.hosts import HARVEST_MIN_INTERVAL_S, harvest_interval
 from earthx.catalog.registry import AdapterKind, DataFormat, DatasetConfig
 from earthx.discovery import health as HEALTH
 from earthx.discovery import meteoswiss_grid
-from earthx.gateway import Gateway
+from earthx.gateway import Gateway, host_of
 from tests.catalog.entries import REGISTRY
 
 pytestmark = pytest.mark.anyio
@@ -77,6 +77,9 @@ def _stac_item(config: DatasetConfig) -> dict[str, Any]:
     """One item of a STAC API: the recorded Sentinel item, or a swissALTI3D one keyed by its file names (M5-08)."""
     if config.dataset_id == "sentinel-1-grd":
         return {**_fixture("sentinel_1_search")["features"][0], "id": SECRET_SCENE}
+    if config.source.adapter is AdapterKind.CDSE_STAC_V1:
+        page = json.loads((TESTS / "fixtures" / "cdse" / "search_page.json").read_text(encoding="utf-8"))
+        return {**page["features"][0], "id": SECRET_SCENE}
     if config.source.adapter is AdapterKind.EARTH_SEARCH_V1:
         visual = {"href": f"https://{config.source.asset_hosts[0]}/synth/{SECRET_SCENE}/TCI.tif", "type": "image/tiff"}
         item = _fixture("item")
@@ -135,7 +138,8 @@ def _meteoswiss_features() -> list[dict[str, Any]]:
 
 def registry_double() -> Handler:
     """Every source of the registry as one handler, by the host the gateway names in the ``Host`` header."""
-    collections = {config.source.source_collection_id: config for config in REGISTRY}
+    # By host and collection: the two Sentinel-1 entries name the same collection at two sources (M5-47).
+    collections = {(host_of(config.source.endpoint), config.source.source_collection_id): config for config in REGISTRY}
 
     def handler(request: httpx.Request) -> httpx.Response:
         host, path, params = request.headers["host"], request.url.path, request.url.params
@@ -159,7 +163,7 @@ def registry_double() -> Handler:
             body = f'<feed {BEV_ATOM}><entry><link rel="alternate" type="image/tiff" href="{href}"/></entry></feed>'
             return httpx.Response(200, content=body.encode())
         if request.method == "POST" and path.endswith("/search"):
-            config = collections[json.loads(request.content)["collections"][0]]
+            config = collections[(host, json.loads(request.content)["collections"][0])]
             return _json({"type": "FeatureCollection", "features": [_stac_item(config)], "links": []})
         if path.endswith("/items"):
             return _json({"type": "FeatureCollection", "features": _meteoswiss_features(), "links": []})
@@ -209,6 +213,11 @@ def _failing(status: int, *, when: Callable[[httpx.Request], bool]) -> Handler:
 # --------------------------------------------------------------------------------
 
 
+def _steps(config: DatasetConfig) -> list[str]:
+    """Three steps; an entry read with a user's key has no range, since the smoke has no key (M5-47)."""
+    return ["catalog", "item"] if config.access.account_paths else ["catalog", "item", "range"]
+
+
 async def test_every_entry_of_the_registry_passes_with_three_requests() -> None:
     log: list[httpx.Request] = []
     rows = await _check(registry_double(), log=log)
@@ -216,8 +225,8 @@ async def test_every_entry_of_the_registry_passes_with_three_requests() -> None:
     assert {row.dataset_id: (row.result, row.reason) for row in rows} == {
         config.dataset_id: ("ok", "") for config in REGISTRY
     }
-    assert all([step.name for step in row.steps] == ["catalog", "item", "range"] for row in rows)
-    assert len(log) == 3 * len(REGISTRY)
+    assert all([step.name for step in row.steps] == _steps(REGISTRY.get(row.dataset_id)) for row in rows)
+    assert len(log) == sum(len(_steps(config)) for config in REGISTRY)
     assert all(request.headers["host"] in HEALTH.policy_for(REGISTRY).allowed_hosts for request in log)
 
 

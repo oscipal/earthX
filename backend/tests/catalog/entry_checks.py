@@ -24,6 +24,8 @@ OPERATOR_FOR = {
     "sentinel-2-c1-l2a": ("band_math", 1),
     # Never reprojected (DS-04d F6): stretched in its own grid.
     "sentinel-1-grd": ("normalize", 1),
+    # The same products read with a key (M5-47); jobs with a key come with M5-48, the operator is checked here already.
+    "sentinel-1-grd-cdse": ("normalize", 1),
     "synthetic-zarr": ("band_math", 1),
 }
 PROFILES = read_profiles()

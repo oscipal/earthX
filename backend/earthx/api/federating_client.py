@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -112,7 +113,7 @@ from earthx.catalog.registry import (
 from earthx.catalog.search_cache import PostgresSearchCache
 from earthx.catalog.search_filters import FilterConditions, InvalidFilter
 from earthx.catalog.stats_cache import PooledStatsCache
-from earthx.gateway import UpstreamError, UpstreamTimeout, UpstreamUnreachable
+from earthx.gateway import HostBusy, UpstreamError, UpstreamTimeout, UpstreamUnreachable, without_waiting
 
 LOGGER = logging.getLogger("earthx.api.federating_client")
 
@@ -624,6 +625,12 @@ def _adapter_error_to_http(error: Exception) -> HTTPException:
         return HTTPException(status_code=error.status_code, detail="the source answered with an error")
     if isinstance(error, UpstreamTimeout):
         return HTTPException(status_code=504, detail="the source did not answer in time")
+    if isinstance(error, HostBusy):
+        # A lone search of a paced source whose turn is taken (M5-47): no waiting here, the client asks again.
+        wait = 1 if error.retry_after_s is None else max(1, math.ceil(error.retry_after_s))
+        return HTTPException(
+            status_code=503, detail="the source is busy, ask again shortly", headers={"Retry-After": str(wait)}
+        )
     if isinstance(error, UpstreamUnreachable):
         return HTTPException(status_code=502, detail="the source could not be reached")
     if isinstance(error, UpstreamShapeError):
@@ -990,9 +997,18 @@ class FederatingCoreCrudClient(CoreCrudClient):
         return holding
 
     async def _all_collection_ids(self, request: Request) -> list[str]:
-        """The full entries pgstac holds: a search without ``collections`` searches them, never the listed ones."""
+        """The full entries pgstac holds: a search without ``collections`` searches them, never the listed ones.
+
+        Nor an entry with ``coverage.same_as`` (M5-47 H20 = 1, Otto 20.12.2026): it holds the scenes of the entry it
+        names, which the search asks anyway, from a source with a tight turn. It is asked only when a search names it.
+        """
         collections = await super().all_collections(request, limit=MAX_PAGE, offset=0)
-        return [c["id"] for c in collections.get("collections", [])]
+        registry = _registry_of(request)
+        return [
+            c["id"]
+            for c in collections.get("collections", [])
+            if c["id"] not in registry or registry.get(c["id"]).coverage.same_as is None
+        ]
 
     async def _dispatch_search(
         self,
@@ -1395,10 +1411,13 @@ class FederatingCoreCrudClient(CoreCrudClient):
         # The app's own registry, the same one that routed this collection here
         # (adr/0011 §7 D2) — not a module-wide default (M4-01b).
         config = dataset_config(_registry_of(request), collection_id)
+        # A search never waits for a source with a turn of its own (M5-47, Otto 20.12.2026): its turn or place taken,
+        # the source is left out as `HostBusy`, a mixed search goes on without it. A cached page needs no turn.
         async with _cache_for(request) as cache:
-            return await adapter_search_items(
-                config, params, adapters=_adapters_of(request), gateway=_gateway_of(request), cache=cache
-            )
+            with without_waiting():
+                return await adapter_search_items(
+                    config, params, adapters=_adapters_of(request), gateway=_gateway_of(request), cache=cache
+                )
 
     async def _native_group_page(
         self,

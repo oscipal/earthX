@@ -222,6 +222,10 @@ def build_router(registry: DatasetRegistry, adapters: AdapterSpecs) -> APIRouter
             raise HTTPException(status_code=410, detail=error.retired.message) from None
         except UnknownDatasetError:
             raise HTTPException(status_code=404, detail=f"no dataset {dataset_id!r}") from None
+        search_filters = config.search_filters
+        if config.coverage.same_as is not None:
+            # The same scenes from a source that counts them (M5-47 H3); the filters of this entry are a subset of its.
+            config = registry.get(config.coverage.same_as)
 
         area_path = _area_path(config)
         if not area_path and config.coverage.provider not in IMPLEMENTED_PROVIDERS:
@@ -235,7 +239,7 @@ def build_router(registry: DatasetRegistry, adapters: AdapterSpecs) -> APIRouter
         has_spatial_filter = ask.bbox is not None or ask.intersects is not None
         start, end = _datetime_bounds(ask.interval)
         try:
-            read = read_search_conditions(ask.filters, [dataset_id], lambda _: config.search_filters)
+            read = read_search_conditions(ask.filters, [dataset_id], lambda _: search_filters)
         except InvalidFilter as error:
             raise HTTPException(status_code=400, detail=str(error)) from None
         except OverflowError:
@@ -248,7 +252,7 @@ def build_router(registry: DatasetRegistry, adapters: AdapterSpecs) -> APIRouter
         conditions = read.by_collection.get(dataset_id)
         try:
             query = CoverageQuery(
-                dataset_id=dataset_id,
+                dataset_id=config.dataset_id,
                 level=level_for_viewport(ask.zoom, config, has_spatial_filter=has_spatial_filter),
                 bbox=ask.bbox,
                 intersects=ask.intersects,

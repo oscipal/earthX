@@ -137,6 +137,7 @@ from earthx.api.item_source import (
     check_item_holdings,
     malformed_item_detail,
 )
+from earthx.api.key_lock import refuse_keyed
 from earthx.api.listed_raster_route import ListedRasters, open_listed_rasters
 from earthx.api.listed_raster_route import router as listed_raster_router
 from earthx.api.mosaic_selection import FootprintSelection, Selection, SelectionStore, outline_source
@@ -246,15 +247,19 @@ def _dataset_config(state: Any, dataset: str) -> DatasetConfig:
 
     adr/0005 rule I: an unknown collection is a 404 and not an empty answer that
     looks valid. Every route of this process starts here, so the refusal reads the
-    same whether it came from a tile, the statistics or a crop.
+    same whether it came from a tile, the statistics or a crop. So does the lock on an
+    entry read with a user's key: ``403`` with ``X-EarthX-Locked`` (M5-47 §3.4).
     """
     registry: DatasetRegistry = state.earthx_registry
     try:
-        return registry.get(dataset)
+        config = registry.get(dataset)
     except RetiredDatasetError as error:
         raise HTTPException(status_code=410, detail=error.retired.message) from None
     except UnknownDatasetError:
         raise HTTPException(status_code=404, detail=f"no dataset {dataset!r}") from None
+    # An entry read with a user's key is locked here, before any item or file is asked (M5-47 §3.4).
+    refuse_keyed(registry, config)
+    return config
 
 
 def _check_display_allowed(config: DatasetConfig) -> None:

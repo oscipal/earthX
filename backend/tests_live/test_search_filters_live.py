@@ -13,6 +13,10 @@ gateway, for every entry with filters:
 * the coverage map follows the filter: the aggregation counts exactly the scenes the search matches (DS-02b);
 * where the queryables name a property with a type, the type fits the kind of filter.
 
+An entry that borrows its coverage from another (``coverage.same_as``, today the CDSE entry, M5-47 H3) is not asked:
+its source counts no matches and has no aggregation, and its catalogue allows one request a second (S5). Its filters
+are the other entry's (the registry checks that), and they were measured against the source with a key (M5-47 §9.3).
+
 Small on purpose (adr/0005 §3.6, K5): one sample in a closed window in the past, two or three searches and one
 aggregation per filter, one search of the last 30 days per values filter and one request for the queryables.
 """
@@ -47,7 +51,7 @@ SAMPLE = 100
 # The queryables' JSON Schema types that fit each kind of filter.
 TYPES = {FilterKind.RANGE: {"number", "integer"}, FilterKind.VALUES: {"string"}}
 
-FILTERED = tuple(config for config in REGISTRY if config.search_filters)
+FILTERED = tuple(config for config in REGISTRY if config.search_filters and config.coverage.same_as is None)
 
 
 @asynccontextmanager

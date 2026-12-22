@@ -8,10 +8,13 @@ signed there for the first hop only (``gateway.client``). Pinned addresses, the 
 line apply to these reads as to every other; a redirect is followed unsigned and its answer is not used.
 
 **What is kept, and for how long.** Each open file object keeps the one window of bytes it fetched last, so that the
-many small reads of a TIFF header become one request; the first window is the request that also tells the size.
-Nothing else. No range is shared between file objects, opens,
-threads or users (G1: no common range cache for key data in M5-46), and nothing outlives the ``with`` of
-:func:`keyed_dataset`.
+many small reads of a TIFF header become one request, and the first bytes of the file: the request that also tells the
+size, or the head a :class:`~earthx.readers.head_cache.HeadCache` handed in. Beyond that head (M5-47 H8: the bytes up
+to the first data block, ``If-Match`` on every later range, ``412`` drops it) no range is shared between file objects,
+opens, threads or users (G1), and nothing else outlives the ``with`` of :func:`keyed_dataset`.
+
+**How many at once.** Every request waits for a place of its user's key (``place``, from
+:class:`~earthx.readers.key_limits.KeyLimits`), on the gateway's loop (M5-47 H7).
 
 **Several ranges in one go.** The opener is a :class:`rasterio.abc.MultiByteRangeResourceContainer`, so GDAL hands the
 blocks of one read over together (``get_byte_ranges``). S3 answers one range per request, so ranges that lie close are
@@ -28,10 +31,12 @@ context of that thread. It must not be the thread of ``loop``, which the reads w
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractAsyncContextManager, contextmanager
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -44,13 +49,17 @@ from earthx.gateway import Gateway, GatewayError, UpstreamError
 from earthx.gateway.sigv4 import S3Signing
 from earthx.readers.credential import Credential, in_use, s3_signing
 from earthx.readers.failures import source_failure_kind
+from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
+from earthx.readers.key_limits import KeyLimits
 
 __all__ = [
     "CHUNK_BYTES",
+    "Place",
     "INVALID_KEY_CODES",
     "KEYED_GDAL_OPTIONS",
     "KEYED_KINDS",
     "KeyedReadFailed",
+    "KeyedVia",
     "keyed_dataset",
 ]
 
@@ -62,6 +71,8 @@ MERGE_GAP_BYTES = 16 * 1024
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 #: How long a read waits for one request (or one set of ranges) before it gives up.
 REQUEST_TIMEOUT_S = 60.0
+#: The most requests that fill a head GDAL did not read without a gap (each at least doubles it, up to the cap).
+HEAD_FILL_REQUESTS = 4
 #: The S3 codes that say the key itself is not accepted (Otto's measurement M1, 19.12.2026; plan §4.2).
 INVALID_KEY_CODES = frozenset({"InvalidAccessKeyId", "SignatureDoesNotMatch"})
 #: GDAL's options for a keyed read, set per read with ``rasterio.Env``, never for the process (plan §3.3).
@@ -71,9 +82,22 @@ KEYED_GDAL_OPTIONS: dict[str, str] = {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
 }
 #: The kinds of :class:`KeyedReadFailed`, besides those of ``readers.failures.SOURCE_KINDS``.
-KEYED_KINDS = frozenset({"credential_rejected", "range_ignored", "redirected", "unreadable"})
+KEYED_KINDS = frozenset({"changed", "credential_rejected", "range_ignored", "redirected", "unreadable"})
+#: A place of the user's key for one request (``KeyLimits.place`` bound to an account and a provider).
+Place = Callable[[], AbstractAsyncContextManager[None]]
 _SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,5}")
 _CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class KeyedVia:
+    """How this process reads with keys: its gateway and that gateway's loop, the head cache and the places per key.
+    One per process, built by the service that holds the keys; no key in it."""
+
+    gateway: Gateway
+    loop: asyncio.AbstractEventLoop
+    heads: HeadCache
+    limits: KeyLimits
 
 
 class KeyedReadFailed(Exception):
@@ -98,13 +122,29 @@ def failure_kind(error: BaseException) -> str:
 class _Fetch:
     """The requests of one keyed open: one URL, one signing, the gateway's loop."""
 
-    def __init__(self, gateway: Gateway, loop: asyncio.AbstractEventLoop, url: str, signing: S3Signing) -> None:
+    def __init__(
+        self,
+        gateway: Gateway,
+        loop: asyncio.AbstractEventLoop,
+        url: str,
+        signing: S3Signing,
+        *,
+        place: Place | None = None,
+        if_match: str | None = None,
+        keep_prefix: bool = False,
+    ) -> None:
         self._gateway = gateway
         self._loop = loop
         self._url = url
         self._signing = signing
+        self._place = place or contextlib.nullcontext
+        #: The ETag of the cached head this open started from: every range must still be of that file.
+        self._if_match = if_match
         #: The first failure of this open, for the error the caller gets.
         self.failure: str | None = None
+        #: The ETag of the first answer, and the bytes from 0 on fetched without a gap, for the head cache.
+        self.etag: str | None = None
+        self.prefix: bytearray | None = bytearray() if keep_prefix else None
 
     def wait(self, coroutine: Any) -> Any:
         future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
@@ -117,15 +157,24 @@ class _Fetch:
         self.failure = self.failure or kind
         raise KeyedReadFailed(kind)
 
-    async def range(self, start: int, end: int) -> bytes:
-        """Bytes ``start`` to ``end`` (inclusive) of the file, exactly."""
-        response = await self._gateway.get(
-            self._url,
-            headers={"Range": f"bytes={start}-{end}"},
-            signing=self._signing,
-            kind="keyed",
-            first_bytes=end - start + 1,
-        )
+    async def range(self, start: int, end: int, *, if_match: str | None = None) -> bytes:
+        """Bytes ``start`` to ``end`` (inclusive) of the file, exactly; of the file of ``if_match`` where given."""
+        headers = {"Range": f"bytes={start}-{end}"}
+        if if_match or self._if_match:
+            headers["If-Match"] = if_match or self._if_match
+        try:
+            async with self._place():
+                response = await self._gateway.get(
+                    self._url, headers=headers, signing=self._signing, kind="keyed", first_bytes=end - start + 1
+                )
+        except UpstreamError as error:
+            if error.status_code != 412:
+                raise
+            kind = "changed"
+        else:
+            kind = None
+        if kind is not None:
+            raise KeyedReadFailed(kind)
         if response.url != self._url:
             raise KeyedReadFailed("redirected")
         if response.status_code != 206:
@@ -133,18 +182,21 @@ class _Fetch:
         found = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", ""))
         if found is None or (int(found[1]), int(found[2])) != (start, end) or len(response.content) != end - start + 1:
             raise KeyedReadFailed("range_ignored")
+        if self.prefix is not None and start == len(self.prefix) < HEAD_MAX_BYTES:
+            self.prefix += response.content[: HEAD_MAX_BYTES - start]
         return response.content
 
     async def head(self) -> tuple[int, bytes]:
         """The size of the file, from the ``Content-Range`` of its first :data:`CHUNK_BYTES`, and those bytes: the
         header of a TIFF is in them, so the open costs one request, not one for the size and one for the header."""
-        response = await self._gateway.get(
-            self._url,
-            headers={"Range": f"bytes=0-{CHUNK_BYTES - 1}"},
-            signing=self._signing,
-            kind="keyed",
-            first_bytes=CHUNK_BYTES,
-        )
+        async with self._place():
+            response = await self._gateway.get(
+                self._url,
+                headers={"Range": f"bytes=0-{CHUNK_BYTES - 1}"},
+                signing=self._signing,
+                kind="keyed",
+                first_bytes=CHUNK_BYTES,
+            )
         if response.url != self._url:
             raise KeyedReadFailed("redirected")
         found = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", ""))
@@ -153,10 +205,38 @@ class _Fetch:
         end, size = int(found[2]), int(found[3])
         if end != min(CHUNK_BYTES, size) - 1 or len(response.content) != end + 1:
             raise KeyedReadFailed("range_ignored")
+        self.etag = response.headers.get("etag") or None
+        if self.prefix is not None:
+            self.prefix[:] = response.content
         return size, response.content
 
     async def ranges(self, spans: list[tuple[int, int]]) -> list[bytes]:
         return list(await asyncio.gather(*(self.range(start, end) for start, end in spans)))
+
+    def fill(self, size: int) -> Head | None:
+        """The head of the file, from the bytes kept from 0 on; where GDAL read the header with gaps (its first request
+        is :data:`CHUNK_BYTES`, the rest of a header lies where its IFDs point), the missing bytes are fetched, of the
+        file of the first ``ETag`` only, in at most :data:`HEAD_FILL_REQUESTS` requests. ``None`` where the file has no
+        head to keep: no ``ETag``, no TIFF laid out header first, a header over :data:`HEAD_MAX_BYTES`, or a request
+        that failed. A failure here is no failure of the read (M5-47 plan §3.6; Otto's run 2, 21.12.2026)."""
+        if self.prefix is None or not self.etag:
+            return None
+        layout = header_layout(bytes(self.prefix))
+        for _ in range(HEAD_FILL_REQUESTS):
+            have = len(self.prefix)
+            if layout.reason != "short" or layout.needed is None or layout.needed > min(size, HEAD_MAX_BYTES):
+                break
+            until = min(size, HEAD_MAX_BYTES, max(layout.needed, 2 * have))
+            future = asyncio.run_coroutine_threadsafe(self.range(have, until - 1, if_match=self.etag), self._loop)
+            try:
+                future.result(timeout=REQUEST_TIMEOUT_S)
+            except Exception:  # noqa: BLE001 - no head then; the read itself goes on
+                future.cancel()
+                return None
+            layout = header_layout(bytes(self.prefix))
+        if layout.end is None or layout.end > len(self.prefix):
+            return None
+        return Head(size, self.etag, bytes(self.prefix[: layout.end]))
 
 
 def _spans(start: int, end: int) -> Iterator[tuple[int, int]]:
@@ -168,12 +248,14 @@ def _spans(start: int, end: int) -> Iterator[tuple[int, int]]:
 
 
 class _KeyedFile(io.RawIOBase):
-    """The file object GDAL reads: one window of the bytes fetched last, and the ranges GDAL asks for together."""
+    """The file object GDAL reads: the first bytes of the file, one window of the bytes fetched last, and the ranges
+    GDAL asks for together."""
 
     def __init__(self, fetch: _Fetch, size: int, first: bytes = b"") -> None:
         super().__init__()
         self._fetch = fetch
         self._size = size
+        self._first = first
         self._pos = 0
         self._window_start = 0
         self._window = first
@@ -200,6 +282,10 @@ class _KeyedFile(io.RawIOBase):
         size = min(size, max(self._size - self._pos, 0))
         if size == 0:
             return b""
+        if self._pos + size <= len(self._first):
+            data = self._first[self._pos : self._pos + size]
+            self._pos += size
+            return data
         offset = self._pos - self._window_start
         if not (0 <= offset and offset + size <= len(self._window)):
             end = min(self._size, self._pos + max(size, CHUNK_BYTES)) - 1
@@ -216,7 +302,12 @@ class _KeyedFile(io.RawIOBase):
         return len(data)
 
     def get_byte_ranges(self, offsets: list[int], sizes: list[int]) -> list[bytes]:
-        wanted = [(offset, offset + size - 1) for offset, size in zip(offsets, sizes, strict=True) if size > 0]
+        first = len(self._first)
+        wanted = [
+            (offset, offset + size - 1)
+            for offset, size in zip(offsets, sizes, strict=True)
+            if size > 0 and offset + size > first
+        ]
         merged: list[list[int]] = []
         for start, end in sorted(wanted):
             if merged and start - merged[-1][1] - 1 <= MERGE_GAP_BYTES and end - merged[-1][0] < MAX_REQUEST_BYTES:
@@ -224,8 +315,8 @@ class _KeyedFile(io.RawIOBase):
             else:
                 merged.append([start, end])
         spans = [span for start, end in merged for span in _spans(start, min(end, self._size - 1))]
-        fetched = self._fetch.wait(self._fetch.ranges(spans))
-        pieces = list(zip(spans, fetched, strict=True))
+        fetched = self._fetch.wait(self._fetch.ranges(spans)) if spans else []
+        pieces = [((0, first - 1), self._first), *zip(spans, fetched, strict=True)] if first else list(zip(spans, fetched, strict=True))
 
         def cut(offset: int, size: int) -> bytes:
             out = bytearray()
@@ -282,6 +373,43 @@ def _name(url: str) -> str:
     return "keyed/asset" + (suffix if _SUFFIX.fullmatch(suffix) else "")
 
 
+def _open(
+    url: str,
+    signing: S3Signing,
+    *,
+    gateway: Gateway,
+    loop: asyncio.AbstractEventLoop,
+    driver: str,
+    place: Place | None,
+    heads: HeadCache | None,
+) -> tuple[DatasetReader, _Fetch, Head | None]:
+    """The dataset of a keyed open, its requests and the cached head it started from; once more without that head if
+    the file changed under it (``412``)."""
+    cached = heads.get(url) if heads is not None else None
+    name = _name(url)
+    kind = "unreadable"
+    for head in (cached, None) if cached is not None else (None,):
+        fetch = _Fetch(
+            gateway, loop, url, signing,
+            place=place, if_match=head.etag if head else None, keep_prefix=heads is not None and head is None,
+        )
+        try:
+            size, first = (head.size, head.data) if head else fetch.wait(fetch.head())
+            dataset = rasterio.open(name, opener=_KeyedOpener(name, fetch, size, first), driver=driver)
+        except (KeyedReadFailed, RasterioError, GatewayError) as error:
+            kind = fetch.failure or (error.kind if isinstance(error, KeyedReadFailed) else "unreadable")
+        else:
+            if heads is not None and head is None:
+                filled = fetch.fill(size)
+                if filled is not None:
+                    heads.put(url, filled)
+            return dataset, fetch, head
+        if kind != "changed" or head is None:
+            break
+        heads.drop(url, head.etag)
+    raise KeyedReadFailed(kind)
+
+
 @contextmanager
 def keyed_dataset(
     url: str,
@@ -291,12 +419,16 @@ def keyed_dataset(
     gateway: Gateway,
     loop: asyncio.AbstractEventLoop,
     driver: str = "GTiff",
+    place: Place | None = None,
+    heads: HeadCache | None = None,
 ) -> Iterator[DatasetReader]:
     """Open the file at ``url`` on a key host with ``credential``, signed for ``region``; see the module doc.
 
     ``driver`` is the one driver GDAL may open it with, never the one it would guess (a VRT could name other files).
-    Raises :class:`KeyedReadFailed` for every failure of the source, the key or GDAL, also from the body of the
-    ``with`` while it reads.
+    ``place`` is the user's place per request; ``heads`` the cache of heads, which only a caller that checked the key
+    of this provider hands in (C1a). Raises :class:`KeyedReadFailed` for every failure of the source, the key or GDAL,
+    also from the body of the ``with`` while it reads. A ``changed`` there (the file changed under a cached head) has
+    dropped the head: asked again, the read starts afresh.
     """
     try:
         running = asyncio.get_running_loop()
@@ -305,15 +437,18 @@ def keyed_dataset(
     if running is loop:
         raise RuntimeError("a keyed read waits for the gateway's loop and cannot run on it")
     signing = s3_signing(credential, region)
-    fetch = _Fetch(gateway, loop, url, signing)
     kind: str | None = None
     with in_use(credential), rasterio.Env(**KEYED_GDAL_OPTIONS):
+        dataset, fetch, head = _open(
+            url, signing, gateway=gateway, loop=loop, driver=driver, place=place, heads=heads
+        )
         try:
-            name = _name(url)
-            opener = _KeyedOpener(name, fetch, *fetch.wait(fetch.head()))
-            with rasterio.open(name, opener=opener, driver=driver) as dataset:
+            with dataset:
                 yield dataset
         except (KeyedReadFailed, RasterioError, GatewayError) as error:
             kind = fetch.failure or (error.kind if isinstance(error, KeyedReadFailed) else "unreadable")
+        finally:
+            if fetch.failure == "changed" and head is not None and heads is not None:
+                heads.drop(url, head.etag)
     if kind is not None:
         raise KeyedReadFailed(kind)

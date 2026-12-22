@@ -17,7 +17,8 @@ from tests.catalog import synthetic_chain
 from tests.catalog.synthetic_chain import Chain
 from tests.catalog.synthetic_zarr import TEST_ENTRIES
 
-ENTRIES = list(TEST_ENTRIES)
+# An entry read with a user's key is locked in the tiler (tests/catalog/test_keyed_entry_chain.py).
+ENTRIES = [config for config in TEST_ENTRIES if not config.access.account_paths]
 
 
 @pytest.fixture(params=ENTRIES, ids=[config.dataset_id for config in ENTRIES])

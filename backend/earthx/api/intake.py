@@ -369,6 +369,9 @@ async def _prepare(
         raise OrderRefused(
             403, f"the licence of {config.dataset_id!r} does not permit processing (KLAERUNGEN B11)", "license"
         )
+    if registry.key_provider(config) is not None:
+        # Jobs read with a user's key come with M5-48 (M5-47 plan §3.1, H13); until then no job reads a key host.
+        raise OrderRefused(409, f"processing {config.dataset_id!r} with your own key comes later", "dataset")
     if export and config.zarr is not None:
         raise OrderRefused(422, "export jobs read COG assets only for now; this dataset is a Zarr store", "applicable")
     _check_steps(request, config, operators)

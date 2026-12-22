@@ -86,6 +86,7 @@ DATASET_FIELDS = (
     "mask.note",
     "mask.reference",
     "coverage.max_geotile_level",
+    "coverage.same_as",
     "viewer.group_by",
     "viewer.results_group_by",
     "limitations",

@@ -11,6 +11,13 @@ checked in five steps against its real source, one entry after another (adr/0031
    core in a process of its own with a time limit;
 5. **statistics** — ``/statistics`` of the tiler on the first item, and the band statistics of the job's result.
 
+An entry read with a user's own key (``access.account_paths: [W3]``) passes steps 1 and 2 as every other; steps 3 to 5
+need a key, which the check never has (not in CI, not as a secret). There they must meet the platform's lock: the
+tiler answers ``403`` with ``X-EarthX-Locked`` and ``no-store`` before any request to the source, the intake refuses
+the job with ``409``, and no request reaches a key host. A tile or a job without a key is a failure: the lock would
+not hold (adr/0031 Nachtrag 22.12.2026, M5-47 plan §9a). The tile with a key is checked by the overall probe of
+M5-47 PR 2.
+
 A red step ends its entry; a host that failed with ``429``, ``5xx`` or no answer rests for the rest of the run, and
 the entries on it are skipped. Nothing written by this module names an item, a tile, a path, an address or the area
 of the job (adr/0031 §6.3, M5-Plan §10): a row holds the entry, the step, a status, a time and a short note.
@@ -41,6 +48,9 @@ from rio_tiler.constants import WEB_MERCATOR_TMS
 
 from earthx.adapters import ADAPTER_SPECS, SearchParams, search_items
 from earthx.api.intake import accept_order
+from earthx.api.item_source import OrderRefused
+from earthx.api.key_lock import LOCKED_HEADER
+from earthx.catalog.providers import KeyProvider
 from earthx.catalog.registry import DatasetConfig, DatasetRegistry, ItemHolding
 from earthx.discovery.health import check_entries, describe_error
 from earthx.discovery.materialize import sample_items
@@ -70,6 +80,10 @@ HALF_SIDE_M = 500.0
 FIRST_ZOOM = 10
 LAST_ZOOM = 18
 STEPS = ("reachable", "items", "tile", "job", "statistics")
+
+#: What the tiler answers a read without a key of an entry with ``W3``, and the intake an order for one (M5-47 §3.4).
+LOCKED_STATUS = 403
+LOCKED_ORDER_STATUS = 409
 
 
 class TooManyEntries(Exception):
@@ -254,8 +268,45 @@ def _item_path(config: DatasetConfig, item: Mapping[str, Any]) -> str:
     return f"/collections/{config.dataset_id}/items/{item['id']}"
 
 
-async def check_entry(config: DatasetConfig, row: Row, seams: Seams) -> None:
-    """The five steps of one entry into ``row``; :class:`StepFailed` from the step that ended it."""
+def expect_lock(answer: Any, provider: KeyProvider) -> str:
+    """The note of a read refused by the lock on an entry with a user's key; :class:`StepFailed` for anything else,
+    above all a ``200``: a tile or statistics without a key mean the lock does not hold."""
+    status = answer.status_code
+    if status == 200:
+        raise StepFailed("answered 200 without a key: the lock does not hold")
+    if status != LOCKED_STATUS:
+        raise StepFailed(f"answered {status}, expected the lock {LOCKED_STATUS}")
+    if answer.headers.get(LOCKED_HEADER) != provider.provider_id:
+        raise StepFailed(f"answered {LOCKED_STATUS} without the lock of {provider.provider_id}")
+    if "no-store" not in answer.headers.get("cache-control", ""):
+        raise StepFailed(f"the lock of {provider.provider_id} may be cached")
+    return f"locked without a key ({LOCKED_STATUS}, {provider.provider_id})"
+
+
+def _order(config: DatasetConfig, item: Mapping[str, Any], asset: str) -> tuple[str, str] | None:
+    """The check step's operator and the order over about a square kilometre of ``item``; ``None`` without one."""
+    assignment = operator_of(config)
+    if assignment is None:
+        return None
+    op, op_version = assignment
+    try:
+        params = check_params(config, op)
+    except AssertionError:
+        raise StepFailed(f"no parameters for the check step {op}") from None
+    order = order_json(
+        config.dataset_id,
+        item["id"],
+        assets=[asset],
+        aoi=job_area(item["bbox"]),
+        step={"op": op, "op_version": op_version, "params": params},
+        output_bands=[asset] if op == "mask" else None,
+    )
+    return op, order
+
+
+async def check_entry(config: DatasetConfig, row: Row, seams: Seams, *, provider: KeyProvider | None = None) -> None:
+    """The five steps of one entry into ``row``; :class:`StepFailed` from the step that ended it. ``provider``: the
+    provider whose key the entry needs; steps 3 to 5 then expect the lock (:func:`check_locked`)."""
     with _timed(row, "reachable") as step:
         reached = await seams.reach(config)
         if reached.result != "ok":
@@ -269,41 +320,26 @@ async def check_entry(config: DatasetConfig, row: Row, seams: Seams) -> None:
         item = items[0]
         asset = render_asset(config, item)
     path = _item_path(config, item)
+    if provider is not None:
+        await check_locked(config, row, seams, item, asset, provider)
+        return
 
     with _timed(row, "tile") as step:
-        first = (
-            config.viewer.min_zoom if config.viewer is not None and config.viewer.min_zoom is not None else FIRST_ZOOM
-        )
-        zoom, x, y = tile_for(item["bbox"], first)
-        answer = seams.tiler.get(
-            f"{path}/tiles/WebMercatorQuad/{zoom}/{x}/{y}.png", params=render_params(config, asset)
-        )
+        answer = seams.tiler.get(_tile_path(config, item, path), params=render_params(config, asset))
         if answer.status_code != 200:
             raise StepFailed(f"answered {answer.status_code}")
         visible = visible_pixels(answer.content)
         if visible == 0:
             raise StepFailed("the tile holds nodata only")
-        step.note = f"zoom {zoom}, {round(100 * visible / (256 * 256))} % visible"
+        step.note = f"zoom {_tile_of(config, item)[0]}, {round(100 * visible / (256 * 256))} % visible"
 
     with _timed(row, "job") as step:
-        assignment = operator_of(config)
-        if assignment is None:
+        ordered = _order(config, item, asset)
+        if ordered is None:
             step.result, step.note = "skipped", "no check step for this entry"
             done: Mapping[str, Any] | None = None
         else:
-            op, op_version = assignment
-            try:
-                params = check_params(config, op)
-            except AssertionError:
-                raise StepFailed(f"no parameters for the check step {op}") from None
-            order = order_json(
-                config.dataset_id,
-                item["id"],
-                assets=[asset],
-                aoi=job_area(item["bbox"]),
-                step={"op": op, "op_version": op_version, "params": params},
-                output_bands=[asset] if op == "mask" else None,
-            )
+            op, order = ordered
             done = await _guarded(seams.job(config, item, order), config)
             if "error" in done:
                 raise StepFailed(str(done["error"]))
@@ -322,6 +358,44 @@ async def check_entry(config: DatasetConfig, row: Row, seams: Seams) -> None:
             raise StepFailed("no valid pixel")
         if done is not None and not statistics_hold(done["properties"]):
             raise StepFailed("the result carries no statistics of its bands")
+
+
+def _tile_of(config: DatasetConfig, item: Mapping[str, Any]) -> tuple[int, int, int]:
+    first = config.viewer.min_zoom if config.viewer is not None and config.viewer.min_zoom is not None else FIRST_ZOOM
+    return tile_for(item["bbox"], first)
+
+
+def _tile_path(config: DatasetConfig, item: Mapping[str, Any], path: str) -> str:
+    zoom, x, y = _tile_of(config, item)
+    return f"{path}/tiles/WebMercatorQuad/{zoom}/{x}/{y}.png"
+
+
+async def check_locked(
+    config: DatasetConfig, row: Row, seams: Seams, item: dict[str, Any], asset: str, provider: KeyProvider
+) -> None:
+    """Steps 3 to 5 of an entry read with a user's key, without one: each must meet the lock (M5-47 §9a)."""
+    path = _item_path(config, item)
+    with _timed(row, "tile") as step:
+        step.note = expect_lock(
+            seams.tiler.get(_tile_path(config, item, path), params=render_params(config, asset)), provider
+        )
+
+    with _timed(row, "job") as step:
+        ordered = _order(config, item, asset)
+        if ordered is None:
+            step.result, step.note = "skipped", "no check step for this entry"
+        else:
+            try:
+                await seams.job(config, item, ordered[1])
+            except OrderRefused as refused:
+                if refused.status_code != LOCKED_ORDER_STATUS:
+                    raise StepFailed(f"refused with {refused.status_code}, expected {LOCKED_ORDER_STATUS}") from None
+                step.note = f"refused without a key ({LOCKED_ORDER_STATUS})"
+            else:
+                raise StepFailed("a job ran without a key: the lock does not hold")
+
+    with _timed(row, "statistics") as step:
+        step.note = expect_lock(seams.tiler.get(f"{path}/statistics", params={"asset": asset}), provider)
 
 
 class _RequestCounter(logging.Handler):
@@ -401,14 +475,17 @@ async def check_all(
         if waiting := sorted(hosts_of(config) & resting):
             row.result, row.reason = "skipped", f"host {waiting[0]} rests after an earlier failure"
             continue
+        provider = registry.key_provider(config)
         with counted_requests() as counter:
             try:
-                await check_entry(config, row, seams)
+                await check_entry(config, row, seams, provider=provider)
             except StepFailed as failure:
                 row.result, row.reason = "failed", f"{row.steps[-1].name}: {failure.note}"
                 if failure.resting_host:
                     resting.add(failure.resting_host)
         row.requests = dict(sorted(counter.hosts.items()))
+        if provider is not None and row.result == "ok" and set(row.requests) & provider.key_hosts:
+            row.result, row.reason = "failed", "a request without a key reached a key host"
         reached = {step.name for step in row.steps}
         row.steps += [Step(name, "not reached") for name in STEPS if name not in reached]
     return rows

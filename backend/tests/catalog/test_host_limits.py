@@ -185,6 +185,28 @@ class TestTheReadTimeout:
             load_host_limits(_hosts(tmp_path, _one(body)))
 
 
+class TestTheSpacingOfASearch:
+    """M5-47 S5: a catalogue that answers a burst of searches with 429 keeps a spacing for api and tiler too."""
+
+    def test_the_released_file_names_it_for_cdse_alone(self) -> None:
+        limits = load_host_limits(CATALOG_DIR / "hosts.yaml")
+        assert {host: limit.search_interval_s for host, limit in limits.items() if limit.search_interval_s} == {
+            "stac.dataspace.copernicus.eu": 1.0
+        }
+
+    def test_it_is_optional_and_a_float(self, tmp_path: Path) -> None:
+        body = "    connections: 1\n    search_interval_s: 1\n    reason: why\n"
+        limit = load_host_limits(_hosts(tmp_path, _one(body)))[BUCKET]
+        assert limit == HostLimit(1, None, "why", search_interval_s=1.0)
+        assert isinstance(limit.search_interval_s, float)
+
+    @pytest.mark.parametrize("value", ["0", "-1", str(MAX_INTERVAL_S + 1), "true", "'1'", ".nan"])
+    def test_zero_or_no_number_is_refused(self, tmp_path: Path, value: str) -> None:
+        body = f"    connections: 1\n    search_interval_s: {value}\n    reason: why\n"
+        with pytest.raises(EntryFileError, match="search_interval_s is a number of seconds above 0"):
+            load_host_limits(_hosts(tmp_path, _one(body)))
+
+
 class TestTheSpacingOfTheHarvest:
     """QS-4 F21 = 3: the harvest keeps at least 1 s to every host, more where a line asks for it."""
 

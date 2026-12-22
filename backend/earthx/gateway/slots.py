@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from earthx.gateway.coordinator import address_key
-from earthx.gateway.errors import UrlRejected
+from earthx.gateway.errors import HostBusy, UrlRejected
 from earthx.gateway.policy import Policy, normalize_host
 
 
@@ -118,14 +118,15 @@ class ReadSlots:
             yield
 
     @asynccontextmanager
-    async def aslot(self, host: str, address: str | None = None) -> AsyncIterator[None]:
+    async def aslot(self, host: str, address: str | None = None, *, wait: bool = True) -> AsyncIterator[None]:
         """Wait on the running event loop for a free slot of ``host`` (and then of ``address``), hold them for the
-        block."""
+        block. ``wait=False`` waits for none: a slot that is not free at once, or a queue in front of it, raises
+        :class:`~earthx.gateway.HostBusy` and leaves nothing held."""
         name = self._name(host)
         limit = self._policy.connections_for(name)
         async with AsyncExitStack() as stack:
             for key in self._keys(name, address):
-                await stack.enter_async_context(self._ahold(key, limit))
+                await stack.enter_async_context(self._ahold(key, limit, wait=wait, host=name))
             yield
 
     @staticmethod
@@ -149,8 +150,10 @@ class ReadSlots:
             self._release(key)
 
     @asynccontextmanager
-    async def _ahold(self, key: str, limit: int) -> AsyncIterator[None]:
-        waiter = self._take_or_queue(key, limit, asyncio.get_running_loop())
+    async def _ahold(self, key: str, limit: int, *, wait: bool = True, host: str = "") -> AsyncIterator[None]:
+        if not wait and not self._take_at_once(key, limit):
+            raise HostBusy(host=host)
+        waiter = None if not wait else self._take_or_queue(key, limit, asyncio.get_running_loop())
         if waiter is not None:
             assert waiter.future is not None
             try:
@@ -171,6 +174,15 @@ class ReadSlots:
         if not self._policy.allows_host(name):
             raise UrlRejected("host is not on the allowlist", host=name)
         return name
+
+    def _take_at_once(self, key: str, limit: int) -> bool:
+        """Take a slot if one is free and no one waits for it; else take nothing."""
+        with self._lock:
+            state = self._hosts.setdefault(key, _Held())
+            if state.held < limit and not state.waiters:
+                state.held += 1
+                return True
+            return False
 
     def _take_or_queue(self, key: str, limit: int, loop: asyncio.AbstractEventLoop | None) -> _Waiter | None:
         with self._lock:

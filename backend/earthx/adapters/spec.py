@@ -153,6 +153,17 @@ ADAPTER_SPECS: AdapterSpecs = spec_table(
         filters=stac_api.FSDI.filters,
     ),
     AdapterSpec(
+        kind=AdapterKind.CDSE_STAC_V1,
+        search=stac_api.search_items,
+        fetch=stac_api.get_item,
+        materialize=None,
+        units=None,
+        # No aggregation at the source (M5-47 S3, S4): an entry of this kind shows the coverage of another
+        # (`coverage.same_as`).
+        coverage={},
+        filters=stac_api.CDSE.filters,
+    ),
+    AdapterSpec(
         kind=AdapterKind.COP_DEM_BUCKET,
         search=None,
         fetch=None,
@@ -219,6 +230,9 @@ def check_adapter_specs(registry: DatasetRegistry, adapters: AdapterSpecs) -> No
         if config.search_filters and (spec.filters is None or not spec.filters.query):
             problems.append(f"{config.dataset_id}: has search filters, but {kind} applies no query")
         provider = config.coverage.provider
+        if config.coverage.same_as is not None:
+            # Answered by the adapter of the entry it borrows from, which is checked as an entry of its own (M5-47 H3).
+            continue
         if provider not in (CoverageProvider.LOCAL_SQL, CoverageProvider.FIXED_GRID) and provider not in spec.coverage:
             problems.append(f"{config.dataset_id}: {kind} answers no {provider.value} coverage")
     if problems:

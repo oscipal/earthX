@@ -40,7 +40,9 @@ from tests.catalog.synthetic_zarr import TEST_ENTRIES
 from tests.catalog.test_onboarding_processing import Scenario, _found_and_accepted
 from tests.catalog.test_onboarding_processing import build as build_scenario
 
-ENTRIES = list(TEST_ENTRIES)
+# Point 9 over the tiler and the worker: an entry read with a user's key is locked there until M5-47 PR 2 and M5-48,
+# and runs its own chain (search, lock, keyed read: tests/catalog/test_keyed_entry_chain.py).
+ENTRIES = [config for config in TEST_ENTRIES if not config.access.account_paths]
 IDS = [config.dataset_id for config in ENTRIES]
 
 
@@ -86,7 +88,7 @@ def _tile_path(chain: Chain, tile: tuple[int, int, int], suffix: str = "png") ->
 
 @pytest.mark.parametrize("entry", list(REGISTRY), ids=lambda entry: entry.dataset_id)
 def test_the_collection_of_every_entry_is_a_stac_collection_of_its_own_values(entry: DatasetConfig) -> None:
-    collection = json.loads(json.dumps(to_stac_collection(entry)))
+    collection = json.loads(json.dumps(to_stac_collection(entry, REGISTRY.key_provider(entry))))
     parsed = pystac.Collection.from_dict(collection)
     assert parsed.id == entry.dataset_id and parsed.title == entry.title
     assert parsed.extent.spatial.bboxes == [list(entry.spatial_extent.bbox)]

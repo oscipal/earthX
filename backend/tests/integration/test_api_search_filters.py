@@ -49,7 +49,7 @@ NATIVE = replace(
     search_capabilities=SearchCapabilities(evaluate=False, aoi_coverage=False),
 )
 
-app = build_app(DatasetRegistry((*REGISTRY, CLOUD_ONLY, NATIVE)))
+app = build_app(DatasetRegistry((*REGISTRY, CLOUD_ONLY, NATIVE), providers=REGISTRY.providers))
 
 
 def load_fixture(name: str) -> dict[str, Any]:

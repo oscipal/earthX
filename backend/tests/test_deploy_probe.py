@@ -758,23 +758,33 @@ def test_prepare_adds_the_provider_probe_its_host_and_one_keyed_dataset(tmp_path
     provider = registry.key_provider(entry)
     assert provider is not None and provider.provider_id == "probe" and provider.title == "Probe Space Agency"
     assert provider.fields == ("access_key_id", "secret_access_key", "expires_on")
-    assert set(registry.providers) == {"probe"}
+    released = load_providers(CATALOG_DIR / "providers.yaml")
+    assert set(registry.providers) == {"probe", *released}
+    assert all(registry.providers[name] == provider for name, provider in released.items())
     assert entry.access.account_paths == (AccountPath.W3,) and entry.license.tier is LicenseTier.CATALOG
     assert registry.host_limits["data.probe.invalid"].credential == "probe"
     access = to_stac_collection(entry, provider=provider)["earthx:access"]
     assert access["provider"]["id"] == "probe" and access["account_paths"] == ["W3"]
     # Every host of the synthetic provider is one that cannot exist; the released catalogue stays as it is.
     assert all(host.endswith(".probe.invalid") for host in provider.key_hosts)
-    assert load_providers(CATALOG_DIR / "providers.yaml") == {}
+    assert "probe" not in released and "probe.invalid" not in (CATALOG_DIR / "hosts.yaml").read_text(encoding="utf-8")
     assert not (CATALOG_DIR / "datasets" / "probe-keyed.yaml").exists()
 
 
-def test_prepare_refuses_a_catalogue_that_already_names_a_provider(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("providers", "hosts"),
+    [
+        ("providers:\n  probe: {}\n", "hosts: {}\n"),
+        ("providers: {}\n", "hosts:\n  data.probe.invalid:\n    connections: 1\n"),
+        ("providers: {}\n", "hosts:\n  catalogue.probe.invalid:\n    connections: 1\n"),
+    ],
+)
+def test_prepare_refuses_a_catalogue_that_already_names_the_probe(tmp_path: Path, providers: str, hosts: str) -> None:
     source = tmp_path / "image"
     source.mkdir()
-    (source / "providers.yaml").write_text("providers:\n  other: {}\n", encoding="utf-8")
-    (source / "hosts.yaml").write_text("hosts: {}\n", encoding="utf-8")
-    with pytest.raises(SystemExit, match="already names a provider"):
+    (source / "providers.yaml").write_text(providers, encoding="utf-8")
+    (source / "hosts.yaml").write_text(hosts, encoding="utf-8")
+    with pytest.raises(SystemExit, match="already names probe"):
         _keys_script("prepare").main([str(source), str(tmp_path / "copy"), str(tmp_path / "certs"), str(tmp_path / "trust")])
     assert not (tmp_path / "certs").exists() and not (tmp_path / "trust").exists()
 

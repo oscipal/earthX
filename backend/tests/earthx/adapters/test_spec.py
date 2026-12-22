@@ -133,7 +133,10 @@ def _required(config: DatasetConfig) -> set[str]:
     else:
         # Per run, or per unit of the source (M5-58, adr/0038 §3.3).
         needed = {"units" if config.updates.detect is ChangeDetection.UNITS else "materialize"}
-    if config.coverage.provider not in (CoverageProvider.LOCAL_SQL, CoverageProvider.FIXED_GRID):
+    # An entry that shows another entry's coverage asks that entry's source (M5-47 H3, `coverage.same_as`).
+    if config.coverage.provider not in (CoverageProvider.LOCAL_SQL, CoverageProvider.FIXED_GRID) and not (
+        config.coverage.same_as
+    ):
         needed.add("coverage")
     return needed
 
@@ -306,7 +309,7 @@ class TestCheckAdapterSpecs:
         check_adapter_specs(REGISTRY, ADAPTER_SPECS)
 
     def test_the_synthetic_zarr_entry_and_the_table_agree(self) -> None:
-        check_adapter_specs(DatasetRegistry(TEST_ENTRIES), ADAPTER_SPECS)
+        check_adapter_specs(DatasetRegistry(TEST_ENTRIES, providers=REGISTRY.providers), ADAPTER_SPECS)
 
     def test_a_kind_missing_from_the_table_names_the_dataset(self) -> None:
         with pytest.raises(AdapterSpecMismatch, match=COP_DEM_GLO_30.dataset_id):

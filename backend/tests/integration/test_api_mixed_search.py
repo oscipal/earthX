@@ -75,7 +75,7 @@ NATIVE_NO_TIME = replace(
 )
 
 # Routing reads the registry (M4-01a), so the app has to know these collections.
-app = build_app(DatasetRegistry((*REGISTRY, NATIVE_A, NATIVE_B, NATIVE_NO_TIME)))
+app = build_app(DatasetRegistry((*REGISTRY, NATIVE_A, NATIVE_B, NATIVE_NO_TIME), providers=REGISTRY.providers))
 
 
 def load_fixture(name: str) -> dict[str, Any]:
