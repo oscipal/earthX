@@ -236,6 +236,11 @@ aller Typen eines WFS oder aus einem einzelnen Dienst oder einer Datei. Additiv;
 denn dieses schreibt `mixed`. Der Rückweg löscht die Importe der Art `mixed`, weil die alte Prüfung sie nicht kennt; ihre
 Kacheln und Stile im Objektspeicher bleiben liegen, ein älteres Frontend zeigt sie nicht an.
 
+`064_key_confirmation.sql` — die Bestätigung eines Keys (M5-47, `docs/plans/m5/m5-47-kacheln-mit-key.md` §3.11, H22–H27):
+an `identity.user_key` `rejections`, `rejected_since` und `unknown_since`, an `identity.audit` die Spalte `code`, nur bei
+`key_rejected` und nur mit `InvalidAccessKeyId` oder `SignatureDoesNotMatch`. Ein unbestätigter Key steht als `unchecked`
+ohne `checked_at`. Nur additiv.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

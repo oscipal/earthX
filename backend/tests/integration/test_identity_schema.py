@@ -19,6 +19,7 @@ def _down(conn: psycopg.Connection, name: str) -> None:
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
+    _down(conn, "064_key_confirmation.sql")
     _down(conn, "060_key_check_tried.sql")
     _down(conn, "059_user_keys.sql")
     _down(conn, "056_account_terms.sql")
@@ -26,7 +27,7 @@ def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     assert conn.execute("SELECT to_regnamespace('identity')").fetchone() == (None,)
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '051'").fetchone() is None
     assert conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'earthx_identity'").fetchone() == (False,)
-    assert apply_migrations(conn) == ("051", "056", "059", "060")
+    assert apply_migrations(conn) == ("051", "056", "059", "060", "064")
     assert conn.execute(_SHAPE).fetchone() == shape
 
 
@@ -42,6 +43,7 @@ def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) 
     conn.execute("UPDATE identity.account SET terms_version = '2027-01', terms_accepted_at = now()")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "064_key_confirmation.sql")
     _down(conn, "060_key_check_tried.sql")
     _down(conn, "059_user_keys.sql")
     _down(conn, "056_account_terms.sql")
@@ -50,7 +52,7 @@ def test_the_consent_to_the_terms_goes_back_and_forth(conn: psycopg.Connection) 
     with pytest.raises(psycopg.errors.CheckViolation):
         with conn.transaction():
             conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'terms_accepted')")
-    assert apply_migrations(conn) == ("056", "059", "060")
+    assert apply_migrations(conn) == ("056", "059", "060", "064")
     assert conn.execute("SELECT terms_version, terms_accepted_at FROM identity.account").fetchone() == (None, None)
 
 
@@ -167,13 +169,14 @@ def test_the_keys_go_back_and_forth(conn: psycopg.Connection) -> None:
         " 'example')"
     )
     conn.execute("INSERT INTO identity.audit (account_id, event) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'login')")
+    _down(conn, "064_key_confirmation.sql")
     _down(conn, "060_key_check_tried.sql")
     _down(conn, "059_user_keys.sql")
     assert conn.execute("SELECT to_regclass('identity.user_key'), to_regclass('identity.key_attempt')").fetchone() == (
         None, None
     )
     assert conn.execute("SELECT event FROM identity.audit").fetchall() == [("login",)]
-    assert apply_migrations(conn) == ("059", "060")
+    assert apply_migrations(conn) == ("059", "060", "064")
     conn.execute(_KEY)
     conn.execute("SET ROLE earthx_identity")
     assert conn.execute("SELECT count(*) FROM identity.user_key").fetchone() == (1,)
@@ -224,6 +227,61 @@ def test_the_audit_names_a_provider_exactly_for_the_events_of_keys(conn: psycopg
             "INSERT INTO identity.audit (account_id, event, provider) VALUES ('AAAAAAAAAAAAAAAAAAAAAA', %s, %s)",
             (event, provider),
         )
+
+
+@pytest.mark.parametrize(
+    ("event", "code"),
+    [("key_stored", "SignatureDoesNotMatch"), ("key_removed", "InvalidAccessKeyId"), ("key_rejected", "AccessDenied"),
+     ("key_rejected", "signaturedoesnotmatch"), ("key_rejected", "")],
+)
+def test_the_audit_names_a_code_only_for_a_rejection_and_only_one_of_two(conn: psycopg.Connection, event, code) -> None:
+    """Migration 064 (M5-47 plan §3.11): the S3 code that led to ``key_rejected``, nothing else of an answer."""
+    conn.execute(_ACCOUNT)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "INSERT INTO identity.audit (account_id, event, provider, code)"
+            " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', %s, 'example', %s)",
+            (event, code),
+        )
+
+
+@pytest.mark.parametrize("code", ["SignatureDoesNotMatch", "InvalidAccessKeyId", None])
+def test_a_rejection_names_its_code_or_none(conn: psycopg.Connection, code) -> None:
+    conn.execute(_ACCOUNT)
+    conn.execute(
+        "INSERT INTO identity.audit (account_id, event, provider, code)"
+        " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'key_rejected', 'example', %s)",
+        (code,),
+    )
+    assert conn.execute("SELECT code FROM identity.audit").fetchone() == (code,)
+
+
+@pytest.mark.parametrize(
+    "change", ["rejections = 1", "rejected_since = now()", "rejections = -1, rejected_since = now()",
+               "rejections = 1001, rejected_since = now()"]
+)
+def test_the_rejections_of_a_key_count_from_a_moment(conn: psycopg.Connection, change: str) -> None:
+    conn.execute(_ACCOUNT)
+    conn.execute(_KEY)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(f"UPDATE identity.user_key SET {change}")
+
+
+def test_the_way_back_of_the_confirmation_keeps_the_keys_and_the_audit(conn: psycopg.Connection) -> None:
+    conn.execute(_ACCOUNT)
+    conn.execute(_KEY)
+    conn.execute("UPDATE identity.user_key SET rejections = 2, rejected_since = now(), unknown_since = now()")
+    conn.execute(
+        "INSERT INTO identity.audit (account_id, event, provider, code)"
+        " VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'key_rejected', 'example', 'SignatureDoesNotMatch')"
+    )
+    _down(conn, "064_key_confirmation.sql")
+    assert conn.execute("SELECT count(*) FROM identity.user_key").fetchone() == (1,)
+    assert conn.execute("SELECT event, provider FROM identity.audit").fetchall() == [("key_rejected", "example")]
+    assert apply_migrations(conn) == ("064",)
+    assert conn.execute("SELECT rejections, rejected_since, unknown_since FROM identity.user_key").fetchone() == (
+        0, None, None
+    )
 
 
 def test_no_column_of_the_keys_holds_an_address_a_browser_or_an_area() -> None:

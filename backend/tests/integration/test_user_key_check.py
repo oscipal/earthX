@@ -1,9 +1,10 @@
 """T-C: a user's key checked at its provider (M5-46 plan §4.2, §5, §6; adr/0034 §6.3 with Otto's addendum of 19.12.2026).
 
 The check runs as in `api`: :class:`~earthx.api.key_checker.KeyChecker` signs one ``GET`` of a byte of the check object
-through a gateway, answered by the S3 fixture, which verifies every signature with botocore. ``PUT`` stores only a key
-the provider accepts; ``GET`` asks again after six hours, at most once in ten minutes, and deletes a key the provider
-rejects; a key that cannot be checked stays.
+through a gateway, answered by the S3 fixture, which verifies every signature with botocore. ``PUT`` stores a key the
+provider accepts or does not know yet; ``GET`` asks again after six hours, at once for an unconfirmed key or one refused
+lately, at most once in ten minutes; a key that cannot be checked stays. What deletes a key and what does not follows
+M5-47 plan §3.11 (H22-H27): every check has up to five attempts, each over a connection of its own.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import json
 import logging
 import traceback
 from collections.abc import AsyncIterator, Iterator, Mapping
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -112,6 +114,38 @@ async def events(accounts) -> list[tuple]:
     return await sql(accounts, "SELECT event, provider FROM identity.audit WHERE provider IS NOT NULL ORDER BY audit_id")
 
 
+async def codes(accounts) -> list[tuple]:
+    return await sql(accounts, "SELECT event, code FROM identity.audit WHERE provider IS NOT NULL ORDER BY audit_id")
+
+
+async def row(accounts) -> tuple:
+    [found] = await sql(accounts, "SELECT status, checked_at IS NOT NULL, rejections FROM identity.user_key")
+    return found
+
+
+async def tried_back(accounts, by: str = "10 minutes 1 second") -> None:
+    """The last try moves back past the lock of ten minutes (G5); the last yes stays."""
+    await sql(accounts, "UPDATE identity.user_key SET check_tried_at = now() - %s::interval", by)
+
+
+UNKNOWN_ANSWER = (403, {}, b"<Error><Code>InvalidAccessKeyId</Code></Error>")
+
+
+class NotKnownAtFirst(httpx.AsyncBaseTransport):
+    """The provider behind its load balancer (plan §9.2): the first ``misses`` requests do not know the key, then the S3
+    fixture answers."""
+
+    def __init__(self, s3: S3Fixture, misses: int) -> None:
+        self.inner, self.misses, self.seen = s3.transport(), misses, 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.seen += 1
+        if self.seen <= self.misses:
+            status, headers, body = UNKNOWN_ANSWER
+            return httpx.Response(status, headers=headers, content=body)
+        return await self.inner.handle_async_request(request)
+
+
 # --- PUT ---------------------------------------------------------------------------------------------------------------
 
 
@@ -129,24 +163,86 @@ async def test_put_stores_an_accepted_key_with_one_signed_byte(idp, s3, require_
         assert state == "valid" and checked == tried is not None
 
 
-@pytest.mark.parametrize(
-    ("change", "code"),
-    [
-        ({"access_key_id": "AKIAEARTHXUNKNOWN001"}, "InvalidAccessKeyId"),
-        ({"secret_access_key": "earthx/check+typo0000000000000000000000"}, "SignatureDoesNotMatch"),
-    ],
-)
-async def test_a_rejected_key_is_not_stored_and_a_stored_one_stays(idp, s3, change, code,
-                                                                   require_postgres_env) -> None:
-    """N1, N7: the input replaces a stored key only once the provider accepts it."""
+async def test_a_rejected_key_is_not_stored_and_a_stored_one_stays(idp, s3, require_postgres_env) -> None:
+    """N1, N7: the input replaces a stored key only once the provider does not reject it; a rejection ends the check at
+    its first attempt (H22) and the audit names its code."""
     async with signed_in(idp, s3) as (accounts, client):
         await put(client)
         before = await sql(accounts, "SELECT sealed, stored_at FROM identity.user_key")
-        answer = await put(client, KEY | change)
+        answer = await put(client, KEY | {"secret_access_key": "earthx/check+typo0000000000000000000000"})
         assert answer.status_code == 422 and answer.json()["detail"] == REJECTED
-        assert s3.seen[-1].status == 403 and code.encode() not in answer.content
+        assert s3.seen[-1].status == 403 and b"SignatureDoesNotMatch" not in answer.content
+        assert checks(s3) == 2
         assert await sql(accounts, "SELECT sealed, stored_at FROM identity.user_key") == before
-        assert await events(accounts) == [("key_stored", "example"), ("key_rejected", "example")]
+        assert await codes(accounts) == [("key_stored", None), ("key_rejected", "SignatureDoesNotMatch")]
+
+
+async def test_a_key_the_provider_does_not_know_yet_is_stored_unconfirmed(idp, s3, require_postgres_env) -> None:
+    """H22 = 1: five attempts that all say ``InvalidAccessKeyId`` store the key without a yes; it replaces a stored one."""
+    async with signed_in(idp, s3) as (accounts, client):
+        await put(client)
+        answer = await put(client, {"access_key_id": "AKIAEARTHXUNKNOWN001", "secret_access_key": SECRET})
+        assert answer.status_code == 200 and answer.json()["status"] == "unconfirmed"
+        assert answer.json()["checked_at"] is None and b"InvalidAccessKeyId" not in answer.content
+        assert checks(s3) == 6
+        [(state, checked, tried)] = await sql(
+            accounts, "SELECT status, checked_at, check_tried_at FROM identity.user_key"
+        )
+        assert (state, checked) == ("unchecked", None) and tried is not None
+        assert await codes(accounts) == [("key_stored", None), ("key_stored", None)]
+        assert (await status(client))["status"] == "unconfirmed" and checks(s3) == 6, "locked for ten minutes"
+
+
+@pytest.mark.parametrize("misses", [1, 4])
+async def test_a_yes_after_not_known_confirms_the_key_at_once(idp, s3, misses, monkeypatch,
+                                                              require_postgres_env) -> None:
+    """H22 = 1, „gemischt“: one ``206`` among the attempts is enough, without a note."""
+    async with signed_in(idp, s3) as (accounts, client):
+        transport = NotKnownAtFirst(s3, misses)
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", transport)
+        answer = await put(client)
+        assert answer.status_code == 200 and answer.json()["status"] == "valid"
+        assert transport.seen == misses + 1
+        assert await row(accounts) == ("valid", True, 0)
+
+
+async def test_an_unconfirmed_key_is_confirmed_by_its_first_yes(idp, s3, monkeypatch, require_postgres_env) -> None:
+    async with signed_in(idp, s3) as (accounts, client):
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", NotKnownAtFirst(s3, 5))
+        assert (await put(client)).json()["status"] == "unconfirmed"
+        await tried_back(accounts)
+        found = await status(client)
+        assert (found["status"], found["rejected"]) == ("valid", False)
+        assert await row(accounts) == ("valid", True, 0)
+
+
+async def test_an_unconfirmed_key_goes_after_a_day_without_a_yes(idp, s3, require_postgres_env) -> None:
+    """H23 = 1: found at the next check after 24 h, never by a job of its own; the audit names the code."""
+    unknown = {"access_key_id": "AKIAEARTHXUNKNOWN001", "secret_access_key": SECRET}
+    async with signed_in(idp, s3) as (accounts, client):
+        assert (await put(client, unknown)).json()["status"] == "unconfirmed"
+        await sql(accounts, "UPDATE identity.user_key SET stored_at = now() - interval '23 hours 59 minutes'")
+        await tried_back(accounts)
+        assert (await status(client))["status"] == "unconfirmed"
+        await sql(accounts, "UPDATE identity.user_key SET stored_at = now() - interval '24 hours 1 minute'")
+        await tried_back(accounts)
+        found = await status(client)
+        assert (found["status"], found["rejected"]) == ("none", True)
+        assert await sql(accounts, "SELECT 1 FROM identity.user_key") == []
+        assert await codes(accounts) == [("key_stored", None), ("key_rejected", "InvalidAccessKeyId")]
+
+
+async def test_an_unconfirmed_key_the_provider_rejects_goes_at_once(idp, s3, monkeypatch,
+                                                                    require_postgres_env) -> None:
+    """H27 = 1: ``SignatureDoesNotMatch`` at a stored, unconfirmed key deletes it as ``PUT`` would refuse it."""
+    async with signed_in(idp, s3) as (accounts, client):
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", NotKnownAtFirst(s3, 5))
+        assert (await put(client)).json()["status"] == "unconfirmed"
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", s3.transport())
+        s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
+        await tried_back(accounts)
+        assert (await status(client))["rejected"] is True
+        assert await codes(accounts) == [("key_stored", None), ("key_rejected", "SignatureDoesNotMatch")]
 
 
 @pytest.mark.parametrize(
@@ -239,30 +335,99 @@ async def test_after_six_hours_get_asks_again_and_a_yes_renews_the_check(idp, s3
         assert (await status(client))["status"] == "valid" and checks(s3) == 2
 
 
-async def test_a_key_the_provider_rejects_on_get_is_deleted_and_said_once(idp, s3, require_postgres_env) -> None:
-    """N5, G11: the row goes with the audit event; the answer that deleted it says ``rejected`` once."""
+async def test_a_confirmed_key_goes_after_three_rejections_over_half_an_hour(idp, s3, require_postgres_env) -> None:
+    """N5, G11, H23 = 1: each check rejected by all five attempts counts; the row goes at the third such check once the
+    first is 30 minutes old, with the audit event and its code; the answer that deleted it says ``rejected`` once."""
     async with signed_in(idp, s3) as (accounts, client):
         await put(client)
-        del s3.secrets[KEY_ID]
+        s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
         await age(accounts)
+        for count in (1, 2, 3, 4):
+            found = await status(client)
+            assert (found["status"], found["rejected"]) == ("unavailable", False)
+            assert await row(accounts) == ("valid", True, count)
+            await tried_back(accounts)
+        assert checks(s3) == 1 + 4 * 5
+        await sql(accounts, "UPDATE identity.user_key SET rejected_since = now() - interval '30 minutes 1 second'")
         found = await status(client)
         assert {key: found[key] for key in ("status", "rejected", "checked_at", "stored")} == {
             "status": "none", "rejected": True, "checked_at": None, "stored": None
         }
         assert await sql(accounts, "SELECT 1 FROM identity.user_key") == []
-        assert await events(accounts) == [("key_stored", "example"), ("key_rejected", "example")]
+        assert await codes(accounts) == [("key_stored", None), ("key_rejected", "SignatureDoesNotMatch")]
         again = await status(client)
-        assert again["status"] == "none" and again["rejected"] is False and checks(s3) == 2
+        assert again["status"] == "none" and again["rejected"] is False
 
 
-async def test_a_changed_secret_is_rejected_on_get_too(idp, s3, require_postgres_env) -> None:
-    """A key deleted at the provider answers SignatureDoesNotMatch (Otto's M1): it counts as rejected."""
+async def test_three_rejections_in_less_than_half_an_hour_delete_nothing(idp, s3, require_postgres_env) -> None:
     async with signed_in(idp, s3) as (accounts, client):
         await put(client)
         s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
         await age(accounts)
-        assert (await status(client))["rejected"] is True
-        assert s3.seen[-1].status == 403
+        for _ in range(3):
+            await status(client)
+            await tried_back(accounts)
+        await sql(accounts, "UPDATE identity.user_key SET rejected_since = now() - interval '29 minutes'")
+        assert (await status(client))["status"] == "unavailable"
+        assert await row(accounts) == ("valid", True, 4)
+
+
+async def test_a_yes_between_rejections_starts_the_count_again(idp, s3, require_postgres_env) -> None:
+    async with signed_in(idp, s3) as (accounts, client):
+        await put(client)
+        s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
+        await age(accounts)
+        await status(client)
+        await tried_back(accounts)
+        await status(client)
+        assert await row(accounts) == ("valid", True, 2)
+        s3.secrets[KEY_ID] = SECRET
+        await tried_back(accounts)
+        assert (await status(client))["status"] == "valid"
+        assert await sql(accounts, "SELECT rejections, rejected_since, unknown_since FROM identity.user_key") == [
+            (0, None, None)
+        ]
+
+
+async def test_one_rejection_among_the_attempts_of_a_confirmed_key_counts_nothing(idp, s3, monkeypatch,
+                                                                                  require_postgres_env) -> None:
+    """H23: a stored key counts as rejected only when every attempt says so."""
+    async with signed_in(idp, s3) as (accounts, client):
+        await put(client)
+        await age(accounts)
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", NotKnownAtFirst(s3, 4))
+        s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
+        assert (await status(client))["status"] == "unavailable"
+        assert await sql(accounts, "SELECT rejections, unknown_since IS NOT NULL FROM identity.user_key") == [(0, True)]
+
+
+async def test_a_confirmed_key_the_provider_does_not_know_is_never_deleted(idp, s3, require_postgres_env) -> None:
+    """H23 = 1: ``InvalidAccessKeyId`` alone never deletes a confirmed key; it is unavailable for now."""
+    async with signed_in(idp, s3) as (accounts, client):
+        await put(client)
+        del s3.secrets[KEY_ID]
+        await age(accounts)
+        await sql(accounts, "UPDATE identity.user_key SET stored_at = now() - interval '3 days'")
+        for _ in range(4):
+            found = await status(client)
+            assert (found["status"], found["rejected"]) == ("unavailable", False)
+            await tried_back(accounts, "1 hour")
+        assert await sql(accounts, "SELECT rejections, unknown_since IS NOT NULL FROM identity.user_key") == [(0, True)]
+        assert await codes(accounts) == [("key_stored", None)]
+        s3.secrets[KEY_ID] = SECRET
+        assert (await status(client))["status"] == "valid"
+
+
+async def test_a_key_in_use_is_confirmed_once_the_provider_reads_with_it(idp, s3, monkeypatch,
+                                                                         require_postgres_env) -> None:
+    """H22: the first ``206`` in use (a tile) confirms an unconfirmed key."""
+    async with signed_in(idp, s3) as (accounts, client):
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", NotKnownAtFirst(s3, 5))
+        assert (await put(client)).json()["status"] == "unconfirmed"
+        [(account_id, stored_at)] = await sql(accounts, "SELECT account_id, stored_at FROM identity.user_key")
+        assert await accounts.user_keys.confirm(account_id, "example", stored_at) is True
+        assert (await status(client))["status"] == "valid"
+        assert await accounts.user_keys.confirm(account_id, "example", stored_at - timedelta(seconds=1)) is False
 
 
 async def test_a_key_that_cannot_be_checked_stays_and_waits_ten_minutes(idp, s3, require_postgres_env) -> None:
@@ -272,17 +437,17 @@ async def test_a_key_that_cannot_be_checked_stays_and_waits_ten_minutes(idp, s3,
         await age(accounts)
         [(checked_before,)] = await sql(accounts, "SELECT checked_at FROM identity.user_key")
         s3.hosts[EXAMPLE_CHECK[0]] = (503, {}, b"")
-        assert (await status(client))["status"] == "valid" and checks(s3) == 2
+        assert (await status(client))["status"] == "valid" and checks(s3) == 6
         [(checked, tried)] = await sql(accounts, "SELECT checked_at, check_tried_at FROM identity.user_key")
         assert checked == checked_before and tried > checked
         del s3.hosts[EXAMPLE_CHECK[0]]
-        assert (await status(client))["status"] == "valid" and checks(s3) == 2
+        assert (await status(client))["status"] == "valid" and checks(s3) == 6
         await age(accounts, "7 hours", "9 minutes")
         await status(client)
-        assert checks(s3) == 2
+        assert checks(s3) == 6
         await age(accounts, "7 hours", "10 minutes 1 second")
         await status(client)
-        assert checks(s3) == 3
+        assert checks(s3) == 7
         [(renewed,)] = await sql(accounts, "SELECT checked_at FROM identity.user_key")
         assert renewed > checked_before
 
@@ -327,9 +492,11 @@ async def test_two_providers_one_rejected_one_unavailable(idp, s3, require_postg
         s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
         answer = await client.get("/keys")
         found = {entry["provider"]: entry for entry in answer.json()["keys"]}
-        assert (found["example"]["status"], found["example"]["rejected"]) == ("none", True)
+        assert (found["example"]["status"], found["example"]["rejected"]) == ("unavailable", False)
         assert (found["other"]["status"], found["other"]["rejected"]) == ("valid", False)
-        assert await sql(accounts, "SELECT provider FROM identity.user_key") == [("other",)]
+        assert await sql(accounts, "SELECT provider, rejections FROM identity.user_key ORDER BY provider") == [
+            ("example", 1), ("other", 0)
+        ]
 
 
 class Meanwhile:
@@ -338,8 +505,10 @@ class Meanwhile:
     def __init__(self, accounts, check, change: str, outcome: CheckOutcome | None = None) -> None:
         self.accounts, self.check, self.change, self.outcome = accounts, check, change, outcome
 
-    async def __call__(self, provider: str, kind: str, values: Mapping[str, Secret]) -> CheckOutcome:
-        outcome = await self.check(provider, kind, values)
+    async def __call__(
+        self, provider: str, kind: str, values: Mapping[str, Secret], *, strict: bool = False
+    ) -> CheckOutcome:
+        outcome = await self.check(provider, kind, values, strict=strict)
         await sql(self.accounts, self.change)
         return self.outcome or outcome
 
@@ -415,6 +584,8 @@ async def test_the_key_shows_nowhere_on_the_way_of_its_checks(idp, s3, lines, mo
         s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
         assert (await call("PUT", "/keys/example", json=KEY, headers=JSON)).status_code == 422
         await age(accounts)
+        # The third rejected check of a confirmed key over half an hour deletes it (H23); the database fails there.
+        await sql(accounts, "UPDATE identity.user_key SET rejections = 2, rejected_since = now() - interval '1 hour'")
 
         async def failing(*args, **kwargs):
             raise RuntimeError("the database is gone")
@@ -429,7 +600,7 @@ async def test_the_key_shows_nowhere_on_the_way_of_its_checks(idp, s3, lines, mo
         assert (await call("GET", "/keys")).json()["keys"][0]["rejected"] is True
         async with accounts.pool.connection() as conn:
             stored = await database_text(conn)
-    assert sum(seen.key_id == KEY_ID for seen in s3.seen) == 5
+    assert sum(seen.key_id == KEY_ID for seen in s3.seen) == 1 + 1 + 1 + 5 + 5
     assert any('"key checked"' in line for line in lines)
     for found in ("\n".join(lines), "\n".join(answers), "\n".join(errors), stored):
         assert found_in(found, [KEY_ID, SECRET]) == []
