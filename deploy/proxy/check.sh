@@ -270,11 +270,12 @@ hosts:
   "<script>\"&x":
     connections: "<b>&\""
     interval_s: "</td>&'"
+    harvest_interval_s: "<u>'&\""
     timeout_s: "<i>"
 YAML
 get /about/crawler
-if [ "$status" = 200 ] && grep -qF '<tr><td>&lt;script&gt;&#34;&amp;x</td><td>&lt;b&gt;&amp;&#34;</td><td>&lt;/td&gt;&amp;&#39;</td><td>&lt;i&gt;</td></tr>' "$B" \
-  && ! grep -qE '<script|<b>|<i>|</td>&' "$B"; then
+if [ "$status" = 200 ] && grep -qF '<tr><td>&lt;script&gt;&#34;&amp;x</td><td>&lt;b&gt;&amp;&#34;</td><td>&lt;/td&gt;&amp;&#39;</td><td>&lt;u&gt;&#39;&amp;&#34;</td><td>&lt;i&gt;</td></tr>' "$B" \
+  && ! grep -qE '<script|<b>|<u>|<i>|</td>&' "$B"; then
   ok 'Seite: Werte aus hosts.yaml maskiert'
 else
   bad 'Seite: Werte aus hosts.yaml nicht maskiert'
