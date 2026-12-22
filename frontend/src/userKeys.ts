@@ -7,7 +7,9 @@ import { endsSession } from './account';
 import { KEY_FIELD_LABELS } from './catalogue';
 import { formatDayLong } from './numberFormat';
 
-export type KeyState = 'none' | 'unchecked' | 'valid' | 'invalid' | 'expired';
+// `unconfirmed`: stored, the provider has not said yes yet; `unavailable`: confirmed, refused lately (M5-47 H22, H23). `unchecked` is a key
+// of M5-45 before `GET /keys` checks it.
+export type KeyState = 'none' | 'unchecked' | 'unconfirmed' | 'unavailable' | 'valid' | 'invalid' | 'expired';
 
 export interface UserKey {
   provider: string;
@@ -18,7 +20,7 @@ export interface UserKey {
   rejected: boolean;
 }
 
-const STATES: readonly KeyState[] = ['none', 'unchecked', 'valid', 'invalid', 'expired'];
+const STATES: readonly KeyState[] = ['none', 'unchecked', 'unconfirmed', 'unavailable', 'valid', 'invalid', 'expired'];
 const JSON_HEADERS = { 'Content-Type': 'application/json', Accept: 'application/json' };
 
 function keyOf(value: unknown): UserKey | null {
@@ -133,10 +135,15 @@ export async function deleteKey(provider: string, fetcher: typeof fetch = fetch)
   return { ok: res.ok, signedOut: endsSession(res) };
 }
 
-// What the form says after `GET /keys` deleted a key the provider rejected (G11); the lock says "Needs a key" again.
-export function keyRejectedText(title: string): string {
-  return `Key rejected by ${title}. Enter a new one.`;
+// What the form says after `GET /keys` deleted a key the provider rejected (G11); the lock says "Needs a key" again. Past the day the user
+// gave, the key has expired: the provider says the same of both (M5-47 H11 = 1).
+export function keyRejectedText(title: string, expiresOn: string | null = null, today: string = new Date().toISOString().slice(0, 10)): string {
+  return expiresOn !== null && expiresOn < today ? `Key for ${title} expired. Enter a new one.` : `Key rejected by ${title}. Enter a new one.`;
 }
+
+// What the form says of a key the provider has not confirmed yet, and of one it does not accept at the moment (M5-47 H22, H23).
+export const KEY_UNCONFIRMED = 'Key saved, but the provider has not confirmed it yet. New keys can take a while to become active.';
+export const KEY_UNAVAILABLE = 'The provider does not accept this key at the moment.';
 
 // "Expires 31 Mar 2027", from the day the user gave.
 export function expiresText(day: string): string {
@@ -149,5 +156,8 @@ export function keyStatusText(title: string, key: UserKey | undefined): { text: 
   if (key.status === 'valid') return { text: `Key for ${title} is valid`, open: true, warn: false };
   if (key.status === 'invalid') return { text: 'Key rejected – click to renew', open: false, warn: true };
   if (key.status === 'expired') return { text: 'Key expired – click to renew', open: false, warn: true };
+  // Both read: the first tile confirms the one, the other may read again any time (M5-47 §3.11).
+  if (key.status === 'unconfirmed') return { text: KEY_UNCONFIRMED, open: true, warn: false };
+  if (key.status === 'unavailable') return { text: KEY_UNAVAILABLE, open: true, warn: true };
   return { text: 'Key stored, not checked yet', open: false, warn: false };
 }

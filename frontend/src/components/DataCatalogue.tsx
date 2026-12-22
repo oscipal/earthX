@@ -45,7 +45,8 @@ import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
 import { DateField } from './DateField';
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, LockOpenIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
+import KeyLock from './KeyLock';
 import Popover from './Popover';
 import RemoveKeyButton from './RemoveKeyButton';
 import Tip from './Tip';
@@ -61,21 +62,9 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
   return (
     <>
       {prototypeNote(dataset.collection) && <Badge>Prototype</Badge>}
-      {lock ? <LockMark provider={lock} /> : accountOf(dataset.collection) && <Badge>Account</Badge>}
+      {lock ? <KeyLock provider={lock} /> : accountOf(dataset.collection) && <Badge>Account</Badge>}
       {maturity && <Badge>{maturity}</Badge>}
     </>
-  );
-}
-
-// The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"), with the status of the key
-// (M5-45 plan §6.2): open only for a key the provider accepted; `unchecked` (a key of M5-45 until `GET /keys` checks it) stays closed.
-function LockMark({ provider }: { provider: KeyProvider }) {
-  const key = useAccountStore((s) => s.keys[provider.id]);
-  const { text, open, warn } = keyStatusText(provider.title, key);
-  return (
-    <span className={`catalogue-lock${warn ? ' warn' : ''}`} role="img" aria-label={text} data-tip={text}>
-      {open ? <LockOpenIcon size={14} /> : <LockIcon size={14} />}
-    </span>
   );
 }
 
@@ -135,7 +124,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
       </button>
       <Popover anchorRef={button} open={open} onClose={close} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
         <div className="catalogue-key">
-          {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title)}</p>}
+          {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title, key.expires_on)}</p>}
           {stored && (
             <p className={`catalogue-key-status${status.warn ? ' warn' : ''}`}>
               {status.text}
@@ -287,7 +276,6 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
   const tickedWhileBusy = useAppStore(
     (s) => s.selectedDatasetIds.includes(dataset.id) && (s.searching || s.sceneLookupLoading),
   );
-  const addDataset = useAppStore((s) => s.addDataset);
   const removeDataset = useAppStore((s) => s.removeDataset);
   const wmsEnabled = useAppStore((s) => s.wmsEnabled);
   if (isListed(dataset.collection)) {
@@ -326,15 +314,11 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
   const [source] = sourceRow(dataset.collection);
   const lock = lockOf(dataset.collection);
   if (lock) {
-    // "Source" stays beside "Unlock" until a dataset with a key can be added (M5-47; M5-44 plan R2 = 1).
+    // "Add" beside "Unlock" (M5-47 §3.9): the dataset is searched without a key, its tiles come with one.
     return (
       <>
         <UnlockAction dataset={dataset} provider={lock} />
-        {source?.href && (
-          <a className="btn catalogue-action" href={source.href} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip="Open at the source">
-            Source
-          </a>
-        )}
+        <AddAction dataset={dataset} />
       </>
     );
   }
@@ -345,6 +329,11 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
       </a>
     );
   }
+  return <AddAction dataset={dataset} />;
+}
+
+function AddAction({ dataset }: { dataset: DatasetOption }) {
+  const addDataset = useAppStore((s) => s.addDataset);
   const reason = notAddableReason(dataset);
   return (
     <button

@@ -559,12 +559,13 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     expect(entry('Closed source').querySelector('.catalogue-lock')).toBeNull();
   });
 
-  it('offers "Unlock" and keeps "Source" instead of "Add"', () => {
+  it('offers "Unlock" and "Add" instead of "Source" (M5-47 §3.9)', () => {
     const actions = [...entry('Keyed radar').querySelectorAll<HTMLElement>('.catalogue-action')];
-    expect(actions.map((el) => el.textContent)).toEqual(['Unlock', 'Source']);
+    expect(actions.map((el) => el.textContent)).toEqual(['Unlock', 'Add']);
     expect(actions[0].getAttribute('aria-label')).toBe('Unlock Keyed radar');
-    expect(useAppStore.getState().addDataset('keyed')).toBeUndefined();
-    expect(useAppStore.getState().addedDatasetIds).toEqual(['relief']);
+    expect(actions[1].getAttribute('aria-label')).toBe('Add Keyed radar');
+    click(actions[1]);
+    expect(useAppStore.getState().addedDatasetIds).toEqual(['relief', 'keyed']);
   });
 
   it('opens a form with the fields of the provider, all locked with the reason, and the link to create a key', () => {

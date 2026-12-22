@@ -155,10 +155,13 @@ describe('marks', () => {
     expect(lockOf(keyed({ account_paths: ['W3'], provider: PROVIDER }, { 'earthx:entry': 'listed' } as Partial<Collection>))).toBeNull();
   });
 
-  it('keeps "Account" for a dataset with a key: it cannot be added until M5-47', () => {
+  it('adds a dataset read with a key like any other since M5-47, but never on a first visit', () => {
     const dataset = datasetsFrom([keyed({ account_paths: ['W3'], provider: PROVIDER })])[0];
     expect(accountOf(dataset.collection)).toBe('free_account');
-    expect(notAddableReason(dataset)).toBe('This source needs an account: open it at the source');
+    expect(notAddableReason(dataset)).toBeNull();
+    expect(firstVisitDatasets([dataset], [])).toEqual([]);
+    const linked = datasetsFrom([keyed({ provider: PROVIDER })])[0];
+    expect(notAddableReason(linked)).toBe('This source needs an account: open it at the source');
   });
 
   it('marks a prototype only at "unclear", with its note or a plain one', () => {

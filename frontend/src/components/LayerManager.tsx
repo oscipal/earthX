@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
+import { lockOf } from '../catalogue';
 import { flipIdOf } from '../layerFlip';
 import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
@@ -18,6 +19,7 @@ import BandSelect from './BandSelect';
 import EyeButton from './EyeButton';
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, CogIcon, FocusIcon, GripVerticalIcon, PencilIcon, PlusIcon } from './icons';
 import InlineRename from './InlineRename';
+import KeyLock from './KeyLock';
 import { RENAME_TIP } from './InspectorParts';
 import RemoveLayerButton from './RemoveLayerButton';
 import LayerDownload from './LayerDownload';
@@ -145,6 +147,9 @@ function LayerRow({
   const addBand = useAppStore((s) => s.addBandAsLayer);
   const jobs = useProcessingStore((s) => s.jobs);
   const processBlock = layerProcessBlock(l, datasets, jobs);
+  // The lock of a dataset read with the user's own key, as in the Data catalogue (M5-47 §3.9).
+  const keyDataset = l.derived ? undefined : datasets.find((d) => d.id === l.restore.datasetId);
+  const keyLock = keyDataset ? lockOf(keyDataset.collection) : null;
   const locked = l.result?.deleted === true;
   // A result of several bands draws one of them (NM4-43e PR 2).
   const bands = l.result?.bands;
@@ -201,6 +206,7 @@ function LayerRow({
           onClick={() => (flipping ? flipTo(l.id) : select(l.id))}
         >
           {layerShownName(l)}
+          {keyLock && <KeyLock provider={keyLock} />}
           {l.derived === 'map_image' && <Badge>{layerMarkOf(l)}</Badge>}
           {l.derived === 'vector' && <Badge>{VECTOR_MARK}</Badge>}
           {l.derived === 'listed_raster' && l.listedRaster && <Badge>{l.listedRaster.mark}</Badge>}

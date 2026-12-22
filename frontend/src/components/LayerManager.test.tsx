@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { datasetsFrom } from '../datasets';
 import { LOCKED_LAYER_TIP, type MapLayer } from '../layers';
+import { useAccountStore } from '../accountStore';
 import { useAppStore } from '../store';
 import { jobEntry, jobId, NOW } from '../fixtures/jobEntries';
 import { lockedWithoutReason } from '../fixtures/lockedControls';
@@ -86,6 +87,31 @@ describe('LayerManager', () => {
     act(() => root.render(<LayerManager />));
     expect(container.querySelector('.layer-row')).not.toBeNull();
     expect(container.textContent).not.toMatch(/\bm\b/u);
+  });
+
+  // M5-47 §3.9: the row of a layer of a dataset read with the user's own key carries the lock of the Data catalogue, open or closed with
+  // the status of the key; a layer of any other dataset carries none.
+  it('shows the lock of the provider on a layer of a dataset read with a key', () => {
+    const provider = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'], create_key_url: 'https://www.example.org/keys' };
+    const datasets = datasetsFrom([
+      { id: 'keyed', title: 'Keyed radar', 'earthx:access': { cors: null, account: 'free_account', account_provider: 'example', account_paths: ['W3'], provider } },
+      { id: 'dem', title: 'Elevation' },
+    ] as never);
+    const layer = (id: string, datasetId: string): MapLayer => ({
+      id,
+      name: id,
+      visible: true,
+      opacity: 1,
+      overlays: [{ kind: 'raster', tileUrl: 'https://t/x/{z}/{x}/{y}', bounds: [0, 0, 1, 1], minZoom: 0, maxZoom: 12 }],
+      restore: { datasetId, itemIds: [] } as never,
+    });
+    useAccountStore.setState({ keys: {} });
+    useAppStore.setState({ datasets, layers: [layer('a', 'keyed'), layer('b', 'dem')], dock: 'layers' });
+    act(() => root.render(<LayerManager />));
+    const locks = () => [...container.querySelectorAll('.layer-row')].map((row) => row.querySelector('.catalogue-lock')?.getAttribute('aria-label') ?? null);
+    expect(locks()).toEqual(['Needs a key from Example Space Agency', null]);
+    act(() => useAccountStore.setState({ keys: { example: { provider: 'example', title: 'Example Space Agency', status: 'valid', expires_on: null, rejected: false } } }));
+    expect(locks()).toEqual(['Key for Example Space Agency is valid', null]);
   });
 
   // M4-28: a click arrives at the row it was made on — also when every row has the

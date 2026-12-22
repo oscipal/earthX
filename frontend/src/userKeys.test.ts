@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { keyDocument } from './fixtures/account';
 import { formatDayLong } from './numberFormat';
-import { deleteKey, expiresText, keyRejectedText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
+import { deleteKey, expiresText, KEY_UNAVAILABLE, KEY_UNCONFIRMED, keyRejectedText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
@@ -23,6 +23,17 @@ describe('the statuses of GET /keys', () => {
     expect(keys.example).toMatchObject({ status: 'none', rejected: true });
     expect(keys.other.rejected).toBe(false);
     expect(keyRejectedText('Example')).toBe('Key rejected by Example. Enter a new one.');
+  });
+
+  it('says "expired" for a key deleted past the day the user gave, else "rejected" (M5-47 H11 = 1)', () => {
+    expect(keyRejectedText('Example', '2026-12-21', '2026-12-22')).toBe('Key for Example expired. Enter a new one.');
+    expect(keyRejectedText('Example', '2026-12-22', '2026-12-22')).toBe('Key rejected by Example. Enter a new one.');
+    expect(keyRejectedText('Example', null, '2026-12-22')).toBe('Key rejected by Example. Enter a new one.');
+  });
+
+  it('keeps the statuses a key that reads has before and after the provider confirms it (M5-47 H22, H23)', () => {
+    const keys = keysOf({ keys: [keyDocument({ status: 'unconfirmed' }), keyDocument({ provider: 'other', status: 'unavailable' })] });
+    expect([keys.example.status, keys.other.status]).toEqual(['unconfirmed', 'unavailable']);
   });
 
   it.each([
@@ -89,9 +100,16 @@ describe('the words of the form (plan §6.2, §6.3)', () => {
     [keyDocument({ status: 'unchecked' }), 'Key stored, not checked yet', false, false],
     [keyDocument({ status: 'invalid' }), 'Key rejected – click to renew', false, true],
     [keyDocument({ status: 'expired' }), 'Key expired – click to renew', false, true],
+    [keyDocument({ status: 'unconfirmed' }), KEY_UNCONFIRMED, true, false],
+    [keyDocument({ status: 'unavailable' }), KEY_UNAVAILABLE, true, true],
   ])('says the status %o', (document, text, open, warn) => {
     const key = document ? keysOf({ keys: [document] }).example : undefined;
     expect(keyStatusText('Example', key)).toEqual({ text, open, warn });
+  });
+
+  it('words the two hints as Otto confirms them with PR 2 of M5-47', () => {
+    expect(KEY_UNCONFIRMED).toBe('Key saved, but the provider has not confirmed it yet. New keys can take a while to become active.');
+    expect(KEY_UNAVAILABLE).toBe('The provider does not accept this key at the moment.');
   });
 
   it('writes the end of a key as a day in English', () => {

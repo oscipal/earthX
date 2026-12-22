@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { exportStyleOf } from './exportStyle';
 import * as api from './api';
+import { rememberKeyedDatasets, tilesLocked } from './keyedAccess';
 import type { CoverageResponse, DownloadForm, PagesSoFar } from './api';
 import { chosenBands, commonResolutionOf, defaultBandKeys, DEFAULT_FORM, effectiveForm, layoutBlock, layoutOf, withBandChoice, type DownloadBand } from './bandChoice';
 import { downloadSceneJob, estimateSceneJob, resamplingOfOrder, sceneJobOrder, type JobNote } from './downloadJob';
@@ -2566,6 +2567,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Without an answer WMS stays off (A20).
         api.fetchDisplayKinds().catch(() => ({ wms: false })),
       ]);
+      rememberKeyedDatasets(collections);
       const datasets = datasetsFrom(collections);
       // The saved list as it is, or the first visit's (F3); the first visit is not saved, so that it follows the registry
       // until the user adds or removes a dataset.
@@ -2883,7 +2885,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // `full_resolution` dataset is read at every level already).
       // `browsed` is already non-null here (a plan needs one), named again so
       // TypeScript can narrow it for the call below.
-      if (!it.bbox || !browsed) continue;
+      if (!it.bbox || !browsed || tilesLocked(browsed.collection)) continue;
       overlays.push({
         kind: 'raster',
         tileUrl: buildTileUrl(api.buildTileTemplate(browsed.id, it.id, plan.asset), plan.render),
@@ -3665,6 +3667,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       const render = defaultRenderOf(dataset.collection);
       if (!render || render.assets.length === 0) {
         problem ??= `${dataset.title} has no default visualisation yet (earthx:default_render).`;
+        continue;
+      }
+      // M5-47 §3.9: read with the user's own key, and there is none that reads.
+      if (tilesLocked(dataset.collection)) {
+        problem ??= `${dataset.title} is read with your own key. Unlock it in the Data catalogue first.`;
         continue;
       }
       for (const it of items) {

@@ -21,6 +21,7 @@ import {
 import { onSessionEnded } from './api';
 import { ACCOUNT_SHELF_KEY, clearShelf } from './jobShelf';
 import { useAppStore } from './store';
+import { rememberKeys } from './keyedAccess';
 import { deleteKey, putKey, readKeys, type KeyAnswer, type UserKey } from './userKeys';
 
 // The page leaves for the IdP and comes back; tests replace the way out.
@@ -273,3 +274,8 @@ onSessionEnded(() => useAccountStore.getState().sessionLost());
 export function useAccountBlock(action: AccountAction): string | null {
   return useAccountStore((s) => accountBlock(s.state, s.profile, action));
 }
+
+// Which datasets read with a key the map may ask tiles for follows the statuses of `GET /keys` (M5-47 §3.9).
+useAccountStore.subscribe((s, prev) => {
+  if (s.keys !== prev.keys) rememberKeys(s.keys);
+});

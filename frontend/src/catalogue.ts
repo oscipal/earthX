@@ -107,7 +107,8 @@ export function prototypeNote(collection: Collection): string | null {
 
 // Why a dataset cannot go into "Search and area", or `null` where it can.
 export function notAddableReason(dataset: DatasetOption): string | null {
-  if (accountOf(dataset.collection)) return 'This source needs an account: open it at the source';
+  // A dataset read with the user's own key is added like any other; its tiles wait for the key (M5-47 §3.9).
+  if (accountOf(dataset.collection) && !lockOf(dataset.collection)) return 'This source needs an account: open it at the source';
   if (!dataset.viewable) return `Not viewable: ${dataset.reason}`;
   return null;
 }
@@ -117,7 +118,7 @@ export function notAddableReason(dataset: DatasetOption): string | null {
 export function firstVisitDatasets(datasets: readonly DatasetOption[], categories: readonly CatalogueCategory[]): string[] {
   return catalogueGroups(datasets, categories)
     .flatMap((group) => group.datasets)
-    .filter((d) => notAddableReason(d) === null)
+    .filter((d) => notAddableReason(d) === null && !lockOf(d.collection))
     .slice(0, FIRST_VISIT_DATASETS)
     .map((d) => d.id);
 }

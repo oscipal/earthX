@@ -23,6 +23,7 @@ import { chosenByView, inStackOrder, overviewOverScenes, passesOf, stackLikeView
 import type { Mosaics, PassView, PlannedRaster, SceneEntry } from './mosaic';
 import { buildMaskedOverviewTileTemplate } from './api';
 import { footprintSelectionFor, hitsOverviewsOf } from './overviewHits';
+import { tilesLocked } from './keyedAccess';
 import { overviewRasterOf } from './overviewSubstitute';
 import { tileSizeOf } from './tileSize';
 import type { AppliedRender, Bbox, DownloadedInfo, StacItem, TimeStepGroup } from './types';
@@ -866,8 +867,8 @@ function addPreview(
   if (plan.kind === 'tiles') {
     // Placed by the tile grid itself, not by four corner coordinates: a tile is
     // already in the map's own projection, so there is nothing to reproject and
-    // nothing to get wrong at a scene's rotated edges (the M2-16 bug).
-    if (!item.bbox) return;
+    // nothing to get wrong at a scene's rotated edges (the M2-16 bug). No tiles of a dataset read with a key the user has not got (M5-47 §3.9).
+    if (!item.bbox || tilesLocked(dataset.collection)) return;
     const tileUrl = buildTileUrl(buildTileTemplate(dataset.id, item.id, plan.asset), plan.render);
     const zoom = { minZoom: plan.minZoom, maxZoom: plan.maxZoom };
     const lyrId = dynamicId('tiles-lyr', i);
@@ -1602,7 +1603,7 @@ export function syncResultsOverlay(map: MapLibreMap, s: PreviewState): void {
     // Over the view, in the tiers of browsing (NM4-59): the open group over the ticked scenes of the other groups.
     const [lyr, src] = [`res-${RESULTS_KINDS[plan.kind === 'tiles' ? 2 : 0]}-${i}`, `res-${RESULTS_KINDS[plan.kind === 'tiles' ? 3 : 1]}-${i}`];
     if (plan.kind === 'tiles') {
-      if (!item.bbox) return;
+      if (!item.bbox || tilesLocked(own.collection)) return;
       const tileUrl = buildTileUrl(buildTileTemplate(own.id, item.id, plan.asset), plan.render);
       keyScene(lyr, item.id, order);
       placeRaster(map, src, lyr, tileUrl, item.bbox, 1, { minZoom: plan.minZoom, maxZoom: plan.maxZoom });

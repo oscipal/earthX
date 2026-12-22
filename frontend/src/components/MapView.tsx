@@ -21,6 +21,8 @@ import { setMapLoading, watchLayerLoading } from '../layerLoading';
 import { guardMapEvents } from '../mapGuard';
 import { setMapOverview, watchOverviewMark } from '../overviewMark';
 import { watchTileRetry } from '../tileRetry';
+import { watchLockedTiles } from '../keyedAccess';
+import { useAccountStore } from '../accountStore';
 import { watchGoneSelections } from '../mosaicSelection';
 import { viewIndexOf } from '../viewIndex';
 import type { CoverageDisplay } from '../mapLayers';
@@ -245,6 +247,8 @@ export default function MapView() {
     });
     watchLayerLoading(map, setMapLoading);
     watchTileRetry(map);
+    // M5-47 §3.9: a tile of `/keyed/` refused with `403` reads `/keys` again, and the locks of its provider close.
+    watchLockedTiles(map, () => useAccountStore.getState().loadKeys());
     watchOverviewMark(map, setMapOverview);
     watchSubstituteHold(map);
     const stopAttribution = watchAttributionHeight(map);
