@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28), H28–H31 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -490,8 +490,9 @@ Die Antworten nennen nur Formen und Zahlen, keine Item-IDs, Pfade oder Keys (PR-
   S3-Code aus dem XML, etwa `403 AccessDenied`, und ein Fall: `ok`, `signature` (Key oder Signatur:
   `SignatureDoesNotMatch`, `InvalidAccessKeyId`, `RequestTimeTooSkewed`, …), `limit` (`429`, `503`, `SlowDown`, …),
   `denied` (`AccessDenied`: ein Recht oder eine Grenze, die CDSE nicht benennt), `other`, `no_answer`; längste Zeit;
-  M4); `gdal_warnings` (je Schritt die Warnungen von GDAL und rasterio nach Art, bekannte mit festem Namen, dazu
-  Python-Warnungen nach Kategorie; gezählt, keine Zeile ausgegeben).
+  M4); `gdal_warnings` (je Schritt die Warnungen von GDAL und rasterio nach Art, dazu Python-Warnungen nach Kategorie;
+  gezählt, keine Zeile ausgegeben; die Meldung von TPS zählt nicht, jede andere abgelehnte Option bricht ihren Schritt
+  mit `gdal_option` ab, H28 = 1).
 - **Last:** rund 800 Bereichsanfragen und 200–300 MB vom Speicher, 5 Suchen im Katalog (bei einem `429` je eine
   mehr), Dauer rund 12–17 min.
 - Ergebnis: Otto gibt `lauf.txt` und `messung.json` zurück, ich trage sie in §9 ein. Liegt `opener_head` warm um mehr
@@ -588,7 +589,7 @@ seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
 | PR | Inhalt | Richtwert [A] |
 |---|---|---|
 | **PR 1** (dieser Branch, im selben Draft-PR wie der Plan) | Eintrag, `providers.yaml`, `hosts.yaml`, Dialekt; `KeyedAsset`, TPS, Kopfcache, Grenze je Key, `access` mit `credential`; Sperre für `W3` in `tiler` und `api`; Messwerkzeug und Block | Code ~500, Tests ~600 |
-| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Filter der Warnung `SRC_METHOD` (H21), Bestätigung von Keys mit Migration (H22–H24, §3.11), Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
+| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/` in `api`, Prüfung vor jedem Cache, 60-s-Cache, Ablehnung → Prüfung, Proxy und Compose, Oberfläche, Filter der Warnung `SRC_METHOD` (H21, mit `is_spline_warning` aus PR 1), Bestätigung von Keys mit Migration (H22–H24, §3.11), Cache für Blöcke je Key (H30), Gesamtprobe, Blöcke | Code ~450, Tests ~550 |
 
 Beide über dem Richtwert 400; die Tests machen den Großteil aus. Mit PR 1 erscheint der Eintrag mit Schloss und „Source“;
 ein gespeicherter Key wird am echten Prüfobjekt geprüft, Kacheln gibt es erst mit PR 2.
@@ -967,6 +968,28 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   für unbestätigte Keys bleiben.
 - **Ausweg aus M5-46 G1 (Option 2) entfällt (Otto, 22.12.2026):** Der Opener ist kalt schneller als `/vsicurl/`, und die
   Warmwerte von `/vsicurl/` sind nicht vergleichbar (H29). Es bleibt beim Opener über `gateway` (§9.3).
+- **H28 = 1 (Otto, 22.12.2026), gebaut in PR 1:** Die Ausnahme greift nur bei genau dieser Meldung mit genau dieser
+  Option. rasterio schreibt GDALs eine Meldung auf zwei Wegen: `CPLE_NotSupported in warp options does not support
+  option SRC_METHOD` (Fehlerbehandlung beim Öffnen) und `CPLE_NotSupported:warp options does not support option
+  SRC_METHOD` (Prüfung beim Lesen). Nur diese beiden Texte, Zeichen für Zeichen, sind `readers.cog.SPLINE_WARNINGS`
+  (`is_spline_warning`). Jede andere Meldung „… does not support option …“, auch dieselbe Option in einer anderen
+  Liste oder mit anderem Text davor oder danach, ist `is_unsupported_option` und ein Fehler.
+  - **Messwerkzeug:** Die Meldung von TPS wird nicht mehr gezählt. Jede andere abgelehnte Option zählt als
+    `unsupported option` und bricht ihren Schritt mit `failed: gdal_option` ab.
+  - **Tests:** `test_gcp_tps.py::TestOnlyTheSplinesWarningIsAllowed` öffnet jeden GCP-Leser auf der Platte, mit dem
+    kleinen und dem großen Fixture, und zeichnet Kacheln bei z10, z13 und z16; erlaubt ist nur die Meldung von TPS.
+    Derselbe Test steht für den Weg mit Key in `test_keyed_reader.py`. Ein Test zeigt, dass eine andere unbekannte
+    Warp-Option (`NOT_AN_OPTION`) weiter als Fehler gilt, und ein Fall im Messwerkzeug, dass sie ihren Schritt
+    abbricht.
+  - Der Filter in `tiler` und `api` (H21, PR 2) nimmt dieselbe Prüfung. Kein Lauf 5 (Otto).
+- **H30 = 1 (Otto, 22.12.2026), Bau in PR 2:** Cache für Blöcke getrennt je Key, also je (Konto, Anbieter) im
+  Schlüssel, gesamt 256 MiB je Prozess, höchstens 64 MiB je Konto, Lebensdauer 5 Minuten, nichts auf Platte. Ergänzt:
+  - Wird ein Key gelöscht oder abgelehnt, werden seine Einträge im Cache sofort geleert. Das gilt für jeden Weg: den
+    Nutzer, die Prüfung nach `adr/0034` §6.3 und H23, und die Löschung eines unbestätigten Keys nach 24 Stunden.
+  - Inhalte aus dem Cache kommen nie in Logs, auch kein href und kein Bereich. Zählungen ohne Schlüssel sind erlaubt.
+  - Ob Daten aus dem Cache an andere Konten gehen dürfen, fragt der Anwalt (R29 in M6-12, passt so).
+- **H31 = 1 (Otto, 22.12.2026):** 4 gleichzeitige Bereiche je Key über alle Prozesse, darüber warten; so gebaut
+  (`KeyLimits`, §3.7). Die Teilung zwischen Kacheln und Jobs bleibt bei M5-48.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
@@ -1124,8 +1147,8 @@ Mit dem Key vom 21.12., der seit 17:38 bei 10 von 10 Anfragen `206` liefert (§9
   - Kacheln über den `CogReader` von z10 bis z16 bleiben in der Grenze (größte Abweichung 14,1 bei z10 bis 1,1 bei
     z16). Dieselben Kacheln ohne die Option liegen bei jedem Zoom darüber (9,7–22,9).
 - Der Weg mit Key öffnet über denselben Code (`CogReader`, `_gcp_vrt_options`); dass seine Kachel der Kachel von der
-  Platte gleicht, prüft `test_keyed_reader.py`. Zu korrigieren ist nichts, ein neuer Lauf ist nicht nötig. Offen ist
-  nur, ob die Warnung als Fehler gelten soll: H28 in §7.
+  Platte gleicht, prüft `test_keyed_reader.py`. Zu korrigieren ist nichts, ein neuer Lauf ist nicht nötig. Ob die
+  Warnung als Fehler gilt, regelt H28 = 1 (§9a): nur sie ist erlaubt, jede andere abgelehnte Option ist ein Fehler.
 
 ## 10. Quellen der Recherche
 
