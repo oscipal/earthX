@@ -1,0 +1,435 @@
+# A27 — Download gelisteter Raster wie bei Sentinel-2
+
+- **Aufgabe:** Auftrag von Otto vom 22.12.2026, Kürzel A27, Stufe B: zuerst nur dieser Plan mit Fragen, gebaut wird
+  erst nach den Antworten, in höchstens zwei PRs.
+- **Entschieden (Otto, 20.12.2026):**
+  - Raster gelisteter Einträge (direkte COG und Kopien aus A14b) bekommen denselben Download wie Sentinel-2: die ganze
+    Datei („Whole file“) oder einen Zuschnitt auf die AOI, über den bestehenden Weg (NM4-75, `adr/0028`).
+  - „Whole file“ bei einer Datei, die unverändert an der Quelle liegt (direkter COG): Download der Originaldatei beim
+    Herausgeber. Das lockert die Regel vom 08.12.2026 („nie Maschinen-Endpunkte“, Download nur zur Seite des
+    Anbieters) **nur für diesen Fall**.
+  - Sonst (Zuschnitt auf die AOI, oder es gibt nur eine umgewandelte Kopie bei EarthX): Download über EarthX mit
+    Quellenvermerk und „Daten verändert“ (`attribution_modified`, z. B. dl-de/by).
+  - Processing tritt zurück: Für das Processing wird nichts Neues gebaut; Bestehendes bleibt nutzbar.
+- **Status:** Entwurf (Claude, 22.12.2026). Fragen F1–F9 in §11, offen.
+- **Autonomiestufe dieses Plans:** nur Dokumente. Geändert sind dieser Plan und zwei Zeilen im Entscheidungslog;
+  `backend/`, `frontend/`, Migrationen, Registry, Leitfaden, `.github/`, `.claude/`, `CLAUDE.md` bleiben unverändert.
+- **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachträgen), B9, B11 (Nachträge 27.11. und 29.11.2026); `adr/0002`,
+  `adr/0028`, `adr/0039` §5.6, §7 (F7, F8, F12); Plan A14 (`a14-raster-dateien.md` §4, §6, §10b, F8); Plan QS-6
+  (`qs6-kopf-direkter-cogs.md` §4, `newer_version`); Log-Zeile vom 08.12.2026 „Download zur Seite des Anbieters“;
+  `docs/ui/leitfaden.md` §2; `docs/lokale-pruefung.md`. Code auf `main` (e4adb34).
+- **Keine Datenquelle abgerufen** (`adr/0002`). Gelesen wurden nur Quelltext und Dokumente im Repo.
+
+Belegstufen wie in `adr/0039`: **P** im Repo gelesen (mit Pfad), **A** eigene Ableitung, **M** gemessen (hier nichts;
+gemessen wird im Bau lokal und im Prüfblock bei Otto).
+
+---
+
+## 0. Kurzfassung
+
+- **Heute [P]:** Gelistete Raster haben nur Kacheln (`GET /rasters/{id}/…`) und im Layer-Manager „Download at the
+  provider“ (Link auf die Seite des Anbieters). Die Adresse der Datei verlässt den Server nie (Migration 042,
+  `catalog/display_store.py`). Der Zuschnitt voller Einträge läuft synchron im `tiler`
+  (`POST /collections/{dataset}/download`), die ganze Szene lädt der Browser direkt an der Quelle.
+- **Vorschlag:** Drei neue Routen im `tiler` neben den Kacheln, keine neue Importregel, kein Worker-Job, keine
+  Migration:
+  - `GET /rasters/{id}/download.json`: was angeboten wird (ganze Datei an der Quelle oder als Kopie, Zuschnitt), mit
+    Größe und Grund, ohne Adresse;
+  - `GET /rasters/{id}/file`: die ganze Datei. Beim direkten COG prüft ein `HEAD` über `gateway` die Fassung, dann
+    leitet `303` zur Originaldatei; bei einer Kopie ein ZIP mit der Kopie und dem Vermerk, gestreamt aus dem
+    Objektspeicher;
+  - `POST /rasters/{id}/download`: der Zuschnitt auf die AOI als ZIP, im CRS und Pixelraster der Datei, Werte
+    unverändert, mit `ATTRIBUTION.txt` („modified“), `BANDS.txt`, Maske und Stil.
+- **Lizenz (F1):** Den Link zur Originaldatei bekommt jede Klasse, deren Raster gezeigt wird (K1–K4). Download über
+  EarthX gibt es nur, wo `DisplayGrant.export` wahr ist (K1/K2). Das ist die bestehende Regel aus `adr/0039` F12 und
+  A14 F8. Eingestuft wird nichts neu.
+- **Grenzen (F4–F6):** Zuschnitt wie bei vollen Einträgen (500 MB roh, geschätzt 60 s). Bei direkten COG höchstens ein
+  Zuschnitt je Host zugleich, damit den Kacheln ein Platz bleibt. Eine ganze Kopie bis 2 GB, über 100 MB eine zugleich
+  je Prozess.
+- **Frontend (F7):** Der Download-Dialog bekommt einen Zweig „Whole file“ / „AOI crop“; der Knopf der Raster-Ebene
+  öffnet ihn statt des Links. Texte englisch, Leitfaden §2 zuerst.
+- **Schnitt (F8):** PR 1 Backend mit Prüfwerkzeug, PR 2 Frontend. Migration 066 wird nicht gebraucht.
+
+---
+
+## 1. Befund
+
+### 1.1 Download voller Einträge [P]
+
+- **Zuschnitt:** `POST /collections/{dataset}/download` (`api/tiler.py`, `download_crop`), synchron im `tiler`. Er
+  verlangt die Stufe `processing` (403 sonst) und prüft vor jedem Lesen AOI, Items, Größe
+  (`MAX_TOTAL_OUTPUT_BYTES` 500 MB roh, `access/download.py`) und geschätzte Dauer (`MAX_CROP_SECONDS` 60 s,
+  `api/tiler.py`). Über 100 MB roh (`LARGE_DOWNLOAD_THRESHOLD_BYTES`) läuft je Prozess nur ein Zuschnitt zugleich. Ist
+  er zu groß, bietet die Antwort einen Export-Job im Worker an (`X-Export-Job`, bis `MAX_JOB_BYTES` 5 GB).
+- **Ausgabe** (`adr/0028`, M5-62, M5-64): ZIP mit COG (DEFLATE) im CRS und Pixelraster der Quelle
+  (`crop_rules.source_crop_grid`), Maske je Datei, `ATTRIBUTION.txt` (`NOTICE_FILENAME`, `build_notice_text`; ein
+  Zuschnitt gilt immer als verändert, also `attribution_modified`), `BANDS.txt`, Stil `.qml` oder SLD, `recipe.json`,
+  AOI als GeoJSON.
+- **GDAL-Profil:** `crop_gdal_options` (`gateway/gdal.py`), Adressen über `check_url`, Plätze je Host über
+  `ReadSlots`.
+- **Ganze Szene:** Das Frontend verlinkt die Asset-Adressen der Items (`frontend/src/download.ts`); kein Byte läuft über
+  die Plattform. Tooltip heute: „Download the original files, straight from the source“ (`LayerDownload.tsx`).
+
+### 1.2 Gelistete Raster [P]
+
+- **Route:** nur Kacheln und TileJSON (`api/listed_raster_route.py`). Den Block gibt `servable_block`
+  (`catalog/display_checks.py`) nach der Regel aller Anzeige-Routen: sichtbar, mit Stufe und Freigabe, Lizenz
+  **jetzt** erlaubt (`grant_of_ref` aus `license_ref` des Eintrags, `terms.yaml` und `display_rules.yaml` des Images),
+  Host nicht gesperrt, und `RASTER_READY` (Werte in der Fassung des Blocks; direkt nur, solange der Auftrag dieselbe
+  Fassung trägt und keine neuere gemerkt ist, QS-6 PR 2).
+- **Export-Recht:** `DisplayGrant.export` ist für K1/K2 wahr, für K3, K4 und K5 falsch (`catalog/display.py`). Die Route
+  liest heute nur `tier`; `export` nutzt noch keine Route.
+- **Datei:** `earthx_display_convert` (Migration 049, 064) hält Adresse (`source`), Weg (`direct`/`convert`), Fassung,
+  `source_bytes` und `newer_version`. Kopien liegen als COG unter `display/{id}/{fassung}/data.tif`. Der `tiler` liest
+  sie über eine signierte URL seines Leseschlüssels (`objectstore/display.py`). Direkte Dateien liest er über
+  `readers.cog.asset_path` mit der Policy `listed_raster` und Plätzen je Host und Adresse (`ReadSlots`).
+- **Adresse:** „The address, the layer and the files stay with the server (B8)“ (`display_store.py`), ebenso der
+  Kommentar zu `endpoint` in Migration 042.
+- **Vermerk:** `terms.yaml` hat je Lizenz `attribution_unmodified` und `attribution_modified` mit `{publisher}`. Bei
+  dl-de/by-2.0 lautet der Text „{publisher}, Datenlizenz Deutschland – Namensnennung – Version 2.0 (modified)“.
+  `build_notice_text` nimmt ein `Attributable` (`catalog/registry.py`); einen gelisteten Eintrag kennt es noch nicht.
+- **Crawl-delay:** Ein Host, dessen robots.txt mehr als `max_crawl_delay` (1 s, `display_rules.yaml`) verlangt, bekommt
+  keinen Raster-Block (`discovery/display_raster.py`).
+
+### 1.3 Frontend [P]
+
+- `layerDownloadKind` (`download.ts`) gibt für eine gelistete Ebene `null`. `LayerDownload.tsx` zeigt dann den Link
+  `providerPageOf` (`layers.ts`) mit „Download at the provider“, ohne Link gesperrt mit „No page at the provider to
+  download from“ (Log-Zeile 08.12.2026).
+- `DownloadDialog.tsx` kennt Szenen mit Bandtabelle, Formen und „Download crop“ / „Download full scene(s)“ (Leitfaden §2).
+  Das Wort „Whole file“ gibt es im Frontend noch nicht.
+
+### 1.4 Logs [P]
+
+- Der Proxy löscht die Antwort-Kopfzeilen aus dem Access-Log (`deploy/proxy/Caddyfile`, `resp_headers delete`).
+- Das Access-Log der App schreibt Methode, Pfad, Status und Dauer, den Pfad mit `{listedID}` statt der Kennung
+  (`earthx/logging.py`, `PATH_RULES`). Eine `Location` landet damit in keinem Log; der Bau hält das mit einem Test fest.
+
+---
+
+## 2. Lizenzstufen (F1)
+
+Eingestuft wird nichts: Die Klasse kommt aus `terms.yaml` (Ottos Einstufung). Es geht nur darum, welche Klasse welchen
+Weg bekommt.
+
+| Klasse | Raster gezeigt | ganze Datei, direkter COG (Link zum Herausgeber) | ganze Datei, nur Kopie (über EarthX) | Zuschnitt auf die AOI (über EarthX) |
+|---|---|---|---|---|
+| K1 | ja | ja | ja | ja |
+| K2 | ja, Vermerk | ja | ja, „modified“ | ja, „modified“ |
+| K3 (gleiche Bedingungen) | ja, Vermerk | ja | nein → „Download at the provider“ | nein |
+| K4 (nicht kommerziell) | ja, bis `paid_offer` | ja | nein → „Download at the provider“ | nein |
+| K5 (keine Bearbeitung) | nein (nur Kartenbilder) | — | — | — |
+| K6, K7 | nein | — | — | — |
+
+- **Link zum Herausgeber [A, kein Rechtsrat]:** EarthX gibt dabei nichts weiter. Der Browser lädt beim Herausgeber, wie
+  bei der ganzen Szene voller Einträge. B11 erlaubt das schon der Stufe „Katalogeintrag“ („Link bzw. Weiterleitung
+  zum Download bei der Quelle“). Deshalb gilt der Link für alle Klassen mit gezeigtem Raster. Nach `paid_offer` ist
+  ein K4-Block verborgen; dann gibt es auch den Link nicht.
+- **Über EarthX:** Kopie und Zuschnitt sind Weitergabe einer Bearbeitung. Das erlaubt `adr/0039` §7 nur K1/K2: F12
+  für Vektoren, A14 F8 für Raster, K3 „Anzeige ja, kein Export“ (F7), K4 „kein Export“ (F8). Maßgeblich ist
+  `DisplayGrant.export`, je Anfrage aus `license_ref` gerechnet wie `tier`. Bei mehreren Lizenzen gilt die engste
+  (`display_grant`). Eine Änderung in `terms.yaml` wirkt mit dem nächsten Image, wie bei der Anzeige.
+- **Auch K1 „modified“:** K1 verlangt keinen Vermerk. `ATTRIBUTION.txt` nennt trotzdem Herausgeber, Lizenz, Link
+  „Source“ und was verändert ist, wie beim Zuschnitt voller Einträge. Wo `attribution_modified` leer ist, steht nur der
+  Teil ohne Vermerk.
+
+---
+
+## 3. Ganze Datei an der Quelle (F2, F3)
+
+### 3.1 Wie die Adresse zum Browser kommt (F2)
+
+Den direkten Download gibt es nur, wenn der Browser die Adresse der Datei kennt. Das ist die Lockerung vom 20.12.
+
+- **Vorschlag (F2 = 1):** `GET /rasters/{id}/file` antwortet `303 See Other` mit `Location` auf `endpoint` des Blocks.
+  Dazu `Cache-Control: no-store` und `Referrer-Policy: no-referrer`. Im Frontend ist es ein gewöhnlicher Link auf die
+  eigene Route. Die Adresse steht nie in einer JSON-Antwort, nie in `earthx:display`, Suche, TileJSON oder Permalink,
+  nie im Arbeitszustand und in keinem Log (§1.4). Sie kommt nur aus dem geprüften Block, nie aus der Anfrage (B8).
+- **Alternative (F2 = 2):** `download.json` nennt die Adresse und das Frontend öffnet sie. Das ist einfacher, legt die
+  Adresse aber in eine Antwort, die der Browser speichert, und schon beim Öffnen des Dialogs, nicht erst beim Klick.
+- Robots.txt gilt für den Browser des Nutzers nicht. Der Nutzer lädt selbst; für EarthX bleibt es der eine `HEAD` aus
+  §3.2.
+
+### 3.2 Prüfung beim Klick (F3)
+
+Der Block wurde geprüft, aber die Datei kann sich seitdem geändert haben. Die Nachprüfung fragt sichtbare direkte
+Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
+
+1. `servable_block` mit Art `raster`, Weg `direct` und `RASTER_READY`; sonst `404` (`410` beim Grabstein). Damit
+   bekommt ein Block mit `newer_version` keinen Link: Er ist verborgen, bis die neue Fassung geprüft ist (QS-6 PR 2).
+2. Ein `HEAD` auf `endpoint` über `gateway`, mit Policy `listed_raster`, Plätzen, robots.txt und ohne Weiterleitung.
+   Daraus kommt die Fassung, genau so gerechnet wie bei der Probe (`display_probe`, `ETag`, `Last-Modified`,
+   `Content-Length`).
+3. Gleiche Fassung: `303`. Andere Fassung: `409` `source_changed`. Der Dialog nennt dann „The file at the source has
+   changed since it was checked“ und bietet „Download at the provider“ an. Geschrieben wird nichts; der nächste Lauf
+   merkt die Fassung und verbirgt den Block (QS-6 PR 2). Antwortet die Quelle nicht oder verbietet robots.txt das
+   `HEAD`: `502` bzw. `503` wie bei den Kacheln.
+
+- **Größe:** `download.json` nennt `source_bytes` des Auftrags (aus der Probe). Der Dialog zeigt sie („GeoTIFF ·
+  71 MB“). Eine Grenze gibt es nicht, weil kein Byte über EarthX läuft. Eine direkte Datei kann über 2 GB groß sein
+  (A14a F4).
+- **Gleiche Datei:** Der Link zeigt auf genau die Adresse, die die Probe gelesen hat. Leitet der Herausgeber weiter
+  (signierte Adresse eines Speichers), folgt der Browser. `gateway` folgt beim `HEAD` nicht, und eine Weiterleitung
+  zählt nicht als gleiche Fassung (F3).
+- **Kosten:** ein `HEAD` je Klick an der Quelle, mit Plätzen und Takt; keine Bytes über EarthX.
+- **Alternativen:** F3 = 2 schreibt bei `409` sofort `note_newer` (Spalten aus Migration 064). Das verbirgt den Block
+  ohne Warten, braucht aber Schreibrecht des `tiler` auf `earthx_display_convert`; heute liest er dort nur. F3 = 3
+  prüft beim Klick nicht und verlässt sich auf `RASTER_READY` und die Nachprüfung je 7 Tage.
+
+---
+
+## 4. Über EarthX: ganze Kopie und Zuschnitt (F4–F6)
+
+### 4.1 Ganze Kopie (`convert`, F6)
+
+- `GET /rasters/{id}/file` liefert für einen Block mit Weg `convert` und `export` ein ZIP: `data.tif` (die Kopie, COG
+  DEFLATE, verlustfrei nach A14 §4.1), `ATTRIBUTION.txt`, `BANDS.txt` und Stil (`.qml` oder SLD wie M5-64, Wahl
+  `style` wie heute). Das ZIP ist ungepackt (`stored`): Die COG ist schon komprimiert, und so lässt sich das ZIP mit
+  bekannter Länge streamen.
+- **Lesen:** aus dem Objektspeicher über den Leseschlüssel des `tiler`, wie bei den Kacheln (`adr/0015` §14c). Kein
+  Byte von der Quelle.
+- **Vermerk:** „modified“ mit dem Grund „converted to a Cloud Optimized GeoTIFF, values unchanged“. Bei NetCDF/HDF5
+  (A14c) ist die Kopie ein Zeitschritt einer Variable, und der Grund nennt Variable und Schritt.
+- **Grenze (F6 = 1):** jede Kopie (höchstens 2 GB nach A14 F3). Über 100 MB läuft je Prozess nur ein solcher Download
+  zugleich, sonst `429` mit `Retry-After`, wie `LARGE_DOWNLOAD_THRESHOLD_BYTES`.
+- **Kosten [A]:** Egress der Plattform je Download in Größe der Kopie. Die bekannten Kopien sind meist unter 10 MB
+  (A14 §4.5); 49 Dateien zwischen 100 MB und 2 GB tragen den Großteil.
+
+### 4.2 Zuschnitt (F4)
+
+- `POST /rasters/{id}/download` mit `aoi` und `style`, nur bei `export` (sonst `403`, wie `download_crop`).
+- **Gitter:** CRS und Pixelraster der Datei (wie `adr/0028` §2). Ausdehnung ist die Hüllbox von AOI ∩ Ausdehnung der
+  Datei im CRS der Datei, nach außen aufs Raster gerundet. Es gibt keine Neuabtastung und eine Datei. Die Formfrage
+  von NM4-75 entfällt, weil eine Datei nur eine Auflösung hat. Die Maske zeigt die AOI.
+- **Werte:** unverändert, Datentyp, nodata, `scale`/`offset` und Einheit wie im Block. `BANDS.txt` je Band mit Name
+  (Beschreibung der Datei, sonst „Band n“), Datentyp, nodata, Skalierung, Offset und Einheit. Stil aus dem Look des
+  Blocks.
+- **Kein `recipe.json`:** Rezept und Runner kennen nur Registry-Einträge (A14 §6.2), und Processing tritt zurück.
+  `ATTRIBUTION.txt` nennt den Grund als Code (`recipe_omitted_cause`, `listed_entry`), wie heute bei einem fehlenden
+  Rezept.
+- **Lesen:** Kopie aus dem Objektspeicher. Direkter COG über `readers.cog.asset_path` (Policy `listed_raster`,
+  `check_url`), Profil `crop_gdal_options`, ein Platz je Leser (`ReadSlots`); vor dem Lesen derselbe `HEAD` wie §3.2.
+  Die Fassung beim Lesen prüft GDAL nicht. Die Lücke ist dieselbe wie bei den Kacheln (QS-6 §3.3) und auf die Dauer
+  eines Zuschnitts begrenzt.
+- **Grenzen (F4 = 1):** wie voller Einträge: 500 MB roh, geschätzte Dauer 60 s, über 100 MB einer zugleich je
+  Prozess. Größer: `413` mit „Choose a smaller AOI or download the whole file“. Es gibt keinen Export-Job, weil ein
+  Job eine gelistete Eingabe im Rezept bräuchte (A14e), und Processing tritt zurück.
+- **Code [A]:** `access/listed_raster.py` bekommt `crop_file` (neben `render_tile`). Es nutzt die Schreib- und
+  Prüfteile aus `access/download.py` (`_write_native_windowed_cog`, Maske, `_verify_asset_crop`, `_verify_zip`).
+  `build_notice_text` bekommt ein `Attributable` für den gelisteten Eintrag: Titel, Herausgeber, Lizenz aus
+  `terms.yaml`, Link „Source“ (`earthx:listing.source_url`), kein Zitat. Es entsteht kein neuer Modulpfad und keine
+  neue Importregel.
+
+### 4.3 Kosten des Zuschnitts direkter COG über `gateway` (F5)
+
+Schätzung [A], gemessen wird im Bau lokal (Range-Server, synthetische COG) und im Prüfblock an echten Dateien (§8):
+
+| Zuschnitt (1 Band `uint16`, Blöcke 512) | roh | von der Quelle gelesen (DEFLATE 0,5–0,9) | Bereichsanfragen | Zeit bei 20–50 MB/s |
+|---|---|---|---|---|
+| 1 024² | 2 MB | 1–2 MB | 3–6 (Kopf + 2–4 Zeilen von Blöcken) | unter 1 s |
+| 4 096² | 32 MB | 16–29 MB | 10–20 | 1–2 s |
+| 16 384² (Grenze 500 MB) | 512 MB | 250–460 MB | 35–70 | 5–25 s |
+
+- Anfragen: GDAL fasst Blöcke einer Zeile zusammen, wenn sie in der Datei aufeinander folgen; in einer COG ist das die
+  Regel. Ohne Zusammenfassen wären es bis zu ein Bereich je Block (1 024 bei 16 384²) [A]. Der Bau misst das mit
+  `crop_gdal_options` und setzt, wenn nötig, `GDAL_HTTP_MERGE_CONSECUTIVE_RANGES` nur im Zuschnitt gelisteter Raster.
+- **Plätze:** Ein Host ohne Zeile in `hosts.yaml` hat 2 Plätze, die die Hosts einer Adresse teilen (Takt je Adresse).
+  Ein Zuschnitt hält einen davon bis zu 60 s. Vorschlag (F5 = 1): **höchstens ein Zuschnitt je Host und Adresse
+  zugleich**, damit die Kacheln immer einen Platz behalten; ein zweiter bekommt `429` „The source is busy — try again
+  in a moment“ (Wort wie im Leitfaden).
+- **Crawl-delay:** Direkte Blöcke gibt es nur bei Hosts mit höchstens 1 s Crawl-delay (§1.2). Für eine Kachel ist das
+  belanglos, für 35–70 Anfragen am Stück nicht. Vorschlag (F5 = 1): Verlangt die robots.txt des Hosts einen
+  Crawl-delay über 0, gibt es keinen Zuschnitt des direkten COG. `download.json` sagt das, und die ganze Datei beim
+  Herausgeber bleibt. `gateway` kennt robots.txt je Host schon aus dem `HEAD` (§3.2) [A, prüft der Bau]. Ein Abstand
+  zwischen GDALs Anfragen ginge nur über einen Opener wie `readers/keyed.py` (QS-6 §3.5); das wäre viel größer.
+- Kopien kosten an der Quelle nichts; dort gelten nur die Grenzen aus F4.
+
+---
+
+## 5. Antwort `download.json` [A]
+
+```json
+{"whole": "source", "crop": true, "bytes": 70400000, "format": "cog", "reason": null}
+```
+
+- `whole`: `source` (direkter COG), `copy` (Kopie mit `export`) oder `null`.
+- `crop`: wahr bei `export` und, bei direktem COG, ohne Crawl-delay.
+- `reason`, wo etwas fehlt: `licence` (K3/K4: nur der Link bzw. die Seite des Anbieters) oder `crawl_delay`.
+- Keine Adresse, Kennung oder Kopfzeile. `404`/`410` wie bei den Kacheln.
+
+---
+
+## 6. Frontend (F7)
+
+### 6.1 Was sich ändert
+
+- **`download.ts`:** `layerDownloadKind` gibt für eine Raster-Ebene (`listedRaster`) `dialog`, wenn `download.json`
+  etwas anbietet; sonst bleibt der Link „Download at the provider“ wie heute.
+- **`LayerDownload.tsx`:** Der Tooltip nennt, was der Dialog anbietet („Download the whole file or an AOI crop“).
+- **`DownloadDialog.tsx`, ein Zweig für eine Datei:** Titel „Download file“, Segment „Whole file“ / „AOI crop“ (ohne
+  AOI ist „AOI crop“ gesperrt, Grund „Draw an AOI to crop this file“). Darunter eine Zeile, woher die Datei kommt:
+  - „From the publisher, unchanged · GeoTIFF · 71 MB“ (direkt);
+  - „From EarthX, converted to COG — marked as modified“ (Kopie);
+  - „From EarthX, cropped — marked as modified“ (Zuschnitt).
+  Dazu „Style file“ wie heute für Kopie und Zuschnitt. Bandtabelle und Formfrage entfallen. Fehlt `export` (K3/K4),
+  steht statt „AOI crop“ der Grund „The licence allows the original file only“ und der Link „Download at the
+  provider“.
+- **Fehler:** `409` „The file at the source has changed since it was checked“, `413` wie §4.2, `429` wie §4.3, `502`
+  „The source did not answer“ mit „Retry“.
+- **`docs/ui/leitfaden.md` §2 zuerst:** neue Begriffe „Whole file“, „AOI crop“ (bei einer Datei; bei Szenen bleibt
+  „Download crop“) und „From the publisher“. Die Zeile „Download at the provider“ wird ergänzt: Bei einer Raster-Ebene
+  bleibt sie nur, wo der Dialog nichts anbietet.
+- **Browser-Check:** `frontend/e2e/raster-layer.cjs` um den Dialog erweitert (hell, dunkel; 1280×800, 360×740).
+
+### 6.2 Berührungspunkte mit der UI-Runde von M6
+
+Damit keine Doppelarbeit entsteht, ändert A27 nur Inhalt und Zweige, kein Layout, keine Farben, keine Bauteile:
+
+| Stelle | A27 ändert | bleibt der UI-Runde |
+|---|---|---|
+| `DownloadDialog.tsx` | ein Zweig „eine Datei“, Texte, Fehler | Aufbau, Abstände, Schließen, Segment-Bauteil |
+| `LayerDownload.tsx`, `download.ts` | Art `dialog` für Raster-Ebenen, Tooltip | Platz und Symbol in der Zeile |
+| `layers.ts` (`providerPageOf`) | unverändert | — |
+| Leitfaden §2 | drei Begriffe, eine Zeile ergänzt | alle übrigen Abschnitte |
+| `raster-layer.cjs` | ein Schritt mit dem Dialog | — |
+
+Kommt die UI-Runde zuerst und ändert den Dialog, baut PR 2 auf ihrem Stand. Kommt A27 zuerst, übernimmt die Runde den
+Zweig unverändert.
+
+---
+
+## 7. Tests
+
+Standardsatz mit Fehlerfällen, fehlerhaften Eingaben und zweckfremder Nutzung. Alles läuft mit synthetischen Dateien,
+einem Range-Server auf der Loopback-Adresse (wie `tests/earthx/readers/measure_keyed_cost.py`) und Hosts unter
+`example.org`:
+
+- **Lizenz:** K1/K2 mit allen Wegen; K3/K4 nur Link bzw. `403` auf Kopie und Zuschnitt; K4 mit `paid_offer` `404`;
+  gemischte Lizenzen nach der engsten. Eine geänderte Klasse in `terms.yaml` wirkt ohne Neustart der Datenbank.
+- **Link:** `303` nur bei gleicher Fassung; `409` bei neuer; `404` bei `newer_version`, Weg `convert`, verborgenem,
+  gesperrtem Host oder fehlendem Block; `410` beim Grabstein. Kein `endpoint` in JSON, Logs, Fehlertexten; `Location`
+  nur bei `303`, mit `no-store` und `no-referrer`. Eine Adresse oder Weiterleitung aus der Anfrage wirkt nie.
+- **Zuschnitt:** Pixel gleich der Quelle (bitgleich im Fenster), CRS und Raster der Datei, Maske, `BANDS.txt`, Stil,
+  `ATTRIBUTION.txt` mit „modified“ und `{publisher}` ersetzt; AOI außerhalb der Datei `400`, kaputte AOI `400`, zu groß
+  `413`, zweiter Zuschnitt am selben Host `429`, Crawl-delay ohne Zuschnitt. Fehler nennen nur die Klasse.
+- **Ganze Kopie:** ZIP gestreamt mit bekannter Länge, Inhalt bitgleich zur Kopie, Vermerk; über 100 MB nur einer
+  zugleich.
+- **Wächter:** `test_every_way_paced.py` (der Zuschnitt nutzt die Policy `listed_raster`, kein neuer Weg),
+  `test_no_outbound_outside_gateway.py`, `test_module_boundaries.py` mit `lint-imports --config .importlinter`,
+  `test_only_two_places_build_an_asset_path`, `test_log_paths_match.py`, `test_plans_layout.py`, Proxy-Test für
+  `/rasters`.
+- **Frontend:** Dialog je Fall (`DownloadDialog.test.tsx`), Knopf der Ebene (`LayerProviderDownload.test.tsx`), keine
+  Literale einer Quelle (`test_frontend_no_dataset_literals`), `npm run lint`, `npx tsc -b`.
+
+Läufe nacheinander: `ruff check backend`, `pytest`, `lint-imports --config .importlinter` (mit `PYTHONPATH=backend`),
+im Frontend `npm run lint`, `npx tsc -b --pretty false`.
+
+---
+
+## 8. Prüfblock `a27-download` (F9)
+
+Reale Quellen braucht es für zwei Zahlen: wie viele Anfragen und Sekunden ein Zuschnitt eines echten direkten COG
+kostet, und ob die Fassung beim `HEAD` des Klicks zur Fassung des Blocks passt. PR 1 bringt dafür
+`python -m earthx.api.listed_raster_download_check --sample 2`. Das Werkzeug läuft im Container des `tiler` mit dessen
+Policy und Plätzen; es liest die Datenbank und schreibt nichts. Ausgabe nur Zahlen:
+
+- je Weg (`direct`, `convert`) und Lizenzgruppe (Export ja/nein) die Zahl der Blöcke mit Link, Kopie und Zuschnitt;
+- je Stichprobe: Fassung beim `HEAD` gleich (ja/nein), Größenklasse der Datei;
+- je Stichprobe drei Zuschnitte um die Mitte (1 024², 4 096², größter unter der Grenze): Status, MB roh, MB von der
+  Quelle, Bereichsanfragen, Sekunden;
+- je Host die Zahl der Adressen, Plätze und ob ein Crawl-delay gesetzt ist (ja/nein).
+
+Keine URL, Kennung, AOI, Hash, Kopfzeile oder Cookie; `CPL_CURL_VERBOSE` bleibt aus (wie QS-6 §5), und ein Test prüft
+die Ausgabe auf solche Muster. Den Block mit Marker nach `docs/lokale-pruefung.md` bringt PR 1 in diesen Plan, mit dem
+Aufruf `scripts/local-check.ps1 -Pr <PR 1> -Name a27-download`. Er folgt `a14b-raster` (A14 §10b):
+`docker compose run --rm --no-deps -T --build tiler python -m earthx.api.listed_raster_download_check --sample 2`,
+Ausgabe gefiltert nach `$out\download.txt`, Dauer, Prüfung des Exit-Codes.
+
+---
+
+## 9. Schnitt und Migration (F8)
+
+| PR | Inhalt | Umfang [A] |
+|---|---|---|
+| 1 | Backend: `download.json`, `file` (Link und ganze Kopie), Zuschnitt, `Attributable` des gelisteten Eintrags, Plätze je Host, Prüfwerkzeug und Prüfblock, Tests, Nachträge in `adr/0028` §6 und A14 §10b, Log-Zeile | ~450 Zeilen mit Tests |
+| 2 | Frontend: Leitfaden §2, `download.ts`, `LayerDownload.tsx`, Zweig in `DownloadDialog.tsx`, Tests, Browser-Check | ~300 Zeilen |
+
+- Beide als Draft, gemergt nur von Otto. PR 2 braucht PR 1 auf `main` oder wird darauf gestapelt.
+- **Migration:** keine. `export` kommt je Anfrage aus `license_ref` und `terms.yaml` (§2), Größe und Fassung stehen in
+  `earthx_display_convert`, `newer_version` gibt es seit 064. Erst F3 = 2 bräuchte ein Schreibrecht des `tiler`, aber
+  keine Spalte. 066 bleibt frei; 065 ist für #608 belegt. Brauchte der Bau doch eine, wird die Nummer direkt vor dem
+  Merge gegen `main` geprüft.
+- **Dokumente mit dem Bau:** `adr/0028` §6 (Nachtrag gelistete Raster), A14 §10b (Download ersetzt den Link zur
+  Anbieterseite, wo angeboten), `KLAERUNGEN.md` B8 nur als Hinweis auf die Lockerung der Regel vom 08.12. für den
+  direkten COG (Text von Otto), Leitfaden §2.
+
+---
+
+## 10. Risiken und Grenzen
+
+- **Adresse beim Nutzer:** Mit dem Link sieht der Browser die Adresse der Datei. Das ist die Lockerung vom 20.12. Sie
+  gilt nur für direkte COG und nur nach der Prüfung beim Klick, und die Adresse steht nur in der Weiterleitung.
+- **Fassung beim Zuschnitt:** Ändert sich die Datei zwischen `HEAD` und dem Lesen, liest GDAL Bytes einer neuen
+  Fassung. Das Fenster ist so lang wie ein Zuschnitt (höchstens etwa 60 s).
+- **Plätze:** Ein langer Zuschnitt hält einen von zwei Plätzen eines Hosts. Mit F5 = 1 bleibt den Kacheln der zweite.
+- **Egress:** Ganze Kopien bis 2 GB laufen über die Plattform. Eine Grenze je Tag gibt es nicht; die Zahl der
+  Downloads zeigt erst der Betrieb.
+- **Schätzung:** Die Zahlen in §4.3 sind abgeleitet. Weicht der Prüfblock stark ab, passt der Bau die Grenze für direkte
+  COG an und fragt nach.
+
+---
+
+## 11. Fragen an Otto
+
+**F1 — Welche Klassen bekommen welchen Weg (§2)?**
+1. Link zur Originaldatei für K1–K4 (jede Klasse mit gezeigtem Raster); Kopie und Zuschnitt über EarthX nur K1/K2
+   (`export`), K3/K4 sonst „Download at the provider“ **(Empfehlung)**: folgt B11 (Link schon im Katalog erlaubt) und
+   `adr/0039` F7, F8, F12
+2. Alles nur für K1/K2; K3/K4 behalten nur „Download at the provider“
+3. Wie 1, dazu der Zuschnitt für K3 unter derselben Lizenz (bei Vektoren in F12 nicht gewählt)
+
+**F2 — Wie kommt die Adresse der Originaldatei zum Browser (§3.1)?**
+1. Weiterleitung `303` von `GET /rasters/{id}/file` erst beim Klick, nach der Prüfung, mit `no-store` und
+   `no-referrer` **(Empfehlung)**: Die Adresse steht in keiner JSON-Antwort und keinem Log
+2. `download.json` nennt die Adresse, das Frontend verlinkt sie
+
+**F3 — Eigene Prüfung beim Klick und neue Fassung (§3.2)?**
+1. `HEAD` über `gateway` je Klick, Fassung wie die Probe; bei Abweichung `409` und „Download at the provider“, nichts
+   schreiben, der nächste Lauf verbirgt den Block **(Empfehlung)**
+2. Wie 1, dazu schreibt der `tiler` sofort `note_newer` und verbirgt den Block (Schreibrecht auf
+   `earthx_display_convert`)
+3. Keine Prüfung beim Klick; es gilt nur `RASTER_READY` mit der Nachprüfung je 7 Tage
+
+**F4 — Grenzen des Zuschnitts (§4.2)?**
+1. Wie voller Einträge: 500 MB roh, geschätzt 60 s, über 100 MB einer zugleich je Prozess; kein Export-Job
+   **(Empfehlung)**
+2. Für direkte COG enger (100 MB roh), für Kopien wie 1
+3. Zuschnitt nur aus Kopien, nie direkt an der Quelle
+
+**F5 — Takt und Plätze beim Zuschnitt direkter COG (§4.3)?**
+1. Höchstens ein Zuschnitt je Host und Adresse zugleich; bei einem Crawl-delay über 0 kein Zuschnitt, nur die ganze
+   Datei beim Herausgeber **(Empfehlung)**
+2. Wie die Kacheln: nur die Plätze, kein Unterschied für Crawl-delay
+3. Zuschnitt mit Abstand je Anfrage nach Crawl-delay über einen Opener wie `readers/keyed.py` (deutlich größer, eigener
+   PR)
+
+**F6 — Ganze Kopie über EarthX (§4.1)?**
+1. ZIP mit Kopie, Vermerk, `BANDS.txt` und Stil, gestreamt aus dem Objektspeicher, für jede Kopie bis 2 GB, über 100 MB
+   einer zugleich je Prozess **(Empfehlung)**
+2. Wie 1, aber nur bis 500 MB; größere Kopien nur als Zuschnitt
+3. Keine ganze Kopie; nur Zuschnitt und „Download at the provider“
+
+**F7 — Wörter im Frontend (§6.1)?**
+1. Titel „Download file“, Wahl „Whole file“ / „AOI crop“, Herkunft „From the publisher, unchanged“ bzw. „From
+   EarthX, … — marked as modified“ **(Empfehlung)**
+2. Wie bei Szenen: „Download crop“ / „Download whole file“ als zwei Knöpfe ohne Segment
+3. andere Wörter
+
+**F8 — Schnitt (§9)?**
+1. Zwei PRs: PR 1 Backend mit Prüfwerkzeug, PR 2 Frontend; keine Migration **(Empfehlung)**
+2. Ein PR mit beidem (~750 Zeilen)
+
+**F9 — Prüfblock (§8)?**
+1. Ja, `a27-download` mit PR 1, nach dem Merge bei dir; die Grenze für direkte COG passt der Bau danach an
+   **(Empfehlung)**
+2. Kein Prüfblock; es reichen die lokalen Messungen gegen synthetische Dateien
