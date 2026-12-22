@@ -118,6 +118,8 @@ PUBLIC_HOSTS = {
     "earthx.localhost",
     "auth",
     "objectstore.probe.invalid",
+    # The service name of the mail catcher in the network of the probe of Keycloak, where check.sh reads the mails (M6-37).
+    "mailpit",
     # The synthetic provider of the probe with the overlay keys (M5-45 plan §13): under .invalid, never resolved.
     "www.probe.invalid",
     "catalogue.probe.invalid",
