@@ -63,6 +63,8 @@ services:
       - ./blacklist:/opt/keycloak/data/password-blacklists:ro
       - ./theme/earthx:/opt/keycloak/themes/earthx:ro
       - ./probe:/probe:ro
+      # The kcadm step of M6-37, tried by the block m6-37-realm-step.
+      - ./reset-flow.sh:/earthx/reset-flow.sh:ro
     tmpfs:
       - /run/earthx-kc:mode=0700
     secrets:

@@ -505,6 +505,17 @@ def test_the_script_stops_without_a_login(tmp_path: Path) -> None:
     assert result.returncode == 1 and "no login" in result.stderr
 
 
+def test_the_probe_signs_in_as_operators_with_and_without_a_factor() -> None:
+    """The accounts of operators.sh and the steps of check.sh belong together; only the probe runs them."""
+    accounts = (AUTH / "probe" / "operators.sh").read_text(encoding="utf-8")
+    check = (AUTH / "probe" / "check.sh").read_text(encoding="utf-8")
+    phrase = re.search(r"^PHRASE='(.+)'$", accounts, re.M)[1]
+    assert re.search(r"^PHRASE='(.+)'$", check, re.M)[1] == phrase.replace(" ", "+")
+    assert re.findall(r"^operator (\S+)$", accounts, re.M) == ["op-none", "op-otp", "op-new"]
+    for step in ("sign_in op-none", "sign_in op-otp", "for name in op-none op-otp; do", "forgot user", "open_mail op-new"):
+        assert f"\n{step}\n" in check, step
+
+
 # --- theme and blacklist (plan §3.6, K7 = 1) ----------------------------------------------------------------------
 
 THEME = AUTH / "theme" / "earthx"

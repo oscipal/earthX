@@ -159,6 +159,96 @@ get /auth/realms/earthx/protocol/openid-connect/logout auth
 expect "Abmelden mit Rueckfrage" "$status" 200
 inline "Abmelden mit Rueckfrage"
 
+# --- operators and the second factor (M6-37), with the accounts of operators.sh ---------------------------------------
+MAILPIT=http://mailpit:8025
+# The same throwaway phrase as in operators.sh, and the first code of its OTP (RFC 4226, appendix D).
+PHRASE='words+only+for+the+probe'
+CODE=755224
+JAR=$WORK/jar
+
+# visit URL [DATA]: like get, for a whole URL, with the cookies of the browser session in $JAR; $signed_in is ja when
+# Keycloak sent the browser back to the platform with a code. busybox follows a redirect by itself.
+visit() {
+  : >"$H"
+  : >"$B"
+  set -- "$1" "${2-}" "$(tr '\n' ';' <"$JAR" | sed 's/;/; /g; s/; $//')"
+  if [ -n "$2" ]; then
+    wget -S -q -T 20 -O "$B" --header "$BASIC" --header "Cookie: $3" --post-data "$2" "$1" 2>"$H"
+  else
+    wget -S -q -T 20 -O "$B" --header "$BASIC" --header "Cookie: $3" "$1" 2>"$H"
+  fi
+  status=$(sed -n 's/^  HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' "$H" | tail -n 1)
+  signed_in=nein
+  if header Location | grep -q '/account/callback?.*code='; then signed_in=ja; fi
+  sed -n 's/^  Set-Cookie: \([^;]*\).*/\1/Ip' "$H" | tr -d '\r' | while IFS= read -r cookie; do
+    grep -v "^${cookie%%=*}=" "$JAR" >"$JAR.new"
+    case $cookie in *=) ;; *) printf '%s\n' "$cookie" >>"$JAR.new" ;; esac
+    mv "$JAR.new" "$JAR"
+  done
+}
+# link PATTERN: the first address of the page in $B that holds PATTERN.
+link() { grep -o "\(action\|href\)=\"[^\"]*$1[^\"]*\"" "$B" | head -n 1 | sed 's/^[a-z]*="//; s/"$//; s/&amp;/\&/g; s|^/|'"$ORIGIN"'/|'; }
+has() { if grep -q "$1" "$B"; then echo ja; else echo nein; fi; }
+# sign_in NAME: a new browser session, then the login form.
+sign_in() {
+  : >"$JAR"
+  visit "$ORIGIN/auth/realms/earthx/protocol/openid-connect/auth?$QUERY"
+  visit "$(link login-actions/authenticate)" "username=$1%40probe.invalid&$field=$PHRASE"
+}
+mails() { wget -q -T 20 -O - "$MAILPIT/api/v1/search?query=to:$1%40probe.invalid&limit=1" | grep -o "\"$2\":\"*[^\",}]*" | head -n 1 | sed 's/.*[:"]//'; }
+# open_mail NAME: the link of the newest mail to the account.
+open_mail() { visit "$(wget -q -T 20 -O - "$MAILPIT/view/$(mails "$1" ID).txt" | grep -o "$ORIGIN/auth/[^ ]*action-token[^ ]*" | head -n 1 | tr -d '\r')"; }
+# forgot NAME: "Forgot password?" in a new browser session, then the link of the mail.
+forgot() {
+  : >"$JAR"
+  before=$(mails "$1" messages_count)
+  visit "$ORIGIN/auth/realms/earthx/protocol/openid-connect/auth?$QUERY"
+  visit "$(link login-actions/reset-credentials)"
+  visit "$(link login-actions/reset-credentials)" "username=$1%40probe.invalid"
+  tries=0
+  while [ "$(mails "$1" messages_count)" = "$before" ] && [ "$tries" -lt 20 ]; do
+    tries=$((tries + 1))
+    sleep 1
+  done
+  if [ "$tries" -lt 20 ]; then ok "Passwort vergessen $1: Mail da"; else bad "Passwort vergessen $1: keine Mail"; fi
+  open_mail "$1"
+}
+
+sign_in op-none
+expect "Operator ohne Faktor: Fehlerseite" "$status" 400
+expect "Operator ohne Faktor: nicht angemeldet" "$signed_in" nein
+sign_in op-otp
+expect "Operator mit OTP: Frage nach dem Code" "$(has 'name="otp"')" ja
+expect "Operator mit OTP, nur Passwort: nicht angemeldet" "$signed_in" nein
+inline "Operator mit OTP"
+visit "$(link login-actions/authenticate)" otp=000000
+expect "Operator mit OTP, falscher Code: nicht angemeldet" "$signed_in" nein
+visit "$(link login-actions/authenticate)" "otp=$CODE"
+expect "Operator mit OTP, richtiger Code: angemeldet" "$signed_in" ja
+
+# After the link of the mail Keycloak refuses an operator (401 without the header of Basic Auth) and shows anyone else
+# the form for the new password.
+for name in op-none op-otp; do
+  forgot "$name"
+  expect "Passwort vergessen $name: gesperrt" "$status$(header WWW-Authenticate)" 401
+  expect "Passwort vergessen $name: nicht angemeldet" "$signed_in" nein
+done
+forgot user
+expect "Passwort vergessen user: Formular fuer das Passwort" "$status $(has 'name="password-new"')" "200 ja"
+
+# The mail of an admin: password, then the page for the key, never signed in; the password alone does not suffice.
+open_mail op-new
+expect "Mail des Admins: Seite mit den Aktionen" "$status" 200
+visit "$(link login-actions)"
+expect "Mail des Admins: Formular fuer das Passwort" "$(has 'name="password-new"')" ja
+visit "$(link login-actions/required-action)" "$field-new=$PHRASE&$field-confirm=$PHRASE"
+expect "Mail des Admins: dann die Seite fuer den Key" "$(has data-earthx-webauthn-register)" ja
+expect "Mail des Admins: nicht angemeldet" "$signed_in" nein
+inline "Seite fuer den Key"
+sign_in op-new
+expect "Mail des Admins, Key fehlt: Fehlerseite" "$status" 400
+expect "Mail des Admins, Key fehlt: nicht angemeldet" "$signed_in" nein
+
 for path in /auth/ /auth/admin/ /auth/admin/master/console/ /auth/realms/master/ \
   /auth/realms/master/.well-known/openid-configuration /auth/.well-known/openid-configuration /auth/health/ready \
   /auth/metrics /auth/js/keycloak.js; do
