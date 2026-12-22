@@ -20,6 +20,17 @@ its ids checked) before ``ogr2ogr`` reads it, GML only with ``defusedxml`` and n
 complete (:func:`_complete`) or the import fails as ``paging_unstable`` or ``truncated``; then ``ogr2ogr`` appends them
 into one local GeoPackage, and from there on everything is as for a file.
 
+**A block of all types of a WFS** (A24b, docs/plans/anzeige/a24-typwahl-wfs.md §10.3, §10.7) names its types in
+``TYPENAMES``, separated by commas. That address only identifies the block: in WFS 2.0 such a list would be a join, so
+each type is asked for alone (:func:`_type_source`), with its own number and pages, all in the one session of the host
+and on its turns. The limits hold for the sum (:class:`_Spent`), the pages of each type are complete or the import ends,
+and each feature gets the column ``earthx_type`` with the label of its type from ``job.json`` (``types``), else the local
+name; the style colours by it (A24b F16).
+
+**Points, lines and areas together** (A24b F13), in a block or in one source, make one layer of geometry ``mixed``:
+``data.fgb`` holds them all, and ``tippecanoe`` gets one file per kind, since it reads a FlatGeobuf of one kind only. A
+collection of geometries in one feature stays ``geometry_mixed``.
+
 **Both tools run as programs of their own**, never as a library in this process: the GDAL of the rasterio wheel and
 Debian's never meet. They read local files only, and their environment points every proxy at a closed port, so that a
 reference inside a file (a remote GeoJSON, an XInclude) cannot reach the network (plan §2.3). Each runs under the time
@@ -53,11 +64,11 @@ from typing import Any, Literal, NamedTuple, Protocol
 from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 
-from earthx.catalog.display_tiles import Tile, check_tiles, split_query, with_query
+from earthx.catalog.display_tiles import Tile, check_tiles, split_query, unquote_value, with_query
 from earthx.processing.vector_style import CLASS_NAMES, MAX_CLASSES, ColumnValues, auto_style, validate_style
 from earthx.readers.mvt import MvtError, summarise
 from earthx.readers.pmtiles import COMPRESSION_GZIP, COMPRESSION_NONE, PMTilesError, PMTilesReader, file_reader
-from earthx.readers.vector_source import Pacer, PageSession, SourceFailed, fetch_source
+from earthx.readers.vector_source import MAX_CRAWL_DELAY_S, Pacer, PageSession, SourceFailed, fetch_source
 
 __all__ = [
     "DATA_NAME",
@@ -569,13 +580,36 @@ _FAMILIES = {
 }
 
 
+#: The kinds of geometry in the order they are drawn and listed, and the multi type each is written as.
+_MULTI = {"point": "MULTIPOINT", "line": "MULTILINESTRING", "polygon": "MULTIPOLYGON"}
+
+
+def _kind(geometry_type: str) -> str | None:
+    """``point``, ``line`` or ``polygon`` of an OGR geometry type; ``None`` for another (unknown, a collection)."""
+    return _FAMILIES.get(re.sub(r"(25d| z| m| zm)$", "", geometry_type.strip().lower()).replace(" ", ""))
+
+
 def _family(geometry_type: str) -> str:
     """``point``, ``line`` or ``polygon`` from an OGR geometry type; another (mixed, a collection) stays listed."""
-    base = re.sub(r"(25d| z| m| zm)$", "", geometry_type.strip().lower()).replace(" ", "")
-    family = _FAMILIES.get(base)
+    family = _kind(geometry_type)
     if family is None:
         raise ImportFailed("geometry_mixed")
     return family
+
+
+def _families(runner: _Runner, tools: Tools, workdir: Path, path: Path, name: str, declared: str) -> list[str]:
+    """The kinds of geometry of a layer, in the order of :data:`_MULTI`: the one it declares, else those its features
+    have (A24b F13). A collection in a feature is ``geometry_mixed``; a layer of no geometry at all names none."""
+    if (kind := _kind(declared)) is not None:
+        return [kind]
+    rows = _query(runner, tools, workdir, f"SELECT DISTINCT OGR_GEOMETRY AS g FROM {_quote(name)}",
+                  source=str(path.relative_to(workdir)), dialect="OGRSQL")
+    found: set[str] = set()
+    for row in rows:
+        text = (row.get("g") or "").strip()
+        if text and text.upper() != "NONE":
+            found.add(_family(text))
+    return [kind for kind in _MULTI if kind in found]
 
 
 #: The driver a file is read with, by the extension the content called for (``-if``): never the one GDAL would guess.
@@ -632,10 +666,12 @@ def _the_layer(info: Mapping[str, Any]) -> Mapping[str, Any]:
     return layers[0]
 
 
-def _query(runner: _Runner, tools: Tools, workdir: Path, sql: str) -> list[dict[str, str]]:
-    """Rows of an SQLite query on ``data.fgb``, through ``ogr2ogr`` as CSV."""
+def _query(
+    runner: _Runner, tools: Tools, workdir: Path, sql: str, *, source: str = DATA_NAME, dialect: str = "SQLite"
+) -> list[dict[str, str]]:
+    """Rows of an SQLite query (or one of ``dialect``) on ``data.fgb`` (or ``source``), through ``ogr2ogr`` as CSV."""
     out = workdir / ".query.csv"
-    runner.run([tools.ogr2ogr, "-f", "CSV", str(out), DATA_NAME, *_input_drivers(Path(DATA_NAME)), "-dialect", "SQLite",
+    runner.run([tools.ogr2ogr, "-f", "CSV", str(out), source, *_input_drivers(Path(source)), "-dialect", dialect,
                 "-sql", sql], cwd=workdir, step="query")
     try:
         with out.open(encoding="utf-8", errors="replace", newline="") as file:
@@ -740,8 +776,20 @@ SERVICE = "vector-service"
 _ACCEPT = "application/geo+json, application/json;q=0.9, application/gml+xml;q=0.8, */*;q=0.5"
 _GML_IDS = ("{http://www.opengis.net/gml/3.2}id", "{http://www.opengis.net/gml}id", "fid")
 _PAGES_NAME = "pages.gpkg"
+#: The FID column of the GeoPackage of a block (:func:`_merge_block`).
+_BLOCK_FID = "earthx_fid"
 #: The largest answer to ``RESULTTYPE=hits`` (a collection without members).
 MAX_HITS_BYTES = 1024**2
+#: The parameters that name the types of a WFS request (2.0, 1.1).
+_NAME_KEYS = ("typenames", "typename")
+#: A type of a block without pages is read in one answer only up to this many features: ``PAGE_MAX`` of the probe
+#: (``discovery.feature_capabilities``, which `processing` may not import; a test holds the two together).
+ONE_ANSWER_MAX = 5_000
+#: The column that names the type of each feature of a block, and the longest label it takes from ``job.json``.
+TYPE_COLUMN = "earthx_type"
+MAX_LABEL_CHARS = 200
+#: The most types of a block (``MAX_WHOLE_TYPES`` of the probe, held together by a test): all are counted for its style.
+MAX_BLOCK_TYPES = 25
 
 
 class Pages(Protocol):
@@ -807,15 +855,45 @@ def _read_gml(path: Path) -> _Page:
     return _Page(len(ids), tuple(ids), False, matched)
 
 
+#: The geometries of GeoJSON, as the type of a whole answer (A24b F15).
+_JSON_GEOMETRIES = frozenset({"Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon",
+                              "GeometryCollection"})
+#: Keys of an answer that reports an error instead of features.
+_JSON_ERRORS = frozenset({"exception", "exceptions", "error", "errors", "exceptionreport"})
+
+
+def _json_kind(document: object) -> str:
+    """What a JSON answer that is no page of features is (A24b F15), never what it says: ``no-object``, ``feature``,
+    ``geometry``, ``exception``, ``no-features`` (a collection without a list) or ``other-type``."""
+    if not isinstance(document, dict):
+        return "no-object"
+    kind = document.get("type")
+    if kind == "Feature":
+        return "feature"
+    if kind in _JSON_GEOMETRIES:
+        return "geometry"
+    if {str(key).lower() for key in document} & _JSON_ERRORS:
+        return "exception"
+    return "no-features" if kind == "FeatureCollection" else "other-type"
+
+
+def _answer_facts(facts: object, size: int) -> tuple[str, ...]:
+    """The media type and the size of an answer as details: a media type of other characters is ``other``."""
+    media = getattr(facts, "content_type", None)
+    shown = media if isinstance(media, str) and re.fullmatch(r"(?!/)(?!.*//)[a-z0-9.+/-]{1,32}", media) else "other"
+    return (f"ctype:{shown}" if media else "ctype:none", f"size:{size}")
+
+
 def _read_json(path: Path) -> _Page:
-    """Count the features of a GeoJSON page and read their ids, ``numberMatched`` and the ``next`` link."""
+    """Count the features of a GeoJSON page and read their ids, ``numberMatched`` and the ``next`` link. An answer that
+    is no collection of features names its kind (:func:`_json_kind`)."""
     try:
         document = json.loads(path.read_bytes())
     except (ValueError, UnicodeDecodeError, RecursionError, OSError):
-        raise ImportFailed("format_error", ("head:json",)) from None
+        raise ImportFailed("format_error", ("head:json", "json:invalid")) from None
     features = document.get("features") if isinstance(document, dict) else None
     if not isinstance(features, list) or document.get("type") != "FeatureCollection":
-        raise ImportFailed("format_error", ("head:json",))
+        raise ImportFailed("format_error", ("head:json", f"json:{_json_kind(document)}"))
     ids = tuple(str(f["id"]) if isinstance(f, dict) and isinstance(f.get("id"), (str, int)) else None for f in features)
     links = document.get("links")
     nexts = [link for link in links if isinstance(link, dict) and link.get("rel") == "next"
@@ -897,18 +975,34 @@ def _counts(**values: int | None) -> tuple[str, ...]:
     return tuple(f"{name}:{value}" for name, value in values.items() if value is not None)
 
 
+@dataclass(slots=True)
+class _Spent:
+    """What the pages of one import took so far, over all types of a block, whose limits hold for the sum (A24b §10.3)."""
+
+    pages: int = 0
+    features: int = 0
+    bytes: int = 0
+
+
 def _service_pages(
     source: str, folder: Path, session: Pages, limits: ImportLimits, *, deadline: float, beat: Callable[[float], None],
+    spent: _Spent | None = None, block: bool = False,
 ) -> _Read:
     """Fetch the pages of a feature service into ``folder`` (:class:`_Read`). A feature that comes twice ends the
     pages as ``paging_unstable``, with the numbers up to there as details: more pages would only ask the provider for
-    what cannot be used."""
+    what cannot be used. ``spent``: what the types of the block before took of the limits. ``block``: one type of a block
+    (A24b §10.7), whose probe asked for no number: without pages it needs a number of at most :data:`ONE_ANSWER_MAX` and
+    an answer that holds it all (else ``paging_missing``). A page that is no page (``format_error``) names the media type
+    and size of the answer too, never its content (A24b F15)."""
+    spent = spent if spent is not None else _Spent()
     oapif = "request=getfeature" not in source.lower()
     page_size = _count_of(source) if not oapif else next(
         (_whole(value) for key, value in split_query(source)[1] if key.lower() == "limit"), None)
     matched = None if oapif else _matched(session, source)
-    if matched is not None and matched > limits.max_service_features:
+    if matched is not None and spent.features + matched > limits.max_service_features:
         raise ImportFailed("too_many")
+    if block and not oapif and not page_size and (matched is None or matched > ONE_ANSWER_MAX):
+        raise ImportFailed("paging_missing", _counts(matched=matched))
     folder.mkdir(parents=True, exist_ok=True)
     files: list[Path] = []
     seen: set[str] = set()
@@ -918,21 +1012,26 @@ def _service_pages(
     cut = False
     while url is not None:
         number += 1
-        if number > limits.max_pages:
+        if spent.pages + number > limits.max_pages:
             raise ImportFailed("too_many")
         if time.monotonic() > deadline:
             raise ImportFailed("time_limit")
         target = folder / f"page-{number:05d}.part"
-        budget = min(limits.max_page_bytes, limits.max_source_bytes - total_bytes)
+        budget = min(limits.max_page_bytes, limits.max_source_bytes - spent.bytes - total_bytes)
         if budget <= 0:
             raise ImportFailed("too_large")
-        session.download(url, target, max_bytes=budget)
+        facts = session.download(url, target, max_bytes=budget)
         total_bytes += target.stat().st_size
-        page = _read_page(target)
+        try:
+            page = _read_page(target)
+        except ImportFailed as failed:
+            if failed.code != "format_error":
+                raise
+            raise ImportFailed("format_error", (*failed.detail, *_answer_facts(facts, target.stat().st_size))) from None
         beat(0.0)
         if oapif and number == 1:
             matched = page.matched
-            if matched is not None and matched > limits.max_service_features:
+            if matched is not None and spent.features + matched > limits.max_service_features:
                 raise ImportFailed("too_many")
         twice = 0
         for found in page.ids:
@@ -943,7 +1042,7 @@ def _service_pages(
             raise ImportFailed("paging_unstable", _counts(
                 pages=number, read=features + page.features, matched=matched, dup=twice))
         features += page.features
-        if features > limits.max_service_features:
+        if spent.features + features > limits.max_service_features:
             raise ImportFailed("too_many")
         if page.features:
             files.append(target.rename(target.with_suffix(".json" if page.json else ".gml")))
@@ -956,16 +1055,24 @@ def _service_pages(
             url = _page_url(source, features)
         else:
             url = None
+    if block and not oapif and not page_size and matched is not None and features < matched:
+        raise ImportFailed("paging_missing", _counts(read=features, matched=matched))
+    spent.pages, spent.features, spent.bytes = spent.pages + number, spent.features + features, spent.bytes + total_bytes
     return _Read(files, total_bytes, matched, features, cut, number)
 
 
-def _complete(matched: int | None, features: int, cut: bool, pages: int = 0) -> None:
+def _complete(matched: int | None, features: int, cut: bool, pages: int = 0, *, empty: bool = False) -> None:
     """The pages are the whole collection (§4.3): as many features as the service named; where it named none, an end on
     a full page without a next one is taken for a limit of the server that cut the rest off silently (``truncated``). A
     full page followed by an empty one shows that the service pages. A failure names the pages and the features read
-    and, where the service named it, the number (:func:`_counts`): the gap or the surplus is their difference."""
+    and, where the service named it, the number (:func:`_counts`): the gap or the surplus is their difference.
+    ``empty``: one type of a block, which may have no features where the service names none or ``0``; one that names
+    more is a gap like any other."""
     if features <= 0:
-        raise ImportFailed("no_features")
+        if empty and not cut and not matched:
+            return
+        if not empty or not matched:
+            raise ImportFailed("no_features")
     if matched is not None:
         if features != matched:
             raise ImportFailed("paging_unstable", _counts(pages=pages, read=features, matched=matched))
@@ -973,17 +1080,103 @@ def _complete(matched: int | None, features: int, cut: bool, pages: int = 0) -> 
         raise ImportFailed("truncated", _counts(pages=pages, read=features))
 
 
-def _merge(runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path]) -> Path:
-    """The pages into one GeoPackage, appended in order with every field any page has; read with their one driver."""
+def _merge(
+    runner: _Runner, tools: Tools, workdir: Path, pages: Sequence[Path], *, append: bool = False, fid: str | None = None
+) -> Path:
+    """The pages into one GeoPackage, appended in order with every field any page has; read with their one driver.
+    ``append``: the GeoPackage holds pages already (an earlier type of a block); ``fid``: the name of its FID column
+    where it is created."""
     target = workdir / _PAGES_NAME
     for index, page in enumerate(pages):
         driver = ("-if", "GeoJSON") if page.suffix == ".json" else ("-if", "GML", "-oo", "DOWNLOAD_SCHEMA=NO")
-        arguments = [tools.ogr2ogr, "-f", "GPKG", *driver, "-nln", LAYER, "-nlt", "PROMOTE_TO_MULTI"]
-        if index:
+        # A layer of any geometry: a page of points and one of areas may follow each other (A24b F13).
+        arguments = [tools.ogr2ogr, "-f", "GPKG", *driver, "-nln", LAYER, "-nlt", "GEOMETRY"]
+        if index or append:
             arguments += ["-append", "-addfields"]
+        elif fid:
+            arguments += ["-lco", f"FID={fid}"]
         runner.run([*arguments, _PAGES_NAME, str(page.relative_to(workdir))], cwd=workdir, step="merge")
         page.unlink()
     return target
+
+
+def _block_types(source: str) -> list[str]:
+    """The names of a block of all types of a WFS (A24b): those in ``TYPENAMES`` (``TYPENAME`` in 1.1) where it names
+    more than one; ``[]`` for one type and for OGC API Features."""
+    for key, value in split_query(source)[1]:
+        if key.lower() in _NAME_KEYS:
+            names = [name.strip() for name in unquote_value(value).split(",")]
+            return names if len(names) > 1 else []
+    return []
+
+
+def _type_source(source: str, name: str) -> str:
+    """``source`` asking for the one type ``name``: the list of a block never goes to the service (F10)."""
+    base, pairs = split_query(source)
+    key = next(key for key, _ in pairs if key.lower() in _NAME_KEYS)
+    return with_query(base, [(k, v) for k, v in pairs if k.lower() not in _NAME_KEYS], {key: name})
+
+
+def _label(types: object, name: str) -> str:
+    """The label of type ``name`` from ``types`` of ``job.json``: printable text of at most :data:`MAX_LABEL_CHARS`,
+    else the local name."""
+    label = types.get(name) if isinstance(types, dict) else None
+    if isinstance(label, str) and 0 < len(label.strip()) <= MAX_LABEL_CHARS and label.isprintable():
+        return label.strip()
+    return name.split(":")[-1]
+
+
+def _gpkg_sql(runner: _Runner, tools: Tools, workdir: Path, sql: str) -> None:
+    """A statement on the GeoPackage of the pages."""
+    runner.run([tools.ogrinfo, "-q", "-if", "GPKG", _PAGES_NAME, "-sql", sql], cwd=workdir, step="merge")
+
+
+def _merge_block(
+    runner: _Runner, tools: Tools, workdir: Path, groups: Sequence[tuple[str, Sequence[Path]]]
+) -> Path:
+    """The pages of each type of a block into one GeoPackage, in order, and the label of each type into
+    :data:`TYPE_COLUMN` of the features it added (by their FID; a column of that name in the source is overwritten).
+
+    The FID column is :data:`_BLOCK_FID`: a GeoPackage takes an integer field ``fid`` of the source as its FID, so two
+    types each counting their ``fid`` from 1 would collide; under another name it stays a field like any other."""
+    target = workdir / _PAGES_NAME
+    column = False
+    for label, pages in groups:
+        if not pages:
+            continue
+        before = int(_query(runner, tools, workdir, f"SELECT coalesce(max({_BLOCK_FID}), 0) AS m FROM {LAYER}",
+                            source=_PAGES_NAME)[0]["m"]) if column else 0
+        _merge(runner, tools, workdir, pages, append=column, fid=_BLOCK_FID)
+        if not column:
+            fields = _the_layer(_info(runner, tools, target, workdir)).get("fields") or []
+            if not any(isinstance(f, dict) and str(f.get("name")).lower() == TYPE_COLUMN for f in fields):
+                _gpkg_sql(runner, tools, workdir, f"ALTER TABLE {LAYER} ADD COLUMN {TYPE_COLUMN} TEXT")
+            column = True
+        literal = "'" + label.replace("'", "''") + "'"
+        _gpkg_sql(runner, tools, workdir, f"UPDATE {LAYER} SET {TYPE_COLUMN} = {literal} WHERE {_BLOCK_FID} > {before}")
+    return target
+
+
+def _block_pages(
+    url: str, names: Sequence[str], job: Mapping[str, Any], workdir: Path, session: Pages, limits: ImportLimits,
+    runner: _Runner, beat: Callable[[float], None],
+) -> tuple[list[tuple[str, list[Path]]], _Read, list[dict[str, int | None]]]:
+    """The pages of each type of a block (:func:`_type_source`), each complete, within the limits of the sum: the files
+    per label, the sum as one :class:`_Read`, and per type (by its place, never its name) its numbers for the trial."""
+    spent = _Spent()
+    groups: list[tuple[str, list[Path]]] = []
+    per_type: list[dict[str, int | None]] = []
+    matched: int | None = 0
+    for index, name in enumerate(names):
+        read = _service_pages(_type_source(url, name), workdir / "pages" / f"type-{index:02d}", session, limits,
+                              deadline=runner.deadline, beat=beat, spent=spent, block=True)
+        _complete(read.matched, read.features, read.cut, read.pages, empty=True)
+        groups.append((_label(job.get("types"), name), read.files))
+        per_type.append({"pages": read.pages, "read": read.features, "matched": read.matched})
+        matched = None if matched is None or read.matched is None else matched + read.matched
+    if spent.features <= 0:
+        raise ImportFailed("no_features")
+    return groups, _Read([], spent.bytes, matched, spent.features, False, spent.pages), per_type
 
 
 class _GatewayPages:
@@ -1030,13 +1223,16 @@ def gateway_pages(pacer: Pacer, max_hits_bytes: int = MAX_HITS_BYTES) -> Callabl
     return open_pages
 
 
-def gateway_fetch(pacer: Pacer) -> Callable[[str, Path, int], tuple[int, str | None]]:
+def gateway_fetch(
+    pacer: Pacer, *, max_crawl_delay: float = MAX_CRAWL_DELAY_S,
+) -> Callable[[str, Path, int], tuple[int, str | None]]:
     """The ``fetch`` of :func:`run_import` in the worker: the file through ``gateway`` on the host's turn, which the
-    supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`."""
+    supervisor keeps (:mod:`earthx.readers.vector_source`); `jobs` itself may not reach `readers`. ``max_crawl_delay``:
+    the longest Crawl-delay a host may ask for (the pace of a map layer unless a table passes its own)."""
 
     def fetch(url: str, target: Path, max_bytes: int) -> tuple[int, str | None]:
         try:
-            facts = fetch_source(url, target, max_bytes=max_bytes, pacer=pacer)
+            facts = fetch_source(url, target, max_bytes=max_bytes, pacer=pacer, max_crawl_delay=max_crawl_delay)
         except SourceFailed as failed:
             raise ImportFailed(failed.code, failed.detail) from None
         return facts.bytes, facts.content_type
@@ -1064,6 +1260,8 @@ def run_import(
     dataset_id, url = str(job["dataset_id"]), str(job["source"])
     runner = _Runner(limits, time.monotonic() + limits.seconds, beat)
     counts: tuple[str, ...] = ()
+    names: list[str] = []
+    per_type: list[dict[str, int | None]] = []
 
     if job.get("profile") == SERVICE:
         if pages is None:
@@ -1071,12 +1269,22 @@ def run_import(
         bound = job.get("max_pages")
         if isinstance(bound, int) and not isinstance(bound, bool) and 0 < bound < limits.max_pages:
             limits = replace(limits, max_pages=bound)  # a trial bounds its pages (A4b §10a); the worker never does
+        names = _block_types(url)
         with pages(url) as session:
-            read = _service_pages(url, workdir / "pages", session, limits, deadline=runner.deadline, beat=beat)
-        _complete(read.matched, read.features, read.cut, read.pages)
+            if names:
+                groups, read, per_type = _block_pages(url, names, job, workdir, session, limits, runner, beat)
+            else:
+                read = _service_pages(url, workdir / "pages", session, limits, deadline=runner.deadline, beat=beat)
+        if names:
+            path = _merge_block(runner, tools, workdir, groups)
+        else:
+            _complete(read.matched, read.features, read.cut, read.pages)
+            path = _merge(runner, tools, workdir, read.files)
         source_bytes = read.bytes
         counts = _counts(pages=read.pages, read=read.features, matched=read.matched)
-        path = _merge(runner, tools, workdir, read.files)
+        if names:
+            # A type without features is part of the block, but of neither its legend nor its colours (A24b F14).
+            counts += _counts(types_empty=sum(not item["read"] for item in per_type))
         shutil.rmtree(workdir / "pages", ignore_errors=True)
     else:
         source = workdir / "source.bin"
@@ -1098,14 +1306,21 @@ def run_import(
         # The name is a positional argument of `ogr2ogr`; one that looks like an option is never handed on.
         raise ImportFailed("layer_name")
     fields = [str(field.get("name")) for field in layer.get("fields") or [] if isinstance(field, dict)]
+    if names:
+        # The type of each feature is the point of a block (A24b): it never falls to the limit of columns.
+        fields.sort(key=lambda field: field != TYPE_COLUMN)
     # `-select` takes a list with commas; a name with a comma in it cannot be named and stays out.
     selected = [name for name in fields if "," not in name][: limits.max_columns]
     columns_dropped = len(fields) - len(selected)
     has_crs = bool(layer["geometryFields"][0].get("coordinateSystem"))
+    declared = str(layer["geometryFields"][0].get("type") or "")
+    families = _families(runner, tools, workdir, path, name, declared)
     # Arcs (a `gml:Arc` of a WFS, curves of a GeoPackage) become segments: `tippecanoe` reads no curve of a FlatGeobuf.
+    # A layer that declares no kind but holds one is written as that kind; one of several kinds as a layer of any.
+    shape = (["-nlt", _MULTI[families[0]]] if len(families) == 1 and _kind(declared) is None
+             else ["-nlt", "CONVERT_TO_LINEAR", "-nlt", "PROMOTE_TO_MULTI"])
     arguments = [tools.ogr2ogr, "-f", "FlatGeobuf", *_input_drivers(path), DATA_NAME, str(path.relative_to(workdir))]
-    translate = ["-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", "-nlt", "CONVERT_TO_LINEAR", "-nlt",
-                 "PROMOTE_TO_MULTI"]
+    translate = ["-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY", *shape]
     if not has_crs:
         # Without a CRS only coordinates in degrees are taken as EPSG:4326 (GeoJSON, abort rule 11 for the rest).
         _bounds(layer)
@@ -1143,7 +1358,8 @@ def run_import(
         raise ImportFailed("no_geometry" if without_geometry else "no_features", counts)
     if features > limits.max_features:
         raise ImportFailed("too_many")
-    geometry = _family(str(data["geometryFields"][0].get("type") or ""))
+    geometry = (families[0] if len(families) == 1 else "mixed") if families \
+        else _family(str(data["geometryFields"][0].get("type") or ""))
     bounds = _bounds(data)
 
     texts = _text_columns(data)
@@ -1155,15 +1371,17 @@ def run_import(
             + f" FROM {LAYER}")
         row = lengths[0] if lengths else {}
         long_columns = [name for index, name in enumerate(texts) if int(row.get(f"c{index}") or 0) > limits.max_value_bytes]
+    # A block is coloured by the type of each feature, all its types counted (A24b F16); other columns are not asked.
     named = [name for name in texts if name.lower() in CLASS_NAMES and name not in long_columns]
     others = [name for name in texts if name not in named and name not in long_columns]
+    candidates = [TYPE_COLUMN] if names else (named + others)[:_CLASS_CANDIDATES]
     counted = []
-    for name in (named + others)[:_CLASS_CANDIDATES]:
+    for name in candidates:
         rows = _query(runner, tools, workdir, f"SELECT {_quote(name)} AS v, count(*) AS c FROM {LAYER} "
                       f"WHERE {_quote(name)} IS NOT NULL AND {_quote(name)} <> '' GROUP BY {_quote(name)} "
-                      f"ORDER BY c DESC LIMIT {MAX_CLASSES + 1}")
+                      f"ORDER BY c DESC LIMIT {(MAX_BLOCK_TYPES if names else MAX_CLASSES) + 1}")
         counted.append(ColumnValues(name, {row.get("v", ""): int(row.get("c") or 0) for row in rows}))
-    style = auto_style(dataset_id, geometry, counted, features, layer=LAYER)
+    style = auto_style(dataset_id, geometry, counted, features, layer=LAYER, class_column=TYPE_COLUMN if names else None)
     (workdir / STYLE_NAME).write_text(json.dumps(style, ensure_ascii=False), encoding="utf-8")
     beat(runner.peak_bytes / 1024**2)
 
@@ -1172,7 +1390,17 @@ def run_import(
                  f"-z{limits.max_zoom}", "--drop-densest-as-needed"]
     for name in long_columns:
         arguments += ["-x", name]
-    runner.run([*arguments, DATA_NAME], cwd=workdir, step="tiles")
+    inputs = [DATA_NAME]
+    if len(families) > 1:
+        # `tippecanoe` reads a FlatGeobuf of one kind of geometry only: one file per kind, all into the one layer.
+        # `PROMOTE_TO_MULTI` made every feature of `data.fgb` a MULTI* of its family, so the parts hold all of them.
+        inputs = [f"part-{kind}.fgb" for kind in families]
+        for kind, part in zip(families, inputs, strict=True):
+            runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", part, DATA_NAME, "-nln", LAYER, "-where",
+                        f"OGR_GEOMETRY = '{_MULTI[kind]}'", "-nlt", _MULTI[kind]], cwd=workdir, step="convert")
+    runner.run([*arguments, *inputs], cwd=workdir, step="tiles")
+    for part in inputs if len(families) > 1 else ():
+        (workdir / part).unlink(missing_ok=True)
 
     try:
         header = PMTilesReader(file_reader(workdir / TILES_NAME)).header
@@ -1194,6 +1422,7 @@ def run_import(
         "tiles": header.addressed_tiles,
         "peak_mb": round(runner.peak_bytes / 1024**2, 1),
         "detail": list(counts),
+        **({"types": per_type} if names else {}),
     }
     (workdir / RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
     return result

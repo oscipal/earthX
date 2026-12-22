@@ -67,7 +67,8 @@ def test_the_unmodified_tier_allows_only_map_images() -> None:
 
 
 def test_the_rules_of_the_checkout_have_no_paid_offer_no_wms_and_show_only_displayable_entries() -> None:
-    assert read_display_rules() == replace(OFF, show_wms=False, listed_visible="displayable")
+    assert replace(read_display_rules(), statistics_publishers=()) == replace(OFF, show_wms=False,
+                                                                             listed_visible="displayable")
 
 
 def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
@@ -84,7 +85,8 @@ def _rules_file(tmp_path: Path, old: str = "", new: str = "") -> Path:
 @pytest.mark.parametrize("value", ["true", "false"])
 def test_the_switch_is_read_in_both_positions(tmp_path: Path, value: str) -> None:
     path = _rules_file(tmp_path, "paid_offer: false", f"paid_offer: {value}")
-    assert read_display_rules(path) == DisplayRules(paid_offer=value == "true", show_wms=False, listed_visible="displayable")
+    assert replace(read_display_rules(path), statistics_publishers=()) == DisplayRules(
+        paid_offer=value == "true", show_wms=False, listed_visible="displayable")
 
 
 @pytest.mark.parametrize("value", ["true", "false"])

@@ -43,6 +43,7 @@ from earthx.discovery.display_addresses import Hold
 from earthx.discovery.display_check import BlockCheck, Verdict
 from earthx.discovery.display_fetch import Fetch, Unanswered
 from earthx.discovery.display_probe import Draft, Note, probe_vector_file, probe_vector_service
+from earthx.discovery.feature_capabilities import ENTRY_COUNT
 
 __all__ = [
     "GROWTH",
@@ -208,11 +209,13 @@ UNANSWERED = frozenset(
 async def head_vectors(
     blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], fetch: Fetch, *, deadline: float,
     clock: Callable[[], float], crawl_delay: Callable[[str], float], max_crawl_delay: float, parallel: int,
-    hold: Hold | None = None,
+    hold: Hold | None = None, entries: Mapping[str, int] | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of each block's file, or the probe of its feature service, as the probe of a new entry asks it; a
     host that asks for a long Crawl-delay is a note (A3 F11). ``hold``: the block's place on its host's address, taken
-    before one of the ``parallel`` places. A block whose profile is not in ``profiles`` waits."""
+    before one of the ``parallel`` places. A block whose profile is not in ``profiles`` waits. ``entries``: the entries
+    at each entry's feature service (``display_queue.service_entries``), which a block of all types of a WFS needs on
+    its recheck as on its probe (A24b F10)."""
     found: dict[str, Draft | Note] = {}
     limit = asyncio.Semaphore(parallel)
 
@@ -223,9 +226,12 @@ async def head_vectors(
             profile = profiles.get(block.profile)
             if profile is None:
                 return
-            probe = probe_vector_service if block.profile == SERVICE else probe_vector_file
+            service = block.profile == SERVICE
+            probe = probe_vector_service if service else probe_vector_file
+            resource = {"href": block.address.endpoint, **({ENTRY_COUNT: (entries or {}).get(block.dataset_id)}
+                                                           if service else {})}
             try:
-                answer = await probe({"href": block.address.endpoint}, profile, fetch)
+                answer = await probe(resource, profile, fetch)
             except Unanswered as error:
                 answer = Note(error.reason)
             except Exception:  # one broken answer must not end the run; only a code is kept
@@ -288,7 +294,8 @@ def check_vectors(
         # A service may page through another address by now (a new format); a file's address is the block's.
         source = answer.address.endpoint if asking and isinstance(answer, Draft) else block.address.endpoint
         asked = request_import(conn, block.dataset_id, profile=block.profile, version=version, source=source,
-                               host=block.host, retry_days=retry_days)
+                               host=block.host, retry_days=retry_days,
+                               types=dict(answer.types) if asking and isinstance(answer, Draft) else None)
         actions[asked] += 1
         if action == "renew" and asked == "requested":
             actions["renewed"] += 1

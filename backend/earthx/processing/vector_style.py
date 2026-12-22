@@ -11,6 +11,14 @@ colour of a dataset comes from a hash of its id, so two layers side by side diff
 the features. Among the qualifying columns a conventional name (``CLASS_NAMES``) wins; otherwise the column with the
 fewest values does. Without a qualifying column the layer gets one colour.
 
+**A block of all types of a WFS** (A24b F16) is coloured by the type of each feature (``class_column``), whatever the
+other columns: up to 12 types each take a colour; from 13 on the 11 with the most features keep theirs and the rest share
+the twelfth (``classes.other`` with the number of those types). The order is by count, ties by value, so that a new
+import changes the colours only where the order of those eleven changes.
+
+**Geometry** is ``point``, ``line``, ``polygon`` or ``mixed`` (A24b F13: points, lines and areas in one layer, which the
+frontend draws as circles, lines and fills, each for its own kind).
+
 **Visible.** The frontend draws every style with a fixed non-zero opacity, so a document that passes
 :func:`validate_style` is visible (adr/0039 §8.4: at least one layer with opacity > 0); there is no opacity to check.
 """
@@ -48,9 +56,10 @@ CLASS_NAMES = ("class", "klasse", "type", "typ", "art", "kategorie", "category",
 _MAX_VALUE_LENGTH = 200
 _MAX_LAYER_LENGTH = 64
 _MAX_COLUMN_LENGTH = 128
-_GEOMETRIES = ("point", "line", "polygon")
+_GEOMETRIES = ("point", "line", "polygon", "mixed")
 _STYLE_KEYS = {"version", "layer", "geometry", "colour", "classes"}
 _CLASSES_KEYS = {"column", "values"}
+_OTHER_KEYS = {"colour", "count"}
 _VALUE_KEYS = {"value", "colour"}
 
 
@@ -97,26 +106,34 @@ def start_colour(dataset_id: str) -> int:
 
 
 def auto_style(
-    dataset_id: str, geometry: str, columns: Sequence[ColumnValues], total: int, *, layer: str = "data"
+    dataset_id: str, geometry: str, columns: Sequence[ColumnValues], total: int, *, layer: str = "data",
+    class_column: str | None = None,
 ) -> dict:
     """The style document (version 1) of a dataset; JSON-serialisable, colours as palette indices only.
 
-    ``geometry`` is ``"point"``, ``"line"`` or ``"polygon"``, else :class:`ValueError`. With a class column the values
-    are listed by count, highest first, ties by value, and take the colours ``start, start + 1, ...`` around the
-    palette. Values are kept verbatim: they are content.
+    ``geometry`` is one of ``point``, ``line``, ``polygon`` and ``mixed``, else :class:`ValueError`. With a class column
+    the values are listed by count, highest first, ties by value, and take the colours ``start, start + 1, ...`` around
+    the palette. Values are kept verbatim: they are content. ``class_column``: the column of a block of all types, taken
+    with 2 or more values and with a shared colour for those beyond the eleventh where there are more than 12.
     """
     if geometry not in _GEOMETRIES:
         raise ValueError(f"unknown geometry {geometry!r}; expected one of {', '.join(_GEOMETRIES)}")
     start = start_colour(dataset_id)
-    column = choose_class_column(columns, total)
+    if class_column is None:
+        column = choose_class_column(columns, total)
+    else:
+        column = next((item for item in columns if item.name == class_column), None)
     classes: dict | None = None
-    if column is not None:
-        present = [(value, count) for value, count in column.counts.items() if count > 0]
-        present.sort(key=lambda item: (-item[1], item[0]))
+    present = [(value, count) for value, count in column.counts.items() if count > 0] if column is not None else []
+    present.sort(key=lambda item: (-item[1], item[0]))
+    if column is not None and len(present) >= MIN_CLASSES:
+        kept = present if len(present) <= MAX_CLASSES else present[: MAX_CLASSES - 1]
         classes = {
             "column": column.name,
-            "values": [{"value": value, "colour": (start + i) % PALETTE_SIZE} for i, (value, _) in enumerate(present)],
+            "values": [{"value": value, "colour": (start + i) % PALETTE_SIZE} for i, (value, _) in enumerate(kept)],
         }
+        if len(kept) < len(present):
+            classes["other"] = {"colour": (start + MAX_CLASSES - 1) % PALETTE_SIZE, "count": len(present) - len(kept)}
     return {"version": 1, "layer": layer, "geometry": geometry, "colour": start, "classes": classes}
 
 
@@ -127,6 +144,18 @@ def _is_colour(value: object) -> bool:
 def _keys_problems(where: str, document: dict, allowed: set[str]) -> list[str]:
     problems = [f"{where}: missing key {key!r}" for key in sorted(allowed - document.keys())]
     problems += [f"{where}: unexpected key {key!r}" for key in sorted(document.keys() - allowed, key=str)]
+    return problems
+
+
+def _other_problems(other: object) -> list[str]:
+    if not isinstance(other, dict):
+        return ["classes.other: must be an object"]
+    problems = _keys_problems("classes.other", other, _OTHER_KEYS)
+    if not _is_colour(other.get("colour")):
+        problems.append(f"classes.other.colour: must be an integer from 0 to {PALETTE_SIZE - 1}")
+    count = other.get("count")
+    if not isinstance(count, int) or isinstance(count, bool) or count < MIN_CLASSES:
+        problems.append(f"classes.other.count: must be an integer of at least {MIN_CLASSES}")
     return problems
 
 
@@ -156,7 +185,11 @@ def validate_style(document: object) -> list[str]:
 def _classes_problems(classes: object) -> list[str]:
     if not isinstance(classes, dict):
         return ["classes: must be null or an object"]
-    problems = _keys_problems("classes", classes, _CLASSES_KEYS)
+    other = classes.get("other")
+    problems = _keys_problems("classes", {key: value for key, value in classes.items() if key != "other"},
+                              _CLASSES_KEYS)
+    if other is not None:
+        problems += _other_problems(other)
     column = classes.get("column")
     if not isinstance(column, str) or not 1 <= len(column) <= _MAX_COLUMN_LENGTH:
         problems.append(f"classes.column: must be a string of 1 to {_MAX_COLUMN_LENGTH} characters")
@@ -164,6 +197,8 @@ def _classes_problems(classes: object) -> list[str]:
     if not isinstance(values, list) or not MIN_CLASSES <= len(values) <= MAX_CLASSES:
         problems.append(f"classes.values: must be a list of {MIN_CLASSES} to {MAX_CLASSES} entries")
         return problems
+    if other is not None and len(values) != MAX_CLASSES - 1:
+        problems.append(f"classes.values: must hold {MAX_CLASSES - 1} entries beside classes.other")
     seen: set[str] = set()
     for i, entry in enumerate(values):
         where = f"classes.values[{i}]"

@@ -6,7 +6,8 @@
 asks the file for its size and version with a ``HEAD`` (A4, :func:`probe_vector_file`); ``raster-file`` asks the same and
 reads the first 16 KB (A14, :func:`probe_raster_file`; the recheck is :func:`head_raster_file`); ``vector-service`` reads
 the capabilities of a WFS or the collection of OGC API Features, the number of features and the first page (A4b,
-:func:`probe_vector_service`); A9 adds ``map-ogcapi``. A profile without a probe only recognises and counts (abort rule
+:func:`probe_vector_service`); ``table-file`` asks a table of a statistics office with a ``HEAD`` (A21c,
+:func:`probe_table_file`); A9 adds ``map-ogcapi``. A profile without a probe only recognises and counts (abort rule
 16, A2 plan F5).
 
 A probe returns a :class:`Draft` (the block, in ``display_review`` until the check and the approval) or a :class:`Note`
@@ -37,6 +38,7 @@ from earthx.discovery.feature_capabilities import (
     read_wfs,
     service_kind,
     service_version,
+    type_keys,
     wfs_capabilities_url,
 )
 from earthx.discovery.map_capabilities import Found, InfoOffer, capabilities_url, read_wms, read_wmts
@@ -50,7 +52,9 @@ __all__ = [
     "Probe",
     "RasterDraft",
     "head_raster_file",
+    "judge_table_head",
     "probe_raster_file",
+    "probe_table_file",
     "probe_vector_file",
     "probe_vector_service",
     "vector_version",
@@ -77,7 +81,7 @@ class Draft:
     address: BlockAddress
     attribution: str | None = None
     crs_alias: bool = False
-    #: The service as a whole, its topmost named layers together (F13), counted apart.
+    #: The service as a whole, its topmost named layers together (F13), or all types of a WFS (A24b); counted apart.
     whole: bool = False
     #: The service has a time axis; only counted (A12a, T-b).
     time_axis: bool = False
@@ -87,6 +91,10 @@ class Draft:
     raster: RasterDraft | None = None
     #: The pages the import of a feature service reckons with, for the budget per host (A4b F4); ``None`` for a file.
     pages: int | None = None
+    #: The rule that chose the type of a feature service (A24 §6.1, ``TYPE_RULES``); ``None`` for every other kind.
+    type_by: str | None = None
+    #: A block of all types of a WFS (A24b): each type's name with its label for ``earthx_type``, handed to the import.
+    types: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +164,39 @@ async def probe_vector_file(resource: Mapping[str, Any], profile: DisplayProfile
     if size.isascii() and size.isdigit() and int(size) > MAX_SOURCE_BYTES:
         return Note("too_large")
     return Draft(BlockAddress(DisplayKind.VECTOR, href, vector_version(href, headers), legend="style"))
+
+
+#: What a ``HEAD`` may say of a table that is surely none, with the detail counted (A21 plan §8.2).
+_NOT_TABLE_TYPES = {"text/html": "html", "application/xhtml+xml": "html", "application/pdf": "pdf"}
+
+
+def judge_table_head(href: str, status: int, headers: Mapping[str, str], content_type: str | None,
+                     max_bytes: int) -> Draft | Note:
+    """The verdict on the ``HEAD`` of a table (A21c, F32): a block of kind ``table`` with the version of
+    :func:`vector_version`, waiting for its import, or a note: ``http_<status>``, a page or a document instead of a table
+    (``not_a_table`` with ``html`` or ``pdf``), a size over ``max_bytes`` (``too_large``). A server that takes no
+    ``HEAD`` versions the table by its address alone, as one that names no ``ETag``, ``Last-Modified`` or size: such a
+    table is imported again at its recheck (Otto, 20.12.2026)."""
+    lowered = {name.lower(): value for name, value in headers.items()}
+    if status in _NO_HEAD:
+        lowered = {}
+    elif status != 200:
+        return Note(f"http_{status}")
+    media = _media_type(content_type or lowered.get("content-type"))
+    if media in _NOT_TABLE_TYPES:
+        return Note("not_a_table", (_NOT_TABLE_TYPES[media],))
+    size = _total(lowered, 200) if lowered else None
+    if size is not None and size > max_bytes:
+        return Note("too_large")
+    return Draft(BlockAddress(DisplayKind.TABLE, href, vector_version(href, lowered), legend="style"))
+
+
+async def probe_table_file(resource: Mapping[str, Any], profile: DisplayProfile, fetch: Fetch) -> Draft | Note:
+    """One ``HEAD`` of a table (A21c, F32 = 1): :func:`judge_table_head` with ``probe.max_bytes`` of the profile (50 MB,
+    plan §5.5). The table itself is read only by its import, once."""
+    href = str(resource.get("href") or "").strip()
+    answer = await fetch(href, head=True)
+    return judge_table_head(href, answer.status, answer.headers, answer.content_type, profile.max_bytes)
 
 
 #: What a ``HEAD`` may say of a raster file that is surely none (A14 §5.2, Otto 03.12.2026), with the detail counted.
@@ -345,9 +386,12 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
     its import; or a note: ``capabilities_http``, ``too_large``, the codes of the reader, ``too_many`` above
     :data:`~earthx.discovery.feature_capabilities.MAX_FEATURES` (F5), ``paging_missing`` for a service without pages
     whose features may not fit one, ``http_<status>`` for a first page that is no ``200``, ``format_error`` for one
-    that is no collection of features. 2 or 3 requests."""
+    that is no collection of features. 2 or 3 requests. The type is chosen with the keys the queue hands on with the
+    resource (:func:`~earthx.discovery.feature_capabilities.type_keys`). A block of all types of a WFS (A24b §10.3) asks
+    for no number and is never ``paging_missing`` here: its import asks each type; its first page is that of its first
+    type."""
     href = str(resource.get("href") or "").strip()
-    title = resource.get("title") if isinstance(resource.get("title"), str) else None
+    keys = type_keys(resource)
     oapif = service_kind(href, format_token(resource.get("format"))) == "oapif"
     form, start = oapif_start(href) if oapif else ("", wfs_capabilities_url(href))
     answer = await fetch(start, accept=JSON_ACCEPT if oapif else _ANY)
@@ -355,7 +399,7 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
         return Note("capabilities_http")
     if len(answer.body) > profile.max_bytes:
         return Note("too_large")
-    found = read_oapif(answer.body, href, form, title) if oapif else read_wfs(answer.body, href, title)
+    found = read_oapif(answer.body, href, form, keys) if oapif else read_wfs(answer.body, href, keys)
     if not isinstance(found, FeatureService):
         return Note(str(found), found.detail)
     matched: int | None = None
@@ -376,7 +420,8 @@ async def probe_vector_service(resource: Mapping[str, Any], profile: DisplayProf
             return note
     address = BlockAddress(DisplayKind.VECTOR, found.pages, service_version(found, matched, first.body), legend="style",
                            bounds=found.bounds)
-    return Draft(address, pages=estimated_pages(found, matched))
+    return Draft(address, whole=bool(found.types), pages=estimated_pages(found, matched), type_by=found.type_by,
+                 types=found.types)
 
 
 def _beyond(found: FeatureService, matched: int | None) -> Note | None:
@@ -396,4 +441,5 @@ PROBES: dict[str, Probe] = {
     "vector-file": probe_vector_file,
     "vector-service": probe_vector_service,
     "raster-file": probe_raster_file,
+    "table-file": probe_table_file,
 }

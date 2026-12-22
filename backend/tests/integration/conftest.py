@@ -98,6 +98,7 @@ SHIPPED_TABLES = (
     "public.earthx_region",
     "public.earthx_link_check",
     "public.earthx_display_robots",
+    "public.earthx_table_import",
     "public.earthx_display_import",
     "public.earthx_display_convert",
     "public.earthx_display_raster",

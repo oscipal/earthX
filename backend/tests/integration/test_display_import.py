@@ -88,11 +88,62 @@ _SHAPE = """
 
 def test_the_migration_goes_back_and_forth(conn: psycopg.Connection) -> None:
     shape = conn.execute(_SHAPE).fetchone()
+    # The column of 062 and the check of 063 (A24b) lie on this table: back first, so that all come again.
+    conn.execute((MIGRATIONS_DIR / "down" / "063_display_import_mixed.sql").read_text(encoding="utf-8"))
+    conn.execute((MIGRATIONS_DIR / "down" / "062_display_import_types.sql").read_text(encoding="utf-8"))
     conn.execute((MIGRATIONS_DIR / "down" / "044_display_import.sql").read_text(encoding="utf-8"))
     assert conn.execute("SELECT to_regclass('public.earthx_display_import')").fetchone()[0] is None
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '044'").fetchone() is None
-    assert apply_migrations(conn) == ("044",)
+    assert apply_migrations(conn) == ("044", "062", "063")
     assert conn.execute(_SHAPE).fetchone() == shape
+
+
+def test_mixed_geometry_goes_back_and_forth_and_its_imports_go_with_it(conn: psycopg.Connection, entry: str) -> None:
+    shape = conn.execute(_SHAPE).fetchone()
+    _request(conn, entry, geometry="mixed")
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute("UPDATE public.earthx_display_import SET geometry = 'collection'")
+    conn.execute((MIGRATIONS_DIR / "down" / "063_display_import_mixed.sql").read_text(encoding="utf-8"))
+    assert conn.execute("SELECT count(*) FROM public.earthx_display_import").fetchone()[0] == 0
+    assert apply_migrations(conn) == ("063",)
+    assert conn.execute(_SHAPE).fetchone() == shape
+
+
+def test_the_labels_of_the_types_go_back_and_forth_and_the_imports_stay(conn: psycopg.Connection, entry: str) -> None:
+    shape = conn.execute(_SHAPE).fetchone()
+    _request(conn, entry)
+    conn.execute((MIGRATIONS_DIR / "down" / "062_display_import_types.sql").read_text(encoding="utf-8"))
+    assert "types:jsonb" not in conn.execute(_SHAPE).fetchone()[0]
+    assert apply_migrations(conn) == ("062",)
+    assert conn.execute(_SHAPE).fetchone() == shape and _row(conn, entry)["types"] is None
+
+
+@pytest.mark.parametrize("types", ['["a"]', '"a"', '{"a": "' + "x" * 33_000 + '"}'])
+def test_the_labels_of_the_types_are_one_small_object(conn: psycopg.Connection, entry: str, types: str) -> None:
+    with pytest.raises(psycopg.errors.CheckViolation):
+        _request(conn, entry, types=types)
+
+
+def test_a_block_of_all_types_hands_its_labels_to_the_claim_and_a_new_source_drops_them(
+        conn: psycopg.Connection, entry: str) -> None:
+    from earthx.catalog.display_imports import request_import
+
+    block = "https://data.example.org/wfs?SERVICE=WFS&REQUEST=GetFeature&TYPENAMES=bsp%3Aa,bsp%3Ab"
+    labels = {"bsp:a": "Gewässer", "bsp:b": "b"}
+    assert request_import(conn, entry, profile="vector-service", version="v0001", source=block,
+                          host="data.example.org", types=labels) == "requested"
+    claimed = display_imports.claim(conn, worker="w1", lease_seconds=60)
+    assert claimed is not None and claimed.types == labels
+    conn.execute("UPDATE public.earthx_display_import SET status = 'failed', reason = 'http_503',"
+                 " worker = NULL, lease_until = NULL, claim = NULL, updated_at = now() - interval '30 days'")
+    # Asked again for the same source without labels (a recheck that found no draft): they stay.
+    assert request_import(conn, entry, profile="vector-service", version="v0001", source=block,
+                          host="data.example.org") == "requested"
+    assert _row(conn, entry)["types"] == labels
+    conn.execute("UPDATE public.earthx_display_import SET requested_at = now() - interval '30 days'")
+    assert request_import(conn, entry, profile="vector-service", version="v0002", source=SOURCE,
+                          host="data.example.org") == "requested"
+    assert _row(conn, entry)["types"] is None, "another source has no labels of a block"
 
 
 def test_a_claim_takes_the_oldest_request_once(conn: psycopg.Connection) -> None:

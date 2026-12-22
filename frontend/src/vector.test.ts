@@ -117,6 +117,16 @@ describe('the legend', () => {
     expect(layerLegend(styled(PLAIN), [])?.content).toEqual({ kind: 'vector', geometry: 'line', rows: [{ label: 'Land use', colour: 2 }] });
   });
 
+  it('of a block of more than twelve types ends with one row for the types that share a colour (A24b F16)', () => {
+    const values = Array.from({ length: 11 }, (_, n) => ({ value: `Type ${n}`, colour: n }));
+    const block = { version: 1, layer: 'data', geometry: 'mixed', colour: 0, classes: { column: 'earthx_type', values, other: { colour: 11, count: 3 } } };
+    const content = layerLegend(styled(block), [])?.content;
+    expect(content).toMatchObject({ kind: 'vector', geometry: 'mixed' });
+    const rows = content?.kind === 'vector' ? content.rows : [];
+    expect(rows).toHaveLength(12);
+    expect(rows.at(-1)).toEqual({ label: 'Other types (3)', colour: 11 });
+  });
+
   it('is none before the style has come, and where the block asks for none', () => {
     expect(layerLegend(vectorLayer(listed(), 'M9')!, [])).toBeNull();
     expect(layerLegend(styled(CLASSES, { 'earthx:display': { kind: 'vector', legend: false } }), [])).toBeNull();

@@ -154,16 +154,17 @@ def _first(profiles: Iterable[DisplayProfile], test: Any) -> DisplayProfile | No
 
 def recognise(resource: Mapping[str, Any], profiles: Mapping[str, DisplayProfile]) -> DisplayProfile | None:
     """The profile of one distribution (``format``, ``media_type``, ``href``): by format, by media type, then by its
-    address; ``None`` where no profile recognises it."""
+    address; ``None`` where no profile recognises it. A table found by format or media type yields to the extension of
+    another profile (A21c): ``JSON`` and ``CSV`` label a GeoJSON or a zipped shape as well as a table."""
     ordered = sorted(profiles.values(), key=lambda p: p.name)
+    href = resource.get("href")
     token = format_token(resource.get("format"))
     if token and (found := _first(ordered, lambda p: token in p.formats or token in p.proprietary)):
-        return found
+        return _unless_extension(found, ordered, href)
     media = resource.get("media_type")
     media = media.split(";", 1)[0].strip().lower() if isinstance(media, str) else ""
     if media and (found := _first(ordered, lambda p: media in p.media_types)):
-        return found
-    href = resource.get("href")
+        return _unless_extension(found, ordered, href)
     if not isinstance(href, str):
         return None
     # Split by hand: urllib is the gateway's alone (.importlinter, http-only-in-gateway).
@@ -175,5 +176,16 @@ def recognise(resource: Mapping[str, Any], profiles: Mapping[str, DisplayProfile
     }
     if services and (found := _first(ordered, lambda p: bool(services & p.services))):
         return found
-    path = address.lower()
+    return _by_extension(ordered, address)
+
+
+def _by_extension(ordered: Iterable[DisplayProfile], address: str) -> DisplayProfile | None:
+    path = address.strip().split("#", 1)[0].partition("?")[0].lower()
     return _first(ordered, lambda p: any(path.endswith(extension) for extension in p.extensions))
+
+
+def _unless_extension(found: DisplayProfile, ordered: Iterable[DisplayProfile], href: object) -> DisplayProfile:
+    if found.kind is not DisplayKind.TABLE or not isinstance(href, str):
+        return found
+    other = _by_extension(ordered, href)
+    return other if other is not None and other.kind is not DisplayKind.TABLE else found

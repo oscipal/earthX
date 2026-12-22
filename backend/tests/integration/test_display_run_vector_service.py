@@ -22,7 +22,8 @@ from earthx.catalog.display_profiles import read_display_profiles
 from earthx.catalog.display_tiles import split_query, unquote_value
 from earthx.catalog.licences import LicenceTerm
 from earthx.catalog.registry import LicenseInfo, LicenseTier
-from earthx.discovery.display_run import run_display
+from earthx.discovery.display_run import run_display, run_numbers, summary_text
+from earthx.discovery.feature_capabilities import TypeKeys, type_keys
 from earthx.discovery.steering import Steering
 from earthx.discovery.vector_service_trial_probe import pick_sources
 from earthx.gateway import GatewayResponse
@@ -30,6 +31,8 @@ from tests.integration.listed_rows import insert_row
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "display" / "features"
 WFS_20 = (FIXTURES / "wfs-2.0.0.xml").read_text(encoding="utf-8")
+#: The fixture with both types in one CRS, as a block of all types needs it (A24b).
+ONE_CRS = WFS_20.replace("urn:ogc:def:crs:EPSG::4326", "urn:ogc:def:crs:EPSG::25832")
 HITS = (FIXTURES / "hits-2.0.xml").read_bytes()
 PAGE = (FIXTURES / "page.gml").read_bytes()
 RULES = DisplayRules(paid_offer=False)
@@ -57,6 +60,7 @@ class _Services:
 
     hits: bytes = HITS
     address: dict[str, str] = field(default_factory=dict)
+    capabilities: str = WFS_20
     asked: list[tuple[str, str, str | None]] = field(default_factory=list)
 
     def get(self, url: str, headers: dict[str, str] | None) -> GatewayResponse:
@@ -65,7 +69,7 @@ class _Services:
         request = query.get("REQUEST", "")
         self.asked.append((host, request + query.get("RESULTTYPE", ""), (headers or {}).get("Accept")))
         if request == "getcapabilities":
-            body = WFS_20.replace("https://example.org/", f"https://{host}/").encode("utf-8")
+            body = self.capabilities.replace("https://example.org/", f"https://{host}/").encode("utf-8")
         elif query.get("RESULTTYPE") == "hits":
             body = self.hits
         else:
@@ -96,9 +100,10 @@ def _open(services: _Services) -> Callable:
     return open_gateway
 
 
-def _entry(conn: psycopg.Connection, dataset_id: str, *, host: str = "wfs.example.org", licence: str = "lic-k1") -> None:
+def _entry(conn: psycopg.Connection, dataset_id: str, *, host: str = "wfs.example.org", licence: str = "lic-k1",
+           href: str | None = None) -> None:
     insert_row(conn, dataset_id, bbox=BOX)
-    resources = [{"format": "WFS", "href": f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"}]
+    resources = [{"format": "WFS", "href": href or f"https://{host}/wfs?SERVICE=WFS&TYPENAMES=bsp:schutzgebiete"}]
     conn.execute(
         "UPDATE public.earthx_listed_entry SET license_ref = %s,"
         " content = content || jsonb_build_object('earthx:distributions', %s::jsonb) WHERE dataset_id = %s",
@@ -221,10 +226,76 @@ def test_the_trial_picks_one_service_per_host_and_never_one_without_a_licence_fo
     _entry(conn, "k5", host="k5.example.org", licence="lic-k5")
     _entry(conn, "unknown", host="u.example.org", licence="lic-gone")
     picked, refused = pick_sources(conn, 10, "a4b", TERMS, RULES)
-    assert sorted(host for host, _, _ in picked) == ["a.example.org", "b.example.org"]
+    assert sorted(source.host for source in picked) == ["a.example.org", "b.example.org"]
     assert refused == 2
-    assert all(fmt == "WFS" and href.startswith(f"https://{host}/") for host, fmt, href in picked)
+    assert all(s.fmt == "WFS" and s.href.startswith(f"https://{s.host}/") and not s.ambiguous for s in picked)
     assert len(pick_sources(conn, 1, "a4b", TERMS, RULES)[0]) == 1
+
+
+def _find(conn: psycopg.Connection, dataset_id: str, identifier: str, landing: str | None = None) -> None:
+    """The find of an entry in ``earthx_record_state`` with its DCAT identifier and landing page (A24 F2, F8)."""
+    run = conn.execute("INSERT INTO public.earthx_harvest_run (source_id, kind, status, lease_until, finished_at)"
+                       " VALUES ('src-1', 'full', 'done', now(), clock_timestamp()) RETURNING run_id").fetchone()
+    conn.execute(
+        "INSERT INTO public.earthx_record_state (source_id, source_key, state, extracted, extracted_sha256, extent_known,"
+        " last_seen_run) VALUES ('src-1', %s, 'extracted', %s::jsonb, %s, true, %s)",
+        (dataset_id, json.dumps({"identifier": identifier, "landing_url": landing}), "0" * 64, run[0]))
+
+
+def _keys(conn: psycopg.Connection, dataset_id: str, title: str, keywords: list[str], source: str | None = None) -> None:
+    values = {"title": title, "keywords": keywords, **({"earthx:listing": {"source_url": source}} if source else {})}
+    conn.execute("UPDATE public.earthx_listed_entry SET content = content || %s::jsonb WHERE dataset_id = %s",
+                 (json.dumps(values), dataset_id))
+
+
+def test_the_queue_reads_title_keywords_and_the_identifier_of_the_find(conn: psycopg.Connection) -> None:
+    from earthx.discovery.display_queue import read_rows
+
+    _entry(conn, "with-find")
+    _entry(conn, "without-find")
+    _keys(conn, "with-find", "Pegelstellen", ["Wasser", "Pegel"], "https://catalogue.example.org/record/p")
+    _find(conn, "with-find", "DE-EX-PEGEL-0001", "https://geocat.example.org/md/p")
+    rows = {row.dataset_id: row for row in read_rows(conn)}
+    assert (rows["with-find"].title, rows["with-find"].keywords, rows["with-find"].identifier) == (
+        "Pegelstellen", ("Wasser", "Pegel"), "DE-EX-PEGEL-0001")
+    assert rows["with-find"].links == ("https://geocat.example.org/md/p", "https://catalogue.example.org/record/p")
+    assert rows["without-find"].identifier is None and rows["without-find"].keywords == ()
+    assert rows["without-find"].links == ()
+
+
+def test_the_step_chooses_the_type_by_the_title_of_the_entry_and_counts_the_rule(conn: psycopg.Connection,
+                                                                                tmp_path: Path) -> None:
+    _entry(conn, "pegel", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    _entry(conn, "alles", host="geo.example.org", href="https://geo.example.org/wfs?SERVICE=WFS")
+    _entry(conn, "alles-2", host="geo.example.org", href="https://geo.example.org/wfs?SERVICE=WFS")  # no block (A24b)
+    _keys(conn, "pegel", "Pegelstellen", [])
+    _keys(conn, "alles", "Alle Daten", ["Umwelt"])
+    run = _run(conn, tmp_path, _Services())
+    assert _query(_imports(conn)["pegel"][3])["TYPENAMES"] == "bsp:pegel"
+    assert run.type_by == {("vector-service", "entry_title"): 1}
+    assert run.note_details[("vector-service", "type_ambiguous", "keys:title+keywords")] == 1
+    assert run.note_details[("vector-service", "type_ambiguous", "no_match")] == 2
+    assert run.note_details[("vector-service", "type_ambiguous", "whole:shared")] == 2
+    numbers = run_numbers(run)
+    assert numbers["type_by"] == [["vector-service", "entry_title", 1]]
+    assert "vector-service type_by:entry_title: 1" in summary_text(run)
+    for text in (json.dumps(numbers), summary_text(run)):
+        assert "Pegelstellen" not in text and "Umwelt" not in text and "Alle Daten" not in text
+
+
+def test_the_trial_takes_the_keys_of_an_entry_and_first_the_hosts_that_were_ambiguous(
+        conn: psycopg.Connection) -> None:
+    for name, host in (("plain", "a.example.org"), ("other", "b.example.org"), ("unclear", "b.example.org")):
+        _entry(conn, name, host=host, href=f"https://{host}/wfs?SERVICE=WFS")
+    _keys(conn, "unclear", "Pegelstellen", ["Pegel"], "https://catalogue.example.org/record/p")
+    _find(conn, "unclear", "DE-EX-PEGEL-0001", "https://geocat.example.org/md/p")
+    conn.execute("INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, outcome, reason, checked_at)"
+                 " VALUES ('unclear', 'vector', 'vector-service', 'b.example.org', 'noted', 'type_ambiguous', now())")
+    picked, _ = pick_sources(conn, 10, "a4b", TERMS, RULES, ambiguous_first=True)
+    assert [(s.host, s.ambiguous) for s in picked] == [("b.example.org", True), ("a.example.org", False)]
+    assert type_keys(picked[0].resource) == TypeKeys(None, "Pegelstellen", ("Pegel",), "DE-EX-PEGEL-0001", (
+        "https://geocat.example.org/md/p", "https://catalogue.example.org/record/p"))
+    assert not any(s.ambiguous for s in pick_sources(conn, 10, "a4b", TERMS, RULES)[0]), "only when asked"
 
 
 def test_a_host_with_a_longer_spacing_in_its_line_gets_its_import_like_any_other(conn: psycopg.Connection,
@@ -381,3 +452,77 @@ def test_a_renewal_the_budget_holds_still_confirms_the_files_of_the_block(
     held = conn.execute("SELECT dataset_id, version, confirmed_at IS NOT NULL FROM public.earthx_display_import"
                         " WHERE version NOT LIKE '%%r1'").fetchall()
     assert len(held) == 1 and held[0][2], "the held import is confirmed, not renewed"
+
+
+def test_the_trial_probes_the_address_most_ambiguous_entries_share_and_reads_them_as_the_count(
+        conn: psycopg.Connection) -> None:
+    from earthx.discovery.type_survey import ambiguous_entries
+    from earthx.discovery.vector_service_trial_probe import with_entries
+
+    shared, alone = "https://b.example.org/wfs?SERVICE=WFS", "https://b.example.org/other/wfs?SERVICE=WFS"
+    for name, href in (("s-1", shared), ("s-2", shared), ("s-3", shared), ("lone", alone), ("plain", alone)):
+        _entry(conn, name, host="b.example.org", href=href)
+    for name in ("s-1", "s-2", "s-3", "lone"):
+        conn.execute("INSERT INTO public.earthx_display_check (dataset_id, art, profile, host, outcome, reason,"
+                     " checked_at) VALUES (%s, 'vector', 'vector-service', 'b.example.org', 'noted', 'type_ambiguous',"
+                     " now())", (name,))
+    _find(conn, "s-2", "DE-EX-0002", "https://geocat.example.org/md/s2")
+    for seed in ("a4b", "x", "y", "z"):
+        picked, _ = pick_sources(conn, 10, seed, TERMS, RULES, ambiguous_first=True)
+        assert [(s.host, s.href, s.ambiguous) for s in picked] == [("b.example.org", shared, True)], seed
+    found = ambiguous_entries(conn, ["b.example.org", "elsewhere.example.org"])
+    assert sorted(len(entries) for entries in found.values()) == [1, 3]
+    judged = with_entries(picked, found)[0].entries
+    assert len(judged) == 3 and any(e.identifier == "DE-EX-0002" and e.links == ("https://geocat.example.org/md/s2",)
+                                    for e in judged)
+    assert ambiguous_entries(conn, []) == {} and ambiguous_entries(conn, ["elsewhere.example.org"]) == {}
+
+
+# --- A24b: all types of a WFS as one block -----------------------------------------------------------------------------
+
+
+def _types(conn: psycopg.Connection, dataset_id: str) -> object:
+    return conn.execute("SELECT types FROM public.earthx_display_import WHERE dataset_id = %s",
+                        (dataset_id,)).fetchone()[0]
+
+
+def test_a_service_with_one_entry_and_no_rule_is_one_block_of_all_its_types(conn: psycopg.Connection,
+                                                                           tmp_path: Path) -> None:
+    _entry(conn, "alles", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    services = _Services(capabilities=ONE_CRS)
+    run = _run(conn, tmp_path, services)
+    assert _query(_imports(conn)["alles"][3])["TYPENAMES"] == "bsp:schutzgebiete,bsp:pegel"
+    assert _types(conn, "alles") == {"bsp:schutzgebiete": "Schutzgebiete", "bsp:pegel": "Pegelstellen"}
+    assert [request for _, request, _ in services.asked] == ["getcapabilities", "getfeature"], "no number (§10.3)"
+    assert run.type_by == {("vector-service", "whole"): 1}
+    assert run.probed[("vector-service", "K1", "whole_service")] == 1
+    for text in (json.dumps(run_numbers(run)), summary_text(run)):
+        assert "Pegelstellen" not in text and "bsp:" not in text
+
+
+def test_types_of_two_crs_are_no_block(conn: psycopg.Connection, tmp_path: Path) -> None:
+    """The types of the fixture answer in EPSG:25832 and EPSG:4326: one layer would mix them (review B1)."""
+    _entry(conn, "alles", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    run = _run(conn, tmp_path, _Services())
+    assert "alles" not in _imports(conn) and run.notes[("vector-service", "type_ambiguous")] == 1
+
+
+def test_the_recheck_of_a_block_of_all_types_counts_the_entries_at_its_service(conn: psycopg.Connection,
+                                                                              tmp_path: Path) -> None:
+    """F10 = 1: the rule of §10.1 holds on the recheck too; a second entry at the service ends the block."""
+    _entry(conn, "alles", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    services = _Services(capabilities=ONE_CRS)
+    _run(conn, tmp_path, services)
+    _worker_done(conn, "alles")
+    _run(conn, tmp_path, services)
+    conn.execute("UPDATE public.earthx_listed_display SET state = 'display_visible', approved_on = now()")
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["confirmed"] == 1, "the same block again"
+    assert _types(conn, "alles") == {"bsp:schutzgebiete": "Schutzgebiete", "bsp:pegel": "Pegelstellen"}
+    _entry(conn, "zweit", href="https://wfs.example.org/wfs?SERVICE=WFS")
+    conn.execute("UPDATE public.earthx_display_import SET checked_at = now() - interval '25 days', confirmed_at = NULL")
+    run = _run(conn, tmp_path, services)
+    assert run.imports["confirmed"] == 0
+    assert conn.execute("SELECT reason FROM public.earthx_display_check WHERE dataset_id = 'alles'").fetchone() == (
+        "type_ambiguous",)

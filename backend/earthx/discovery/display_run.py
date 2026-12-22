@@ -102,6 +102,8 @@ from earthx.catalog.licences import LicenceTerm, load_licences
 from earthx.catalog.listed import BlockRule, BlockScope, load_blocked
 from earthx.catalog.registry import ConfigError
 from earthx.catalog.sources import read_sources
+from earthx.catalog.table_imports import built_levels, request_table_import
+from earthx.catalog.table_scope import TableScope
 from earthx.discovery.display_addresses import AddressPlans, places_of
 from earthx.discovery.display_check import BlockCheck, Spot, Verdict, check_block
 from earthx.discovery.display_fetch import REQUEST_KIND, TRANSIENT, Answer, Fetch, Unanswered, labelled
@@ -115,6 +117,7 @@ from earthx.discovery.display_queue import (
     licence_class_of,
     queue_hosts,
     read_rows,
+    service_entries,
 )
 from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
@@ -240,7 +243,7 @@ def gateway_fetch(gateway: Gateway, kind: str) -> Fetch:
                 raise Unanswered("misdirected") from None
             return Answer(error.status_code, None, b"")
         except GatewayError as error:
-            raise Unanswered(_reason(error)) from None
+            raise Unanswered(_reason(error), type(error).__name__) from None
         return Answer(response.status_code, response.headers.get("content-type"), response.content,
                       dict(response.headers))
 
@@ -288,6 +291,9 @@ class DisplayRun:
     #: What notes tell beyond their code, by profile, code and item: the CRS of ``no_3857``, the kind of
     #: ``layer_ambiguous`` (A3 plan §13).
     note_details: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: The drafts of feature services by profile and the rule that chose their type (A24 §6.1, ``TYPE_RULES``); those
+    #: left ``type_ambiguous`` are in ``note_details`` with what the entry offered.
+    type_by: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: The deeper check of the sample, by profile, outcome and reason; what did not pass by host, profile and reason; and
     #: per profile how often it left out tiles under an empty parent (A3, Otto 30.11.2026).
     deep: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -319,6 +325,8 @@ class DisplayRun:
     convert_costs: dict[tuple[str, str], list[tuple[float | None, float | None]]] = field(default_factory=dict)
     #: Pages and other files behind a raster resource, by profile, note and host (A14 §5.2).
     sham_links: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    #: What the step asked of the table imports (A21c): ``requested``, ``confirmed``, ``kept``.
+    tables: Counter[str] = field(default_factory=Counter)
     #: Whether the run did the step ``info`` alone (``--info-only``).
     info_only: bool = False
     #: Pauses of the guard the run met, and of them during this step (M6-30 §2.10); ``None`` where not counted.
@@ -401,8 +409,9 @@ def decide_stack(
 
 
 def _from_job(block: DueBlock) -> bool:
-    """A vector or raster block: the worker checked it where it read the file (A4 F3, A14 F4); no tile is fetched."""
-    return block.address.kind in (DisplayKind.VECTOR, DisplayKind.RASTER)
+    """A vector, raster or table block: the worker checks it where it reads the file (A4 F3, A14 F4, A21c); no tile is
+    fetched."""
+    return block.address.kind in (DisplayKind.VECTOR, DisplayKind.RASTER, DisplayKind.TABLE)
 
 
 def _host(url: object) -> str:
@@ -420,7 +429,10 @@ async def _probe_all(
     if not due:
         return []
     allowed = frozenset(_host(c.resource.get("href")) for c in due if c.resource is not None)
-    biggest = max(c.profile.max_bytes for c in due)
+    # A table is asked by HEAD alone, which the gateway reads no body of: its 50 MB bound weighs Content-Length in
+    # judge_table_head and must not raise the bound of every other probe of the run.
+    read = [c.profile.max_bytes for c in due if c.profile.kind is not DisplayKind.TABLE]
+    biggest = max(read) if read else min(c.profile.max_bytes for c in due)
     results: list[tuple[DisplayCandidate, Draft | Note]] = []
     policy = display_policy(allowed, hosts, probe=True, max_bytes=biggest)
     async with open_gateway(policy) as gateway:
@@ -439,6 +451,11 @@ async def _probe_all(
                         found = await probe(candidate.resource, candidate.profile, labelled("file", fetch), rules=rules)
                     else:
                         found = await probe(candidate.resource, candidate.profile, fetch)
+                    for resource in candidate.more:
+                        # The next table of the entry on the same host where this one got a note (A21 §8.1, F11).
+                        if not isinstance(found, Note) or clock() >= deadline:
+                            break
+                        found = await probe(resource, candidate.profile, fetch)
                 except Unanswered as error:
                     found = Note(error.reason)
                 except Exception:  # one broken document must not end the run; only a code is kept
@@ -504,10 +521,10 @@ async def _check_all(
 async def _head_all(
     blocks: Sequence[DueBlock], profiles: Mapping[str, DisplayProfile], rules: DisplayRules,
     open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, clock: Callable[[], float],
-    plans: AddressPlans | None = None,
+    plans: AddressPlans | None = None, entries: Mapping[str, int] | None = None,
 ) -> dict[str, Draft | Note]:
     """The ``HEAD`` of the files of the due vector blocks and the probe of their feature services (A4b), one connection
-    per host 1 s apart like a probe (A4)."""
+    per host 1 s apart like a probe (A4); ``entries`` as in :func:`~earthx.discovery.display_vector.head_vectors`."""
     wanted = {name: profiles[name] for name in ("vector-file", SERVICE) if name in profiles}
     if not wanted or not blocks:
         return {}
@@ -517,7 +534,8 @@ async def _head_all(
         _, places = await places_of(plans, gateway, policy.allowed_hosts, policy.max_connections_per_host)
         return await head_vectors(blocks, wanted, gateway_fetch(gateway, "file"), deadline=deadline, clock=clock,
                                   crawl_delay=lambda host: _crawl_delay(gateway, host),
-                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold)
+                                  max_crawl_delay=rules.max_crawl_delay, parallel=PARALLEL, hold=places.hold,
+                                  entries=entries)
 
 
 def _shared(plans: AddressPlans) -> dict[str, Hashable]:
@@ -694,9 +712,11 @@ def run_display(
     info_only: bool = False,
     open_gateway: OpenGateway = open_source_gateway,
     clock: Callable[[], float] = time.monotonic,
+    countries: Mapping[str, str | None] | None = None,
 ) -> DisplayRun:
     """One run of the check step (module doc). The file is written only where the transaction commits; ``info_only`` does
-    the step ``info`` alone."""
+    the step ``info`` alone. ``countries`` names the country of each source (``sources/*.yaml``): a table goes only where
+    a boundary set is built for the level of its title in that country (A21c, F31); without it no table goes."""
     files = read_display_approvals(approvals)
     run = DisplayRun(dry_run=dry_run, trial=not files, info_only=info_only)
     open_gateway = _counted(open_gateway, run.load)
@@ -728,9 +748,10 @@ def run_display(
         refused: dict[str, str] = {}
         listed = read_rows(conn)
         asyncio.run(_plan_addresses(plans, queue_hosts(listed, blocked_hosts, profiles), open_gateway, hosts))
+        tables = TableScope.of(built_levels(conn), countries or {}, rules.statistics_publishers)
         queue = build_display_queue(listed, profiles=profiles, terms=terms, rules=rules, blocked=blocked,
                                     steering=steering, probes=frozenset(PROBES), now=started, host_intervals=intervals,
-                                    robots_known=known, address_of=plans.groups())
+                                    robots_known=known, address_of=plans.groups(), tables=tables)
         run.queue = queue.numbers()
         results: list[CheckResult] = []
         rasters: list[tuple[tuple[DisplayCandidate, BlockAddress, str], RasterDraft]] = []
@@ -739,6 +760,8 @@ def run_display(
         for candidate, found in asyncio.run(_probe_all(queue.due, open_gateway, hosts, deadline, clock,
                                                        rules.max_crawl_delay, refused, rules, plans)):
             host = _host(candidate.resource.get("href") if candidate.resource else None)
+            if isinstance(found, Draft) and found.type_by is not None:
+                run.type_by[(candidate.profile.name, found.type_by)] += 1
             if isinstance(found, Draft) and extent_mismatch(found.address.bounds, candidate.row.footprint,
                                                             candidate.row.extent_basis):
                 found = Note("extent_mismatch")
@@ -779,7 +802,16 @@ def run_display(
                 # The block waits for its import (A4): the worker reads the file, the check takes its result.
                 run.imports[request_import(conn, candidate.row.dataset_id, profile=candidate.profile.name,
                                            version=found.address.version, source=found.address.endpoint,
-                                           host=host)] += 1
+                                           host=host, types=dict(found.types) or None)] += 1
+            if found.address.kind is DisplayKind.TABLE:
+                # The block waits for its import (A21c): the worker reads the table once, in the scheme of the country
+                # of the entry's source.
+                run.tables[request_table_import(conn, candidate.row.dataset_id, version=found.address.version,
+                                                source=found.address.endpoint, host=host,
+                                                country=tables.country(candidate.row.source_id) or "",
+                                                retry_days=rules.retry_days)] += 1
+                results.append(CheckResult(candidate.row.dataset_id, candidate.profile.name, host,
+                                           found.address.version, IMPORT_PENDING.outcome, IMPORT_PENDING.reason))
             if found.raster is not None:
                 rasters.append(((candidate, found.address, host), found.raster))
         for (candidate, address, host), raster in by_size(rasters):
@@ -804,7 +836,7 @@ def run_display(
         rows = read_imports(conn, [block.dataset_id for block in vectors])
         heads = asyncio.run(_head_all([b for b in vectors if needs_head(b, rows.get(b.dataset_id))
                                        and b.dataset_id not in held_now], profiles, rules, open_gateway, hosts,
-                                      deadline, clock, plans))
+                                      deadline, clock, plans, service_entries(listed, profiles)))
         budget.share(_shared(plans))  # the hosts of the due blocks are resolved by now
         checks, takes, actions = check_vectors(conn, vectors, heads, rows, retry_days=rules.retry_days, budget=budget,
                                                max_age_days=rules.service_max_age_days, now=started)
@@ -959,6 +991,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
         "probed": [[p, k, r, n] for (p, k, r), n in sorted(run.probed.items())],
         "time_axes": [[p, k, n] for (p, k), n in sorted(run.time_axes.items())],
         "note_details": [[p, r, d, n] for (p, r, d), n in sorted(run.note_details.items())],
+        "type_by": [[p, r, n] for (p, r), n in sorted(run.type_by.items())],
         "deep": [[p, o, r, n] for (p, o, r), n in sorted(run.deep.items())],
         "deep_missed": [[h, p, r, n] for (h, p, r), n in sorted(run.deep_missed.items())],
         "deep_narrowed": dict(sorted(run.deep_narrowed.items())),
@@ -975,6 +1008,7 @@ def run_numbers(run: DisplayRun) -> dict[str, Any]:
                           for (p, m), values in sorted(run.convert_costs.items())
                           for n, sec, mb in [cost_summary(values)]],
         "sham_links": [[p, r, h, n] for (p, r, h), n in sorted(run.sham_links.items())],
+        "tables": dict(sorted(run.tables.items())),
         "info_only": run.info_only,
         "info": [[s, p, k, r, n] for (s, p, k, r), n in sorted(run.info.items())],
         "info_offered": [[s, p, k, c, n] for (s, p, k, c), n in sorted(run.info_offered.items())],
@@ -1035,6 +1069,8 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {s} {p}: {n}" for s, p, n in run.queue.get("stops", [])] or ["    keine"]
     lines.append(f"  dran je Profil: {run.queue.get('due') or 'keine'}; im nächsten Lauf: {run.queue.get('later') or 'keine'};"
                  f" mit Block: {run.queue.get('with_block', 0)}")
+    lines.append(f"  Tabellen verborgener Einträge (not_geodata) nicht genommen je Grund:"
+                 f" {run.queue.get('tables_outside') or 'keine'}")
     lines.append(f"  Notizen der Probe: {sum(run.notes.values())}, neue Blöcke: {sum(run.blocks_made.values())}")
     lines.append("  Probe je Profil, Lizenzklasse und Ergebnis:")
     lines += [f"    {p} {k} {r}: {n}" for (p, k, r), n in sorted(run.probed.items())] or ["    keine"]
@@ -1042,7 +1078,11 @@ def summary_text(run: DisplayRun) -> str:
     lines += [f"    {p} {k}: {n}" for (p, k), n in sorted(run.time_axes.items())] or ["    keine"]
     lines.append("  Einzelheiten der Notizen (CRS ohne EPSG:3857, Art der mehrdeutigen Layer):")
     lines += [f"    {p} {r} {d}: {n}" for (p, r, d), n in sorted(run.note_details.items())] or ["    keine"]
+    lines.append("  Typ eines Vektor-Dienstes je Regel, Entwürfe der Probe (der Rest steht als type_ambiguous unter den"
+                 " Einzelheiten):")
+    lines += [f"    {p} type_by:{r}: {n}" for (p, r), n in sorted(run.type_by.items())] or ["    keine"]
     lines.append(f"  Vektor-Importe: {dict(sorted(run.imports.items())) or 'keine'}")
+    lines.append(f"  Tabellen-Importe: {dict(sorted(run.tables.items())) or 'keine'}")
     lines += service_host_lines(run)
     lines.append(f"  Raster-Aufträge je Weg: {', '.join(f'{m} {a} {n}' for (m, a), n in sorted(run.converts.items())) or 'keine'};"
                  f" je Größe: {', '.join(f'{m} {c} {n}' for (m, c), n in sorted(run.raster_sizes.items())) or 'keine'}")
@@ -1109,7 +1149,9 @@ def main(argv: list[str] | None = None) -> int:
         user_agent_from_env()
         rules = read_display_rules()
         profiles = read_display_profiles()
-        licences = load_licences(read_sources())
+        sources = read_sources()
+        licences = load_licences(sources)
+        countries = {source_id: source.country for source_id, source in sources.items()}
         blocked = load_blocked()
         steering = load_steering(CATALOG_DIR / "onboarding.yaml", today=day)
         hosts = registry().host_limits
@@ -1122,7 +1164,7 @@ def main(argv: list[str] | None = None) -> int:
             run = run_display(conn, rules=rules, profiles=profiles, terms=licences.terms, blocked=blocked,
                               steering=steering, hosts=hosts, approvals=args.approvals, day=day,
                               dry_run=args.dry_run, minutes=args.minutes, max_per_profile=args.max_per_profile,
-                              info_only=args.info_only)
+                              info_only=args.info_only, countries=countries)
             after = guard_pauses(conn)
             run.guard = (after, after - before)
     except psycopg.Error as error:

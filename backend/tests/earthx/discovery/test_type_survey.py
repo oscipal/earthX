@@ -270,6 +270,8 @@ def test_each_service_is_asked_once_for_its_capabilities_and_only_that() -> None
     row = rows[0]
     assert (row["types"], row["pattern"], row["entries_on_service"], row["entries_in_datasets"]) == (4, "xplan", 9, 0)
     assert row["first_one"] == {"entry_title": 1, "none": 1} and row["resource_title"] == {"generic": 1, "none": 1}
+    assert row["chosen"] == {"entry_title": 1, "type_ambiguous": 1}, "what the probe of the step would choose (A24 F8)"
+    assert "Probe waehlt entry_title:1 type_ambiguous:1, eindeutig uuid:0 uuid_1912:0 uuid_metadata:0" in survey._line(row)
     oapif = next(row for row in rows if row["host"] == "o.example.org")
     assert oapif["filter_equal"] is None and "Filter unbekannt" in survey._line(oapif)
 
@@ -378,3 +380,35 @@ def test_without_a_database_it_ends_with_3_and_names_no_address(
     assert survey.main(["--max-services", "1"]) == 3
     out = capsys.readouterr().out
     assert "OperationalError" in out and "10.0.0.9" not in out and "internal" not in out
+
+
+# --- F8 (A24 §6.4): which way the rule uuid takes, and what the probe of the step chooses -----------------------------
+
+
+def test_the_ways_of_uuid_are_counted_apart_and_the_probe_chooses_by_the_metadata_link_alone() -> None:
+    linked = TypeInfo("sh:a", metadata=(f"https://example.org/md/{PLAN_ID}",))
+    named = TypeInfo(f"sh:{PLAN_ID.replace('-', '')}")
+    offer = Offer("2.0.0", (linked, named, TypeInfo("sh:c")))
+    landing = Entry("x", links=(f"https://geocat.example.org/#/metadata/{PLAN_ID}",))
+    found = survey.match_entry(landing, offer)
+    assert (found["uuid"], found["uuid_1912"], found["uuid_metadata"], found["uuid_identifier"]) == (
+        "many", "many", "one", "none")
+    assert found["chosen"] == "uuid" and found["first_one"] == "none"
+    by_id = survey.match_entry(Entry("x", identifier=f"{PLAN_ID}@kanton"), offer)
+    assert (by_id["uuid_identifier"], by_id["chosen"]) == ("one", "uuid")
+    assert survey.match_entry(Entry("x"), offer)["chosen"] == "type_ambiguous"
+
+
+def test_the_uuid_of_19_12_also_took_a_piece_of_a_longer_hash_and_the_probe_never_does() -> None:
+    offer = Offer("2.0.0", (TypeInfo("a:x", metadata=("https://example.org/md/" + PLAN_ID.replace("-", "") + "beef",)),
+                            TypeInfo("a:y")))
+    found = survey.match_entry(Entry("z", identifier=PLAN_ID), offer)
+    assert (found["uuid_1912"], found["uuid"], found["uuid_metadata"], found["chosen"]) == (
+        "one", "none", "none", "type_ambiguous")
+
+
+def test_first_one_is_only_a_rule_a_probe_would_try() -> None:
+    offer = Offer("2.0.0", (TypeInfo("a:x", metadata=(f"https://example.org/md/{PLAN_ID}",)),
+                            TypeInfo(f"a:{PLAN_ID}")))
+    found = survey.match_entry(Entry("z", identifier=PLAN_ID), offer)
+    assert found["uuid"] == "many" and found["uuid_metadata"] == "one" and found["first_one"] == "none"

@@ -85,12 +85,12 @@ MAX_DETAIL = 16
 #: The kinds of detail there are (`processing.vector_import`, `processing.raster_convert`, `gateway.robots`); a value never
 #: holds ``//``, so no address passes for one.
 _DETAIL = re.compile(
-    r"^(ext|dir|ctype|head|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal|cause)"
+    r"^(ext|dir|ctype|head|json|group|rule|depth|bands|dtype|files|size|step|tool|exit|gdal|cause)"
     r":(?!/)(?!.*//)[a-z0-9.+/-]{1,32}$"
 )
 #: The numbers of the pages of a feature service and of what the conversion dropped (``processing.vector_import``;
 #: A4b F14, F16), as details of a failure and of a passed import: whole numbers, never a name.
-_COUNT_DETAIL = re.compile(r"^(pages|read|matched|dup|dropped):[0-9]{1,12}$")
+_COUNT_DETAIL = re.compile(r"^(pages|read|matched|dup|dropped|types_empty):[0-9]{1,12}$")
 
 
 def is_detail(value: object) -> bool:
@@ -115,6 +115,8 @@ class Import:
     attempt: int
     #: The token of this attempt; ``attempts`` alone may come back to the same number (:func:`release`).
     claim: str
+    #: The label of each type of a block of all types of a WFS (A24b, migration 062); never logged.
+    types: dict[str, str] | None = None
 
 
 _EXPIRE_SQL = """
@@ -136,7 +138,7 @@ WHERE i.dataset_id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING i.dataset_id, i.profile, i.version, i.source, i.host, i.attempts, i.claim::text
+RETURNING i.dataset_id, i.profile, i.version, i.source, i.host, i.attempts, i.claim::text, i.types
 """
 
 

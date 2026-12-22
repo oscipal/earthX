@@ -64,6 +64,14 @@ def _row(db: psycopg.Connection) -> dict:
     return dict(zip([c.name for c in cursor.description], cursor.fetchone(), strict=True))
 
 
+def test_the_labels_of_a_block_of_all_types_reach_the_child_in_its_job(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    db.execute("UPDATE public.earthx_display_import SET profile = 'vector-service', types = %s",
+               ('{"bsp:a": "Gewässer", "bsp:b": "b"}',))
+    assert _run(db, store, tmp_path, "block_types") == "passed"
+
+
 def test_a_passed_import_is_uploaded_read_back_and_closed_with_its_numbers(
     db: psycopg.Connection, store: Store, tmp_path: Path, entry: str, caplog: pytest.LogCaptureFixture
 ) -> None:
