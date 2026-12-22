@@ -2867,7 +2867,20 @@ Tabelle des Statistikamts Nord, und sie endete mit `layout_unknown`.
    - **Einordnung:** Bei `cause:label-values-<n>` gehört die Tabelle zu den Rezepten (A28) beziehungsweise zum Lesen von
      Kreuztabellen in A21d/e; der Code reicht. `cause:no-values` wäre ein Fehler des Lesers; das klärt der nächste Lauf.
 
-**F44, Crawl-delay von Tabellen im vollen Lauf:** Der volle Lauf des Anzeige-Schritts schiebt Tabellen von Hosts mit
+**F44 = 1 (Otto, 22.12.2026), umgesetzt:** Für Tabellen gilt in jedem Lauf die Grenze des `gateway` (30 s), für
+Karten weiter 1 s. Umsetzung:
+- Die nächste Tabelle eines Hosts wartet dessen Crawl-delay ab, bevor sie einen der parallelen Plätze nimmt
+  (`TableTurns`). Ein langsamer Host hält also die anderen nicht auf. Das `gateway` hält den Abstand nach `robots.txt`
+  und `hosts.yaml` wie bisher; nie geht eine Anfrage früher, als sie verlangen.
+- Das Zeitbudget des Laufs gilt weiter. Eine Tabelle, deren Zug erst nach dem Ende käme, wird nicht gefragt und
+  bekommt keine Notiz. Der Lauf zählt sie als `probe_left` (Probe der Warteschlange) oder `head_left` (Prüfung eines
+  Blocks); im nächsten Lauf ist sie wieder fällig.
+- Über 30 s: Nach der ersten Tabelle, mit der das `gateway` die `robots.txt` liest, werden die weiteren dieses Hosts
+  ohne Anfrage und ohne Warten als `crawl_delay` mit `delay:<s>` aufgeschoben. Über den Host entscheidet Otto.
+- Tests: ein langsamer Host neben einem schnellen mit einem einzigen Platz, der Abstand nie kürzer als verlangt, das
+  Budget mit `probe_left`, über 30 s nur eine Anfrage, beide Grenzen gleich.
+
+Die Frage lautete: Der volle Lauf des Anzeige-Schritts schiebt Tabellen von Hosts mit
 mehr als 1 s Crawl-delay weiter auf. Die Tabellen von GENESIS (2 s) kämen damit nur über den Prüflauf.
 1. Für Tabellen gilt auch im vollen Lauf die Grenze des `gateway` (30 s), für Karten weiter 1 s; eine Tabelle braucht
    nur einen `HEAD` und einen Download. **(Empfehlung)**
