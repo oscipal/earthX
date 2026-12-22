@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2), H26/H27 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -362,7 +362,7 @@ ersten `SignatureDoesNotMatch`. Ergebnis:
 | ein `SignatureDoesNotMatch` | `rejected` |
 | alle `InvalidAccessKeyId` | `unknown_to_provider` |
 | alle `429`, `5xx`, Zeitüberschreitung, `AccessDenied`, `404` usw. | `unavailable` wie bisher (M5-46 §4.2) |
-| `InvalidAccessKeyId` und `unavailable` gemischt, ohne `206` | offen, H26 |
+| `InvalidAccessKeyId` und `unavailable` gemischt, ohne `206` | `unknown_to_provider` (H26 = 1); `unavailable` nur, wenn kein Versuch eine Antwort zum Key gab |
 
 **Bei `PUT /keys` (H22 = 1):**
 
@@ -383,7 +383,7 @@ ersten `SignatureDoesNotMatch`. Ergebnis:
 - **Unbestätigter Key:** gelöscht, wenn er 24 Stunden nach dem Anlegen noch keinen `206` hatte. Geprüft bei der
   nächsten Nutzung oder Prüfung, ohne eigenen Hintergrundjob (`adr/0034` §6.3: keine Prüfung ohne den Nutzer); Audit
   `key_rejected` mit Code `InvalidAccessKeyId`. Was ein `SignatureDoesNotMatch` an einem unbestätigten gespeicherten
-  Key bewirkt, ist offen: H27.
+  Key bewirkt: sofort löschen wie bei `PUT`, Audit `key_rejected` mit Code (H27 = 1).
 - Die Sperre von höchstens einer Prüfung je Key und 10 Minuten bleibt (G5). Drei Prüfungen brauchen damit mindestens
   20 Minuten; die 30 Minuten zählen ab der ersten Ablehnung.
 
@@ -904,6 +904,14 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
 - **H24 = 1 (Otto, 21.12.2026):** einmal über eine neue Verbindung wiederholen, danach die Prüfung nach H23; bleibt es
   ein Fehler, antwortet die Kachel `502`, der Key wird nicht gesperrt. PR 2, §3.8, §3.11.
 - **H25 = 3 (Otto, 21.12.2026):** keine Messung je Adresse; das Messwerkzeug zählt je Schritt die Codes wie bisher.
+- **H26 = 1 (Otto, 22.12.2026):** `InvalidAccessKeyId` und „nicht erreichbar“ gemischt, ohne `206`: speichern als
+  unbestätigt mit demselben Hinweis; `503` nur, wenn kein Versuch eine Antwort zum Key gab. PR 2, §3.11.
+- **H27 = 1 (Otto, 22.12.2026):** `SignatureDoesNotMatch` an einem gespeicherten, unbestätigten Key löscht sofort wie
+  bei `PUT`, Audit `key_rejected` mit Code. PR 2, §3.11.
+- **Code im Audit und Text „derzeit nicht nutzbar“ (Otto, 22.12.2026):** Die Spalte `code` am Audit kommt wie geplant
+  mit der Migration in PR 2. Den Text „The provider does not accept this key at the moment.“ bestätigt Otto mit PR 2.
+- **Ausbreitung eines neuen Keys (Otto, 22.12.2026):** zwischen 15 Minuten und etwa 21 Stunden (§9.2); die 24 Stunden
+  für unbestätigte Keys bleiben.
 
 **Folgen für PR 1 aus den Messpunkten:**
 
@@ -991,6 +999,10 @@ nur 0–3 von 10 Anfragen mit `206` zurück. Die Ursache liegt hinter dem Load B
 des Keys oder die zeitweise Störung, die im CDSE-Forum wiederholt gemeldet wird. Eine Anfrage an eine gewählte Adresse
 hilft nicht; eine neue Verbindung je Versuch genügt (§3.11). Lauf 4 misst Otto, sobald der Key bei 10 von 10 Anfragen
 `206` liefert.
+
+**Ausbreitung (Otto, 22.12.2026):** Der Key vom 21.12. liefert seit 22.12. 17:38 bei 10 von 10 Anfragen `206`. Ein neuer
+Key brauchte also zwischen 15 Minuten und etwa 21 Stunden, bis er überall galt; genauer ist es nicht gemessen. Die
+24 Stunden für unbestätigte Keys (H23, §3.11) bleiben.
 
 **Folgen:** Eine einzelne Antwort `InvalidAccessKeyId` sagt bei CDSE nicht sicher, dass ein Key ungültig ist. Davon
 hängen ab: die Prüfung bei `PUT /keys` (H22), das Löschen gespeicherter Keys nach `adr/0034` §6.3 und M5-46 §4.2 (H23),
