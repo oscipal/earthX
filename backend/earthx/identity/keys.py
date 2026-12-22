@@ -305,7 +305,8 @@ class Keys:
                 await store.audit(conn, account_id, "key_rejected", row.provider, code=code)
         if dropped:
             self.changed(account_id, row.provider)
-            return KeyStatus(spec.provider, spec.title, "none", rejected=True)
+            # The day the user gave stays in the answer that deleted it: past it, the page says "expired" (M5-47 H11 = 1).
+            return KeyStatus(spec.provider, spec.title, "none", expires_on=_expires_on(row), rejected=True)
         return await self._now(account_id, spec)
 
     async def _now(self, account_id: str, spec: KeySpec) -> KeyStatus:

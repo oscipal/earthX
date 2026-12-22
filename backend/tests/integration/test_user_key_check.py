@@ -245,6 +245,21 @@ async def test_an_unconfirmed_key_the_provider_rejects_goes_at_once(idp, s3, mon
         assert await codes(accounts) == [("key_stored", None), ("key_rejected", "SignatureDoesNotMatch")]
 
 
+async def test_the_answer_that_deletes_a_key_keeps_the_day_it_was_to_expire(idp, s3, monkeypatch,
+                                                                           require_postgres_env) -> None:
+    """H11 = 1: the page says "expired" rather than "rejected" when that day is past, so the answer keeps it; nothing else."""
+    async with signed_in(idp, s3) as (accounts, client):
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", NotKnownAtFirst(s3, 5))
+        assert (await put(client, KEY | {"expires_on": "2099-12-31"})).json()["status"] == "unconfirmed"
+        monkeypatch.setattr(accounts.user_keys.check._gateway, "_transport", s3.transport())
+        s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
+        await tried_back(accounts)
+        found = await status(client)
+        assert (found["status"], found["rejected"], found["expires_on"]) == ("none", True, "2099-12-31")
+        again = await status(client)
+        assert (again["rejected"], again["expires_on"]) == (False, None)
+
+
 @pytest.mark.parametrize(
     "answer",
     [
