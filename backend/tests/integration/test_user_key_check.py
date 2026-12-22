@@ -604,3 +604,72 @@ async def test_the_key_shows_nowhere_on_the_way_of_its_checks(idp, s3, lines, mo
     assert any('"key checked"' in line for line in lines)
     for found in ("\n".join(lines), "\n".join(answers), "\n".join(errors), stored):
         assert found_in(found, [KEY_ID, SECRET]) == []
+
+
+# --- What `/keyed/` asks of the keys (M5-47 plan §3.4, H22, H23) ---------------------------------------------------
+
+
+def _spec():
+    from earthx.identity.keys import KeySpec
+
+    return KeySpec(EXAMPLE.provider_id, EXAMPLE.title, EXAMPLE.credential.value, EXAMPLE.fields)
+
+
+async def test_a_tile_opens_a_usable_key_and_asks_the_provider_nothing(idp, s3, require_postgres_env) -> None:
+    async with signed_in(idp, s3) as (accounts, client):
+        assert (await put(client)).json()["status"] == "valid"
+        asked = checks(s3)
+        [(account,)] = await sql(accounts, "SELECT account_id::text FROM identity.user_key")
+        opened = await accounts.user_keys.opened(account, _spec())
+        assert opened is not None and opened.shown == "valid"
+        assert {name: value.reveal() for name, value in opened.values.items()} == KEY
+        assert checks(s3) == asked
+        assert KEY_ID not in repr(opened) and SECRET not in repr(opened)
+
+
+async def test_an_unconfirmed_key_is_checked_at_its_first_use_after_a_day(idp, s3, require_postgres_env) -> None:
+    """H23 = 1: at the next use as at the next check; still unknown, it goes, and no tile reads with it."""
+    unknown = {"access_key_id": "AKIAEARTHXUNKNOWN001", "secret_access_key": SECRET}
+    async with signed_in(idp, s3) as (accounts, client):
+        assert (await put(client, unknown)).json()["status"] == "unconfirmed"
+        [(account,)] = await sql(accounts, "SELECT account_id::text FROM identity.user_key")
+        opened = await accounts.user_keys.opened(account, _spec())
+        assert opened is not None and opened.shown == "unconfirmed"
+        await sql(accounts, "UPDATE identity.user_key SET stored_at = now() - interval '24 hours 1 minute'")
+        await tried_back(accounts)
+        assert await accounts.user_keys.opened(account, _spec()) is None
+        assert await sql(accounts, "SELECT 1 FROM identity.user_key") == []
+        assert await codes(accounts) == [("key_stored", None), ("key_rejected", "InvalidAccessKeyId")]
+
+
+@pytest.mark.parametrize("way", ["put", "delete", "rejected"])
+async def test_each_way_a_key_changes_tells_the_tiles(idp, s3, way, require_postgres_env) -> None:
+    """What `/keyed/` keeps of a key goes when it is stored again, removed or deleted after a refusal (plan §3.4)."""
+    told: list[tuple[str, str | None]] = []
+    async with signed_in(idp, s3) as (accounts, client):
+        assert (await put(client)).json()["status"] == "valid"
+        [(account,)] = await sql(accounts, "SELECT account_id::text FROM identity.user_key")
+        accounts.user_keys.on_change = lambda account_id, provider: told.append((account_id, provider))
+        if way == "put":
+            assert (await put(client)).status_code == 200
+        elif way == "delete":
+            assert (await client.delete("/keys/example", headers=JSON)).status_code == 204
+        else:
+            s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
+            await sql(accounts, "UPDATE identity.user_key SET status = 'unchecked', checked_at = NULL")
+            await tried_back(accounts)
+            await accounts.user_keys.recheck(account, _spec())
+            assert await sql(accounts, "SELECT 1 FROM identity.user_key") == []
+        assert told == [(account, "example")]
+
+
+async def test_a_confirmed_key_refused_at_a_tile_stays(idp, s3, require_postgres_env) -> None:
+    """H24 = 1 with H23 = 1: one check of a refused read leaves a confirmed key; ``/keys`` says it is unavailable."""
+    async with signed_in(idp, s3) as (accounts, client):
+        assert (await put(client)).json()["status"] == "valid"
+        [(account,)] = await sql(accounts, "SELECT account_id::text FROM identity.user_key")
+        s3.secrets[KEY_ID] = "earthx/check+renewed000000000000000000"
+        await tried_back(accounts)
+        found = await accounts.user_keys.recheck(account, _spec())
+        assert found.status == "unavailable"
+        assert await sql(accounts, "SELECT 1 FROM identity.user_key") == [(1,)]

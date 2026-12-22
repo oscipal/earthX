@@ -26,8 +26,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import Enum
 from typing import Any, Protocol
@@ -122,6 +122,15 @@ class KeySpec:
 
 
 @dataclass(frozen=True)
+class OpenedKey:
+    """A stored key opened for a read: when it was stored (it names the row), what ``/keys`` says of it, its values."""
+
+    stored_at: datetime
+    shown: str
+    values: dict[str, Secret] = field(repr=False)
+
+
+@dataclass(frozen=True)
 class KeyStatus:
     provider: str
     title: str
@@ -149,6 +158,33 @@ class Keys:
         self.instance = instance
         self.pool = pool
         self.check = check
+        #: Told the account and the provider (``None``: every provider) when a key is stored, removed or deleted, so
+        #: that what a service keeps of it in memory goes at once (M5-47 plan §3.4, H12, H30).
+        self.on_change: Callable[[str, str | None], None] | None = None
+
+    def changed(self, account_id: str, provider: str | None) -> None:
+        if self.on_change is not None:
+            self.on_change(account_id, provider)
+
+    async def opened(self, account_id: str, spec: KeySpec) -> OpenedKey | None:
+        """The account's key for ``spec`` with its values, opened in memory, if it may read now (stored, not expired, of
+        the provider's kind; M5-47 plan §3.4, step 3); ``None`` otherwise.
+
+        Asks nothing of the provider, except for a key still unconfirmed :data:`UNCONFIRMED_FOR` after it was stored:
+        that one is checked now, at its next use, and deleted if the provider still does not know it (H23 = 1)."""
+        row = await self._row(account_id, spec)
+        if row is not None and _shown(row) == "unconfirmed" and row.stored_at <= datetime.now(UTC) - UNCONFIRMED_FOR:
+            await self._recheck(account_id, spec, row, due=True)
+            row = await self._row(account_id, spec)
+        if row is None or row.kind != spec.kind or not usable(row):
+            return None
+        values = _opened(self.instance, account_id, row)
+        return None if values is None else OpenedKey(row.stored_at, _shown(row), values)
+
+    async def _row(self, account_id: str, spec: KeySpec) -> store.KeyRow | None:
+        async with self.pool.connection() as conn:
+            rows = [row for row in await store.key_rows(conn, account_id) if row.provider == spec.provider]
+        return rows[0] if rows else None
 
     async def put(self, session: Session, spec: KeySpec, body: bytes) -> KeyStatus:
         """Counts the input, reads the body, checks the key, and seals and stores it only if the provider accepts it
@@ -180,12 +216,14 @@ class Keys:
                 expires_at=expires_at, tried_at=now,
             )
             await store.audit(conn, session.account_id, "key_stored", spec.provider)
+        self.changed(session.account_id, spec.provider)
         return _status(spec.title, row)
 
     async def remove(self, session: Session, provider: str) -> None:
         async with self.pool.connection() as conn, conn.transaction():
             if await store.drop_key(conn, session.account_id, provider):
                 await store.audit(conn, session.account_id, "key_removed", provider)
+        self.changed(session.account_id, provider)
 
     async def statuses(self, session: Session, specs: list[KeySpec]) -> list[KeyStatus]:
         """One status per provider, the same in every browser of the account. A key that is due is checked first, the
@@ -262,9 +300,12 @@ class Keys:
         """The row goes and the audit says ``key_rejected`` with ``code``, in one transaction; the answer says ``none``
         with ``rejected``, once (G11)."""
         async with self.pool.connection() as conn, conn.transaction():
-            if await store.drop_rejected_key(conn, account_id, row.provider, row.stored_at):
+            dropped = await store.drop_rejected_key(conn, account_id, row.provider, row.stored_at)
+            if dropped:
                 await store.audit(conn, account_id, "key_rejected", row.provider, code=code)
-                return KeyStatus(spec.provider, spec.title, "none", rejected=True)
+        if dropped:
+            self.changed(account_id, row.provider)
+            return KeyStatus(spec.provider, spec.title, "none", rejected=True)
         return await self._now(account_id, spec)
 
     async def _now(self, account_id: str, spec: KeySpec) -> KeyStatus:
