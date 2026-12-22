@@ -583,6 +583,10 @@ entscheiden.
 2. **Messung mit echten Daten:** Otto misst Opener gegen `/vsicurl/` lokal mit echten Daten, bevor über einen Ausweg
    entschieden wird.
 
+**Nachtrag (Otto, 22.12.2026, M5-47 Lauf 4):** Der Ausweg G1 Option 2 entfällt. Mit echten Daten von CDSE ist der
+Opener kalt schneller als `/vsicurl/` bei gleich vielen Anfragen; die Warmwerte von `/vsicurl/` kommen aus dem Cache von
+GDAL und sind nicht vergleichbar (`docs/plans/m5/m5-47-kacheln-mit-key.md` §9.3, H29). Es bleibt bei G1 = 1.
+
 ### 10.5 Läufe in der Sitzung
 
 Nacheinander, nie zwei gleichzeitig (Ergebnis im PR-Text): die neuen und geänderten Tests unter

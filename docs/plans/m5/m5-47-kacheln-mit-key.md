@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28), H28–H31 offen**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -811,6 +811,59 @@ einen `206`; die Regel mit 3 Prüfungen über 30 Minuten gilt nach H23 für best
 1. Sofort löschen wie bei `PUT` (H22), Audit `key_rejected` mit Code **(Empfehlung)**
 2. Dieselbe Regel wie für bestätigte Keys (3 Prüfungen über 30 Minuten)
 
+**H28 — Die Warnung zu `SRC_METHOD` als Fehler behandeln?** (§9.3) Beleg: TPS greift bei jeder Übersicht und jedem
+Zoom, zu korrigieren ist nichts. Die Warnung lässt sich mit rasterio 1.5.2 aber nicht vermeiden: Sie entsteht, weil
+rasterio die Option an die Warp-Optionen **und** an den Transformer gibt. Sie ist also das Zeichen, dass die Option
+übergeben wurde. Als Fehler behandelt, schlüge jede Kachel eines GCP-Eintrags fehl.
+1. Genau diese Meldung wird nicht mehr gezählt: Das Messwerkzeug lässt sie aus `gdal_warnings` weg, `tiler` und `api`
+   filtern sie (H21, PR 2). Jede **andere** Warnung „… does not support option …“ beim Öffnen eines Lesers ist ein
+   Fehler: im Messwerkzeug bricht sie den Schritt mit `failed: gdal_option` ab, ein Test öffnet jeden GCP-Leser und
+   verlangt, dass keine andere solche Warnung kommt. Dass die Option weiter beim Transformer ankommt, halten die Tests
+   aus §9.3 fest; ändert rasterio das Verhalten, schlagen sie fehl. Messwerkzeug und Test in PR 1, Filter in PR 2,
+   kein neuer Lauf **(Empfehlung)**
+2. Die Meldung vermeiden: das entzerrte VRT selbst als XML schreiben, mit `GCP_TPS` nur beim Transformer, auch über
+   dem Opener. Danach wäre auch diese Meldung ein Fehler. Eigener VRT-Schreiber, ein neuer Weg für jede Kachel mit GCPs
+   und ein neuer Lauf
+3. So lassen: zählen wie bisher, Filter nach H21
+
+**H29 — Was misst `vsicurl` ab dem zweiten Lesen?** (§9.3) Kein Fehler der Zählung, sondern der Cache von GDAL, und
+die Warmwerte sind deshalb nicht vergleichbar:
+- Gezählt werden die Zeilen von GDAL, die einen echten Abruf melden (`CPL_DEBUG`, `counting_gdal_lines`). Ein Lesen
+  aus dem Cache schreibt keine solche Zeile. Die Zählung geht nicht am `gateway` vorbei: `/vsicurl/` läuft mit den
+  Optionen aus `gateway.gdal`, nur nicht über dessen HTTP-Client.
+- `tile_gdal_options` setzt einen Cache von 256 MiB für Bereiche von `/vsicurl/` (`CPL_VSIL_CURL_CACHE_SIZE`,
+  `TILER_CURL_CACHE_BYTES`). Er gilt für den ganzen Prozess und über das Schließen einer Datei hinaus; GDAL merkt sich
+  auch die Größe der Datei.
+- Jede Zeile außer `first` ist der **Median von fünf** Kacheln (`REPEATS`). Bei einer neuen Zoomstufe holt die erste
+  der fünf die Blöcke, die übrigen vier lesen aus dem Cache; der Median ist 0 Anfragen und 0 KiB. Der Opener hat keinen
+  Cache für Blöcke (H30) und holt jedes Mal neu.
+- Vergleichbar sind nur die kalten Werte, also die Zeilen `first` (§9.3). Ein neuer Lauf ist nur nötig, wenn H28 den
+  Weg der Kacheln ändert (H28 Option 2). Für einen solchen Lauf würde das Messwerkzeug auch je Zoomstufe den ersten
+  Wert ausgeben.
+
+**H30 — Cache für Blöcke beim Lesen mit Key (PR 2)?** (§9.3) Ab z10 liest eine Kachel 1,7–4,5 MiB, weil die Blöcke
+1024 × 1024 groß sind und eine Kachel meist an einem bis vier Blöcken liegt. Benachbarte Kacheln lesen dieselben
+Blöcke. Entwurf: im Prozess, hinter der Prüfung des Keys, LRU mit Grenze in MiB, Schlüssel (href, ETag, Bereich).
+Gefüllt wird mit `If-Match` auf den ETag aus dem Kopfcache; ein `412` löscht alle Einträge der Datei mit ihrem Kopf.
+Lebensdauer 5 Minuten wie der Kopfcache (§3.6), nichts auf Platte, nichts über Prozesse hinweg.
+1. **Getrennt je Key**, also je (Konto, Anbieter) im Schlüssel: gesamt 256 MiB je Prozess, höchstens 64 MiB je Konto.
+   Daten aus dem Cache gehen nie an ein anderes Konto. Ob sie es dürften, fragt der Anwalt (R29 in
+   `docs/plans/m6/m6-12-oeffentlicher-betrieb.md`); erst nach einer Antwort käme ein gemeinsamer Cache in Frage
+   **(Empfehlung, Otto)**
+2. Gemeinsam für alle Keys desselben Anbieters, wie der Kopfcache (C1a): weniger Abrufe bei CDSE, aber Daten eines
+   Abrufs mit Key A gingen an Nutzer B. Erst nach der Antwort auf R29
+3. Kein Cache für Blöcke; die Größe der Blöcke bleibt die Last von CDSE
+
+**H31 — Wie viele gleichzeitige Bereiche je Key?** (§9.3) Bis 4 gleichzeitige Bereiche zu 4 MiB dauert der längste
+höchstens rund 2 s, ab 5 sind es 4–6 s. CDSE lehnt bis 8 nichts ab, wird aber langsamer. Das ist schon gebaut:
+`KeyLimits` (§3.7, H7 = 1) lässt je (Konto, Anbieter) über alle Prozesse höchstens `connections_per_key = 4` Anfragen
+gleichzeitig laufen. Jede weitere wartet auf einen Platz und wird nicht abgelehnt; die Wartezeit zählt ins Budget der
+Kachel. Der Schritt `parallel` hebt diese Grenze nur für die Messung auf.
+1. So lassen: 4 je Key, darüber warten. Die Messung bestätigt die Zahl aus der Doku von CDSE. Die Teilung zwischen
+   Kacheln und Jobs bleibt bei M5-48 **(Empfehlung, Otto)**
+2. 3 je Key, damit ein Abruf des Kopfs neben drei Blöcken nie über 4 kommt
+3. Höher als 4: widerspricht der Doku von CDSE und den Zeiten ab 5
+
 ## 8. Nicht in M5-47
 
 Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
@@ -912,6 +965,8 @@ CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Grenze je IP 
   mit der Migration in PR 2. Den Text „The provider does not accept this key at the moment.“ bestätigt Otto mit PR 2.
 - **Ausbreitung eines neuen Keys (Otto, 22.12.2026):** zwischen 15 Minuten und etwa 21 Stunden (§9.2); die 24 Stunden
   für unbestätigte Keys bleiben.
+- **Ausweg aus M5-46 G1 (Option 2) entfällt (Otto, 22.12.2026):** Der Opener ist kalt schneller als `/vsicurl/`, und die
+  Warmwerte von `/vsicurl/` sind nicht vergleichbar (H29). Es bleibt beim Opener über `gateway` (§9.3).
 
 **Folgen für PR 1 aus den Messpunkten:**
 
@@ -1008,6 +1063,69 @@ Key brauchte also zwischen 15 Minuten und etwa 21 Stunden, bis er überall galt;
 hängen ab: die Prüfung bei `PUT /keys` (H22), das Löschen gespeicherter Keys nach `adr/0034` §6.3 und M5-46 §4.2 (H23),
 die Ablehnung an einer Kachel (§3.8, H24) und die Messung selbst (H25). Entschieden in §9a, Regeln in §3.11, gebaut
 mit PR 2. PR 1 bleibt bei der Prüfung mit einer Antwort.
+
+### 9.3 Messblock, vierter Lauf (Otto, 22.12.2026 17:44, Stand `7c11c9fb`)
+
+Mit dem Key vom 21.12., der seit 17:38 bei 10 von 10 Anfragen `206` liefert (§9.2). Zwei Szenen (Datei 0, Datei 1).
+
+| Schritt | Ergebnis | Befund und Folge |
+|---|---|---|
+| `check` | `valid` | |
+| `head` | beide `206` mit ETag; 617,1 MB und 758,7 MB; 210 und 273 GCPs; 6 Übersichten; Kopf `found` in den ersten 17 042 bzw. 21 490 Bytes; gespeichert genau so viele | Nachfüllen (§3.6) wirkt: der Kopf liegt ganz im Cache |
+| `etag` | richtiger ETag `206`, falscher `412 PreconditionFailed` | CDSE achtet `If-Match` (H8 = 1 bestätigt) |
+| `tiles` | Tabelle unten | Opener kalt schneller als `/vsicurl/`; Warmwerte von `/vsicurl/` aus dem Cache (H29) |
+| `tps` | Polynom gegen TPS: Median 105,9 m, größter 869,8 m; Bau des VRT 7,9 ms | wie Lauf 2; TPS greift bei jedem Zoom (H28, unten) |
+| `redirects` | 312 Antworten, 0 umgeleitet, 0 fremde Hosts | M4: keine Weiterleitungen |
+| `filter` | ohne Bedingung 50 Items; `sar:instrument_mode` IW, `sar:polarizations` VV, `sat:orbit_state` ascending, `sat:relative_orbit` 1..88: je 50 Items, alle 50 erfüllen die Bedingung | CQL2 JSON wirkt bei jedem Suchfilter |
+| `stretch` | p2/p50/p98 = 139/200/361 und 74/150/243 | wie Lauf 2 |
+| `parallel` | nacheinander je 4 × `206` (16 KiB: höchstens 196 ms; 4 MiB: höchstens 920 ms); gleichzeitig 1–8: alle `206`, längste Zeit 630, 1379, 1692, 2028, 5861, 4106, 4923, 5769 ms | M4: keine Ablehnung bis 8, ab der 5. Verbindung deutlich langsamer (H31) |
+| `gdal_warnings` | nur `CPLE_NotSupported: SRC_METHOD in warp options`: 7 je Öffnen (`etag` 7, `head` und `stretch` je 14), `tiles` 1106 | 7 = die Datei und ihre 6 Übersichten (H28, unten) |
+
+**Kacheln** (Anfragen / KiB / ms; `first` ist die erste Kachel einer Datei bei z5, kalt; sonst der Median von fünf):
+
+| Datei, Zoom | `opener_cold` | `opener_head` | `vsicurl` |
+|---|---|---|---|
+| 0, z5 `first` | 3 / 150 / 894 | 3 / 150 / 471 | 3 / 144 / 5166 |
+| 1, z5 `first` | 3 / 154 / 353 | 3 / 154 / 352 | 3 / 144 / 608 |
+| 0, z5 | 3 / 150 / 517 | 1 / 118 / 375 | 0 / 0 / 244 |
+| 0, z8 | 3 / 490 / 589 | 1 / 458 / 443 | 0 / 0 / 189 |
+| 0, z10 | 6 / 4578 / 1025 | 3 / 4530 / 830 | 0 / 0 / 136 |
+| 0, z12 | 3 / 2397 / 541 | 1 / 2365 / 398 | 0 / 0 / 88 |
+| 0, z14 | 3 / 2379 / 468 | 1 / 2347 / 1149 | 0 / 0 / 53 |
+| 1, z5 | 3 / 154 / 367 | 1 / 122 / 222 | 0 / 0 / 113 |
+| 1, z8 | 3 / 154 / 370 | 1 / 122 / 224 | 0 / 0 / 113 |
+| 1, z10 | 6 / 1760 / 902 | 3 / 1712 / 579 | 0 / 0 / 153 |
+| 1, z12 | 5 / 4176 / 1177 | 2 / 4128 / 628 | 0 / 0 / 87 |
+| 1, z14 | 4 / 4359 / 668 | 2 / 4327 / 544 | 0 / 0 / 99 |
+
+- **Opener gegen `/vsicurl/`:** Kalt braucht der Opener gleich viele Anfragen wie `/vsicurl/` und ist schneller (894
+  gegen 5166 ms, 353 gegen 608 ms). Mit Kopfcache spart er je Kachel zwei Anfragen (z5–z8: 3 → 1, z10: 6 → 3) und
+  rund ein Drittel der Zeit. Die Regel aus §4.2 (`opener_head` mehr als doppelt so hoch wie `vsicurl`) greift nur bei
+  den Warmwerten, und die sind nicht vergleichbar (H29). **Entscheidung (Otto, 22.12.2026):** Der Ausweg aus M5-46 G1
+  (Option 2) entfällt; es bleibt beim Opener über `gateway` (§9a).
+- **Bytes je Kachel:** ab z10 1,7–4,5 MiB, weil die Blöcke 1024 × 1024 groß sind. Benachbarte Kacheln lesen dieselben
+  Blöcke neu; dazu H30.
+- **Der Key:** in diesem Lauf keine einzige Ablehnung. Das gemischte Bild aus Lauf 2 und 3 war die Ausbreitung (§9.2).
+
+**Beleg zu H28: TPS greift bei jedem Zoom.**
+- **rasterio 1.5.2** (`rasterio/_warp.pyx`, Z. 1076–1083): Jede Option eines `WarpedVRT` geht in die Warp-Optionen.
+  Mit GDAL ab 3.11 geht sie zusätzlich in die Optionen des Transformers, wenn GDAL sie dort kennt
+  (`GDALGetGenImgProjTranformerOptionList`); `SRC_METHOD` gehört dazu. Unser VRT entsteht ohne Zielgitter und Größe
+  (Fall 4, `auto_create_warped_vrt`) und bekommt diese Optionen des Transformers, also `GCP_TPS`. Danach prüft GDAL die
+  Warp-Optionen und warnt, weil `SRC_METHOD` dort keine Option ist. Einen Weg nur zum Transformer bietet rasterio nicht.
+- **Sieben Warnungen je Öffnen:** eine für die Datei und je eine für ihre 6 Übersichten. GDAL baut die Übersichten des
+  entzerrten VRT mit denselben Optionen und einem Transformer, der vom ersten abgeleitet ist. Deshalb kommt die Warnung
+  je Übersicht einmal, und jede Übersicht wird ebenfalls mit TPS entzerrt.
+- **Neue Tests** (`test_gcp_tps.py::TestTheSplineHoldsOnEveryOverview`): eine synthetische Szene von 240 × 240 Pixeln mit
+  40 Pixeln Krümmung und den Übersichten 2, 4 und 8. Geprüft wird jedes Pixel, nicht nur die GCPs, gegen die Lage seines
+  Quellpixels, in Quellpixeln. Die Grenze ist 1,5 × die Pixel, die ein Bildpunkt abdeckt, plus 2.
+  - Jede Übersicht des entzerrten VRT bleibt mit TPS in der Grenze (größte Abweichung 2,4 / 3,7 / 6,4 / 11,0 bei
+    Faktor 1 / 2 / 4 / 8). Ohne `SRC_METHOD` liegt das Polynom von GDAL jedes Mal darüber (29,2 / 28,8 / 27,7 / 22,7).
+  - Kacheln über den `CogReader` von z10 bis z16 bleiben in der Grenze (größte Abweichung 14,1 bei z10 bis 1,1 bei
+    z16). Dieselben Kacheln ohne die Option liegen bei jedem Zoom darüber (9,7–22,9).
+- Der Weg mit Key öffnet über denselben Code (`CogReader`, `_gcp_vrt_options`); dass seine Kachel der Kachel von der
+  Platte gleicht, prüft `test_keyed_reader.py`. Zu korrigieren ist nichts, ein neuer Lauf ist nicht nötig. Offen ist
+  nur, ob die Warnung als Fehler gelten soll: H28 in §7.
 
 ## 10. Quellen der Recherche
 
