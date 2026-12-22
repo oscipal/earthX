@@ -418,6 +418,8 @@ class CogReader(Reader):
                     loop=via.loop,
                     place=lambda: via.limits.place(self.account, self.input.provider),
                     heads=via.heads,
+                    blocks=via.blocks,
+                    scope=(self.account, self.input.provider),
                 )
             )
         elif not self.dataset:
