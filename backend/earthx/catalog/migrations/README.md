@@ -236,6 +236,12 @@ aller Typen eines WFS oder aus einem einzelnen Dienst oder einer Datei. Additiv;
 denn dieses schreibt `mixed`. Der Rückweg löscht die Importe der Art `mixed`, weil die alte Prüfung sie nicht kennt; ihre
 Kacheln und Stile im Objektspeicher bleiben liegen, ein älteres Frontend zeigt sie nicht an.
 
+`064_display_convert_newer.sql` — die Spalten `earthx_display_convert.newer_version` und `newer_seen_at` (QS-6 Teil 2,
+F-A14b-3, `docs/plans/anzeige/qs6-kopf-direkter-cogs.md` §4): die neue Fassung einer direkt gelesenen Raster-Datei, die der
+Lauf innerhalb der 7 Tage seit dem letzten Auftrag fand. Solange sie gesetzt ist, ist der direkte Block verborgen
+(`RASTER_READY`); der nächste Auftrag leert sie und fordert die neue Fassung an. Kopien nehmen sie nie. Additiv; die
+Migration läuft vor dem Image, das die Spalten liest. Der Rückweg löscht die Spalten.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

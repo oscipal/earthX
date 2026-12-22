@@ -170,8 +170,6 @@ _SIZE_PROBE = re.compile(r"VSICURL: GetFileSize\(")
 _RETRYING = re.compile(r"Retrying again in")
 _GOT = re.compile(r"Got response_code=(\d+)")
 _COMPLETED = re.compile(r"VSICURL: Download completed")
-# The header line of a response in GDAL's debug lines (``CPL_CURL_VERBOSE=YES``), exactly the value GDAL acts on.
-_NO_CACHE = re.compile(r"CURL_INFO_HEADER_IN: Cache-Control:\s*no-cache\s*$", re.IGNORECASE)
 _GDAL_LOGGER = "rasterio"
 _counting_lock = threading.Lock()
 # The logger is shared by the process: how many counters are in, and what it was before the first one.
@@ -195,14 +193,9 @@ class _Lines:
         #: read ranges.
         self.sizes = 0
         self.bytes = 0
-        #: Whether a response said ``Cache-Control: no-cache``; only the fact is kept, never the line.
-        self.no_cache = False
         self._reading = False
 
     def feed(self, message: str) -> None:
-        if _NO_CACHE.search(message):
-            self.no_cache = True
-            return
         found = _DOWNLOADING.search(message)
         if found is not None:
             self.requests += 1
@@ -254,11 +247,6 @@ class DownloadCounter(logging.Handler):
         """The requests that asked for the size of a file; ``requests - size_requests`` read ranges."""
         return sum(lines.sizes for lines in self._threads.values())
 
-    @property
-    def no_cache(self) -> bool:
-        """Whether any response said ``Cache-Control: no-cache`` (needs ``CPL_CURL_VERBOSE=YES`` for the read)."""
-        return any(lines.no_cache for lines in self._threads.values())
-
     def emit(self, record: logging.LogRecord) -> None:
         if self.thread is not None and record.thread != self.thread:
             return
@@ -268,7 +256,6 @@ class DownloadCounter(logging.Handler):
         taken = self.requests, self.bytes
         for lines in self._threads.values():
             lines.requests = lines.sizes = lines.bytes = 0
-            lines.no_cache = False
         return taken
 
 

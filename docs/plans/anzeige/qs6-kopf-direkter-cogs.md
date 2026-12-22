@@ -8,8 +8,8 @@
   neue Fassung, bleibt der Block verborgen, bis die neue Fassung geprüft ist, längstens 7 Tage; danach endet er wie
   heute. Nicht für Kopien aus `display/`.
 - **Stand 21.12.2026:** Otto hat F1–F5 mit 1 beantwortet (§9), F2 mit einer Bedingung: Das Übergehen ist ein Schalter des
-  `tiler`. PR 1 (Kopf-Speicher, Prüfblock; Draft-PR [#603](https://github.com/oscipal/earthX/pull/603)) ist gebaut, PR 2
-  (F-A14b-3, Migration 064) folgt auf eigenem Branch nach dem Merge von PR 1.
+  `tiler`. PR 1 (Kopf-Speicher, Prüfblock; [#603](https://github.com/oscipal/earthX/pull/603)) ist gemergt, PR 2
+  (F-A14b-3, Migration 064) ist gebaut (§4.2, „Gebaut“).
 - **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachtrag M5-46) und B9; Plan A14 (`a14-raster-dateien.md` §3.2, §10b,
   Auslegung A3, F-A14b-3); `adr/0002`; Takt je Adresse (`plans/querschnitt/takt-je-adresse.md`); Code auf `main`
   (11aa2fd).
@@ -257,6 +257,32 @@ Auslegung A3).
 - **Bericht:** Der Lauf zählt die Markierungen als `(direct, held_newer)` in der Zeile der Aufträge, wie `requested` und
   `kept`. Die Zeile „sichtbar, aber … ungeprüfte Fassung (F8)“ in `listed_raster_check` zählt sie über `RASTER_READY`
   mit.
+- **Gebaut (PR 2, 22.12.2026):** wie oben, mit zwei Feinheiten. `held_newer` zählt nach dem Weg des Auftrags, dessen Block
+  verborgen wird, `kept` weiter nach dem Weg, den die Sonde der neuen Fassung fand; ein direkter Block, dessen neue Datei
+  Streifen hat, steht also als `convert kept` und `direct held_newer`. `note_newer` rührt `updated_at` nicht an, damit
+  die Frist der Wiederholung eines Fehlers nicht verschoben wird. Der Zähler `no_cache` in `gateway/gdal.py` ist mit dem
+  Prüfwerkzeug von PR 1 überflüssig geworden und entfernt. Ein Prüfblock ist nicht nötig: Die Integrationstests laufen
+  den Weg über Lauf, Auftrag und `RASTER_READY` mit der echten Datenbank. `note_newer` fasst eine Zeile im Zustand
+  `running` nie an (der Lauf ist eine lange Transaktion, ein Statement darauf hielte den Herzschlag des Workers an); der
+  Block ist dann über den Versionsvergleich ohnehin verborgen, der nächste Lauf merkt die Fassung nach. Die Tabelle prüft
+  nur, dass beide Spalten zusammen gesetzt sind; Weg und Fassung sichert `note_newer`, damit ein älteres Image nach einem
+  Rollback des Images (das Schema bleibt) weiter Aufträge ersetzen kann. `RASTER_READY` zählt eine Markierung gleich der
+  Fassung des Auftrags nicht.
+- **Sichtbare direkte Blöcke (Entscheidung Otto, 22.12.2026):** Ein sichtbarer direkter Block mit bestandener Prüfung war
+  erst nach `recheck_days` (30 Tage) wieder fällig; eine Fassung, die an Tag 3 wechselt, wäre erst bei der Rotation
+  aufgefallen. Jetzt fragt der Lauf ihn **höchstens einmal je 7 Tage** (`MIN_DAYS_BETWEEN_VERSIONS`, gleiche Frist wie
+  F4) per `HEAD`: Die Abfrage `_DUE` in `catalog/display_checks.py` nimmt einen Block der Art `raster` im Zustand
+  `display_visible` mit Auftrag `direct`, `done` und `passed` auf, dessen letzte Prüfung älter als 7 Tage ist. Das ist
+  derselbe Weg wie bei Blöcken in Prüfung: nur `HEAD` (die 16 KB nur bei einer neuen Fassung, wie dort), über `gateway`
+  mit Takt, Plätzen und robots.txt, mit dem Budget des Laufs (`deadline`). Der Lauf zählt `all head_visible` (gefragt) und
+  `all head_left` (fällig, vom Budget auf den nächsten Lauf geschoben; es wird nichts geschrieben, der Block bleibt
+  fällig). Eine neue Fassung setzt die Markierung wie bei Blöcken in Prüfung. Kopien fragt der Lauf weiter nur bei der
+  Rotation. Kosten: höchstens ein `HEAD` je sichtbarem direktem Block und Woche; solange eine neue Fassung wartet, ist
+  die Prüfung `unchecked` und der Block wie bei jedem Block in Prüfung bei jedem Lauf fällig (höchstens bis zum Auftrag,
+  also 7 Tage).
+- **Bleibt (Otto, 22.12.2026, so in Ordnung):** Eine Quelle mit ständig neuer Fassung bleibt verborgen (folgt aus F4);
+  scheitert die 16-KB-Probe nach dem `HEAD` vorübergehend, wird nichts gemerkt, der Block bleibt bis zum nächsten Lauf
+  sichtbar.
 - **Zusammenspiel mit Teil 1:** Ein verborgener Block liefert keine Kachel (`404`). Wird die neue Fassung übernommen,
   ändert sich `block.version`, und `prepare` leert den Speicher der Adresse, bevor die erste Kachel liest.
 

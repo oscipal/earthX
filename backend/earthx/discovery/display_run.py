@@ -125,7 +125,7 @@ from earthx.discovery.display_queue import (
     read_rows,
     service_entries,
 )
-from earthx.discovery.display_raster import by_size, check_rasters, head_rasters, size_class
+from earthx.discovery.display_raster import by_size, check_rasters, count_visible_heads, head_rasters, size_class
 from earthx.discovery.display_raster import needs_head as raster_needs_head
 from earthx.discovery.display_raster import take_passed as take_passed_rasters
 from earthx.discovery.display_table import TABLE_MAX_CRAWL_DELAY_S, TableTurns, check_tables, head_tables
@@ -325,8 +325,10 @@ class DisplayRun:
     #: features read, gaps against the count of the service, duplicates and dropped objects the worker counted (A4b F14).
     service_hosts: dict[str, Counter[str]] = field(default_factory=dict)
     #: What the step asked of the raster jobs (A14), by way (``direct``, ``convert``) and answer (``requested``,
-    #: ``confirmed``, ``kept``, ``taken`` into a block, ``refused`` by the table of the values); ``all store_full``: jobs the worker holds back while ``display/``
-    #: is at its cap. And by way and size class of the ``HEAD``.
+    #: ``confirmed``, ``kept``, ``taken`` into a block, ``refused`` by the table of the values); ``held_newer``: a new version noted for a block read in place that
+    #: waits for its job (F-A14b-3); ``all store_full``: jobs the worker holds back while ``display/`` is at its cap;
+    #: ``all head_visible`` and ``all head_left``: the ``HEAD`` of visible blocks read in place, asked or left to the next
+    #: run by the budget (QS-6). And by way and size class of the ``HEAD``.
     converts: Counter[tuple[str, str]] = field(default_factory=Counter)
     raster_sizes: Counter[tuple[str, str]] = field(default_factory=Counter)
     #: Seconds and peak MB of the raster jobs taken in a new version, by profile and way (F7 of A14a); ``None`` where the
@@ -947,6 +949,7 @@ def run_display(
                                                                     retry_days=rules.retry_days)
         checks.update(raster_checks)
         run.converts.update(raster_actions)
+        run.converts.update(count_visible_heads(raster_blocks, converts, raster_heads))
         if waiting := held_converts(conn):
             run.converts[("all", "store_full")] = waiting
         for block in raster_blocks:
