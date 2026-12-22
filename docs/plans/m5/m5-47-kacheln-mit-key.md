@@ -379,8 +379,8 @@ ersten `SignatureDoesNotMatch`. Ergebnis:
 - **Bestätigter Key:** gelöscht erst nach mindestens 3 Prüfungen über mindestens 30 Minuten, deren Ergebnis jedes Mal
   `rejected` war, und zwar mit **allen** Versuchen `SignatureDoesNotMatch`. Ein `206` dazwischen setzt den Zähler zurück.
   Ist ein angegebenes `expires_on` vorbei, wird beim ersten `rejected` sofort gelöscht (H11). `InvalidAccessKeyId`
-  allein löscht einen bestätigten Key nie; er gilt dann als „derzeit nicht nutzbar“ (Textvorschlag für die Oberfläche:
-  „The provider does not accept this key at the moment.“).
+  allein löscht einen bestätigten Key nie; er gilt dann als „derzeit nicht nutzbar“ (Oberfläche: „<Anbieter> doesn't
+  accept this key right now.“, Otto 23.12.2026, §9a).
 - **Unbestätigter Key:** gelöscht, wenn er 24 Stunden nach dem Anlegen noch keinen `206` hatte. Geprüft bei der
   nächsten Nutzung oder Prüfung, ohne eigenen Hintergrundjob (`adr/0034` §6.3: keine Prüfung ohne den Nutzer); Audit
   `key_rejected` mit Code `InvalidAccessKeyId`. Was ein `SignatureDoesNotMatch` an einem unbestätigten gespeicherten
@@ -586,12 +586,12 @@ liegt im Golf von Guinea, etwa 1° bis 2,1° O und 1° bis 2,1° N, Aufnahme 01.
 | # | Otto tut | erwartet |
 |---|---|---|
 | K1 | registrieren wie D2 (M6-35 §10.2); Data catalogue, Eintrag „Probe keyed dataset“ | Schloss „Needs a key from Probe Space Agency“; daneben „Unlock“ und „Add“ (kein „Source“). „Sentinel-1 GRD (CDSE)“ ebenso mit Schloss, dort nichts tun |
-| K2 | „Add“; Karte zur Szene, AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche | eine Szene mit Umriss, **kein Bild**; „Download crop“, „Download full scene“ und „Process“ gesperrt mit „Processing and downloads of data read with your own key come in a later version.“ |
-| K3 | „Unlock“ mit dem unbekannten Key | „Key stored.“; Schloss offen mit „Key saved, but the provider has not confirmed it yet. New keys can take a while to become active.“; die Karte fragt Kacheln, Silo kennt den Key nicht, **kein Bild** |
+| K2 | „Add“; Karte zur Szene, AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche | eine Szene mit Umriss, **kein Bild**; „Download crop“, „Download full scene“ und „Process“ gesperrt, Tooltip „Not available yet for data that needs your own key“, kein Absatz |
+| K3 | „Unlock“ mit dem unbekannten Key | im Formular „Key stored. Not confirmed by Probe Space Agency yet.“ mit (i) „A new key can take up to a day to work at Probe Space Agency.“ (keine zweite Zeile „Key stored.“); Schloss offen, Tooltip „Key stored, not confirmed yet“; die Karte fragt Kacheln, Silo kennt den Key nicht, **kein Bild** |
 | K4 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“ | Schloss zu, „Needs a key …“ |
 | K5 | „Unlock“ mit dem ersten Nutzer; dann bei der Szene „View whole scene“, auf z8 und dann auf z12 zoomen; „Add to layers“ | „Key stored.“, Schloss „Key for Probe Space Agency is valid“; das Schachbrett erscheint bei jeder Zoomstufe scharf und lagerichtig im Umriss; die Layer-Zeile trägt dasselbe offene Schloss |
-| K6 | Block `m5-47-keys-renew`; dann die Karte verschieben, sodass neue Kacheln geladen werden; danach Seite neu laden | neue Kacheln bleiben leer (`502`, der Key wird nicht gesperrt); nach dem Laden Schloss mit Warnfarbe „The provider does not accept this key at the moment.“ |
-| K7 | Block `m5-47-keys-age`; Seite neu laden | weiter „The provider does not accept this key at the moment.“ (zweite Ablehnung) |
+| K6 | Block `m5-47-keys-renew`; dann die Karte verschieben, sodass neue Kacheln geladen werden; danach Seite neu laden | neue Kacheln bleiben leer (`502`, der Key wird nicht gesperrt); nach dem Laden Schloss offen in Warnfarbe, Tooltip „Probe Space Agency doesn't accept this key right now“, im Formular „Probe Space Agency doesn't accept this key right now.“ |
+| K7 | Block `m5-47-keys-age`; Seite neu laden | weiter „Probe Space Agency doesn't accept this key right now.“ (zweite Ablehnung) |
 | K8 | Block `m5-47-keys-age`; Seite neu laden; „Unlock“ öffnen | dritte Ablehnung über 30 min: Schloss zu „Needs a key from Probe Space Agency“, im Formular „Key rejected by Probe Space Agency. Enter a new one.“; die Layer-Zeile mit geschlossenem Schloss, die Karte fragt keine Kacheln mehr |
 | K9 | Panel „Account“ → „Delete account“ (wie D9); dann `https://earthx.localhost/keys` | `/keys` antwortet `401` |
 
@@ -783,8 +783,9 @@ Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierung
 - **Oberfläche (§3.9):** „Add“ neben „Unlock“; ein Eintrag mit Key kommt nicht in die Auswahl des ersten Besuchs. Kacheln
   fragt die Karte nur, wenn `/keys` den Key als `valid`, `unconfirmed` oder `unavailable` meldet, sonst Umriss ohne
   Bild. Auch Mosaik, Reihenfolge der Szenen, Pixel und Statistik laufen über `/keyed/`. Eine `403` einer Kachel unter
-  `/keyed/` holt `/keys` einmal neu, höchstens alle 10 s. Download und Processing sind gesperrt mit „Processing and
-  downloads of data read with your own key come in a later version.“
+  `/keyed/` holt `/keys` einmal neu, höchstens alle 10 s. Download und Processing sind gesperrt mit dem Tooltip „Not
+  available yet for data that needs your own key“; das Processing-Panel schließt sich bei einem solchen Datensatz.
+  Texte nach Otto, 23.12.2026 (§9a), im Leitfaden in der Zeile „Unlock“.
 - **Proxy:** `/keyed` und `/keyed/*` gehen an `api`, im Caddyfile und im Dev-Server. `EARTHX_KEYED_INSTANCES` setzt kein
   Dienst: Es gibt einen Prozess `api`, das ist der Grundwert 1, und der Name enthält `KEY`, gehörte also in eine Datei
   (`test_it_names_no_value_of_a_secret`). Ein Test hält fest, dass der Grundwert zur Zahl der Prozesse passt.
@@ -1233,6 +1234,15 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
   ohne `collections` und `/keyed/` ohne Sitzung fragen keinen der beiden Hosts von CDSE. Die Gegenprobe zeigt, dass eine
   Suche, die den Eintrag nennt, den Katalog von CDSE fragt. `GET /keys` ohne gespeicherten Key prüft nichts
   (`test_user_key_check.py`).
+- **Umfang PR 2 (Otto, 23.12.2026):** so lassen, kein eigener PR für die Gesamtprobe.
+- **Hinweistexte (Otto, 23.12.2026), ersetzen die Vorschläge zu H22, H23 und H13:** Leitfaden „Key stored.“, Anbieter
+  beim Namen, Erklärung ins (i), Sperrgrund als Tooltip ohne Punkt.
+  1. Unbestätigt: im Formular „Key stored. Not confirmed by <Anbieter> yet.“ mit (i) „A new key can take up to a day to
+     work at <Anbieter>.“; Tooltip am Schloss „Key stored, not confirmed yet“.
+  2. Derzeit nicht nutzbar: „<Anbieter> doesn't accept this key right now.“ (Tooltip am Schloss ohne Punkt).
+  3. Abgelaufen: „Key for <Anbieter> expired. Enter a new one.“
+  4. Kein Absatz; Download und Processing gesperrt mit dem Tooltip „Not available yet for data that needs your own key“.
+  Eingetragen in `docs/ui/leitfaden.md` (Zeile „Unlock“), in den Tests und in K1–K9 (§4.3).
 - **Browser-Schritte von PR 2 (Otto, 23.12.2026):** Sie brauchen keinen echten CDSE-Key, nur Silo als S3-Fixture mit dem
   synthetischen Anbieter `probe` (§4.3). Im Konto der Probe erscheint neben „Probe Space Agency“ auch CDSE; die
   Prüfblöcke sagen, dass dort kein Key eingegeben wird. Prüft Otto danach mit echten Daten in seinem eigenen lokalen
