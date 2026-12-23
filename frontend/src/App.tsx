@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import AccountPanel from './components/AccountPanel';
 import AppRail from './components/AppRail';
@@ -27,6 +27,7 @@ import { mapEdgeClasses } from './mapEdges';
 import { openDatasetInAddress } from './datasetLink';
 import { openPermalinkInAddress } from './permalink';
 import { takeDraft } from './signInDraft';
+import { keepLayersOfPage } from './keptLayers';
 import { forgetJobsWindow } from './preferences';
 import { refreshAccountJobsSoon, useProcessingStore } from './processingStore';
 import { ticksOfSearch, useAppStore } from './store';
@@ -57,9 +58,20 @@ export default function App() {
   const accountKnown = useAccountStore((s) => s.settled);
 
   // `?permalink=` and `?dataset=` are opened once the datasets are there: loading them resets the selection.
+  const [datasetsLoaded, setDatasetsLoaded] = useState(false);
   useEffect(() => {
-    void loadDatasets().then(openPermalinkInAddress).then(openDatasetInAddress).then(() => takeDraft());
+    const loaded = loadDatasets().finally(() => setDatasetsLoaded(true));
+    void loaded.then(openPermalinkInAddress).then(openDatasetInAddress).then(() => takeDraft());
   }, [loadDatasets]);
+
+  // The layers of before the reload come back once the datasets and the first answer about the account are there (M6-39 J15), from the
+  // key of the account while signed in, which takes over those of the browser (J5).
+  const layersKept = useRef(false);
+  useEffect(() => {
+    if (!datasetsLoaded || !accountKnown || layersKept.current) return;
+    layersKept.current = true;
+    keepLayersOfPage(accountState === 'signedIn');
+  }, [datasetsLoaded, accountKnown, accountState]);
 
   // "System" in the settings: the theme follows the system's colour scheme, also while the page is open.
   useEffect(() => {

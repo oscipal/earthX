@@ -2285,6 +2285,11 @@ export interface AppState {
   // The settings are closed: a look that was applied and not saved goes, the layer is drawn as saved again.
   revertResultLayer: (id: string) => void;
   closeResultView: () => void;
+  // The layers kept across a reload (M6-39), below those already on the page; a vector layer without its style and a listed raster without
+  // its legend ask for them again, as when they were added.
+  restoreKeptLayers: (layers: MapLayer[]) => void;
+  // "Sign out" (M6-39 J5): every layer leaves the page with the account.
+  clearLayers: () => void;
   removeLayer: (id: string) => void;
   // A new name for a layer, in the settings bar and the layer manager alike (UI-03d); an empty one is refused (`false`).
   renameLayer: (id: string, name: string) => boolean;
@@ -3090,6 +3095,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   closeResultView: () => set({ resultViewLayerId: null }),
   // The same from the layer manager and from the settings bar (UI-03d): a result's settings close, the view of a pinned layer stays
   // as a temporary picture.
+  restoreKeptLayers: (kept) => {
+    const s = get();
+    const ids = new Set(s.layers.map((l) => l.id));
+    const fresh = kept.filter((l) => !ids.has(l.id));
+    if (fresh.length === 0) return;
+    set({ layers: [...s.layers, ...fresh] });
+    for (const layer of fresh) {
+      if (layer.vector && layer.overlays.some((o) => o.kind === 'vector' && o.style === null)) void loadVectorStyle(set, get, layer.id, layer.vector.entryId);
+      if (layer.listedRaster && layer.listedRaster.legend === null) void loadRasterLegend(set, get, layer.id, layer.listedRaster.entryId);
+    }
+  },
+  clearLayers: () => {
+    for (const layer of get().layers) get().removeLayer(layer.id);
+  },
   removeLayer: (id) =>
     set((s) => ({
       layers: s.layers.filter((l) => l.id !== id),
