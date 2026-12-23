@@ -50,6 +50,12 @@ def succeed(workdir: str, conn: Any) -> None:
 
 
 def check_fails(workdir: str, conn: Any) -> None:
+    _finish(workdir, conn, {**RESULT, "outcome": "failed", "check_reason": "values_constant", "boundary_set": None,
+                            "boundary_stand": None, "bounds": None, "repeats": "", "rows_resting": 0}, values=False)
+
+
+def unmatched_without_print(workdir: str, conn: Any) -> None:
+    """A refusal for its layout as a worker before migration 066 left it: no print (A28)."""
     _finish(workdir, conn, {**RESULT, "outcome": "failed", "check_reason": "keys_unmatched", "boundary_set": None,
                             "boundary_stand": None, "bounds": None, "repeats": "", "rows_resting": 0}, values=False)
 
@@ -68,6 +74,35 @@ def unreadable(workdir: str, conn: Any) -> None:
     _seen(workdir)
     _turn(conn)
     conn.send(("failed", "not_a_table", ["ctype:text/html", "html"]))
+    conn.close()
+
+
+#: A layout print as the core writes it (A28), synthetic.
+PRINT = "v1 DE csv-semicolon\nhead gemeinde | einwohner\nbody t n"
+
+
+def layout_refused(workdir: str, conn: Any) -> None:
+    """The reader refused the file for its layout: the core left its print beside the code."""
+    _seen(workdir)
+    _turn(conn)
+    (Path(workdir) / "layout-print.txt").write_text(PRINT, encoding="utf-8")
+    conn.send(("failed", "no_region_key", []))
+    conn.close()
+
+
+def layout_unmatched(workdir: str, conn: Any) -> None:
+    """The match refused the table for its layout: the print is in the result."""
+    _finish(workdir, conn, {**RESULT, "outcome": "failed", "check_reason": "keys_unmatched", "boundary_set": None,
+                            "boundary_stand": None, "bounds": None, "repeats": "", "rows_resting": 0,
+                            "layout_print": PRINT}, values=False)
+
+
+def print_too_long(workdir: str, conn: Any) -> None:
+    """A print longer than the table holds: the code is stored, the print is not."""
+    _seen(workdir)
+    _turn(conn)
+    (Path(workdir) / "layout-print.txt").write_text("x" * 4097, encoding="utf-8")
+    conn.send(("failed", "layout_unknown", ["cause:no-values"]))
     conn.close()
 
 

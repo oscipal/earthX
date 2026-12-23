@@ -10,6 +10,8 @@ and writes into the work directory:
   default measure and period, the area of each key in km², and per measure and period each key's value, state and mark;
 * ``result.json``: the outcome of the check and its numbers (codes and counts only, no key, name or address), with the
   shape of the keys (:func:`key_shape`: form, lengths, share per level) also for a table that matched nothing.
+* ``layout_print`` in ``result.json`` for a table the match refused with a layout code, or ``layout-print.txt`` for a file
+  the reader refused with one (:mod:`earthx.processing.table_print`, A28): the print of its layout, no value of its body.
 
 **Steps:** read (A21b: :func:`~earthx.processing.table_formats.read_table`, in the scheme of the source's country), match
 (:func:`~earthx.processing.table_keys.match_regions`), drop the measures with fewer than :data:`MIN_AREAS` areas with a
@@ -45,11 +47,13 @@ from earthx.processing.table_classes import METHODS, classify
 from earthx.processing.table_formats import format_of, read_table
 from earthx.processing.table_keys import MIN_AREAS, BoundaryKeys, Match, match_regions
 from earthx.processing.table_layout import Table
+from earthx.processing.table_print import LAYOUT_CODES, PRINT_VERSION, layout_print, sheet_of
 from earthx.processing.vector_import import ImportFailed
 
 __all__ = [
     "JOB_NAME",
     "MAX_VALUES_BYTES",
+    "PRINT_NAME",
     "RESULT_NAME",
     "SAMPLE",
     "SOURCE_NAME",
@@ -64,6 +68,9 @@ __all__ = [
 ]
 
 JOB_NAME, RESULT_NAME, SOURCE_NAME, VALUES_NAME = "job.json", "result.json", "source.bin", "values.json.gz"
+#: The layout print of a file the reader refused with a layout code (A28): the child ends with the code, the shell reads
+#: this file beside it.
+PRINT_NAME = "layout-print.txt"
 #: The file of values at most, packed (plan §5.5).
 MAX_VALUES_BYTES = 5 * 1024**2
 #: Areas compared between the file of values and the table (plan §8.4).
@@ -275,6 +282,14 @@ def check_matched(
     return reason, found
 
 
+def _print(data: bytes, country: str, sheet: int) -> str:
+    """The layout print of a refused file (A28), or the first line alone where the bytes are no grid it can read."""
+    try:
+        return layout_print(data, country=country, sheet=sheet)
+    except ImportFailed:
+        return f"{PRINT_VERSION} {country} {format_of(data)}"
+
+
 def run_table_import(
     workdir: Path,
     *,
@@ -294,16 +309,24 @@ def run_table_import(
     if not data:
         raise ImportFailed("empty_file")
     started = time.monotonic()
-    table = read_table(data, country=str(job["country"]))
+    country = str(job["country"])
+    try:
+        table = read_table(data, country=country)
+    except ImportFailed as failed:
+        if failed.code in LAYOUT_CODES:
+            # the shell stores it with the code (A28): the file comes in the export of the layouts that fail
+            (workdir / PRINT_NAME).write_text(_print(data, country, sheet_of(failed.detail)), encoding="utf-8")
+        raise
     fmt = format_of(data)
     sets, areas = read_area_sets(Path(job["sets"])) if job.get("sets") else ([], {})
-    del data
     match = match_regions(table, sets)
+    layout = _print(data, country, table.sheet) if not match.ok and (match.note or "keys_unmatched") in LAYOUT_CODES else None
+    del data
     numbers: dict[str, Any] = {
         "format": fmt, "source_bytes": size, "regions": len(table.regions), "measures": len(table.measures),
         "periods": len(table.periods), "repeats": table.repeats, "boundary_set": None, "boundary_stand": None,
         "matched": match.matched, "rows_other_level": match.rows_other_level, "rows_resting": match.rows_resting,
-        "bounds": None, **key_shape(table, match),
+        "bounds": None, "layout_print": layout, **key_shape(table, match),
     }
     if not match.ok:
         result = _result("failed", match.note or "keys_unmatched", **numbers)

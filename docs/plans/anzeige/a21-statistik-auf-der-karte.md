@@ -2947,3 +2947,11 @@ Import 4 (`genesis.destatis.de`) lief aber 601,5 s, endete mit `host_resting` un
 
 Ein Prüfblock ist dafür nicht nötig, die Tests decken den Weg ab. Der nächste Lauf von `a21-import` zeigt bei einem
 solchen Import den Grund (`rest:…`) in den Details.
+
+### 17.15 Verweis: Leserezepte (A28, 23.12.2026)
+
+Tabellen, die der Leser mit einem Layout-Code ablehnt (`no_region_key`, `layout_unknown`, `key_breakdown`,
+`extra_dimension`, `key_duplicate`, `too_few_areas`, `keys_unmatched`), bekommen ab A28 PR 1 einen Layout-Abdruck
+(`earthx_table_import.layout_print`, Migration `066`). Der Export `a28-export` gruppiert sie danach; Rezepte aus festen
+Bausteinen folgen mit PR 2. Am Leser, an der Zuordnung und an der Prüfung §8.4 ändert PR 1 nichts. Plan:
+`docs/plans/anzeige/a28-leserezepte.md`.

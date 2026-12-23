@@ -153,6 +153,8 @@ class Table:
     repeats: str = ""
     #: Whether most keys stood with their name in one cell (``09162 München``): a sheet of contents looks like that (F38).
     keys_in_name: bool = False
+    #: The sheet of a workbook the table was read from, counted from 1 among the visible ones; 0 for any other file.
+    sheet: int = 0
 
 
 @dataclass(frozen=True, slots=True)

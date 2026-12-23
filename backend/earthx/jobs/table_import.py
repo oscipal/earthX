@@ -84,6 +84,7 @@ TURN_WAIT_S = 45.0
 TURN_RETRY_S = 600.0
 #: The names the core uses for its files; `jobs` may not import it in the supervisor, a test holds them together.
 JOB_NAME, RESULT_NAME, VALUES_NAME, SETS_NAME = "job.json", "result.json", "values.json.gz", "sets.json"
+PRINT_NAME = "layout-print.txt"
 
 _SETS = """
 SELECT set_id, to_char(stand, 'YYYY-MM-DD') FROM public.earthx_boundary_set
@@ -93,6 +94,16 @@ _KEYS = """
 SELECT key, name, area_km2, west, south, east, north FROM public.earthx_boundary_key
 WHERE set_id = %s AND stand = %s::date
 """
+
+
+def _layout_print(workdir: Path) -> str | None:
+    """The layout print the core left beside a refusal of the reader (A28), or ``None``: one it did not write, or one of
+    the wrong size, is not stored."""
+    try:
+        text = (workdir / PRINT_NAME).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if 0 < len(text) <= table_imports.MAX_PRINT_CHARS else None
 
 
 class _LeaseLost(Exception):
@@ -138,6 +149,7 @@ def result_row(result: Mapping[str, Any], *, seconds: float, peak_mb: float) -> 
         "rows_other_level": result.get("rows_other_level"), "measures": result.get("measures"),
         "periods": result.get("periods"), "west": bounds[0], "south": bounds[1], "east": bounds[2], "north": bounds[3],
         "source_bytes": result.get("source_bytes"), "seconds": seconds, "peak_mb": peak_mb, "detail": detail,
+        "layout_print": result.get("layout_print"), "recipe": result.get("recipe"),
     }
 
 
@@ -307,7 +319,8 @@ class TableImporter:
                                              after_seconds=TURN_RETRY_S):
                     return "lease_lost"
                 return failed.code
-            if not table_imports.finish_failed(conn, job, failed.code, failed.detail):
+            if not table_imports.finish_failed(conn, job, failed.code, failed.detail,
+                                               layout_print=_layout_print(workdir)):
                 return "lease_lost"
             return failed.code
         except _LeaseLost:
