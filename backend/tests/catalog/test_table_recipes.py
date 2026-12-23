@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 import yaml
 
+from earthx.catalog import table_recipes
 from earthx.catalog.entry_files import EntryFileError
 from earthx.catalog.table_recipes import (
+    RECIPES_APPLIED,
     RECIPES_FILE,
     ColumnRange,
     load_table_recipes,
-    read_table_recipes,
 )
 
 PRINT = "v1 DE csv-semicolon genesis\nhead _ | einwohner\nhead _ | <p>\nbody n t n"
@@ -43,6 +44,11 @@ def _write(tmp_path: Path, *recipes: dict) -> Path:
     return path
 
 
+def read_table_recipes(path: Path, countries: set[str] | None = None) -> table_recipes.TableRecipes:
+    """The loader as it reads from A28 PR 2 on, when the core applies recipes: every rule of the check."""
+    return table_recipes.read_table_recipes(path, countries, applied=True)
+
+
 def _changed(path: tuple, value: object) -> dict:
     data = copy.deepcopy(RECIPE)
     place = data
@@ -61,6 +67,22 @@ _DELETE = object()
 def test_the_file_of_the_registry_loads_and_is_empty_before_pr_2() -> None:
     assert RECIPES_FILE.name == "table_recipes.yaml"
     assert load_table_recipes({"DE", "CH", "AT"}).recipes == ()
+
+
+def test_before_pr_2_any_recipe_is_refused_after_its_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # D1 (Otto 23.12.2026): the core writes no tried recipe yet, and catalog-load would ask again in every run.
+    assert RECIPES_APPLIED is False
+    path = _write(tmp_path, RECIPE)
+    with pytest.raises(EntryFileError, match=r"holds 1 recipe\(s\), but recipes apply from A28 PR 2 on; until then the"
+                                             r" file is 'recipes: \[\]'"):
+        table_recipes.read_table_recipes(path)
+    monkeypatch.setattr(table_recipes, "RECIPES_FILE", path)
+    with pytest.raises(EntryFileError, match="apply from A28 PR 2 on"):
+        load_table_recipes()
+    # The check still comes first: a broken recipe names its fault.
+    with pytest.raises(EntryFileError, match="two capital letters"):
+        table_recipes.read_table_recipes(_write(tmp_path, _changed(("country",), "de")))
+    assert table_recipes.read_table_recipes(_write(tmp_path)).recipes == ()
 
 
 def test_a_recipe_reads_with_its_steps_and_is_found_by_its_print(tmp_path: Path) -> None:

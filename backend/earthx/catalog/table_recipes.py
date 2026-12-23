@@ -38,6 +38,7 @@ __all__ = [
     "AREA_FORMS",
     "LAYOUT_CODES",
     "MAX_PRINT",
+    "RECIPES_APPLIED",
     "RECIPES_FILE",
     "ColumnRange",
     "Keep",
@@ -64,6 +65,8 @@ MAX_KEEP = 3
 MAX_FILL = 5
 MAX_TEXT = 80
 MAX_NOTE = 200
+#: Whether the core applies recipes: from A28 PR 2 on. Until then the file holds none (D1, Otto 23.12.2026).
+RECIPES_APPLIED = False
 #: The longest print (migration 066).
 MAX_PRINT = 4096
 _NAME = re.compile(r"[a-z0-9-]{3,48}")
@@ -320,12 +323,19 @@ def _recipe(value: object, index: int, countries: Collection[str] | None) -> Tab
     return TableRecipe(name, revision, country, layout, _steps(data["steps"], f"{where}.steps"), note)
 
 
-def read_table_recipes(path: Path, countries: Collection[str] | None = None) -> TableRecipes:
-    """The recipes of ``path``, read strictly (see the module text); ``countries`` are those with a boundary set."""
+def read_table_recipes(path: Path, countries: Collection[str] | None = None, *,
+                       applied: bool = RECIPES_APPLIED) -> TableRecipes:
+    """The recipes of ``path``, read strictly (see the module text); ``countries`` are those with a boundary set. While
+    the core applies no recipe (``applied`` false, until A28 PR 2), a file with any recipe is refused after its check:
+    the core would not write the recipe it tried, and ``catalog-load`` would ask for the same imports in every run (D1,
+    Otto 23.12.2026)."""
     data: Any = read_yaml(path)
     if not isinstance(data, dict) or set(data) != {"recipes"} or not isinstance(data["recipes"], list):
         raise EntryFileError(f"{path.name}: one key 'recipes', a list of recipes")
     recipes = tuple(_recipe(item, i, countries) for i, item in enumerate(data["recipes"]))
+    if recipes and not applied:
+        raise EntryFileError(f"{path.name}: holds {len(recipes)} recipe(s), but recipes apply from A28 PR 2 on;"
+                             " until then the file is 'recipes: []'")
     names: set[str] = set()
     by_print: dict[tuple[str, str], TableRecipe] = {}
     for recipe in recipes:
@@ -340,5 +350,5 @@ def read_table_recipes(path: Path, countries: Collection[str] | None = None) -> 
 
 
 def load_table_recipes(countries: Collection[str] | None = None) -> TableRecipes:
-    """The recipes of the registry's ``table_recipes.yaml``."""
+    """The recipes of the registry's ``table_recipes.yaml``, refused while none applies (:data:`RECIPES_APPLIED`)."""
     return read_table_recipes(RECIPES_FILE, countries)
