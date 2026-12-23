@@ -64,6 +64,19 @@ def test_groups_read_with_a_recipe_are_listed_by_it() -> None:
                                                                                          minutes=0)
 
 
+def test_the_groups_with_a_recipe_are_listed_up_to_their_limit() -> None:
+    rows = [_row(f"v1 DE csv-comma\nhead r {i}\nbody n", n=i, recipe=f"de-r{i:03d}@1")
+            for i in range(export.RECIPE_GROUPS + 3)]
+    text = export.export_text(rows, export.group_rows(rows), minutes=0)
+    assert text.count("@1 ×1; Codes") == export.RECIPE_GROUPS and "3 weitere Gruppen mit Rezept" in text
+
+
+def test_the_job_of_an_example_names_the_sheet_of_its_print(tmp_path: Path) -> None:
+    export._job(tmp_path, _row(B))
+    job = json.loads((tmp_path / JOB_NAME).read_text())
+    assert (job["sheet"], job["sheet_label"]) == (0, "daten")
+
+
 def test_the_next_groups_are_one_line_each_and_the_rest_a_count() -> None:
     rows = [_row(f"v1 DE csv-comma\nhead spalte {i}\nbody n", n=i) for i in range(export.EXCERPT_GROUPS
                                                                                      + export.LINE_GROUPS + 4)]
@@ -191,3 +204,12 @@ def test_main_reads_only_the_refusals_for_their_layout_and_writes_the_file(impor
     assert "### Gruppe 1: 2 Dateien, DE" in text and "x28-" not in text and "secret-path" not in text
     out = capsys.readouterr().out
     assert "a28-export: 2 Layout-Fehler in 1 Gruppen" in out and out.endswith(f"{export.RESTART}\n")
+
+
+def test_a_turn_given_and_never_accounted_still_waits_out_the_spacing() -> None:
+    turns = LocalTurns("stat.example.org", 30.0)
+    turns.ask("stat.example.org")
+    assert turns.step()
+    turns.close()
+    turns.ask("stat.example.org")
+    assert not turns.step() and turns.due_in() > 29

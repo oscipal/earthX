@@ -722,6 +722,21 @@ Tests, alle synthetisch:
 9. **Der Hinweis zum Anhalten** steht im Block als Kommentar. Die Vorprüfung von `scripts/local-check.ps1` lehnt jede
    Zeile außerhalb eines Kommentars ab, in der `compose` und `stop` stehen, auch in einem Text.
 
+10. **Nach dem Review des Diffs:** Steuerzeichen in einer Kopfzelle werden Leerzeichen (Postgres speichert kein NUL),
+    eine gekürzte Zelle endet ohne Leerzeichen (sonst passte der Abgleich in `catalog-load` nicht), der Rumpf endet
+    auch ohne GENESIS-Rahmen an seiner letzten Zeile mit einem Wert (Fußnoten ändern den Abdruck nicht), und der Export
+    wählt das Blatt nach dem Namen im Abdruck, weil eine Ablehnung der Zuordnung kein `sheet:<i>` in den Details hat.
+    Von einer Mappe bleibt nur das gesuchte Blatt im Speicher. Bricht ein Kind nach erteiltem Turn ab, ohne den Abruf
+    abzurechnen (Zeitlimit), wartet der nächste Abruf beim selben Host trotzdem den Abstand ab (`LocalTurns.close`,
+    gilt auch für `a21-probe`).
+
+**Grenzen von PR 1:**
+
+- Vor PR 2 darf kein Rezept in `table_recipes.yaml` stehen: Der Kern schreibt `recipe` erst mit PR 2, und
+  `catalog-load` forderte die Importe seines Abdrucks bei jedem Lauf neu an.
+- Eine neu angeforderte Ablehnung bekommt ein neues `requested_at`. Eine neue Fassung derselben Tabelle wartet danach
+  wie bei jeder Anfrage `MIN_DAYS_BETWEEN_VERSIONS`.
+
 ### 15.3 Block `a28-export`
 
 Läuft gegen `main`, nachdem PR 1 gemergt ist und `catalog-load` die Migration `066` angewandt hat (§7.4). Davor:

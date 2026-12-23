@@ -47,7 +47,7 @@ from earthx.jobs.table_imports import LAYOUT_CODES
 from earthx.jobs.worker import spawn_context
 from earthx.logging import configure_logging
 from earthx.processing.source_turns import source_turn_limits
-from earthx.processing.table_excerpt import JOB_NAME, mask_text
+from earthx.processing.table_excerpt import JOB_NAME, mask_text, sheet_label
 from earthx.processing.table_print import sheet_of
 
 __all__ = ["EXCERPT_GROUPS", "LINE_GROUPS", "MAX_BYTES", "OUT_NAME", "RESTART", "Group", "export_text", "group_rows",
@@ -57,6 +57,8 @@ OUT_NAME = "a28-export.txt"
 #: The groups with an excerpt and those with one line each (plan §7.2); the rest is counted.
 EXCERPT_GROUPS = 25
 LINE_GROUPS = 150
+#: The groups with a recipe listed (their lines are counted before the limit of the output).
+RECIPE_GROUPS = 50
 #: The largest output, so that Otto can upload it (plan §7.2).
 MAX_BYTES = 200 * 1024
 #: The files tried per group, the seconds of one and of the whole run.
@@ -194,12 +196,14 @@ def _sums(rows: Sequence[Row], groups: Sequence[Group]) -> str:
 def _with_recipe(groups: Sequence[Group]) -> str:
     lines = ["## 2. Gruppen mit Rezept, die trotzdem scheitern"]
     found = [(number, group) for number, group in enumerate(groups, 1) if any(r.recipe for r in group.rows)]
-    for number, group in found:
+    for number, group in found[:RECIPE_GROUPS]:
         recipes = Counter(row.recipe for row in group.rows if row.recipe)
         codes = Counter(row.code for row in group.rows if row.recipe)
         lines.append(f"- Gruppe {number}: {_counted(recipes, 3)}; Codes {_counted(codes, 5)}")
     if not found:
         lines.append("keine")
+    elif len(found) > RECIPE_GROUPS:
+        lines.append(f"{len(found) - RECIPE_GROUPS} weitere Gruppen mit Rezept")
     return "\n".join(lines) + "\n"
 
 
@@ -230,8 +234,11 @@ def export_text(rows: Sequence[Row], groups: Sequence[Group], *, minutes: float,
 
 
 def _job(workdir: Path, row: Row) -> None:
+    # The sheet by the name the print gives: a refusal of the match has no detail ``sheet:<i>``.
+    label = sheet_label(row.layout_print) if row.layout_print else None
     (workdir / JOB_NAME).write_text(json.dumps({"source": row.source, "max_bytes": MAX_FILE_BYTES,
-                                                "sheet": sheet_of(row.detail)}), encoding="utf-8")
+                                                "sheet": sheet_of(row.detail), "sheet_label": label}),
+                                    encoding="utf-8")
 
 
 def _candidates(group: Group) -> list[Row]:

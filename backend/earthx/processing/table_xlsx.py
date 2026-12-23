@@ -426,9 +426,10 @@ def sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[list[
     return [grid for _, grid in _named_grids(data, limits)]
 
 
-def named_sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[tuple[str, list[Row]]]:
-    """:func:`sheet_grids` with the name of each sheet: for the layout print of A28."""
-    return list(_named_grids(data, limits))
+def named_sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> Iterator[tuple[str, list[Row]]]:
+    """:func:`sheet_grids` with the name of each sheet, one sheet at a time: for the layout print of A28, which keeps
+    only the sheet it needs."""
+    return _named_grids(data, limits)
 
 
 def _grids(data: bytes, limits: TableLimits) -> Iterator[list[Row]]:

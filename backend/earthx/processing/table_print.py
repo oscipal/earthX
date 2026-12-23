@@ -84,6 +84,8 @@ _PERIODS = (
 )
 _PERIOD_TOKEN = re.compile(r"^(?:<p>[\s.,:;/()-]*)+$")
 _DIGITS = re.compile(r"\d+")
+#: Control characters (NUL and the like) are no text of a head, and Postgres stores no NUL.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _YEAR = re.compile(r"(?:19|20)\d{2}")
 _KEY_NAME = re.compile(r"(?:\d{2}|\d{3}|\d{5}|\d{8,9}|\d{12})[\s,;:-]+\D.*")
 _NUMBER = re.compile(r"[-+]?(?:\d{1,3}(?:[ .,'\u00a0]\d{3})+|\d+)(?:[.,]\d+)?")
@@ -92,14 +94,15 @@ _SIGNS = frozenset({"-", "–", "—", ".", "...", "…", "x", "/", "•", "()",
 
 def normal_cell(text: str) -> str:
     """A cell in the normal form of the print (see the module text)."""
-    low = " ".join(plain(str(text)).split())
+    low = " ".join(_CONTROL.sub(" ", plain(str(text))).split())
     if not low:
         return "_"
     low = _LINK.sub("<link>", low)
     for pattern in _PERIODS:
         low = pattern.sub("<p>", low)
     low = _DIGITS.sub("#", low).replace("|", "/")
-    return low[:MAX_CELL_CHARS]
+    # Cut, then no blank at the end: the print is compared without blanks at the ends of its lines.
+    return low[:MAX_CELL_CHARS].rstrip()
 
 
 def _kind(cell: str) -> str:
@@ -197,7 +200,8 @@ def grid_print(grid: Sequence[Row], *, country: str, fmt: str, frame: bool = Tru
     if parts.start is None:
         lines.append("body none")
         return _bounded(lines)
-    body = grid[parts.start: min(parts.start + BODY_ROWS, parts.end if parts.framed else len(grid))]
+    # The body to its last row with a value: notes below it are the foot, however many there are.
+    body = grid[parts.start: min(parts.start + BODY_ROWS, parts.end)]
     width = _width(body)
     lines += ["head " + " | ".join(_row_tokens(row, width)) for row in grid[parts.head: parts.start]]
     kinds = []
@@ -232,19 +236,28 @@ class FileGrid:
     sheets: int = 0
 
 
-def file_grid(data: bytes, *, sheet: int = 0, limits: TableLimits = DEFAULT_LIMITS) -> FileGrid | None:
-    """The grid of a CSV file or of the ``sheet`` of a workbook (counted from 1; 0 or one out of range: the first);
-    ``None`` for PX and JSON-stat, which have no grid. :class:`ImportFailed` where the bytes are no grid at all."""
+def file_grid(data: bytes, *, sheet: int = 0, sheet_label: str | None = None,
+              limits: TableLimits = DEFAULT_LIMITS) -> FileGrid | None:
+    """The grid of a CSV file or of one sheet of a workbook: the first whose name has the normal form ``sheet_label``
+    (the line ``sheet`` of a print), else the ``sheet`` counted from 1 (0 or one out of range: the first). Only that
+    sheet is kept in memory. ``None`` for PX and JSON-stat, which have no grid; :class:`ImportFailed` where the bytes
+    are no grid at all."""
     kind = format_of(data)
     if kind in ("px", "jsonstat"):
         return None
     if kind == "xlsx":
-        sheets = named_sheet_grids(data, limits)
-        if not sheets:
+        first: tuple[int, str, list[Row]] | None = None
+        chosen: tuple[int, str, list[Row]] | None = None
+        count = 0
+        for count, (name, grid) in enumerate(named_sheet_grids(data, limits), start=1):
+            if first is None:
+                first = (count, name, grid)
+            if chosen is None and (normal_cell(name) == sheet_label if sheet_label is not None else count == sheet):
+                chosen = (count, name, grid)
+        if first is None:
             raise ImportFailed("empty")
-        number = sheet if 1 <= sheet <= len(sheets) else 1
-        name, grid = sheets[number - 1]
-        return FileGrid("xlsx", list(grid), True, name, number, len(sheets))
+        number, name, grid = chosen or first
+        return FileGrid("xlsx", list(grid), True, name, number, count)
     text = decode(data, limits)
     delimiter = delimiter_of(text)
     try:

@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from earthx.processing.table_excerpt import JOB_NAME, SOURCE_NAME, excerpt_lines, mask_cell, run_excerpt_file
+from earthx.processing.table_excerpt import (
+    JOB_NAME,
+    SOURCE_NAME,
+    excerpt_lines,
+    mask_cell,
+    run_excerpt_file,
+    sheet_label,
+)
 from earthx.processing.vector_import import ImportFailed
 from tests.earthx.processing.tables import workbook
 
@@ -86,3 +93,23 @@ def test_the_file_is_fetched_into_the_folder_and_deleted(tmp_path: Path) -> None
     result = run_excerpt_file(tmp_path, fetch=fetch)
     assert asked == [("https://stat.example.org/t.csv", 99)] and not (tmp_path / SOURCE_NAME).exists()
     assert result["bytes"] > 0 and result["lines"][-1].startswith("Z6 | 99002")
+
+
+@pytest.mark.parametrize(("cell", "masked"), [
+    ("12411-01-03-4", "[Code]"),
+    ("px-x-0102010000_101", "[Code]"),
+    ("statistik.example.de/tabelle/7", "[Link]"),
+    ("a\x00b", "a b"),
+])
+def test_further_codes_hosts_and_control_characters_are_masked(cell: str, masked: str) -> None:
+    assert mask_cell(cell) == masked
+
+
+def test_a_workbook_shows_the_sheet_the_print_names_before_the_number_of_a_detail() -> None:
+    cover = [["Deckblatt"], ["Inhalt"]]
+    data = [["Kreis", "Einwohner"]] + [[f"99{i:03d}", 10 * i] for i in range(1, 5)]
+    book = workbook([("Deckblatt", cover), ("Inhalt", cover), ("Tabelle 2023", data)])
+    assert excerpt_lines(book, label="tabelle <p>")[0] == "Blatt 3 von 3"
+    assert excerpt_lines(book, sheet=2, label="fehlt")[0] == "Blatt 1 von 3"
+    assert sheet_label("v1 DE xlsx\nsheet tabelle <p>\nbody n") == "tabelle <p>"
+    assert sheet_label("v1 DE csv-comma\nbody n") is None

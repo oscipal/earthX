@@ -6,7 +6,8 @@
   row number in the file (from 1), as :func:`~earthx.processing.table_print.grid_parts` finds the parts.
 * The first :data:`FIRST_COLUMNS` and the last :data:`LAST_COLUMNS` columns, ``…`` between; a column number above.
 * Each cell at most :data:`MAX_CELL` characters, masked: addresses ``[Link]``, mail addresses ``[Mail]``, runs of 16 or
-  more hex characters, UUIDs and the table codes of the offices (``12411-0015``) ``[Code]``.
+  more hex characters, UUIDs and the table codes of the offices (``12411-0015``, ``12411-01-03-4``, ``px-x-…``)
+  ``[Code]``; a host with a path also ``[Link]``; control characters a blank.
 * Of a workbook only the sheet of the group, with its number and the number of sheets; PX and JSON-stat have none.
 
 Public cell values (areas, numbers) are in it, as Otto asked; nothing else. The child of the export
@@ -24,7 +25,7 @@ from earthx.processing.table_layout import DEFAULT_LIMITS, Row, TableLimits
 from earthx.processing.table_print import file_grid, grid_parts
 
 __all__ = ["FIRST_COLUMNS", "FIRST_ROWS", "JOB_NAME", "LAST_COLUMNS", "LAST_ROWS", "MAX_CELL", "SOURCE_NAME",
-           "excerpt_lines", "mask_cell", "mask_text", "run_excerpt_file"]
+           "excerpt_lines", "mask_cell", "mask_text", "run_excerpt_file", "sheet_label"]
 
 JOB_NAME = "job.json"
 SOURCE_NAME = "source.bin"
@@ -38,7 +39,9 @@ _MASKS = (
     (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[Mail]"),
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE), "[Code]"),
     (re.compile(r"\b[0-9a-f]{16,}\b", re.IGNORECASE), "[Code]"),
-    (re.compile(r"\b\d{5}-\d{4}\b"), "[Code]"),
+    (re.compile(r"\b\d{5}-\d{4}\b|\b\d{5}(?:-\d{1,2}){2,3}\b|\bpx-x-[\w-]+", re.IGNORECASE), "[Code]"),
+    (re.compile(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}/\S*", re.IGNORECASE), "[Link]"),
+    (re.compile(r"[\x00-\x1f\x7f-\x9f]"), " "),
 )
 
 
@@ -67,9 +70,17 @@ def _line(label: str, row: Row, columns: Sequence[int | None]) -> str:
     return f"{label} | " + " | ".join(cells)
 
 
-def excerpt_lines(data: bytes, *, sheet: int = 0, limits: TableLimits = DEFAULT_LIMITS) -> list[str]:
-    """The excerpt of ``data`` as lines of text (see the module text)."""
-    found = file_grid(data, sheet=sheet, limits=limits)
+def sheet_label(layout_print: str) -> str | None:
+    """The name of the sheet a print of a workbook names (its second line ``sheet <name>``), else ``None``."""
+    lines = layout_print.splitlines()
+    return lines[1][6:] if len(lines) > 1 and lines[1].startswith("sheet ") else None
+
+
+def excerpt_lines(data: bytes, *, sheet: int = 0, label: str | None = None,
+                  limits: TableLimits = DEFAULT_LIMITS) -> list[str]:
+    """The excerpt of ``data`` as lines of text (see the module text): of a workbook the sheet whose name ``label``
+    gives (as the print has it), else the ``sheet`` counted from 1."""
+    found = file_grid(data, sheet=sheet, sheet_label=label, limits=limits)
     if found is None:
         return ["PX oder JSON-stat: kein Auszug, der Abdruck ist nur die erste Zeile"]
     grid = found.grid
@@ -91,7 +102,7 @@ def excerpt_lines(data: bytes, *, sheet: int = 0, limits: TableLimits = DEFAULT_
 
 
 def run_excerpt_file(workdir: Path, *, fetch: Callable[[str, Path, int], tuple[int, str | None]]) -> dict[str, object]:
-    """The excerpt of the file ``job.json`` names (``source``, ``max_bytes``, ``sheet``), fetched into the work
+    """The excerpt of the file ``job.json`` names (``source``, ``max_bytes``, ``sheet``, ``sheet_label``), fetched into the work
     directory and deleted again: ``lines`` and the ``bytes`` fetched. :class:`ImportFailed` where the fetch or the
     file fails."""
     job = json.loads((workdir / JOB_NAME).read_text(encoding="utf-8"))
@@ -101,4 +112,5 @@ def run_excerpt_file(workdir: Path, *, fetch: Callable[[str, Path, int], tuple[i
         data = target.read_bytes()
     finally:
         target.unlink(missing_ok=True)
-    return {"lines": excerpt_lines(data, sheet=int(job.get("sheet") or 0)), "bytes": size}
+    return {"lines": excerpt_lines(data, sheet=int(job.get("sheet") or 0), label=job.get("sheet_label")),
+            "bytes": size}

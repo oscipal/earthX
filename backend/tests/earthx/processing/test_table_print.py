@@ -203,3 +203,21 @@ def test_the_reader_names_the_sheet_a_table_was_read_from() -> None:
     data_sheet = [["Kreis", "Name", "Einwohner"]] + [[f"99{i:03d}", f"{n}kreis", 1000 * i] for i, n in enumerate(NAMES, 1)]
     assert read_table(workbook([("Deckblatt", cover), ("Daten", data_sheet)]), country="DE").sheet == 2
     assert read_table(_wide(), country="DE").sheet == 0
+
+
+def test_a_control_character_in_a_head_is_a_blank_and_a_cut_cell_ends_without_one() -> None:
+    assert normal_cell("Ein\x00wohner\x1f") == "ein wohner"
+    assert normal_cell("Bevoelkerung am Ende des Berichtsjahres in Tausend") == "bevoelkerung am ende des berichtsjahres"
+    text = "Gebiet;Bevoelkerung am Ende des Berichtsjahres in Tausend\n" + "\n".join(
+        f"K {i};{i}" for i in range(1, 13))
+    printed = _print(text.encode())
+    assert all(line == line.rstrip() and line.isprintable() for line in printed.splitlines())
+
+
+def test_notes_below_the_body_are_its_foot_however_many_there_are() -> None:
+    def table(notes: int) -> bytes:
+        rows = ["Land,Name,Wert"] + [f"{i:02d},Land {i},{100 + i}" for i in range(1, 17)]
+        return "\n".join(rows + [f"Anmerkung {n}: vorlaeufig" for n in range(notes)]).encode()
+
+    assert _print(table(0)) == _print(table(5)) == _print(table(20))
+    assert _print(table(20)).endswith("body n t n")
