@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from fastapi.responses import JSONResponse
 
 from earthx.api import listed_raster_download_check as check
 from earthx.api.listed_raster_download_check import crop_sides, main, size_class, window_around
@@ -122,3 +123,22 @@ def test_the_line_of_a_refused_crop_names_the_code() -> None:
     line = check.Crop(1024, 422, 2.1, 0.0, 0.0, 0, 0, 0.01, "rotated").text
     assert line.startswith("1024² Pixel: Status 422 (rotated), 2.1 MB roh")
     assert "()" not in check.Crop(1024, 200, 2.1, 1.0, 1.0, 6, 1, 2.0).text
+
+
+def _offer_of(document: dict, status: int = 200) -> str:
+    async def offer(request, dataset_id):  # noqa: ANN001, ANN202
+        return JSONResponse(document, status_code=status)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(check, "listed_raster_offer", offer)
+        return asyncio.run(check._offer(None, "e"))  # noqa: SLF001
+
+
+def test_the_line_of_the_offer_names_the_way_and_the_code_of_a_refused_crop() -> None:
+    assert _offer_of({"whole": "copy", "crop": False, "reason": "rotated"}) == (
+        "  Angebot: ganze Datei Kopie als ZIP, Zuschnitt nein (rotated)")
+    assert _offer_of({"whole": "source", "crop": True, "reason": None}) == (
+        "  Angebot: ganze Datei beim Herausgeber, Zuschnitt ja")
+    assert _offer_of({"whole": None, "crop": False, "reason": "https://files.example.org/x"}) == (
+        "  Angebot: ganze Datei keine, Zuschnitt nein")
+    assert _offer_of({}, status=404) == "  Angebot: Status 404"

@@ -29,9 +29,11 @@ from earthx.access.listed_raster_download import (
     GridRefused,
     copy_zip,
     crop_zip,
+    grid_refusal,
     notice_text,
     plan_crop,
     renderer_of,
+    rotation_degrees,
 )
 from earthx.access.qgis_style import Gray, Paletted, Rgb
 from earthx.catalog.listed_raster import ListedFile, RasterLook
@@ -235,3 +237,23 @@ def test_a_mask_band_of_the_file_stays_with_the_crop(tmp_path: Path) -> None:
     with MemoryFile(archive.read(DATA_FILENAME)) as memory, memory.open() as crop:
         mask = crop.dataset_mask()
         assert (mask[:, : 32 - column] == 0).all() and (mask[:, 32 - column:] == 255).all()
+
+
+@pytest.mark.parametrize(("transform", "degrees"), [
+    (Affine(PIXEL, 0.0, ORIGIN[0], 0.0, -PIXEL, ORIGIN[1]), 0),
+    (Affine(PIXEL, 0.0, ORIGIN[0], 0.0, PIXEL, ORIGIN[1]), 0),
+    (Affine(PIXEL, 1e-13, ORIGIN[0], -2e-13, -PIXEL, ORIGIN[1]), 0),
+    (Affine.translation(*ORIGIN) @ Affine.rotation(12.4) @ Affine.scale(PIXEL, -PIXEL), 12),
+    (Affine.translation(*ORIGIN) @ Affine.rotation(-30.6) @ Affine.scale(PIXEL, -PIXEL), 329),
+    (Affine(-PIXEL, 0.0, ORIGIN[0], 0.0, PIXEL, ORIGIN[1]), 180),
+])
+def test_the_angle_of_a_grid_in_whole_degrees(transform: Affine, degrees: int) -> None:
+    assert rotation_degrees(transform) == degrees
+
+
+def test_the_offer_reads_the_refusal_of_a_grid_and_none_for_a_north_up_one(tmp_path: Path) -> None:
+    rotated = Affine.translation(*ORIGIN) @ Affine.rotation(12.4) @ Affine.scale(PIXEL, -PIXEL)
+    with rasterio.open(_file(tmp_path, rotated)) as dataset:
+        assert grid_refusal(dataset) == "rotated"
+    with rasterio.open(_file(tmp_path, Affine(PIXEL, 0.0, ORIGIN[0], 0.0, -PIXEL, ORIGIN[1]))) as dataset:
+        assert grid_refusal(dataset) is None

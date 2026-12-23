@@ -28,6 +28,7 @@ from rasterio.io import MemoryFile
 from rasterio.shutil import copy as copy_dataset
 from rasterio.transform import Affine, from_origin
 
+from earthx.access.listed_raster_download import GridRefused
 from earthx.api import listed_raster_download, listed_raster_route
 from earthx.api.listed_raster_download import CROPS_ENV, HEAD_TTL_ENV, ListedDownloads, downloads_from_env
 from earthx.api.listed_raster_download import copy_path as stored_copy_path
@@ -42,6 +43,7 @@ from earthx.gateway import ReadSlots
 from earthx.logging import RequestIdMiddleware
 from earthx.objectstore.display import artifact_prefix
 from earthx.readers.cog import AssetPath
+from earthx.readers.errors import AssetRejected
 from tests.s3_fixture import S3Fixture, serve
 
 ENTRY, HOST = "entry-a", "files.example.org"
@@ -606,3 +608,170 @@ def test_a_grid_that_needs_a_warp_answers_422_with_its_code(
         str(rotated), dataset_id="listed", item_id="", asset="data", georeferencing="as_written"))
     response = rig.crop()
     assert response.status_code == 422 and response.json()["code"] == "rotated"
+
+
+def _grid_file(tmp_path: Path, transform: Affine) -> Path:
+    path = tmp_path / "grid.tif"
+    with rasterio.open(path, "w", driver="GTiff", height=64, width=64, count=1, dtype="uint16", crs="EPSG:4326",
+                       transform=transform) as out:
+        out.write(np.ones((1, 64, 64), dtype="uint16"))
+    return path
+
+
+ROTATED = Affine(0.001, 0.0002, 7.40, 0.0002, -0.001, 46.99)
+SOUTH_UP = Affine(0.001, 0.0, 7.40, 0.0, 0.001, 46.93)
+
+
+def _opened(monkeypatch: pytest.MonkeyPatch, name: str, path: Path) -> list[str]:
+    """Serve ``path`` for ``name`` (``copy_path`` or ``asset_path``) and count how often the route builds it."""
+    built: list[str] = []
+
+    def at(*_: object, **__: object) -> AssetPath:
+        built.append(name)
+        return AssetPath(str(path), dataset_id="listed", item_id="", asset="data", georeferencing="as_written")
+
+    monkeypatch.setattr(listed_raster_download, name, at)
+    return built
+
+
+def test_a_rotated_copy_offers_the_whole_copy_and_no_crop_with_the_code(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A27 E2 (Otto 23.12.2026): the offer names why, so the browser shows no "AOI crop"; the route stays at 422."""
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: 4_096)
+    built = _opened(monkeypatch, "copy_path", _grid_file(tmp_path, ROTATED))
+    offer = rig.offer().json()
+    assert offer["whole"] == "copy" and offer["crop"] is False and offer["reason"] == "rotated"
+    assert rig.offer().json() == offer and built == ["copy_path"], "the grid of a version is read once"
+    response = rig.crop()
+    assert response.status_code == 422 and response.json()["code"] == "rotated"
+    assert built == ["copy_path"], "the crop answers from the grid it knows, without opening the file"
+
+
+def test_a_south_up_file_in_place_offers_the_original_and_no_crop(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = _opened(monkeypatch, "asset_path", _grid_file(tmp_path, SOUTH_UP))
+    offer = rig.offer().json()
+    assert offer["whole"] == "source" and offer["crop"] is False and offer["reason"] == "south_up"
+    assert rig.source.heads == 1, "the version is checked through the gateway before the header is read"
+    response = rig.crop()
+    assert response.status_code == 422 and response.json()["code"] == "south_up"
+    assert built == ["asset_path"] and rig.source.heads == 1, "the crop answers from what the offer read and kept"
+
+
+def test_a_new_version_reads_the_grid_again(rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: 4_096)
+    built = _opened(monkeypatch, "copy_path", _grid_file(tmp_path, ROTATED))
+    assert rig.offer().json()["reason"] == "rotated"
+    rig.block = replace(rig.block, version="0123456789abcdef")
+    assert rig.offer().json()["reason"] == "rotated" and built == ["copy_path", "copy_path"]
+
+
+def test_a_north_up_copy_still_offers_the_crop(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: 4_096)
+    offer = rig.offer().json()
+    assert offer["whole"] == "copy" and offer["crop"] is True and offer["reason"] is None
+
+
+def test_a_header_that_cannot_be_read_leaves_the_crop_offered_and_is_not_kept(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: 4_096)
+    broken = tmp_path / "broken.tif"
+    broken.write_bytes(b"not a tiff")
+    built = _opened(monkeypatch, "copy_path", broken)
+    with caplog.at_level(logging.WARNING):
+        assert rig.offer().json()["crop"] is True
+    assert rig.service.known_grid(ENTRY, rig.block.version) == (False, None)
+    assert str(tmp_path) not in caplog.text and built == ["copy_path"]
+
+
+def test_a_file_in_place_whose_version_changed_is_not_read_for_the_offer(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = _opened(monkeypatch, "asset_path", _grid_file(tmp_path, SOUTH_UP))
+    rig.source.etag = '"other"'
+    offer = rig.offer().json()
+    assert offer["crop"] is True and offer["reason"] is None and built == []
+    assert rig.crop().status_code == 409
+
+
+def test_a_robots_txt_that_forbids_the_file_keeps_the_offer_and_reads_no_header(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = _opened(monkeypatch, "asset_path", _grid_file(tmp_path, SOUTH_UP))
+    rig.source.robots = "User-agent: *\nDisallow: /data/\n"
+    response = rig.offer()
+    assert response.status_code == 200 and response.json()["whole"] == "source" and built == []
+
+
+def test_an_address_refused_for_the_header_keeps_the_offer_and_is_not_kept(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(*_: object, **__: object) -> AssetPath:
+        raise AssetRejected("refused")
+
+    monkeypatch.setattr(listed_raster_download, "asset_path", refused)
+    response = rig.offer()
+    assert response.status_code == 200 and response.json()["whole"] == "source" and response.json()["crop"] is True
+    assert rig.service.known_grid(ENTRY, rig.block.version) == (False, None)
+
+
+def test_no_header_is_read_where_no_crop_could_be_offered(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = _opened(monkeypatch, "copy_path", _grid_file(tmp_path, ROTATED))
+    rig.as_copy(export=False)
+    assert rig.offer().json()["reason"] == "licence"
+    direct = _opened(monkeypatch, "asset_path", _grid_file(tmp_path, ROTATED))
+    rig.look, rig.block = LOOK, replace(rig.block, export=True)
+    rig.source.robots = "User-agent: *\nCrawl-delay: 5\n"
+    assert rig.offer().json()["reason"] == "crawl_delay"
+    assert built == [] and direct == []
+
+
+def test_a_crop_refused_by_the_header_is_kept_for_the_next_offer(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: 4_096)
+    built = _opened(monkeypatch, "copy_path", _grid_file(tmp_path, ROTATED))
+    assert rig.crop().json()["code"] == "rotated"
+    assert rig.offer().json()["reason"] == "rotated" and built == ["copy_path"]
+
+
+def test_a_refusal_that_may_depend_on_the_aoi_is_not_kept(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unusable(dataset: object, aoi: object) -> None:
+        raise GridRefused("crs_unusable")
+
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "plan_crop", unusable)
+    assert rig.crop().json()["code"] == "crs_unusable"
+    assert rig.service.known_grid(ENTRY, rig.block.version) == (False, None)
+
+
+def test_offers_that_ask_at_once_share_one_read_of_the_header(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[str] = []
+    started = threading.Event()
+
+    def slow(service: object, dataset_id: str, block: object, policy: object) -> str:
+        reads.append(dataset_id)
+        started.wait(1)
+        return "rotated"
+
+    monkeypatch.setattr(listed_raster_download, "_read_grid", slow)
+
+    async def both() -> list[str | None]:
+        first = asyncio.ensure_future(rig.service.grid(ENTRY, rig.block, None))
+        second = asyncio.ensure_future(rig.service.grid(ENTRY, rig.block, None))
+        await asyncio.sleep(0.05)
+        started.set()
+        return list(await asyncio.gather(first, second))
+
+    assert asyncio.run(both()) == ["rotated", "rotated"] and reads == [ENTRY]
+    assert rig.service.known_grid(ENTRY, rig.block.version) == (True, "rotated")

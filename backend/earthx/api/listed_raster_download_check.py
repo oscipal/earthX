@@ -9,7 +9,8 @@ in place reads its source, through the same routes, policy, crop pool and places
 * the raster blocks a tile can be drawn of, by way (copy, in place) and whether their licence allows an export;
 * a sample of up to ``--sample`` entries of each way that allow one: for a file in place, whether the version of the
   ``HEAD`` at a click is the version of the block (and the seconds it took, first asked and then kept), the size class of
-  the file and whether its host asks for a Crawl-delay; then crops of about 1024², 4096² pixels and the largest under the
+  the file and whether its host asks for a Crawl-delay; the angle of the grid in whole degrees and what the offer
+  (``download.json``) holds, with the code of why it holds no crop; then crops of about 1024², 4096² pixels and the largest under the
   limit of the way, each with status, MB raw, MB of the ZIP, MB read from the source, the requests GDAL made (for the size
   and for ranges) and seconds;
 * per host: the addresses its name resolves to, the places of the tiles and whether it asks for a Crawl-delay.
@@ -39,7 +40,7 @@ import rasterio
 from rasterio.warp import transform_bounds
 from shapely.geometry import box, mapping
 
-from earthx.access.listed_raster_download import MAX_COPY_CROP_BYTES, MAX_DIRECT_CROP_BYTES
+from earthx.access.listed_raster_download import MAX_COPY_CROP_BYTES, MAX_DIRECT_CROP_BYTES, rotation_degrees
 from earthx.api.dependencies import cache_pool
 from earthx.api.listed_raster_download import (
     CropRequest,
@@ -47,6 +48,7 @@ from earthx.api.listed_raster_download import (
     copy_path,
     downloads_from_env,
     listed_raster_crop,
+    listed_raster_offer,
 )
 from earthx.api.listed_raster_route import ListedRasters, open_listed_rasters
 from earthx.catalog.datasets import registry as dataset_registry
@@ -200,6 +202,22 @@ def refusal_code(body: bytes) -> str | None:
     return None
 
 
+async def _offer(request: Any, dataset_id: str) -> str:
+    """What ``download.json`` offers: the whole file by its way, the crop or the code of why not (A27 E2)."""
+    try:
+        response = await listed_raster_offer(request, dataset_id)
+    except Exception as error:  # noqa: BLE001 — the class only
+        return f"  Angebot: Fehler {type(error).__name__}"
+    if response.status_code != 200:
+        return f"  Angebot: Status {response.status_code}"
+    offer = json.loads(response.body)
+    whole = {"source": "beim Herausgeber", "copy": "Kopie als ZIP"}.get(offer.get("whole"), "keine")
+    reason = offer.get("reason")
+    crop = "ja" if offer.get("crop") else (f"nein ({reason})" if isinstance(reason, str) and _CODE.fullmatch(reason)
+                                            else "nein")
+    return f"  Angebot: ganze Datei {whole}, Zuschnitt {crop}"
+
+
 async def _head(service: ListedDownloads, dataset_id: str, block: BlockAddress) -> str:
     texts = []
     for asked in ("erste Frage", "gemerkt"):
@@ -237,16 +255,20 @@ async def _measure(downloads: ListedDownloads, picked: Sequence[str]) -> list[st
             lines.append(await _head(downloads, dataset_id, block))
             delay = await downloads.crawl_delay(host)
             lines.append(f"  Crawl-delay: {'ja' if delay > 0 else 'nein'}")
+            lines.append(await _offer(request, dataset_id))
             reads = await service.reads(host)
             if delay > 0 or reads is None:
                 continue
             policy = reads.policy
+        else:
+            lines.append(await _offer(request, dataset_id))
         try:
             width, height, per_pixel, crs, transform = await asyncio.to_thread(
                 _grid, downloads, dataset_id, block, look, policy)
         except Exception as error:  # noqa: BLE001 — the class only
             lines.append(f"  Datei nicht lesbar: {type(error).__name__}")
             continue
+        lines.append(f"  Drehwinkel: {rotation_degrees(transform)} Grad")
         limit = MAX_DIRECT_CROP_BYTES if direct else MAX_COPY_CROP_BYTES
         for side in crop_sides(width, height, per_pixel, limit):
             aoi = _aoi(crs, transform, window_around(width, height, side))

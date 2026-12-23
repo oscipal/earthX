@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ from rasterio.enums import MaskFlags
 from rasterio.errors import CRSError
 from rasterio.io import MemoryFile
 from rasterio.shutil import copy as copy_dataset
+from rasterio.warp import transform as warp_transform
 from rasterio.warp import transform_geom
 from rasterio.windows import Window
 from rasterio.windows import transform as window_transform
@@ -52,12 +54,14 @@ __all__ = [
     "MAX_COPY_CROP_BYTES",
     "MAX_DIRECT_CROP_BYTES",
     "AoiOutsideFile",
-    "GridRefused",
     "CropPlan",
+    "GridRefused",
     "copy_zip",
     "crop_zip",
+    "grid_refusal",
     "notice_text",
     "plan_crop",
+    "rotation_degrees",
 ]
 
 #: The largest crop of a file read at its source, raw (F4 = 2, Otto 23.12.2026: for now, until ``a27-download`` counts).
@@ -122,6 +126,27 @@ def north_up_transform(dataset: rasterio.DatasetReader) -> rasterio.Affine:
     if t.e > 0:
         raise GridRefused("south_up")
     return rasterio.Affine(t.a, 0.0, t.c, 0.0, t.e, t.f)
+
+
+def grid_refusal(dataset: rasterio.DatasetReader) -> str | None:
+    """Why the grid of ``dataset`` allows no crop without a warp (the code of :class:`GridRefused`), ``None`` where it
+    allows one: what the offer of a download tells the browser (A27 E2, Otto 23.12.2026)."""
+    try:
+        transform = north_up_transform(dataset)
+        column, row = dataset.width / 2, dataset.height / 2
+        x, y = transform @ (column, row)
+        warp_transform(dataset.crs, "EPSG:4326", [x], [y])
+    except GridRefused as refused:
+        return refused.code
+    except CRSError:
+        return "crs_unusable"
+    return None
+
+
+def rotation_degrees(transform: rasterio.Affine) -> int:
+    """The angle between the columns of the grid and east, in whole degrees, counter-clockwise: 0 for a north-up or a
+    south-up grid, whose rows only run the other way."""
+    return round(math.degrees(math.atan2(transform.d, transform.a))) % 360
 
 
 @dataclass(frozen=True, slots=True)

@@ -56,6 +56,7 @@ from earthx.access.listed_raster_download import (
     bands_text,
     copy_zip,
     crop_zip,
+    grid_refusal,
     plan_crop,
 )
 from earthx.access.qgis_style import DEFAULT_STYLE_FORMAT, STYLE_FORMATS
@@ -177,6 +178,9 @@ class ListedDownloads:
     _addresses: set[str] = field(default_factory=set, init=False)
     _large: bool = field(default=False, init=False)
     _answers: dict[tuple[str, str], tuple[float, bool]] = field(default_factory=dict, init=False)
+    _grids: dict[tuple[str, str], str | None] = field(default_factory=dict, init=False)
+    _reading: dict[tuple[str, str], asyncio.Future[str | None]] = field(default_factory=dict, init=False)
+    _grid_pool: ThreadPoolExecutor | None = field(default=None, init=False)
     _heads: _Heads | None = field(default=None, init=False)
     _heads_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
 
@@ -263,6 +267,40 @@ class ListedDownloads:
         self._answers[key] = (self.clock(), same)
         return same
 
+    def known_grid(self, dataset_id: str, version: str) -> tuple[bool, str | None]:
+        """Whether the grid of the block's file was read, and why it allows no crop (``None`` where it allows one)."""
+        key = (dataset_id, version)
+        return (key in self._grids, self._grids.get(key))
+
+    def remember_grid(self, dataset_id: str, version: str, refusal: str | None) -> None:
+        """A version names one file, so its grid is kept without a time; the store is bounded as the answers are."""
+        if len(self._grids) >= _HEAD_CACHE_SIZE:
+            self._grids.clear()
+        self._grids[(dataset_id, version)] = refusal
+
+    async def grid(self, dataset_id: str, block: BlockAddress, policy: Any) -> str | None:
+        """Why the grid of the block's file allows no crop (A27 E2), read once per version: the header of the copy in
+        the store, or of the file at the source (``policy`` of its host, in the one place of its host and address),
+        never a block of pixels. Offers that ask at once share one read; it runs in a pool of its own, never in the
+        shared thread pool of the tiles, and a read that fails is not kept."""
+        key = (dataset_id, block.version)
+        if key in self._grids:
+            return self._grids[key]
+        reading = self._reading.get(key)
+        if reading is None:
+            if self._grid_pool is None:
+                self._grid_pool = ThreadPoolExecutor(max_workers=self.crops, thread_name_prefix="listed-grid")
+            reading = asyncio.wrap_future(self._grid_pool.submit(_read_grid, self, dataset_id, block, policy))
+            self._reading[key] = reading
+
+            def done(future: asyncio.Future[str | None]) -> None:
+                self._reading.pop(key, None)
+                if not future.cancelled() and future.exception() is None:
+                    self.remember_grid(dataset_id, block.version, future.result())
+
+            reading.add_done_callback(done)
+        return await asyncio.shield(reading)
+
     async def aclose(self) -> None:
         if self._heads is not None:
             await self._heads.gateway.aclose()
@@ -270,6 +308,9 @@ class ListedDownloads:
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
+        if self._grid_pool is not None:
+            self._grid_pool.shutdown(wait=False, cancel_futures=True)
+            self._grid_pool = None
 
 
 async def _version_of(heads: _Heads, href: str) -> str:
@@ -357,6 +398,24 @@ def _licences(service: ListedDownloads, entry: ListedFile) -> list[LicenseInfo]:
     return [term.license for ref in entry.license_ref.split("+") if (term := service.rasters.terms.get(ref))]
 
 
+def _read_grid(service: ListedDownloads, dataset_id: str, block: BlockAddress, policy: Any) -> str | None:
+    if policy is None:
+        path = copy_path(service, dataset_id, block.version)
+        with (rasterio.Env(**crop_gdal_options(listed_raster_policy(frozenset())), **_STORE_OPTIONS),
+              open_file(path, driver="GTiff") as dataset):
+            return grid_refusal(dataset)
+    path = asset_path(block.endpoint, policy, dataset_id="listed", item_id="", asset="data",
+                      resolve=service.rasters.resolve)
+    host, address = host_of(block.endpoint), source_address(path)
+    if not service.take_source(host, address):
+        raise Busy
+    try:
+        with rasterio.Env(**listed_crop_gdal_options(policy)), open_file(path, driver="GTiff") as dataset:
+            return grid_refusal(dataset)
+    finally:
+        service.give_source(host, address)
+
+
 def _copy_size(service: ListedDownloads, dataset_id: str, version: str) -> int:
     if service.rasters.store is None:
         raise ObjectStoreError("this process has no key for the store")
@@ -374,17 +433,25 @@ async def listed_raster_offer(request: Request, dataset_id: str) -> Response:
     crop = block.export
     size: int | None = None
     try:
+        policy = None
         if direct:
+            host = host_of(block.endpoint)
             entry = await _entry(service, dataset_id, block)
             size = None if entry is None else entry.source_bytes
-            if crop and await service.crawl_delay(host_of(block.endpoint)) > 0:
+            if crop and await service.crawl_delay(host) > 0:
                 crop, reason = False, "crawl_delay"
+            reads = await service.rasters.reads(host) if crop and entry is not None else None
+            policy = None if reads is None else reads.policy
         elif block.export:
             size = await run_in_threadpool(_copy_size, service, dataset_id, block.version)
+        if crop and (not direct or policy is not None):
+            refusal = await _offered_grid(service, dataset_id, block, policy)
+            if refusal is not None:
+                crop, reason = False, refusal
     except ObjectStoreError as error:
         LOGGER.warning("raster download: the store failed: %s", type(error).__name__)
         return Response(status_code=503)
-    except GatewayError as error:
+    except (GatewayError, AssetRejected) as error:
         return _source_failed(error)
     whole: Literal["source", "copy"] | None = "source" if direct else ("copy" if block.export else None)
     document = {
@@ -396,6 +463,24 @@ async def listed_raster_offer(request: Request, dataset_id: str) -> Response:
         "reason": reason,
     }
     return JSONResponse(document, headers={"Cache-Control": "no-store"})
+
+
+async def _offered_grid(service: ListedDownloads, dataset_id: str, block: BlockAddress, policy: Any) -> str | None:
+    """The refusal of the grid for the offer. A file at the source is read only once the ``HEAD`` of the click
+    (through `gateway`, with robots.txt and the rest of a host) found the version of the block. A header that cannot
+    be read, now or at all, leaves the crop offered and is not kept: its route answers as for any crop of that file."""
+    known, refusal = service.known_grid(dataset_id, block.version)
+    if known:
+        return refusal
+    try:
+        if policy is not None and not await service.same_version(dataset_id, block):
+            return None
+        return await service.grid(dataset_id, block, policy)
+    except Busy:
+        return None
+    except (RasterioError, ObjectStoreError, GatewayError, AssetRejected, ValueError) as error:
+        LOGGER.warning("raster download: the header of the file is not readable: %s", type(error).__name__)
+        return None
 
 
 @router.get(ROUTE + "/{dataset_id}/file")
@@ -516,6 +601,9 @@ async def listed_raster_crop(request: Request, dataset_id: str, body: CropReques
         reads = await service.rasters.reads(host)
         if reads is None:
             return Response(status_code=404)
+    _, refusal = service.known_grid(dataset_id, block.version)
+    if refusal is not None:
+        return _grid_refused(refusal)
     if not service.take_crop():
         return _refused(429, "busy", retry=True)
     licences = _licences(service, entry)
@@ -546,13 +634,24 @@ async def listed_raster_crop(request: Request, dataset_id: str, body: CropReques
         LOGGER.warning("raster download: the file is not readable: %s", type(error).__name__)
         return Response(status_code=502)
     except GridRefused as error:
-        return JSONResponse({"detail": "the file cannot be cropped without a warp of its grid", "code": error.code},
-                            status_code=422)
+        if error.code in HEADER_REFUSALS:
+            service.remember_grid(dataset_id, block.version, error.code)
+        return _grid_refused(error.code)
     except ValueError:
         return JSONResponse({"detail": "the file cannot be cropped", "code": "not_croppable"}, status_code=422)
     return Response(content=data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{dataset_id}_crop.zip"',
                              "Cache-Control": "no-store"})
+
+
+#: The refusals that the header of a file decides alone, kept per version; ``crs_unusable`` of a crop may depend on its
+#: AOI and is not kept.
+HEADER_REFUSALS = frozenset({"no_crs", "rotated", "south_up"})
+
+
+def _grid_refused(code: str) -> Response:
+    return JSONResponse({"detail": "the file cannot be cropped without a warp of its grid", "code": code},
+                        status_code=422)
 
 
 @dataclass(slots=True)
