@@ -247,6 +247,12 @@ an `identity.user_key` `rejections`, `rejected_since` und `unknown_since`, an `i
 `key_rejected` und nur mit `InvalidAccessKeyId` oder `SignatureDoesNotMatch`. Ein unbestätigter Key steht als `unchecked`
 ohne `checked_at`. Nur additiv.
 
+`066_table_print.sql` — die Spalten `earthx_table_import.layout_print` und `recipe` (A28,
+`docs/plans/anzeige/a28-leserezepte.md` §6, F4 = 1): der lesbare Abdruck des Layouts einer Tabelle, die mit einem
+Layout-Code scheiterte, und das versuchte Rezept (`<name>@<revision>`). Der Export `a28-export` gruppiert danach,
+`catalog-load` fordert die Importe eines Abdrucks mit Rezept neu an. Kein Wert des Rumpfs, keine Adresse. Additiv; der
+Rückweg löscht die Spalten.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

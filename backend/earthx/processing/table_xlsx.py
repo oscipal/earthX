@@ -34,6 +34,7 @@ Failures: ``not_a_table``, ``too_large``, ``zip_too_large``, ``xlsx_invalid`` an
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import io
 import posixpath
@@ -52,7 +53,7 @@ from earthx.processing.table_cells import Number, parse_cell
 from earthx.processing.table_layout import DEFAULT_LIMITS, Row, Table, TableLimits, read_grid
 from earthx.processing.vector_import import ImportFailed
 
-__all__ = ["read_xlsx", "sheet_grids"]
+__all__ = ["named_sheet_grids", "read_xlsx", "sheet_grids"]
 
 _MAX_DEPTH = 32
 _MAX_TEXT = 32_767
@@ -344,14 +345,14 @@ def _check_end(data: bytes, limits: TableLimits) -> None:
         raise ImportFailed("zip_too_large")
 
 
-def _sheets(book: _Book) -> list[str]:
-    """The members of the visible sheets in the order of the workbook, after reading shared strings, styles and the
-    date system."""
+def _sheets(book: _Book) -> list[tuple[str, str]]:
+    """The names and members of the visible sheets in the order of the workbook, after reading shared strings, styles
+    and the date system."""
     office = next((path for kind, path in _relations(book, "").values() if kind == "officeDocument"), "xl/workbook.xml")
     if office not in book.names:
         raise ImportFailed("xlsx_invalid")
     relations = _relations(book, office)
-    sheets: list[str] = []
+    sheets: list[tuple[str, str]] = []
     for _, element in _elements(book, office):
         tag = _local(element.tag)
         if tag == "workbookPr":
@@ -359,7 +360,7 @@ def _sheets(book: _Book) -> list[str]:
         elif tag == "sheet" and (element.get("state") or "visible") == "visible":
             kind, path = relations.get(_attr(element, "id") or "", ("", ""))
             if kind == "worksheet":
-                sheets.append(path)
+                sheets.append((element.get("name") or "", path))
     by_kind = {kind: path for kind, path in relations.values()}
     for _, element in _elements(book, by_kind.get("sharedStrings", ""), keep=frozenset({"si"})):
         if _local(element.tag) == "si":
@@ -402,7 +403,8 @@ def read_xlsx(
             # which sheet said it (B3): the number of the sheet, counted from 1, among the visible ones
             failures.append(ImportFailed(failed.code, (*failed.detail, f"sheet:{sheets}")))
             continue
-        (keyed if table.key_form != "none" else named).append(table)
+        # which sheet the table is on, counted from 1 among the visible ones: the layout print of A28 reads it again
+        (keyed if table.key_form != "none" else named).append(dataclasses.replace(table, sheet=sheets))
     # F38: the sheet with the most key rows, else the sheet with the most names. A sheet whose keys stand with their
     # names in one cell, as on a sheet of contents, does not count while another sheet holds a table. The first sheet
     # wins a tie.
@@ -421,10 +423,21 @@ def sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> list[list[
     """The grids of the visible sheets in order, at most :attr:`~earthx.processing.table_layout.TableLimits.max_sheets`,
     read under the limits of :func:`read_xlsx` and with its failures: for the form of a workbook the reader refused
     (A21c F38)."""
-    return list(_grids(data, limits))
+    return [grid for _, grid in _named_grids(data, limits)]
+
+
+def named_sheet_grids(data: bytes, limits: TableLimits = DEFAULT_LIMITS) -> Iterator[tuple[str, list[Row]]]:
+    """:func:`sheet_grids` with the name of each sheet, one sheet at a time: for the layout print of A28, which keeps
+    only the sheet it needs."""
+    return _named_grids(data, limits)
 
 
 def _grids(data: bytes, limits: TableLimits) -> Iterator[list[Row]]:
+    for _, grid in _named_grids(data, limits):
+        yield grid
+
+
+def _named_grids(data: bytes, limits: TableLimits) -> Iterator[tuple[str, list[Row]]]:
     if len(data) > limits.max_bytes:
         raise ImportFailed("too_large")
     if not data.startswith(b"PK\x03\x04"):
@@ -436,8 +449,8 @@ def _grids(data: bytes, limits: TableLimits) -> Iterator[list[Row]]:
             if len(zipped.infolist()) > limits.max_zip_members:
                 raise ImportFailed("zip_too_large")
             book = _Book(zipped, budget, frozenset(zipped.namelist()))
-            for part in _sheets(book)[: limits.max_sheets]:
-                yield _sheet(book, part, limits)
+            for name, part in _sheets(book)[: limits.max_sheets]:
+                yield name, _sheet(book, part, limits)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, EOFError, zlib.error, RuntimeError):
         raise ImportFailed("xlsx_invalid") from None
     except (ParseError, DefusedXmlException):
