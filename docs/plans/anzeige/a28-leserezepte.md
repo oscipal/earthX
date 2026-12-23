@@ -694,8 +694,8 @@ Tests, alle synthetisch:
   Zellform, GENESIS, Blatt, PX und JSON-stat, `too_long`, Kern;
 - `tests/earthx/processing/test_table_excerpt.py`: alle Masken, Vorspann und Fuß nur gezählt, Zeilen und Spalten;
 - `tests/catalog/test_table_recipes.py`: jeder Fehlerfall des Laders mit Ort, YAML-Tags und Anker;
-- `tests/integration/test_table_recipe_requests.py`: Grenze 500 mit Zähler, älteste zuerst, nur veröffentlichte
-  Einträge, `catalog-load` ohne eigene Verbindung ins Netz (Sockets gesperrt);
+- `tests/integration/test_table_recipe_requests.py`: Grenze 500 mit Zähler, älteste zuerst, Menge der
+  Tabellen-Warteschlange (D2), ein Rezept vor PR 2 abgelehnt (D1), `catalog-load` ohne eigene Verbindung ins Netz (Sockets gesperrt);
 - `tests/earthx/jobs/test_table_recipe_export.py`: Gruppen, Größengrenze mit Schnitt an der Gruppe, nie `source` oder
   `dataset_id` in der Ausgabe, drei Versuche je Gruppe, Takt aus `hosts.yaml`, Kind mit Crawl-delay bis 30 s;
 - `tests/earthx/jobs/test_table_import.py`: Abdruck in der Hülle, Zwilling, falsche Größe.
@@ -712,8 +712,11 @@ Tests, alle synthetisch:
 4. **Zu lang und PX/JSON-stat:** Statt ohne Abdruck stehen sie mit der ersten Zeile da (`v1 DE csv-comma` und
    `too_long`, `v1 DE px`). So bleibt `layout_print IS NULL` ein Zeichen für „vor Migration 066“, und `catalog-load`
    fordert keine Datei bei jedem Lauf neu an. Der Lader nimmt solche Abdrücke in kein Rezept.
-5. **Neue Anfrage nur für veröffentlichte Einträge** (`earthx_listed_entry.state = 'published'`), die älteste zuerst.
-   Ein zurückgezogener Eintrag braucht keinen Abruf.
+5. **Neue Anfrage für die Menge der Tabellen-Warteschlange** (D2, Otto 23.12.2026), die älteste zuerst. Eingeschlossen
+   sind veröffentlichte Einträge und `not_geodata` der Statistikämter aus `statistics_publishers`, deren Titel eine Ebene
+   mit gebautem Grenzsatz im Land der Quelle nennt. Die Regel ist dieselbe wie in der Warteschlange
+   (`TableScope.stop`). Die Grenze von 500 zählt nur diese Einträge. Die erste Fassung nahm nur veröffentlichte
+   Einträge. Einen Grund dafür gab es nicht: Für A21c liegen die meisten Tabellen in `not_geodata` (2 274 gegen 96).
 6. **Kein Zwilling ohne Abdruck:** Ein Layout-Fehler von vor 066 wird nicht übernommen, sonst fehlte der Abdruck auch der
    zweiten Datei. PR 2 muss dazu beim Zwilling auch die Revision des Rezepts vergleichen.
 7. **Die Layout-Codes** stehen in `catalog/table_recipes.py`; `jobs` darf `catalog` nicht importieren und hält eine
@@ -733,8 +736,14 @@ Tests, alle synthetisch:
 
 **Grenzen von PR 1:**
 
-- Vor PR 2 darf kein Rezept in `table_recipes.yaml` stehen: Der Kern schreibt `recipe` erst mit PR 2, und
-  `catalog-load` forderte die Importe seines Abdrucks bei jedem Lauf neu an.
+- **Vor PR 2 lehnt der Lader jedes Rezept ab** (D1, Otto 23.12.2026). Dafür steht `RECIPES_APPLIED = False` in
+  `catalog/table_recipes.py`. `catalog-load` endet dann mit „table_recipes.yaml: holds n recipe(s), but recipes apply
+  from A28 PR 2 on; until then the file is 'recipes: []'“, nachdem jedes Rezept geprüft ist. Grund: Der Kern schreibt
+  das versuchte Rezept erst ab PR 2, und `catalog-load` forderte sonst bei jedem Lauf dieselben Importe an.
+- **Für PR 2 (D1):** `RECIPES_APPLIED` wird `True`. Der Kern schreibt `recipe` bei jedem Versuch, auch bei einer
+  Ablehnung, denn `finish_failed` setzt es heute auf NULL. Ein versuchtes, unverändertes Rezept fordert dann nichts
+  mehr an, weil `recipe` gleich `name@revision` ist (`_LAYOUT_DUE`, Test „t-tried“). Erst eine neue Revision fordert
+  wieder an. Der Zwilling vergleicht ebenfalls die Revision (Nr. 6).
 - Eine neu angeforderte Ablehnung bekommt ein neues `requested_at`. Eine neue Fassung derselben Tabelle wartet danach
   wie bei jeder Anfrage `MIN_DAYS_BETWEEN_VERSIONS`.
 
