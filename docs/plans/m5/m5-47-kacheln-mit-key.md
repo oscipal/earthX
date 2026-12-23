@@ -790,7 +790,7 @@ Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierung
   Dienst: Es gibt einen Prozess `api`, das ist der Grundwert 1, und der Name enthält `KEY`, gehörte also in eine Datei
   (`test_it_names_no_value_of_a_secret`). Ein Test hält fest, dass der Grundwert zur Zahl der Prozesse passt.
 - **Stack-Probe:** eine synthetische Szene in Silo statt einer Kachel aus dem Testcode (§4.3); `probe-keyed` wird dafür
-  materialisiert, `path_checked_at` des Anbieters `probe` steht auf dem Tag dieses PRs.
+  materialisiert, `path_checked_at` des Anbieters `probe` steht auf dem Tag dieses PRs. `load-keyed` startet `load.py` mit `PYTHONPATH=/app`, weil das Skript `earthx` importiert und das Paket im Image nur unter `/app` liegt (Befund der Gesamtprobe vom 23.12.2026). Ein Test verlangt das für jeden Dienst der Probe, der ein solches Skript startet.
 - **Umfang:** Code rund 1 570 Zeilen, Tests rund 1 880 ohne Fixtures; deutlich über dem Richtwert und über der Schätzung
   in §6.2 (rund 450 und 550). Der größte Teil sind `/keyed/` mit Gate und Ablehnung, die Bestätigung von Keys mit
   Migration und die Szene der Probe.

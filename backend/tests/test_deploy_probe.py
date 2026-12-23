@@ -615,6 +615,7 @@ def test_the_steps_of_the_overlay_keys_run_only_by_name_and_reach_no_source() ->
     # load-keyed reads the copy of the catalogue and the item, and writes the database of the probe on its network only.
     assert load["command"] == ["python", "/probe/keys/load.py", "/scene/item.json"]
     assert load["networks"] == ["probe"] and load["environment"]["PGPASSFILE"] == "/run/pgpass/pgpass"
+    assert load["environment"]["PYTHONPATH"] == "/app"
     assert load["volumes"] == [
         "pgpass:/run/pgpass:ro", "./keys:/probe/keys:ro", "../../catalog-keys:/app/catalog:ro", "keyed-scene:/scene:ro",
     ]
@@ -986,3 +987,52 @@ def test_the_script_runs_the_steps_of_an_overlay_only_where_it_brings_them() -> 
     assert end.index("check-$name") < end.index("'down', '-v'")
     assert "\"${logFile}:/probe-logs/logs.txt:ro\", \"check-$name\"" in end
     assert "'^compose\\.([a-z0-9][a-z0-9-]*)\\.yaml$'" in end
+
+
+_IMPORTS_EARTHX = re.compile(r"^\s*(?:from|import)\s+earthx\b", re.MULTILINE)
+
+
+def _probe_scripts() -> list[tuple[str, str, dict, Path]]:
+    """Every service of the probe and its overlays that starts a script of deploy/probe by its path: (file, service,
+    definition, the script on the host). The script is found through the bind mount that puts it under /probe."""
+    found = []
+    for compose in sorted(PROBE.glob("compose*.yaml")):
+        services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+        for name, service in services.items():
+            command = service.get("command")
+            if not isinstance(command, list) or len(command) < 2 or command[0] != "python" or not command[1].startswith("/probe/"):
+                continue
+            script = None
+            for volume in service.get("volumes", []):
+                source, target = volume.split(":")[:2]
+                if source.startswith(".") and command[1].startswith(target.rstrip("/") + "/"):
+                    script = (PROBE / source / command[1][len(target.rstrip("/")) + 1:]).resolve()
+            assert script is not None and script.is_file(), (compose.name, name, command[1])
+            found.append((compose.name, name, service, script))
+    return found
+
+
+def test_a_script_of_the_probe_that_imports_earthx_is_started_with_the_package_on_its_path() -> None:
+    """A script started as `python /probe/...py` finds only what lies beside it; earthx lies in /app, the WORKDIR of the
+    image, and is not installed (Gesamtprobe #608, 23.12.2026: `load-keyed` stopped with ModuleNotFoundError)."""
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "WORKDIR /app" in dockerfile and "COPY earthx ./earthx" in dockerfile
+    scripts = _probe_scripts()
+    assert {name for _, name, _, _ in scripts} >= {"prepare-keys", "age-keys", "load-keyed", "check-keys"}
+    importing = set()
+    for compose, name, service, script in scripts:
+        environment = service.get("environment") or {}
+        if _IMPORTS_EARTHX.search(script.read_text(encoding="utf-8")):
+            importing.add(name)
+            assert service["image"].endswith("-search:local"), (compose, name)
+            assert environment.get("PYTHONPATH") == "/app", (compose, name)
+        else:
+            assert "PYTHONPATH" not in environment, (compose, name)
+    assert importing == {"load-keyed"}
+
+
+def test_the_check_of_the_package_path_finds_a_script_that_imports_earthx_without_it() -> None:
+    """The counter-sample: the pattern sees both forms of the import, and not a word in a comment or a string."""
+    assert _IMPORTS_EARTHX.search("import json\nfrom earthx.catalog.datasets import registry\n")
+    assert _IMPORTS_EARTHX.search("import earthx.catalog\n")
+    assert not _IMPORTS_EARTHX.search("# from earthx import nothing here? no: a comment\nprint('import earthx')\n")

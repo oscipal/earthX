@@ -120,7 +120,11 @@ services:
     profiles: ["setup"]
     image: earthx-stack-probe-search:local
     command: ["python", "/probe/keys/load.py", "/scene/item.json"]
-    environment: *pg
+    # The script imports earthx: started by its path, Python looks beside it only; the package lies in /app, the
+    # WORKDIR of the image (backend/Dockerfile), and is not installed.
+    environment:
+      <<: *pg
+      PYTHONPATH: /app
     volumes:
       - pgpass:/run/pgpass:ro
       - ./keys:/probe/keys:ro
