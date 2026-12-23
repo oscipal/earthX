@@ -289,7 +289,20 @@ Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; ser
   einmal (höchstens 24 h) und wird neu gebaut, wenn sich die Hosts der Raster-Blöcke ändern.
 - **Takt:** `listed_crop_gdal_options` = `crop_gdal_options` mit `GDAL_HTTP_MULTIRANGE=SERIAL` (§4.3).
 - **Gestreamte Kopie:** ZIP64 mit Datenbeschreibung, Stücke von 8 MB aus dem Objektspeicher; die Länge steht nicht im
-  Kopf der Antwort.
+  Kopf der Antwort. Den Platz einer Kopie über 100 MB gibt der Strom zurück, auch wenn er nie anläuft (Browser schon
+  weg).
+- **Maske der Datei:** Eine Datei ohne nodata, aber mit eigener Maske (COG mit Maskenband), behält sie im Zuschnitt.
+- **Größe beim Klick:** dieselbe Regel wie die Probe (`raster_file_size`): `Content-Length: 0` oder ein kodierter
+  Körper zählen nicht als Größe; dann das erste Byte. Verbietet robots.txt die Datei: `503`.
+- **„Source“ gleich der Datei:** Ist die Seite „Source“ des Eintrags die Adresse der Datei selbst, nennt der Vermerk sie
+  nicht.
+- **Speicher:** Der Zuschnitt liegt vor der COG komprimiert im Speicher, höchstens in seiner Rohgröße (Grenze F4);
+  zwei Zuschnitte aus Kopien zugleich können so bis etwa 1–2 GB im `tiler` halten.
+- **Dauer:** Die Schätzung (1 s + 0,034 s je MB) bleibt bei 500 MB unter 18 s; wirksam sind die Bytegrenzen. Eine
+  Grenze der tatsächlichen Laufzeit gibt es nicht.
+- **Mehrere Instanzen (offen, F10):** Plätze je Host und Adresse gelten je Prozess. Mit `EARTHX_SOURCE_INSTANCES=N`
+  sieht ein Host bis zu N Zuschnitte zugleich; ist `N` größer als `EARTHX_LISTED_CROPS`, warnt der Start, weil das
+  System dann mehr Zuschnitte zugleich laufen lässt als die Grenze.
 
 ---
 
@@ -362,7 +375,7 @@ einem Range-Server auf der Loopback-Adresse (wie `tests/earthx/readers/measure_k
 - **Zuschnitt:** Pixel gleich der Quelle (bitgleich im Fenster), CRS und Raster der Datei, Maske, `BANDS.txt`, Stil,
   `ATTRIBUTION.txt` mit „modified“ und `{publisher}` ersetzt; AOI außerhalb der Datei `400`, kaputte AOI `400`, zu groß
   `413`, zweiter Zuschnitt am selben Host `429`, Crawl-delay ohne Zuschnitt. Fehler nennen nur die Klasse.
-- **Ganze Kopie:** ZIP gestreamt mit bekannter Länge, Inhalt bitgleich zur Kopie, Vermerk; über 100 MB nur einer
+- **Ganze Kopie:** ZIP gestreamt (ohne Länge im Kopf, §4.4), Inhalt bitgleich zur Kopie, Vermerk; über 100 MB nur einer
   zugleich.
 - **Wächter:** `test_every_way_paced.py` (der Zuschnitt nutzt die Policy `listed_raster`, kein neuer Weg),
   `test_no_outbound_outside_gateway.py`, `test_module_boundaries.py` mit `lint-imports --config .importlinter`,
@@ -522,3 +535,10 @@ anderer Zuschnitt lief zugleich. Bitte `download.txt` anhängen.
 1. Ja, `a27-download` mit PR 1, nach dem Merge bei dir; die Grenze für direkte COG passt der Bau danach an
    **(Empfehlung)**
 2. Kein Prüfblock; es reichen die lokalen Messungen gegen synthetische Dateien
+
+**F10 — Zuschnitte bei mehreren Instanzen des `tiler` (§4.4, im Bau gefunden)?** Heute läuft eine Instanz; die Grenzen
+gelten je Prozess.
+1. So lassen: je Instanz einer je Host und Adresse, Warnung beim Start, wenn die Grenze kleiner ist als die Zahl der
+   Instanzen; geteilte Plätze erst, wenn mehr als eine Instanz läuft **(Empfehlung)**
+2. Bei mehr als einer Instanz keinen Zuschnitt eines direkten COG
+3. Geteilte Plätze in Postgres wie der Takt der Läufe (M6-26), schon jetzt
