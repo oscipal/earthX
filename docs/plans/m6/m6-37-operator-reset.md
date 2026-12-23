@@ -1,6 +1,6 @@
 # M6-37 — „Forgot password?“ für Operatoren sperren
 
-**Stand:** 23.12.2026, **gebaut** ([#609](https://github.com/oscipal/earthX/pull/609)), Prüfung auf Ottos Rechner offen (§5).
+**Stand:** 23.12.2026, **gebaut** ([#609](https://github.com/oscipal/earthX/pull/609)), Probe auf Ottos Rechner grün (§5.1).
 **Aufgabe:** Auftrag Otto vom 22.12.2026 nach dem roten E14 der Probe zu [#605](https://github.com/oscipal/earthX/pull/605); F1 = 1, F2 = 1. **Stufe A mit Bericht.** Muss vor Stufe 2 (`EARTHX_ACCESS=accounts`, P8.13) gemergt und am Server nachgezogen sein (P8.11b).
 
 **Grundlage:** `docs/adr/0043-identitaet-und-konten.md` I3 (zweiter Faktor für `operator`), §13a; `docs/plans/m6/m6-34-csp-auth.md` §7; `docs/betrieb.md` §4.2.
@@ -126,6 +126,13 @@ Step 'auth' @('bash', '/earthx/reset-flow.sh') '^reset flow:' 'reset flow: alrea
 Write-Host 'Realm-Schritt: alles ok. Ende der Probe mit m6-34-probe-end.'
 ```
 <!-- /local-check -->
+
+### 5.1 Ergebnis (Otto, 23.12.2026, 15:44–15:50, Stand `264eeab`): grün
+
+- `m6-37-op-mail`: Die Mail des Admins führt nach der Sperre zur Seite mit den Aktionen, im selben und im neuen Fenster und beim zweiten Öffnen.
+- E14 im Browser durch; „Passkey Error“ mit „Try again“ beim gelöschten Key; E16: `csp 0`. `m6-37-realm-step`: alles ok.
+- Zum Rot davor (§4.1): Otto hat vermutlich den falschen Link eingefügt.
+- Danach geändert, ohne neue Probe (Otto): Die Mail „Update Your Account“ nennt `webauthn-register` „Register a security key“ statt des Schlüssels; ebenso haben die übrigen Pflichtaktionen des Realms einen Text (`deploy/auth/theme/earthx/email/messages/messages_en.properties`).
 
 ## 6. Am Server
 
