@@ -169,6 +169,7 @@
     ]
   },
   "browserFlow": "earthx browser",
+  "resetCredentialsFlow": "earthx reset credentials",
   "requiredActions": [
     {
       "alias": "TERMS_AND_CONDITIONS",
@@ -306,6 +307,13 @@
         "condUserRole": "operator",
         "negate": "false"
       }
+    },
+    {
+      "alias": "earthx operator reset",
+      "config": {
+        "condUserRole": "operator",
+        "negate": "false"
+      }
     }
   ],
   "authenticationFlows": [
@@ -382,6 +390,97 @@
           "priority": 30,
           "userSetupAllowed": false,
           "authenticator": "auth-otp-form",
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "earthx reset credentials",
+      "description": "Keycloak's own reset by mail, closed for operators after the link",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "reset-credentials-choose-user",
+          "authenticatorFlow": false
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticator": "reset-credential-email",
+          "authenticatorFlow": false
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "userSetupAllowed": false,
+          "authenticatorFlow": true,
+          "flowAlias": "earthx operator reset"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 40,
+          "userSetupAllowed": false,
+          "authenticator": "reset-password",
+          "authenticatorFlow": false
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 50,
+          "userSetupAllowed": false,
+          "authenticatorFlow": true,
+          "flowAlias": "earthx reset OTP"
+        }
+      ]
+    },
+    {
+      "alias": "earthx operator reset",
+      "description": "No reset by mail alone for the role operator (adr/0043 I3)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-user-role",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "earthx operator reset"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticator": "deny-access-authenticator",
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "earthx reset OTP",
+      "description": "As in Keycloak's own flow: a new OTP for accounts that have one",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-user-configured",
+          "authenticatorFlow": false
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticator": "reset-otp",
           "authenticatorFlow": false
         }
       ]

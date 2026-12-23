@@ -3,8 +3,8 @@
 # earthx-auth-probe, never on the server. Reads the realm earthx as the import left it, one line `ok` or `FEHLER` per
 # value of plan §3.5, then opens it for the browser steps: registration on, mail to Mailpit, the return addresses on
 # PROBE_ORIGIN (http://localhost:18080 without it; https://earthx.localhost in the stack probe of M6-35) and the account
-# op@probe.invalid with the role operator, without a password; Otto sets one through "Forgot password?" and then
-# registers a security key. Prints no value of a secret; exit 1 when a value differs.
+# op@probe.invalid with the role operator, without a password, and sends it the mail an admin sends (M6-37): password
+# and security key. Prints no value of a secret; exit 1 when a value differs.
 set -euo pipefail
 
 KCADM=/opt/keycloak/bin/kcadm.sh
@@ -36,6 +36,7 @@ done
 expect "realm passwordPolicy" "$(field passwordPolicy)" \
   "length(12) and notUsername and notEmail and passwordBlacklist(xato-net-1000000-min12.txt) and hashAlgorithm(argon2)"
 expect "realm browserFlow" "$(field browserFlow)" "earthx browser"
+expect "realm resetCredentialsFlow" "$(field resetCredentialsFlow)" "earthx reset credentials"
 listeners=$(kc get events/config -r earthx | tr -d ' \n')
 case $listeners in
   *'"eventsListeners":[]'*) ok "realm eventsListeners leer" ;;
@@ -82,11 +83,14 @@ kc update realms/earthx -s registrationAllowed=true \
 kc update "clients/$client" -r earthx -s "redirectUris=[\"$ORIGIN/account/callback\"]" \
   -s "attributes.\"post.logout.redirect.uris\"=$ORIGIN/"
 if [ -z "$(kc get users -r earthx -q exact=true -q "username=$OPERATOR" --fields id --format csv --noquotes)" ]; then
-  kc create users -r earthx -s "username=$OPERATOR" -s "email=$OPERATOR" -s emailVerified=true -s enabled=true \
-    -s 'requiredActions=["webauthn-register"]' >/dev/null
+  kc create users -r earthx -s "username=$OPERATOR" -s "email=$OPERATOR" -s emailVerified=true -s enabled=true >/dev/null
   kc add-roles -r earthx --uusername "$OPERATOR" --rolename operator
+  id=$(kc get users -r earthx -q exact=true -q "username=$OPERATOR" --fields id --format csv --noquotes)
+  printf '["UPDATE_PASSWORD","webauthn-register"]' | kc update "users/$id/execute-actions-email" -r earthx -f -
 fi
-ok "Probe: Registrierung an, Mail an Mailpit, Ruecksprung auf localhost, Konto operator angelegt"
+ok "Probe: Registrierung an, Mail an Mailpit, Ruecksprung auf localhost, Konto operator mit Mail zum Einrichten"
+# The accounts of check.sh, which runs in the probe of Keycloak alone, not in the stack probe.
+if [ -z "${PROBE_ORIGIN-}" ]; then bash "${0%/*}/operators.sh"; fi
 
 if [ "$fails" -gt 0 ]; then
   printf 'setup: %d Abweichung(en)\n' "$fails"
