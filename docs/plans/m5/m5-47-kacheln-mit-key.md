@@ -586,11 +586,11 @@ liegt im Golf von Guinea, etwa 1° bis 2,1° O und 1° bis 2,1° N, Aufnahme 01.
 | # | Otto tut | erwartet |
 |---|---|---|
 | K1 | registrieren wie D2 (M6-35 §10.2); Data catalogue, Eintrag „Probe keyed dataset“ | Knopf „Unlock“ mit geschlossenem Schloss, Tooltip „Needs a key from Probe Space Agency“; daneben „Add“ (kein „Source“), kein Schloss neben dem Namen. „Sentinel-1 GRD (CDSE)“ ebenso, dort nichts tun |
-| K2 | „Add“; Karte zur Szene, AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche | in der Zeile weiter „Unlock“, daneben jetzt „Remove“; eine Szene mit Umriss, **kein Bild**; „Crop to AOI“ und „View whole scene“ gesperrt, Tooltip „Needs a key from Probe Space Agency“; „Download crop“, „Download full scene“ und „Process“ gesperrt, Tooltip „Not available yet for data that needs your own key“, kein Absatz |
-| K3 | „Unlock“ mit dem unbekannten Key | im Formular „Key stored. Not confirmed by Probe Space Agency yet.“ mit (i) „A new key can take up to a day to work at Probe Space Agency.“ (keine zweite Zeile „Key stored.“); der Knopf heißt „Update key“, Schloss offen und grau, Tooltip „Key stored, not confirmed yet“; „Crop to AOI“ und „View whole scene“ frei; die Karte fragt Kacheln, Silo kennt den Key nicht, **kein Bild** |
+| K2 | „Add“; Karte zur Szene, AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche | in der Zeile weiter „Unlock“, daneben jetzt „Remove“; nach der Suche, noch ohne Auswahl, der grüne Umriss der Szene an der Stelle der Vorschau, **kein Bild**; „Crop to AOI“ und „View whole scene“ gesperrt, Tooltip „Needs a key from Probe Space Agency“; „Download crop“, „Download full scene“ und „Process“ gesperrt, Tooltip „Not available yet for data that needs your own key“, kein Absatz |
+| K3 | „Unlock“ mit dem unbekannten Key | im Formular „Key stored. Not confirmed by Probe Space Agency yet.“ mit (i) „A new key can take up to a day to work at Probe Space Agency.“ (keine zweite Zeile „Key stored.“); der Knopf heißt „Update key“, Schloss offen (Bügel klar angehoben) in der Warnfarbe, Tooltip „Key stored, not confirmed yet“; „Crop to AOI“ und „View whole scene“ frei; der grüne Umriss geht, die Karte fragt Kacheln, Silo kennt den Key nicht, **kein Bild** |
 | K4 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“ | wieder „Unlock“, Schloss zu, „Needs a key …“; „Crop to AOI“ und „View whole scene“ wieder gesperrt |
-| K5 | „Unlock“ mit dem ersten Nutzer; dann bei der Szene „View whole scene“, auf z8 und dann auf z12 zoomen; „Add to layers“ | „Key stored.“, Knopf „Update key“, Schloss offen und grün, Tooltip „Key for Probe Space Agency is valid“; das Schachbrett erscheint bei jeder Zoomstufe scharf und lagerichtig im Umriss; die Layer-Zeile ohne Schloss und ohne ⚠ |
-| K6 | Block `m5-47-keys-renew`; dann die Karte verschieben, sodass neue Kacheln geladen werden; danach den Data catalogue schließen und wieder öffnen (die Seite nicht neu laden, sonst ist die Ebene weg, §6.6) | neue Kacheln bleiben leer (`502`, der Key wird nicht gesperrt); nach dem Öffnen „Update key“ mit Schloss zu und rot, Tooltip „Probe Space Agency doesn't accept this key right now“, im Formular „Probe Space Agency doesn't accept this key right now.“; in der Layer-Zeile ⚠ am Platz des Downloads, Tooltip „Key for Probe Space Agency not accepted – update it in the Data catalogue“; „Crop to AOI“ und „View whole scene“ gesperrt mit „Probe Space Agency doesn't accept this key right now“ |
+| K5 | „Unlock“ mit dem ersten Nutzer; dann bei der Szene „View whole scene“, auf z8 und dann auf z12 zoomen; „Add to layers“ | „Key stored.“, Knopf „Update key“, Schloss offen (Bügel klar angehoben) und grün, Tooltip „Key for Probe Space Agency is valid“; das Schachbrett erscheint bei jeder Zoomstufe scharf und lagerichtig im Umriss; die Layer-Zeile ohne Schloss, der Platz links neben dem Stift leer |
+| K6 | Block `m5-47-keys-renew`; dann die Karte verschieben, sodass neue Kacheln geladen werden; danach den Data catalogue schließen und wieder öffnen (die Seite nicht neu laden, sonst ist die Ebene weg, §6.6) | neue Kacheln bleiben leer (`502`, der Key wird nicht gesperrt); nach dem Öffnen „Update key“ mit Schloss zu und rot, Tooltip „Probe Space Agency doesn't accept this key right now“, im Formular „Probe Space Agency doesn't accept this key right now.“; in der Layer-Zeile ⚠ links neben dem Stift, Tooltip „Key for Probe Space Agency not accepted – update it in the Data catalogue“; „Crop to AOI“ und „View whole scene“ gesperrt mit „Probe Space Agency doesn't accept this key right now“ |
 | K7 | Block `m5-47-keys-age`; Data catalogue schließen und wieder öffnen | weiter wie K6 (zweite Ablehnung) |
 | K8 | Block `m5-47-keys-age`; Data catalogue schließen und wieder öffnen; „Update key“ öffnen | dritte Ablehnung über 30 min: Knopf „Update key“, Schloss zu und rot, Tooltip „Key rejected – click to renew“, im Formular „Key rejected by Probe Space Agency. Enter a new one.“; die Layer-Zeile mit ⚠ „Key for Probe Space Agency not accepted – update it in the Data catalogue“, die Karte fragt keine Kacheln mehr; „Crop to AOI“ und „View whole scene“ gesperrt mit „Needs a key from Probe Space Agency“ |
 | K9 | Panel „Account“ → „Delete account“ (wie D9); dann `https://earthx.localhost/keys` | `/keys` antwortet `401` |
@@ -794,6 +794,19 @@ Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierung
 - **Gesamtprobe (Otto, 23.12.2026 16:00–17:00, Stand `4e32acc6`):** Start grün; K1 und K3–K9 bis auf die Befunde unten
   wie erwartet: das Schachbrett bei z8 und z12 scharf und lagerichtig, „Key rejected by Probe Space Agency. Enter a new
   one.“ nach der dritten Ablehnung, `/keys` nach „Delete account“ `401`. K2 erst mit richtig gezeichneter AOI.
+- **Zweite Probe (Otto, 23.12.2026 bis 18:48, Stand `38e763bd`):** K1–K9 bis auf vier Punkte wie erwartet. Gebaut in PR 2:
+  1. Das Schloss eines unbestätigten Keys steht in der Warnfarbe der App (`--accent-2`, auch `.tip.warn`; ein Token `--warn`
+     gibt es nicht), Rot bleibt für nicht angenommen, abgelehnt, abgelaufen.
+  2. Das offene Schloss (`LockOpenIcon`) ist Lucides `lock` mit um 4 angehobenem Bügel, beide Schenkel gezeichnet, nur in
+     `icons.ts`; Bilder der Zustände in `frontend/e2e/m5-47/` und im PR-Text.
+  3. Ohne nutzbaren Key zeichnet die Karte nach der Suche an Stelle der Vorschau die Umrisse derselben Treffer (die der
+     offenen Gruppe, sonst alle in der AOI), auch ohne Auswahl, im Grün der Umrisse der Abdeckung und in der Lage der
+     Vorschau unter den Umrissen der Auswahl (`mapLayers.ts::lockedOutlines`). Neu ist das nur für Datensätze mit Key: Die
+     anderen zeigen an dieser Stelle ihre Vorschau, ein Fall für UI-14 ist es nicht. Ein Key, der kommt oder geht, zeichnet
+     neu.
+  4. Die Zeile im Layer-Manager hat einen festen Platz für ⚠ links neben dem Stift, leer ohne Warnung; dort stehen die
+     Warnung eines abgelaufenen Ergebnisses und die eines Keys. Der Platz des Downloads bleibt bei ihnen leer. Dreizehn
+     Plätze statt zwölf; Raster im Leitfaden §4.
 - **Befunde der Gesamtprobe, alle in PR 2:**
   1. „Crop to AOI“ und „View whole scene“ (bzw. „Crop and merge to AOI“, „View merged scenes“) sind ohne nutzbaren Key
      gesperrt mit „Needs a key from <Anbieter>“. Frei sind sie mit einem gültigen Key und mit einem unbestätigten, weil
@@ -1282,6 +1295,10 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
   „Needs a key from <Anbieter>“; „Unlock“ bzw. „Update key“ immer in der Zeile; das Schloss im Knopf (zu, offen grau,
   offen grün, zu rot) statt neben dem Namen; im Layer-Manager kein Schloss, ⚠ nur bei einem Key, der die Ebene nicht
   zeigen kann; das Processing-Panel bleibt, wie es ist. Gebaut wie §6.6.
+- **Zweite Probe, vier Punkte (Otto, 23.12.2026):** das unbestätigte Schloss in der Warnfarbe statt Grau; das offene Schloss
+  deutlicher offen (Lucide oder nur `icons.ts`, Bild im PR-Text); ohne Key die Umrisse der Treffer an der Stelle der
+  Vorschau anderer Datensätze; ⚠ links neben dem Stift, auch das eines abgelaufenen Ergebnisses, mit festem Platz. Gebaut wie
+  §6.6.
 - **H32 = 2 (Otto, 23.12.2026):** Ebenen sollen einen Reload überleben; Otto ändert damit seine Entscheidung vom
   28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46). Nicht in #608, sondern als eigene Aufgabe **M6-39** nach dem Merge
   von #608. K6–K8 bleiben mit „Data catalogue neu öffnen“. Für Ebenen mit Key gilt dann Befund 4 unverändert.
