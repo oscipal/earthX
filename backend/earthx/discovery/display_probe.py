@@ -25,6 +25,7 @@ from typing import Any
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile, format_token
 from earthx.catalog.display_tiles import BlockAddress
+from earthx.catalog.listed_raster import raster_file_version
 from earthx.discovery.display_fetch import Fetch
 from earthx.discovery.feature_capabilities import (
     JSON_ACCEPT,
@@ -321,9 +322,9 @@ def _readable(href: str) -> bool:
 
 
 def _raster_version(href: str, headers: Mapping[str, str], size: int | None) -> str:
-    """The version of a raster file: as :func:`vector_version`, with the size the whole file has."""
-    return vector_version(href, {"etag": headers.get("etag", ""), "last-modified": headers.get("last-modified", ""),
-                                 "content-length": "" if size is None else str(size)})
+    """The version of a raster file: as :func:`vector_version`, with the size the whole file has; computed in
+    ``catalog.listed_raster``, where the check at a click of the download (A27) computes it too."""
+    return raster_file_version(href, headers, size)
 
 
 async def _probe_raster(
