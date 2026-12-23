@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { keyDocument } from './fixtures/account';
 import { formatDayLong } from './numberFormat';
-import { deleteKey, expiresText, keyRejectedText, keysOf, keyStatusText, putKey, readKeys, refusalText } from './userKeys';
+import { deleteKey, expiresText, KEY_UNCONFIRMED_TIP, keyRejectedText, keysOf, keyButtonOf, keyStatusText, keyUnavailableText, keyUnconfirmedInfo, keyUnconfirmedText, putKey, readKeys, refusalText } from './userKeys';
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
@@ -23,6 +23,17 @@ describe('the statuses of GET /keys', () => {
     expect(keys.example).toMatchObject({ status: 'none', rejected: true });
     expect(keys.other.rejected).toBe(false);
     expect(keyRejectedText('Example')).toBe('Key rejected by Example. Enter a new one.');
+  });
+
+  it('says "expired" for a key deleted past the day the user gave, else "rejected" (M5-47 H11 = 1)', () => {
+    expect(keyRejectedText('Example', '2026-12-21', '2026-12-22')).toBe('Key for Example expired. Enter a new one.');
+    expect(keyRejectedText('Example', '2026-12-22', '2026-12-22')).toBe('Key rejected by Example. Enter a new one.');
+    expect(keyRejectedText('Example', null, '2026-12-22')).toBe('Key rejected by Example. Enter a new one.');
+  });
+
+  it('keeps the statuses a key that reads has before and after the provider confirms it (M5-47 H22, H23)', () => {
+    const keys = keysOf({ keys: [keyDocument({ status: 'unconfirmed' }), keyDocument({ provider: 'other', status: 'unavailable' })] });
+    expect([keys.example.status, keys.other.status]).toEqual(['unconfirmed', 'unavailable']);
   });
 
   it.each([
@@ -83,15 +94,55 @@ describe('the words of the form (plan §6.2, §6.3)', () => {
   });
 
   it.each([
-    [undefined, 'Needs a key from Example', false, false],
-    [keyDocument({ status: 'none' }), 'Needs a key from Example', false, false],
-    [keyDocument({ status: 'valid' }), 'Key for Example is valid', true, false],
-    [keyDocument({ status: 'unchecked' }), 'Key stored, not checked yet', false, false],
-    [keyDocument({ status: 'invalid' }), 'Key rejected – click to renew', false, true],
-    [keyDocument({ status: 'expired' }), 'Key expired – click to renew', false, true],
-  ])('says the status %o', (document, text, open, warn) => {
+    [undefined, 'Needs a key from Example', false],
+    [keyDocument({ status: 'none' }), 'Needs a key from Example', false],
+    [keyDocument({ status: 'valid' }), 'Key for Example is valid', false],
+    [keyDocument({ status: 'unchecked' }), 'Key stored, not checked yet', false],
+    [keyDocument({ status: 'invalid' }), 'Key rejected – click to renew', true],
+    [keyDocument({ status: 'expired' }), 'Key expired – click to renew', true],
+  ])('says the status %o', (document, text, warn) => {
     const key = document ? keysOf({ keys: [document] }).example : undefined;
-    expect(keyStatusText('Example', key)).toEqual({ text, open, warn });
+    expect(keyStatusText('Example', key)).toEqual({ text, warn });
+  });
+
+  it('says more of a key not confirmed yet in the form than in the tooltip, the reason behind its (i)', () => {
+    const key = keysOf({ keys: [keyDocument({ status: 'unconfirmed' })] }).example;
+    expect(keyStatusText('Example', key)).toEqual({
+      text: 'Key stored, not confirmed yet',
+      warn: false,
+      line: 'Key stored. Not confirmed by Example yet.',
+      info: 'A new key can take up to a day to work at Example.',
+    });
+  });
+
+  it('says a key the provider does not accept right now in the warning colour, the tooltip without the stop', () => {
+    const key = keysOf({ keys: [keyDocument({ status: 'unavailable' })] }).example;
+    expect(keyStatusText('Example', key)).toEqual({ text: "Example doesn't accept this key right now", warn: true, line: "Example doesn't accept this key right now." });
+  });
+
+  // The knob of the Data catalogue in each state (Otto, 23.12.2026).
+  it.each([
+    [undefined, 'Unlock', false, 'none', 'Needs a key from Example'],
+    [keyDocument({ status: 'none' }), 'Unlock', false, 'none', 'Needs a key from Example'],
+    [keyDocument({ status: 'unconfirmed' }), 'Update key', true, 'pending', 'Key stored, not confirmed yet'],
+    [keyDocument({ status: 'unchecked' }), 'Update key', true, 'pending', 'Key stored, not checked yet'],
+    [keyDocument({ status: 'valid' }), 'Update key', true, 'valid', 'Key for Example is valid'],
+    [keyDocument({ status: 'unavailable' }), 'Update key', false, 'refused', "Example doesn't accept this key right now"],
+    [keyDocument({ status: 'invalid' }), 'Update key', false, 'refused', 'Key rejected – click to renew'],
+    [keyDocument({ status: 'expired' }), 'Update key', false, 'refused', 'Key expired – click to renew'],
+    [keyDocument({ status: 'none', rejected: true, expires_on: null }), 'Update key', false, 'refused', 'Key rejected – click to renew'],
+    [keyDocument({ status: 'none', rejected: true, expires_on: '2026-01-31' }), 'Update key', false, 'refused', 'Key expired – click to renew'],
+  ])('gives the knob of %o', (document, label, open, tone, tip) => {
+    const key = document ? keysOf({ keys: [document] }).example : undefined;
+    expect(keyButtonOf('Example', key, '2026-12-23')).toEqual({ label, open, tone, tip });
+  });
+
+  it('words the hints as Otto set them on 23.12.2026', () => {
+    expect(KEY_UNCONFIRMED_TIP).toBe('Key stored, not confirmed yet');
+    expect(keyUnconfirmedText('Copernicus Data Space Ecosystem')).toBe('Key stored. Not confirmed by Copernicus Data Space Ecosystem yet.');
+    expect(keyUnconfirmedInfo('Copernicus Data Space Ecosystem')).toBe('A new key can take up to a day to work at Copernicus Data Space Ecosystem.');
+    expect(keyUnavailableText('Copernicus Data Space Ecosystem')).toBe("Copernicus Data Space Ecosystem doesn't accept this key right now.");
+    expect(keyRejectedText('Copernicus Data Space Ecosystem', '2026-12-01', '2026-12-23')).toBe('Key for Copernicus Data Space Ecosystem expired. Enter a new one.');
   });
 
   it('writes the end of a key as a day in English', () => {

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DatasetOption } from '../datasets';
 import { DRAW_AOI_TO_CROP } from '../download';
 import { bboxToPolygon } from '../geoUtils';
+import { useAccountStore } from '../accountStore';
 import { useAppStore } from '../store';
 import type { Collection, StacItem } from '../types';
 import ViewBar from './ViewBar';
@@ -343,5 +344,51 @@ describe('ticks in several datasets', () => {
     twoDatasets(['A', 'B']);
     expect(container.querySelector('.download-count')?.getAttribute('data-tip')).toBeNull();
     expect(tipOf(button('Download merged crop'))).not.toContain('Works on');
+  });
+});
+
+// Otto, 23.12.2026: viewing the scenes of a dataset read with the user's own key waits for a key that reads them; a valid key, or one the
+// first tile confirms, opens both buttons again.
+describe('the view of a dataset read with a key', () => {
+  const provider = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'], create_key_url: 'https://www.example.org/keys' };
+  const key = (status: string, more: Record<string, unknown> = {}) => ({ provider: 'example', title: 'Example Space Agency', status, expires_on: null, rejected: false, ...more });
+  const views = () => [button('Crop and merge to AOI'), button('View merged scenes')];
+
+  beforeEach(() => {
+    select('cog', AOI);
+    const [only] = useAppStore.getState().datasets;
+    const access = { cors: null, account: 'free_account', account_provider: 'example', account_paths: ['W3'], provider };
+    useAppStore.setState({ datasets: [{ ...only, collection: { ...only.collection, 'earthx:access': access } as unknown as Collection }] });
+  });
+  afterEach(() => useAccountStore.setState({ keys: {} }));
+
+  it.each([
+    [undefined, 'Needs a key from Example Space Agency'],
+    [key('none'), 'Needs a key from Example Space Agency'],
+    [key('none', { rejected: true }), 'Needs a key from Example Space Agency'],
+    [key('invalid'), 'Needs a key from Example Space Agency'],
+    [key('expired'), 'Needs a key from Example Space Agency'],
+    [key('unavailable'), "Example Space Agency doesn't accept this key right now"],
+  ])('locks "Crop to AOI" and "View whole scene" with the key %o, the reason in the tooltip', (stored, reason) => {
+    useAccountStore.setState({ keys: stored ? { example: stored as never } : {} });
+    show();
+    for (const view of views()) {
+      expect(view.disabled).toBe(true);
+      expect(tipOf(view)).toBe(reason);
+    }
+  });
+
+  it.each(['valid', 'unconfirmed'])('opens both with a key %s, and locks them again once it is gone', (status) => {
+    useAccountStore.setState({ keys: { example: key(status) as never } });
+    show();
+    expect(views().map((view) => view.disabled)).toEqual([false, false]);
+    act(() => useAccountStore.setState({ keys: {} }));
+    expect(views().map((view) => view.disabled)).toEqual([true, true]);
+  });
+
+  it('leaves both open for a dataset without a key', () => {
+    select('cog', AOI);
+    show();
+    expect(views().map((view) => view.disabled)).toEqual([false, false]);
   });
 });

@@ -51,8 +51,17 @@ _RESULT_DETAIL = re.compile(
 #: The numbers of a closed import, as the columns of migration 061 name them.
 DONE_FIELDS = (
     "outcome", "check_reason", "format", "boundary_set", "boundary_stand", "regions", "matched", "rows_other_level",
-    "measures", "periods", "west", "south", "east", "north", "source_bytes", "seconds", "peak_mb",
+    "measures", "periods", "west", "south", "east", "north", "source_bytes", "seconds", "peak_mb", "layout_print",
+    "recipe",
 )
+#: The longest layout print the table holds (migration 066, A28).
+MAX_PRINT_CHARS = 4096
+#: The layout codes of A28 (:data:`earthx.catalog.table_recipes.LAYOUT_CODES`): the supervisor imports no core and no
+#: catalog, a test holds the two together.
+LAYOUT_CODES = frozenset({
+    "no_region_key", "layout_unknown", "key_breakdown", "extra_dimension", "key_duplicate", "too_few_areas",
+    "keys_unmatched",
+})
 
 
 def is_result_detail(value: object) -> bool:
@@ -143,21 +152,28 @@ def finish_done(conn: psycopg.Connection, job: TableImport, result: Mapping[str,
     )
 
 
-def finish_failed(conn: psycopg.Connection, job: TableImport, code: str, detail: tuple[str, ...] = ()) -> bool:
+def finish_failed(
+    conn: psycopg.Connection, job: TableImport, code: str, detail: tuple[str, ...] = (), *,
+    layout_print: str | None = None,
+) -> bool:
     """Close the attempt with a short code: back to the queue for a retryable one with an attempt left, else
-    ``failed``; ``False`` if this attempt no longer owns the import."""
+    ``failed``; ``False`` if this attempt no longer owns the import. ``layout_print`` is the print of a file the reader
+    refused for its layout (A28); any other ending clears it, as the layout of the file is then not known."""
     if not is_code(code):
         raise ValueError("a failure code is a short name of lowercase letters, digits and underscores")
     if len(detail) > MAX_DETAIL or not all(is_detail(item) for item in detail):
         raise ValueError("a detail is a short token, at most 16 of them")
+    if layout_print is not None and not 0 < len(layout_print) <= MAX_PRINT_CHARS:
+        raise ValueError("a layout print has 1 to 4096 characters")
     again = code in RETRYABLE and job.attempt < MAX_ATTEMPTS
     return _own(
         conn,
         job,
         "status = %(status)s, reason = %(code)s, detail = %(detail)s, worker = NULL, lease_until = NULL, claim = NULL, "
+        "layout_print = %(layout_print)s, recipe = NULL, "
         "requested_at = CASE WHEN %(again)s THEN clock_timestamp() + %(retry_after)s ELSE requested_at END",
         {"status": "queued" if again else "failed", "code": code, "again": again, "retry_after": RETRY_AFTER,
-         "detail": list(detail) or None},
+         "detail": list(detail) or None, "layout_print": layout_print},
     )
 
 
@@ -174,14 +190,16 @@ class Twin:
 def twin(conn: psycopg.Connection, job: TableImport) -> Twin | None:
     """The newest import of another entry that read the same address in the same version and closed with a result
     (``done``, passed or failed its check), or ``None``: the file need not be fetched a second time (A3, Otto
-    21.12.2026). An import that ended with a code is no twin; its table is fetched again."""
+    21.12.2026). An import that ended with a code is no twin; its table is fetched again. Nor is one refused for its
+    layout before it had a print (A28): ``catalog-load`` asked for it again, and its print would be missing twice."""
     row = conn.execute(
         f"""
         SELECT dataset_id, version, checked_at, detail, {", ".join(DONE_FIELDS)} FROM public.earthx_table_import
         WHERE source = %(source)s AND version = %(version)s AND dataset_id <> %(dataset)s AND status = 'done'
+          AND NOT (check_reason = ANY(%(layout)s) AND layout_print IS NULL)
         ORDER BY checked_at DESC, dataset_id LIMIT 1
         """,
-        {"source": job.source, "version": job.version, "dataset": job.dataset_id},
+        {"source": job.source, "version": job.version, "dataset": job.dataset_id, "layout": sorted(LAYOUT_CODES)},
     ).fetchone()
     if row is None:
         return None

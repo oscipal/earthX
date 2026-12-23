@@ -1,0 +1,7 @@
+# Reading recipes of statistics tables (A28; docs/plans/anzeige/a28-leserezepte.md §3, §5).
+#
+# One recipe per layout print and country, chosen only where the reader refused a file for its layout. A recipe says
+# where areas, head, periods and measures stand; names, units, values, keys and the check of the map always come from
+# the file and the reader. The print is copied word for word from the output of the check `a28-export`. Written by PR,
+# checked by catalog-load (earthx/catalog/table_recipes.py). Empty until A28 PR 2.
+recipes: []

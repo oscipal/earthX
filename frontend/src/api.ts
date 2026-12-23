@@ -9,6 +9,7 @@ import { parseClasses } from './bandClasses';
 import type { DownloadBand } from './bandChoice';
 import type { FilterQuery, FilterQueryByCollection } from './searchFilters';
 import { AOI_BODY_KEY, aoiCountsOf, EVALUATE_BODY_KEY, type AoiCounts } from './aoiFilter';
+import { filesBase } from './keyedAccess';
 import { MOSAIC_TILE_SIZE } from './tileSize';
 import { HISTOGRAM_BINS } from './histogram';
 import type { Bbox, Collection, StacItem } from './types';
@@ -597,7 +598,7 @@ function withItemVersion(url: string, datasetId: string, itemId: string): string
 const TILE_MATRIX_SET = 'WebMercatorQuad';
 
 function itemBase(datasetId: string, itemId: string): string {
-  return `${BASE}/collections/${encodeURIComponent(datasetId)}/items/${encodeURIComponent(itemId)}`;
+  return `${filesBase(BASE, datasetId)}/collections/${encodeURIComponent(datasetId)}/items/${encodeURIComponent(itemId)}`;
 }
 
 // A MapLibre-ready tile template: literal `{z}/{x}/{y}` placeholders, `asset`
@@ -626,7 +627,7 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 // The assets and the scenes travel in the body, sorted: the id does not depend on their order. A selection the tiler does not take
 // (a pass of several overpasses, a scale or unit that differs, too many scenes) is an `HttpError` with the tiler's words.
 export async function createMosaicSelection(datasetId: string, itemIds: readonly string[], assets: readonly string[]): Promise<MosaicSelection> {
-  const res = await fetch(`${BASE}/collections/${encodeURIComponent(datasetId)}/mosaic`, {
+  const res = await fetch(`${filesBase(BASE, datasetId)}/collections/${encodeURIComponent(datasetId)}/mosaic`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: [...new Set(itemIds)].sort(), assets: [...new Set(assets)].sort() }),
@@ -635,7 +636,8 @@ export async function createMosaicSelection(datasetId: string, itemIds: readonly
   const body = await jsonOrThrow<Record<string, unknown>>(res);
   const { id, tiles, tilejson } = body;
   if (!isText(id) || !isText(tiles) || !isText(tilejson)) throw new Error('The tile server sent a selection this page cannot read.');
-  return { id, datasetId, tiles: `${BASE}${tiles}`, tilejson: `${BASE}${tilejson}` };
+  const base = filesBase(BASE, datasetId);
+  return { id, datasetId, tiles: `${base}${tiles}`, tilejson: `${base}${tilejson}` };
 }
 
 // A mosaic tile is 512 px (`tileSize.ts`); the TileJSON of the same selection names no size, the tiler gives its own.
@@ -722,7 +724,7 @@ export async function fetchMosaicTileJson(selection: MosaicSelection): Promise<M
 // scene by scene: no mosaic is built, nothing is read of a scene (NM4-24). The ids travel in the body, as there can be more
 // of them than a URL takes.
 export async function fetchSceneOrder(datasetId: string, itemIds: readonly string[], asset: string): Promise<string[]> {
-  const res = await fetch(`${BASE}/collections/${encodeURIComponent(datasetId)}/scene-order`, {
+  const res = await fetch(`${filesBase(BASE, datasetId)}/collections/${encodeURIComponent(datasetId)}/scene-order`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: [...itemIds].sort(), asset }),
@@ -1126,7 +1128,7 @@ export async function fetchPixelOutlines(
   assets: readonly string[],
   signal?: AbortSignal,
 ): Promise<(GeoJSON.Polygon | null)[]> {
-  const res = await fetch(`${BASE}/collections/${encodeURIComponent(datasetId)}/pixel`, {
+  const res = await fetch(`${filesBase(BASE, datasetId)}/collections/${encodeURIComponent(datasetId)}/pixel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ point: { type: 'Point', coordinates: point.coordinates.slice(0, 2) }, groups, assets }),

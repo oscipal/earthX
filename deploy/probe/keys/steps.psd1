@@ -3,8 +3,10 @@
 # the others with -Action step -Step <name>. Each entry is a verb and a service of the overlay: run (a step of the
 # profile setup, once), stop or start (a service of the project).
 @{
-    start   = @('run setup-keys')
+    start   = @('run setup-keys', 'run load-keyed')
     revoke  = @('run step-revoke', 'run age-keys')
     outage  = @('stop s3', 'run age-keys')
     restore = @('start s3')
+    renew   = @('run step-renew', 'run age-keys')
+    age     = @('run age-keys')
 }

@@ -51,11 +51,13 @@ with rasterio.Env(**options):
             logging.getLogger("probe").warning("could not read the scene", exc_info=True)
 """.replace("ADDRESS", ADDRESS)
 
-# How each process comes up. `api` and `tiler` build their app and so configure logging on import; the supervisor
-# of the worker does at the top of its main module; the child, which is spawned without any of that, in `run_child`.
+# How each process comes up. `api` builds its app and so configures logging on import; the `tiler` when its `app` is
+# taken, as uvicorn takes `earthx.api.tiler:app` (since M5-47 `api` imports the module for its tile factories without
+# building a second tiler); the supervisor of the worker at the top of its main module; the child, which is spawned
+# without any of that, in `run_child`.
 STARTS = {
     "api": ("import earthx.api.main", READ),
-    "tiler": ("import earthx.api.tiler", READ),
+    "tiler": ("from earthx.api.tiler import app", READ),
     "worker": ("import earthx.jobs.main", READ),
     "worker child": (
         textwrap.dedent(

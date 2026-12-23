@@ -734,6 +734,23 @@ def test_the_keys_stay_behind_the_lock(stage: str) -> None:
     assert not [path for path in _open_paths(stage) if path.startswith(KEYS)]
 
 
+KEYED = "/keyed"
+
+
+def test_the_tiles_read_with_a_key_go_to_api_never_to_the_tiler_in_both_servers() -> None:
+    """M5-47 H6: /keyed/ is a path of @api, the tiler has no key to read with; the dev server passes it on the same way."""
+    paths = re.search(r"^\t@api path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert KEYED in paths and KEYED + "/*" in paths
+    tiler = re.search(r"^\t@tiler path (.+)$", CADDYFILE, re.MULTILINE)[1].split()
+    assert not [path for path in tiler if path.startswith(KEYED)]
+    assert re.search(r"'/keyed': \{ target: apiTarget, changeOrigin: true \}", VITE)
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_the_tiles_read_with_a_key_stay_behind_the_lock(stage: str) -> None:
+    assert not [path for path in _open_paths(stage) if path.startswith(KEYED)]
+
+
 def test_the_check_asks_the_accounts_and_the_closed_console() -> None:
     assert "$(paths api)" in CHECK_SH
     for path in AUTH_CONSOLE:

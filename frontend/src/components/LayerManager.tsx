@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
+import { lockOf } from '../catalogue';
+import { useAccountStore } from '../accountStore';
+import { keyLayerNote } from '../keyedAccess';
 import { flipIdOf } from '../layerFlip';
 import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
@@ -145,6 +148,12 @@ function LayerRow({
   const addBand = useAppStore((s) => s.addBandAsLayer);
   const jobs = useProcessingStore((s) => s.jobs);
   const processBlock = layerProcessBlock(l, datasets, jobs);
+  // A layer of a dataset read with the user's own key warns only while the key cannot show it (Otto, 23.12.2026): no lock in the row.
+  const keyDataset = l.derived ? undefined : datasets.find((d) => d.id === l.restore.datasetId);
+  const keyLock = keyDataset ? lockOf(keyDataset.collection) : null;
+  const key = useAccountStore((s) => (keyLock ? s.keys[keyLock.id] : undefined));
+  const keysKnown = useAccountStore((s) => s.state === 'signedOut' || (s.state === 'signedIn' && (s.keysRead || !s.profile?.keys)));
+  const keyNote = keyLayerNote(keyLock, key, keysKnown);
   const locked = l.result?.deleted === true;
   // A result of several bands draws one of them (NM4-43e PR 2).
   const bands = l.result?.bands;
@@ -152,7 +161,7 @@ function LayerRow({
   // What locks the band of a result: a deleted job, or an expired result.
   const bandLock = locked ? LOCKED_LAYER_TIP : l.result?.expired ? EXPIRED_LAYER_TIP : null;
   // A result that was resampled says nothing here any more: the warning came before the job (NM4-65 part 7).
-  const notes = [l.result?.expired && !locked ? EXPIRED_LAYER_TEXT : null].filter(
+  const warnings = [l.result?.expired && !locked ? EXPIRED_LAYER_TEXT : null, keyNote].filter(
     (note): note is string => note !== null,
   );
   // A layer that shows nothing at this zoom says why, in either step of the tooltips: nothing over the map does (Otto, 10.11.2026).
@@ -205,6 +214,15 @@ function LayerRow({
           {l.derived === 'vector' && <Badge>{VECTOR_MARK}</Badge>}
           {l.derived === 'listed_raster' && l.listedRaster && <Badge>{l.listedRaster.mark}</Badge>}
         </button>
+      )}
+      {/* The place of a warning, left of the pencil (Otto, 23.12.2026): an expired result, or a key that cannot show the layer; empty
+          without one. */}
+      {warnings.length > 0 ? (
+        <span className="lm-note" data-col="warn">
+          <Tip text={warnings.join(' ')} tone="warn" />
+        </span>
+      ) : (
+        <Slot col="warn" />
       )}
       {/* The name is renamed here as in the head of the settings (Otto, 3.11.2026). */}
       <button type="button" className="icon-btn sm quiet" data-col="rename" data-tip-level="advanced" data-tip={locked ? LOCKED_LAYER_TIP : RENAME_TIP} aria-label={RENAME_TIP} disabled={locked} onClick={() => setRenaming(true)}>
@@ -262,20 +280,7 @@ function LayerRow({
       ) : (
         <Slot col="zoom" />
       )}
-      {/* The note (an expired result) takes the place of the download, which such a result does not have: no place of its own. */}
-      <LayerDownload
-        layer={l}
-        col="download"
-        empty={
-          notes.length > 0 ? (
-            <span className="lm-note" data-col="download">
-              <Tip text={notes.join(' ')} tone="warn" />
-            </span>
-          ) : (
-            <Slot col="download" />
-          )
-        }
-      />
+      <LayerDownload layer={l} col="download" empty={<Slot col="download" />} />
       <RemoveLayerButton layer={l} className="icon-btn sm danger" col="remove" iconSize={14} />
       {bands && bands.length > 1 && (
         <BandSelect

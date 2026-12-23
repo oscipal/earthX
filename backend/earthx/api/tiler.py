@@ -51,7 +51,7 @@ from typing import Annotated, Any, Literal, TypeVar
 
 import numpy
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.dependencies.utils import solve_dependencies
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -137,7 +137,7 @@ from earthx.api.item_source import (
     check_item_holdings,
     malformed_item_detail,
 )
-from earthx.api.key_lock import refuse_keyed
+from earthx.api.key_lock import KEYED_READ, refuse_keyed
 from earthx.api.listed_raster_download import downloads_from_env
 from earthx.api.listed_raster_download import router as listed_raster_download_router
 from earthx.api.listed_raster_route import ListedRasters, open_listed_rasters
@@ -169,11 +169,11 @@ from earthx.gateway import (
     user_agent_from_env,
 )
 from earthx.gateway.gdal import crop_gdal_options, tile_gdal_options
-from earthx.logging import RequestIdMiddleware, configure_logging, get_request_id
+from earthx.logging import RequestIdMiddleware, configure_logging, drop_records, get_request_id
 from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
 from earthx.readers import AssetRejected, GeoreferenceMismatch
-from earthx.readers.cog import AssetPath
+from earthx.readers.cog import SPLINE_WARNING_FILTER, AssetPath, keyed_asset
 from earthx.readers.limits import limit_reads
 from earthx.readers.reference_store import (
     TILER_CHUNK_CACHE_BYTES,
@@ -378,8 +378,28 @@ def _resolve_ref(stac_item: dict[str, Any], *, config: DatasetConfig, item: str,
 def _open_ref(
     state: Any, ref: ResolvedAsset, *, target_gsd: float | None = None, decode_cf: bool = True
 ) -> AssetPath | ZarrAsset:
-    """``ref`` cleared through the gateway policy, or the ``HTTPException`` its refusal maps to."""
+    """``ref`` cleared through the gateway policy, or the ``HTTPException`` its refusal maps to.
+
+    Within a request of ``/keyed/`` (:data:`~earthx.api.key_lock.KEYED_READ`) the asset is a
+    :class:`~earthx.readers.cog.KeyedAsset` on a key host of the provider, opened later with the user's key.
+    """
+    keyed = KEYED_READ.get()
     try:
+        if keyed is not None:
+            if ref.refs is not None or ref.reader != "cog":
+                raise HTTPException(status_code=501, detail="only a COG is read with a key")
+            return keyed_asset(
+                ref.href,
+                state.earthx_policy,
+                dataset_id=ref.dataset_id,
+                item_id=ref.item_id,
+                asset=ref.asset,
+                georeferencing=ref.georeferencing,
+                provider=keyed.provider,
+                region=keyed.region,
+                via=keyed.via,
+                resolve=state.earthx_resolver,
+            )
         return open_asset_ref(ref, state.earthx_policy, state.earthx_resolver, target_gsd=target_gsd, decode_cf=decode_cf)
     except AssetRejected:
         # An address the registry does not cover. This is the refusal adr/0006 §3.3
@@ -823,17 +843,26 @@ def operator_post_process(
     return _kernels(src_path.steps)
 
 
+def _with_key() -> dict[str, Any]:
+    """The user's key and account for the readers of a request of ``/keyed/``; nothing in any other request."""
+    keyed = KEYED_READ.get()
+    return {} if keyed is None else {"credential": keyed.credential, "account": keyed.account}
+
+
 def _open_reader(src_path: Any, **reader_params: Any) -> Any:
-    """The reader of the tile: ours for an operator's inputs, `access`'s for a single asset."""
+    """The reader of the tile: ours for an operator's inputs, `access`'s for a single asset (with the user's key under
+    ``/keyed/``, which takes no operator)."""
     if isinstance(src_path, OperatorInput):
         return _operator_support().reader(src_path, **reader_params)
-    return open_asset(src_path, **reader_params)
+    return open_asset(src_path, **_with_key(), **reader_params)
 
 
 def _open_mosaic_reader(src_path: Any, **reader_params: Any) -> Any:
     """The reader of the mosaic tile: the worker core's for steps (NM4-04), `access`'s for the scenes alone."""
     if isinstance(src_path, MosaicOperatorInput):
         return _operator_support().mosaic_reader(src_path, **reader_params)
+    if isinstance(src_path, MosaicScenes):
+        return open_mosaic(src_path, **_with_key(), **reader_params)
     return open_mosaic(src_path, **reader_params)
 
 
@@ -2389,7 +2418,7 @@ async def pixel_of_point(
         path = _resolve_asset_path(state, ordered[0], config=config, item=ordered[0]["id"], asset=asset)
         try:
             outline = await run_in_threadpool(
-                point_pixel_outline, open_asset, path, point, radar=radar, gdal_env=state.earthx_crop_gdal_options
+                point_pixel_outline, _open_reader, path, point, radar=radar, gdal_env=state.earthx_crop_gdal_options
             )
         except AoiOutsideItems:
             return None
@@ -2513,6 +2542,67 @@ def _overview_sources() -> overview_tiles.OverviewSources | None:
         return None
 
 
+def scene_tile_factory(
+    *,
+    reader: Callable[..., Any] = _open_reader,
+    stats_cache: Callable[..., Any] = statistics_cache,
+    router: APIRouter | None = None,
+) -> EarthxTilerFactory:
+    """The tile routes of one scene; ``/keyed/`` in `api` builds the same with a reader and a router of its own."""
+    extra = {} if router is None else {"router": router}
+    return EarthxTilerFactory(
+        path_dependency=dataset_asset_path,
+        layer_dependency=BidxParams,
+        process_dependency=operator_post_process,
+        render_dependency=standard_look.rendering_params,
+        colormap_dependency=standard_look.colormap,
+        reader=reader,
+        environment_dependency=gdal_environment,
+        stats_cache_dependency=stats_cache,
+        viewer_zoom_dependency=_viewer_zoom_range,
+        router_prefix=ROUTER_PREFIX,
+        name="tiles",
+        **extra,
+    )
+
+
+def mosaic_tile_factory(
+    *, reader: Callable[..., Any] = _open_mosaic_reader, router: APIRouter | None = None
+) -> EarthxMosaicTilerFactory:
+    """The tile routes of a mosaic of scenes, as :func:`scene_tile_factory`."""
+    extra = {} if router is None else {"router": router}
+    return EarthxMosaicTilerFactory(
+        path_dependency=placed_mosaic_scenes,
+        layer_dependency=BidxParams,
+        process_dependency=mosaic_post_process,
+        reader=reader,
+        environment_dependency=gdal_environment,
+        viewer_zoom_dependency=_mosaic_zoom_range,
+        router_prefix=MOSAIC_ROUTER_PREFIX,
+        name="mosaic-tiles",
+        **extra,
+    )
+
+
+def add_selection_route(app: FastAPI, dependencies: list[Any] | None = None) -> None:
+    """``POST`` of a mosaic's selection, whose id goes into the tile URL."""
+    app.add_api_route(
+        MOSAIC_SELECTION_ROUTE,
+        create_mosaic_selection,
+        methods=["POST"],
+        status_code=201,
+        tags=["Mosaic tiles"],
+        summary="Create the selection of a mosaic; its id goes into the tile URL",
+        dependencies=dependencies,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": mosaic_tiles.SelectionRequest.model_json_schema()}},
+            }
+        },
+    )
+
+
 def build_app(
     registry: DatasetRegistry | None = None, *, adapters: AdapterSpecs = ADAPTER_SPECS, lifespan=_lifespan
 ) -> FastAPI:
@@ -2530,6 +2620,8 @@ def build_app(
     # (K-01/K-02) — the compose command starts it with `--no-access-log`, so
     # `RequestIdMiddleware` below is this process's only access log.
     configure_logging()
+    # M5-47 H21 = 1: the one warning every tile of a GCP file gives with rasterio 1.5, and no other line.
+    drop_records(SPLINE_WARNING_FILTER)
     # The share of each source's cap per host this instance holds (M5-36 §5.1); a bad value stops the start.
     policy = policy_from_registry(registry, instances=source_instances_from_env())
     app = FastAPI(title="earthx-tiler", lifespan=lifespan)
@@ -2565,48 +2657,12 @@ def build_app(
     # The item source fetches federated items through this table (adr/0011 F1).
     app.state.earthx_adapters = adapters
 
-    factory = EarthxTilerFactory(
-        path_dependency=dataset_asset_path,
-        layer_dependency=BidxParams,
-        process_dependency=operator_post_process,
-        render_dependency=standard_look.rendering_params,
-        colormap_dependency=standard_look.colormap,
-        reader=_open_reader,
-        environment_dependency=gdal_environment,
-        stats_cache_dependency=statistics_cache,
-        viewer_zoom_dependency=_viewer_zoom_range,
-        router_prefix=ROUTER_PREFIX,
-        name="tiles",
-    )
-    app.include_router(factory.router, prefix=ROUTER_PREFIX, tags=["Tiles"])
+    app.include_router(scene_tile_factory().router, prefix=ROUTER_PREFIX, tags=["Tiles"])
     # The scenes of one overpass as one tile (M4-17b): the ids travel in the URL, the process keeps
     # nothing but the item fetches that are running.
     app.state.earthx_item_fetches = mosaic_tiles.ItemFetches()
-    mosaic_factory = EarthxMosaicTilerFactory(
-        path_dependency=placed_mosaic_scenes,
-        layer_dependency=BidxParams,
-        process_dependency=mosaic_post_process,
-        reader=_open_mosaic_reader,
-        environment_dependency=gdal_environment,
-        viewer_zoom_dependency=_mosaic_zoom_range,
-        router_prefix=MOSAIC_ROUTER_PREFIX,
-        name="mosaic-tiles",
-    )
-    app.include_router(mosaic_factory.router, prefix=MOSAIC_ROUTER_PREFIX, tags=["Mosaic tiles"])
-    app.add_api_route(
-        MOSAIC_SELECTION_ROUTE,
-        create_mosaic_selection,
-        methods=["POST"],
-        status_code=201,
-        tags=["Mosaic tiles"],
-        summary="Create the selection of a mosaic; its id goes into the tile URL",
-        openapi_extra={
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": mosaic_tiles.SelectionRequest.model_json_schema()}},
-            }
-        },
-    )
+    app.include_router(mosaic_tile_factory().router, prefix=MOSAIC_ROUTER_PREFIX, tags=["Mosaic tiles"])
+    add_selection_route(app)
     # The picture a dataset shows below its first level where another dataset stands in (plan M5-30b §4.8): one tile route.
     overview_factory = EarthxOverviewTilerFactory(
         path_dependency=placed_overview_scenes,
@@ -2686,6 +2742,26 @@ def build_app(
         summary="The statistics of an order's area, as its result would carry them",
     )
 
+    add_read_error_handlers(app)
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok", "service": "tiler"}
+
+    @app.get("/colormaps", tags=["Colormaps"])
+    def colormaps() -> JSONResponse:
+        """The colormaps every tile route takes as ``colormap_name``, by group, each with a preview and its reversed name.
+
+        The same answer for everyone and every time this version runs: a day in the browser's cache (UI-03d).
+        """
+        return JSONResponse(colormap_catalog(), headers={"Cache-Control": "public, max-age=86400"})
+
+    return app
+
+
+def add_read_error_handlers(app: FastAPI) -> None:
+    """What a failed read answers on a tile route: the mapping of this process, which ``/keyed/`` in `api` shares."""
+
     @app.exception_handler(TileOutsideBounds)
     async def _tile_outside(request: Request, error: TileOutsideBounds):
         return _problem(404, "the tile does not touch this item")
@@ -2731,20 +2807,6 @@ def build_app(
         LOGGER.warning("a chunk did not arrive as its reference names")
         return _problem(502, "the source did not answer a chunk as its reference names")
 
-    @app.get("/health")
-    def health() -> dict:
-        return {"status": "ok", "service": "tiler"}
-
-    @app.get("/colormaps", tags=["Colormaps"])
-    def colormaps() -> JSONResponse:
-        """The colormaps every tile route takes as ``colormap_name``, by group, each with a preview and its reversed name.
-
-        The same answer for everyone and every time this version runs: a day in the browser's cache (UI-03d).
-        """
-        return JSONResponse(colormap_catalog(), headers={"Cache-Control": "public, max-age=86400"})
-
-    return app
-
 
 def _problem(status_code: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"detail": detail})
@@ -2787,7 +2849,15 @@ async def _rasterio_error(request: Request, error: RasterioError) -> JSONRespons
     return _problem(500, "the asset could not be processed")
 
 
-app = build_app()
+def __getattr__(name: str) -> Any:
+    """The application of the process, built when it is first asked for (PEP 562): ``uvicorn earthx.api.tiler:app``
+    builds it at the start as before, and `api` can import the routes of this module for ``/keyed/`` without building
+    a second tiler in its process (M5-47 plan §3.4)."""
+    if name != "app":
+        raise AttributeError(name)
+    built = build_app()
+    globals()["app"] = built
+    return built
 
 
 __all__ = [
@@ -2800,12 +2870,15 @@ __all__ = [
     "OVERVIEW_ROUTER_PREFIX",
     "ROUTER_PREFIX",
     "DownloadRequest",
-    "app",
+    "add_read_error_handlers",
+    "add_selection_route",
     "build_app",
     "dataset_asset_path",
     "download_crop",
+    "mosaic_tile_factory",
     "mosaic_scenes",
     "placed_mosaic_scenes",
     "placed_masked_overview_scenes",
     "placed_overview_scenes",
+    "scene_tile_factory",
 ]

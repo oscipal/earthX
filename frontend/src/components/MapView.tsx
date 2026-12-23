@@ -21,6 +21,8 @@ import { setMapLoading, watchLayerLoading } from '../layerLoading';
 import { guardMapEvents } from '../mapGuard';
 import { setMapOverview, watchOverviewMark } from '../overviewMark';
 import { watchTileRetry } from '../tileRetry';
+import { watchLockedTiles } from '../keyedAccess';
+import { useAccountStore } from '../accountStore';
 import { watchGoneSelections } from '../mosaicSelection';
 import { viewIndexOf } from '../viewIndex';
 import type { CoverageDisplay } from '../mapLayers';
@@ -245,6 +247,8 @@ export default function MapView() {
     });
     watchLayerLoading(map, setMapLoading);
     watchTileRetry(map);
+    // M5-47 §3.9: a tile of `/keyed/` refused with `403` reads `/keys` again, and the locks of its provider close.
+    watchLockedTiles(map, () => useAccountStore.getState().loadKeys());
     watchOverviewMark(map, setMapOverview);
     watchSubstituteHold(map);
     const stopAttribution = watchAttributionHeight(map);
@@ -555,6 +559,8 @@ export default function MapView() {
     if (map && readyRef.current) syncPreview(map, previewTiles);
   }, [previewTiles]);
 
+  // A key that comes, goes or is refused redraws the scenes read with it: tiles, or their outlines (M5-47).
+  const keys = useAccountStore((s) => s.keys);
   // --- browse-mode preview overlays (quicklooks / preview tiles) — these do
   // react to `selectedIds`, since a cross-group selection can pin a scene
   // from a time step that isn't the expanded one onto the map (V-3, finding 2). ---
@@ -568,7 +574,7 @@ export default function MapView() {
       heldIndexRef.current = shownIndex;
       syncBrowseMosaic(map, { items: quicklooks, openIds, selectedIds: ticked, dataset: datasets.find((d) => d.id === datasetId) ?? null, datasets, hold });
     }
-  }, [focusMode, quicklooks, openIds, ticked, datasets, datasetId]);
+  }, [focusMode, quicklooks, openIds, ticked, datasets, datasetId, keys]);
 
   // --- a step of the timeline that the effect above did not draw (the results are off the map, or the step is the same
   // scenes as the one before): there is nothing to wait for, and the playing is told once the picture before it has had

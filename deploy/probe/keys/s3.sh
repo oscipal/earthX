@@ -2,9 +2,11 @@
 # The S3 fixture of the stack probe with the overlay keys (M5-46; docs/plans/m5/m5-46-gateway-nachweis.md §7): Silo in
 # the network of the probe, as data.probe.invalid, without a way out. Runs in the image of Silo, never on the server.
 #
-#   bash s3.sh setup    the bucket probe-keyed, its check object (1 KiB) and the two users of the browser steps with the
-#                       right to read it (read-policy.json)
+#   bash s3.sh setup    the bucket probe-keyed, its check object (1 KiB), the one scene prepare.py wrote (M5-47) and the
+#                       two users of the browser steps with the right to read it (read-policy.json)
 #   bash s3.sh revoke   the second user goes (step N5): its key is unknown to Silo from now on
+#   bash s3.sh renew    the first user gets another secret (M5-47 step K6): its stored key no longer signs right, the
+#                       answer of Silo is SignatureDoesNotMatch, as CDSE's for a deleted or expired key
 #
 # The keys of the two users are canaries in the repo, unmistakably no real key (plan §7.1). The root user and password
 # of Silo are throwaway values of the start (stack-probe.ps1) and only go from the secret files into the environment of
@@ -15,6 +17,7 @@ set -euo pipefail
 BUCKET=probe-keyed
 USERS=(AKIAPROBEGUELTIG0001 AKIAPROBEGUELTIG0002)
 SECRETS=(probe-gueltig-secret-0000-0001 probe-gueltig-secret-0000-0002)
+RENEWED=probe-gueltig-secret-0000-0011
 
 root() {
   MC_HOST_root="https://$(cat /run/secrets/access_key):$(cat /run/secrets/secret_key)@data.probe.invalid"
@@ -28,12 +31,13 @@ setup() {
   root
   mc mb --ignore-existing "root/$BUCKET" >/dev/null
   printf '%01024d' 0 | mc pipe "root/$BUCKET/check.bin" >/dev/null
+  mc cp /scene/scene.tif "root/$BUCKET/scenes/probe-keyed-scene.tif" >/dev/null
   mc admin policy create root probe-read /probe/keys/read-policy.json >/dev/null
   for n in 0 1; do
     mc admin user add root "${USERS[$n]}" "${SECRETS[$n]}" >/dev/null
     mc admin policy attach root probe-read --user "${USERS[$n]}" >/dev/null
   done
-  echo 'ok s3: Bucket, Pruefobjekt und zwei Nutzer mit Leserecht'
+  echo 'ok s3: Bucket, Pruefobjekt, Szene und zwei Nutzer mit Leserecht'
 }
 
 revoke() {
@@ -42,8 +46,15 @@ revoke() {
   echo 'ok s3: zweiter Nutzer entfernt'
 }
 
+renew() {
+  root
+  mc admin user add root "${USERS[0]}" "$RENEWED" >/dev/null
+  echo 'ok s3: erster Nutzer mit neuem Secret'
+}
+
 case ${1:-} in
   setup) setup ;;
   revoke) revoke ;;
-  *) echo 'usage: s3.sh setup|revoke' >&2; exit 2 ;;
+  renew) renew ;;
+  *) echo 'usage: s3.sh setup|revoke|renew' >&2; exit 2 ;;
 esac

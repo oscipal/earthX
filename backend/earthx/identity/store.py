@@ -173,10 +173,14 @@ async def last_logins(conn: AsyncConnection) -> dict[str, tuple[str, datetime]]:
 # --- Audit ------------------------------------------------------------------------------------------------------------
 
 
-async def audit(conn: AsyncConnection, account_id: str, event: str, provider: str | None = None) -> None:
-    """One event; ``provider`` only with the events of keys (migration 059), never anything of the key."""
+async def audit(
+    conn: AsyncConnection, account_id: str, event: str, provider: str | None = None, *, code: str | None = None
+) -> None:
+    """One event; ``provider`` only with the events of keys (migration 059), never anything of the key; ``code`` only
+    with ``key_rejected``, the S3 code that led to it (migration 065)."""
     await conn.execute(
-        "INSERT INTO identity.audit (account_id, event, provider) VALUES (%s, %s, %s)", (account_id, event, provider)
+        "INSERT INTO identity.audit (account_id, event, provider, code) VALUES (%s, %s, %s, %s)",
+        (account_id, event, provider, code),
     )
 
 
@@ -206,11 +210,16 @@ class KeyRow:
     last_used_at: datetime
     #: When `api` last asked the provider, whatever came of it (migration 060; M5-46 plan §5, G5).
     check_tried_at: datetime | None = None
+    #: Checks of a confirmed key that every attempt rejected, since when, and since when every attempt did not know it
+    #: (migration 065; M5-47 plan §3.11).
+    rejections: int = 0
+    rejected_since: datetime | None = None
+    unknown_since: datetime | None = None
 
 
 _KEY_COLUMNS = (
     "provider, kind, sealed, nonce, salt, key_version, status, checked_at, expires_at, stored_at, last_used_at,"
-    " check_tried_at"
+    " check_tried_at, rejections, rejected_since, unknown_since"
 )
 
 
@@ -238,9 +247,11 @@ async def put_key(
     status: str,
     checked_at: datetime | None,
     expires_at: datetime | None,
+    tried_at: datetime | None = None,
 ) -> KeyRow:
     """Stores or replaces the one key of the account for ``provider``: one row per account and provider (F1 = 1). A
-    key that was checked counts as tried at the same moment (M5-46, G5)."""
+    key that was checked counts as tried at the same moment (M5-46, G5); one stored unconfirmed (``checked_at`` empty,
+    M5-47 H22) as tried at ``tried_at``. A new key starts without rejections."""
     row = await (
         await conn.execute(
             "INSERT INTO identity.user_key (account_id, provider, kind, sealed, nonce, salt, key_version, status,"
@@ -248,10 +259,11 @@ async def put_key(
             " ON CONFLICT (account_id, provider) DO UPDATE SET kind = excluded.kind, sealed = excluded.sealed,"
             " nonce = excluded.nonce, salt = excluded.salt, key_version = excluded.key_version,"
             " status = excluded.status, checked_at = excluded.checked_at, check_tried_at = excluded.check_tried_at,"
-            " expires_at = excluded.expires_at, stored_at = now(), last_used_at = now()"
+            " expires_at = excluded.expires_at, stored_at = now(), last_used_at = now(), rejections = 0,"
+            " rejected_since = NULL, unknown_since = NULL"
             f" RETURNING {_KEY_COLUMNS}",
             (account_id, provider, kind, sealed.sealed, sealed.nonce, sealed.salt, sealed.version, status, checked_at,
-             checked_at, expires_at),
+             checked_at if tried_at is None else tried_at, expires_at),
         )
     ).fetchone()
     return _key_row(row)
@@ -273,10 +285,42 @@ async def claim_key_check(
 
 
 async def mark_key_valid(conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime) -> KeyRow | None:
-    """The provider accepted the row stored at ``stored_at``; ``None`` if it was replaced or removed meanwhile."""
+    """The provider accepted the row stored at ``stored_at``: confirmed, and its rejections and its time of not being
+    known are over (M5-47 plan §3.11); ``None`` if it was replaced or removed meanwhile."""
     row = await (
         await conn.execute(
-            "UPDATE identity.user_key SET status = 'valid', checked_at = now()"
+            "UPDATE identity.user_key SET status = 'valid', checked_at = now(), rejections = 0, rejected_since = NULL,"
+            " unknown_since = NULL"
+            " WHERE account_id = %s AND provider = %s AND stored_at = %s"
+            f" RETURNING {_KEY_COLUMNS}",
+            (account_id, provider, stored_at),
+        )
+    ).fetchone()
+    return None if row is None else _key_row(row)
+
+
+async def note_key_rejection(
+    conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime
+) -> KeyRow | None:
+    """One more check of the row stored at ``stored_at`` whose every attempt rejected it (M5-47 H23); ``None`` if it
+    was replaced or removed meanwhile."""
+    row = await (
+        await conn.execute(
+            "UPDATE identity.user_key SET rejections = rejections + 1, rejected_since = coalesce(rejected_since, now())"
+            " WHERE account_id = %s AND provider = %s AND stored_at = %s"
+            f" RETURNING {_KEY_COLUMNS}",
+            (account_id, provider, stored_at),
+        )
+    ).fetchone()
+    return None if row is None else _key_row(row)
+
+
+async def note_key_unknown(conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime) -> KeyRow | None:
+    """Every attempt of a check did not know the row stored at ``stored_at`` (M5-47 H23): since when, kept from the
+    first time; ``None`` if it was replaced or removed meanwhile."""
+    row = await (
+        await conn.execute(
+            "UPDATE identity.user_key SET unknown_since = coalesce(unknown_since, now())"
             " WHERE account_id = %s AND provider = %s AND stored_at = %s"
             f" RETURNING {_KEY_COLUMNS}",
             (account_id, provider, stored_at),
