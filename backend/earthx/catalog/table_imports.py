@@ -50,6 +50,7 @@ SET version = %(version)s, source = %(source)s, host = %(host)s, country = %(cou
     outcome = NULL, check_reason = NULL, format = NULL, boundary_set = NULL, boundary_stand = NULL, regions = NULL,
     matched = NULL, rows_other_level = NULL, measures = NULL, periods = NULL, west = NULL, south = NULL, east = NULL,
     north = NULL, source_bytes = NULL, seconds = NULL, peak_mb = NULL, checked_at = NULL, confirmed_at = NULL,
+    layout_print = NULL, recipe = NULL,
     requested_at = now(), updated_at = now()
 WHERE dataset_id = %(dataset)s AND ({condition})
 RETURNING 1

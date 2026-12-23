@@ -242,6 +242,12 @@ Lauf innerhalb der 7 Tage seit dem letzten Auftrag fand. Solange sie gesetzt ist
 (`RASTER_READY`); der nächste Auftrag leert sie und fordert die neue Fassung an. Kopien nehmen sie nie. Additiv; die
 Migration läuft vor dem Image, das die Spalten liest. Der Rückweg löscht die Spalten.
 
+`066_table_print.sql` — die Spalten `earthx_table_import.layout_print` und `recipe` (A28,
+`docs/plans/anzeige/a28-leserezepte.md` §6, F4 = 1): der lesbare Abdruck des Layouts einer Tabelle, die mit einem
+Layout-Code scheiterte, und das versuchte Rezept (`<name>@<revision>`). Der Export `a28-export` gruppiert danach,
+`catalog-load` fordert die Importe eines Abdrucks mit Rezept neu an. Kein Wert des Rumpfs, keine Adresse. Additiv; der
+Rückweg löscht die Spalten. Die Nummer `065` ist für #608 belegt.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

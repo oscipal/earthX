@@ -219,6 +219,36 @@ def test_a_table_the_reader_cannot_read_fails_with_its_code(
     assert (row["status"], row["reason"], row["detail"], row["outcome"]) == ("failed", "not_a_table", ["ctype:text/html"], None)
 
 
+def test_a_file_the_reader_refused_for_its_layout_keeps_its_print(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    assert _run(db, store, tmp_path, "layout_refused") == "no_region_key"
+    row = _row(db)
+    assert (row["status"], row["reason"], row["layout_print"], row["recipe"]) == (
+        "failed", "no_region_key", table_targets.PRINT, None)
+
+
+def test_a_table_the_match_refused_for_its_layout_keeps_its_print_and_a_twin_takes_it_over(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    _second(db)
+    assert _run(db, store, tmp_path, "layout_unmatched") == "failed_check"
+    assert _run(db, store, tmp_path, "succeed") == "failed_check"  # taken over, not fetched
+    for dataset_id in ("entry-a", "entry-b"):
+        row = _row_of(db, dataset_id)
+        assert (row["check_reason"], row["layout_print"]) == ("keys_unmatched", table_targets.PRINT)
+
+
+def test_a_print_of_the_wrong_size_is_not_stored_and_a_later_code_clears_one(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    assert _run(db, store, tmp_path, "print_too_long") == "layout_unknown"
+    assert (_row(db)["reason"], _row(db)["layout_print"]) == ("layout_unknown", None)
+    db.execute("UPDATE public.earthx_table_import SET status = 'queued', layout_print = 'v1 DE csv-comma'")
+    assert _run(db, store, tmp_path, "unreadable") == "not_a_table"
+    assert _row(db)["layout_print"] is None
+
+
 def test_a_result_the_table_refuses_leaves_nothing_in_the_store(
     db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
 ) -> None:
@@ -426,8 +456,8 @@ def test_the_names_and_limits_are_those_of_the_core() -> None:
 
     from earthx.processing import table_import as core
 
-    assert (table_import.JOB_NAME, table_import.RESULT_NAME, table_import.VALUES_NAME) == (
-        core.JOB_NAME, core.RESULT_NAME, core.VALUES_NAME
+    assert (table_import.JOB_NAME, table_import.RESULT_NAME, table_import.VALUES_NAME, table_import.PRINT_NAME) == (
+        core.JOB_NAME, core.RESULT_NAME, core.VALUES_NAME, core.PRINT_NAME
     )
     assert set(TABLE_FILES) == {core.VALUES_NAME}
     profile = Path(__file__).parents[3] / "catalog" / "profiles" / "display" / "table-file.yaml"

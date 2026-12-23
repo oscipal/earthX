@@ -51,8 +51,11 @@ _RESULT_DETAIL = re.compile(
 #: The numbers of a closed import, as the columns of migration 061 name them.
 DONE_FIELDS = (
     "outcome", "check_reason", "format", "boundary_set", "boundary_stand", "regions", "matched", "rows_other_level",
-    "measures", "periods", "west", "south", "east", "north", "source_bytes", "seconds", "peak_mb",
+    "measures", "periods", "west", "south", "east", "north", "source_bytes", "seconds", "peak_mb", "layout_print",
+    "recipe",
 )
+#: The longest layout print the table holds (migration 066, A28).
+MAX_PRINT_CHARS = 4096
 
 
 def is_result_detail(value: object) -> bool:
@@ -143,21 +146,28 @@ def finish_done(conn: psycopg.Connection, job: TableImport, result: Mapping[str,
     )
 
 
-def finish_failed(conn: psycopg.Connection, job: TableImport, code: str, detail: tuple[str, ...] = ()) -> bool:
+def finish_failed(
+    conn: psycopg.Connection, job: TableImport, code: str, detail: tuple[str, ...] = (), *,
+    layout_print: str | None = None,
+) -> bool:
     """Close the attempt with a short code: back to the queue for a retryable one with an attempt left, else
-    ``failed``; ``False`` if this attempt no longer owns the import."""
+    ``failed``; ``False`` if this attempt no longer owns the import. ``layout_print`` is the print of a file the reader
+    refused for its layout (A28); any other ending clears it, as the layout of the file is then not known."""
     if not is_code(code):
         raise ValueError("a failure code is a short name of lowercase letters, digits and underscores")
     if len(detail) > MAX_DETAIL or not all(is_detail(item) for item in detail):
         raise ValueError("a detail is a short token, at most 16 of them")
+    if layout_print is not None and not 0 < len(layout_print) <= MAX_PRINT_CHARS:
+        raise ValueError("a layout print has 1 to 4096 characters")
     again = code in RETRYABLE and job.attempt < MAX_ATTEMPTS
     return _own(
         conn,
         job,
         "status = %(status)s, reason = %(code)s, detail = %(detail)s, worker = NULL, lease_until = NULL, claim = NULL, "
+        "layout_print = %(layout_print)s, recipe = NULL, "
         "requested_at = CASE WHEN %(again)s THEN clock_timestamp() + %(retry_after)s ELSE requested_at END",
         {"status": "queued" if again else "failed", "code": code, "again": again, "retry_after": RETRY_AFTER,
-         "detail": list(detail) or None},
+         "detail": list(detail) or None, "layout_print": layout_print},
     )
 
 
