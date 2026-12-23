@@ -33,6 +33,9 @@ import { storedRescale, type BandScaling } from './viewMeasure';
 const AOI_SRC = 'aoi-src';
 const SEL_SRC = 'mosaicsel-src'; // highlighted (selected-for-download) footprints
 const SEL_LYR = 'mosaicsel-line';
+// The outlines of the scenes of a dataset read with a key that cannot read their tiles, where the preview would be (Otto, 23.12.2026).
+const LOCKED_SRC = 'locked-outlines-src';
+const LOCKED_LYR = 'locked-outlines-line';
 const COVERAGE_SRC = 'coverage-src'; // the density grid (M2-07c)
 const COVERAGE_FOOTPRINTS_SRC = 'coverage-footprints-src'; // real footprints once footprints_advised
 const COVERAGE_AREA_SRC = 'coverage-area-src'; // a one-off product's extent (M3-12, F-07)
@@ -1559,6 +1562,7 @@ export function syncBrowseMosaic(map: MapLibreMap, s: PreviewState): void {
   const items = s.items.slice(0, MAX_MOSAIC_LAYERS);
   const { dataset } = s;
   syncHitsOverview(map, dataset ? items : [], s);
+  drawLockedOutlines(map, lockedOutlines(dataset ? items : [], s));
   // Nothing to draw (no dataset, or the results are off the map, UI-01g): the picture before it has nothing to
   // wait for and goes at once.
   if (!dataset || items.length === 0) return s.hold ? finishWhenDue(map, gen) : dropRetired(map);
@@ -1571,6 +1575,33 @@ export function syncBrowseMosaic(map: MapLibreMap, s: PreviewState): void {
   // A held step none of whose scenes has a preview has nothing to arrive.
   if (s.hold && !drawnNew && pendingImages === 0) return finishWhenDue(map, gen);
   settleRetired(map);
+}
+
+// The scenes whose preview would be tiles of a dataset read with a key that reads none (M5-47, Otto 23.12.2026): their outlines stand in
+// for the preview, for the same scenes (the open group, or every hit in the AOI). No dataset without a key draws them.
+export function lockedOutlines(items: readonly StacItem[], s: { dataset: DatasetOption | null; datasets?: readonly DatasetOption[] }): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const item of items) {
+    const own = datasetOfItem(item, s);
+    if (!own || !tilesLocked(own.collection) || quicklookPlan(item, own)?.kind !== 'tiles') continue;
+    const geometry = footprintOf(item);
+    if (geometry) features.push({ type: 'Feature', properties: { id: item.id }, geometry });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+// The layer of those outlines is there only while it has one: a map without such scenes keeps the layers it had.
+function drawLockedOutlines(map: MapLibreMap, outlines: GeoJSON.FeatureCollection): void {
+  if (outlines.features.length === 0) {
+    resultsKeys.delete(LOCKED_LYR);
+    if (map.getLayer(LOCKED_LYR)) map.removeLayer(LOCKED_LYR);
+    if (map.getSource(LOCKED_SRC)) map.removeSource(LOCKED_SRC);
+    return;
+  }
+  if (map.getSource(LOCKED_SRC)) return setData(map, LOCKED_SRC, outlines);
+  map.addSource(LOCKED_SRC, { type: 'geojson', data: outlines });
+  map.addLayer({ id: LOCKED_LYR, type: 'line', source: LOCKED_SRC, paint: { 'line-color': '#a6d96a', 'line-width': 1.4, 'line-opacity': 0.85 } }, rastersTop(map));
+  keyResults(LOCKED_LYR, 'openRest', -1);
 }
 
 // The quicklooks of the search results while a full-resolution view is open, with the eye of "Results" on: under the
