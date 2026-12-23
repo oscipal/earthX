@@ -11,7 +11,8 @@
   - Sonst (Zuschnitt auf die AOI, oder es gibt nur eine umgewandelte Kopie bei EarthX): Download über EarthX mit
     Quellenvermerk und „Daten verändert“ (`attribution_modified`, z. B. dl-de/by).
   - Processing tritt zurück: Für das Processing wird nichts Neues gebaut; Bestehendes bleibt nutzbar.
-- **Status:** Entwurf (Claude, 22.12.2026). Fragen F1–F9 in §11, offen.
+- **Status:** Otto hat am 23.12.2026 geantwortet (§11): F1–F3 und F5–F9 = 1, F4 = 2, mit Bedingungen zu F3 und F4.
+  PR 1 (Backend mit Prüfwerkzeug) wird gebaut; PR 2 (Frontend) erst nach dem Merge von PR 1 (F8).
 - **Autonomiestufe dieses Plans:** nur Dokumente. Geändert sind dieser Plan und zwei Zeilen im Entscheidungslog;
   `backend/`, `frontend/`, Migrationen, Registry, Leitfaden, `.github/`, `.claude/`, `CLAUDE.md` bleiben unverändert.
 - **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachträgen), B9, B11 (Nachträge 27.11. und 29.11.2026); `adr/0002`,
@@ -165,6 +166,10 @@ Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
    merkt die Fassung und verbirgt den Block (QS-6 PR 2). Antwortet die Quelle nicht oder verbietet robots.txt das
    `HEAD`: `502` bzw. `503` wie bei den Kacheln.
 
+- **Gemerkt (Bedingung zu F3, Otto 23.12.2026):** Das Ergebnis des `HEAD` (gleiche Fassung, neue Fassung) merkt der
+  `tiler` je Block und Fassung **10 Minuten** (`EARTHX_LISTED_HEAD_TTL_S`, Vorgabe 600), damit wiederholte Klicks die
+  Quelle nicht erneut fragen. Gemerkt wird nur das Ergebnis, nie eine Kopfzeile. Fehler (`502`, `503`) merkt er nicht.
+  Die Adresse steht nur in der Weiterleitung, nie in einem Log.
 - **Größe:** `download.json` nennt `source_bytes` des Auftrags (aus der Probe). Der Dialog zeigt sie („GeoTIFF ·
   71 MB“). Eine Grenze gibt es nicht, weil kein Byte über EarthX läuft. Eine direkte Datei kann über 2 GB groß sein
   (A14a F4).
@@ -211,9 +216,15 @@ Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
   `check_url`), Profil `crop_gdal_options`, ein Platz je Leser (`ReadSlots`); vor dem Lesen derselbe `HEAD` wie §3.2.
   Die Fassung beim Lesen prüft GDAL nicht. Die Lücke ist dieselbe wie bei den Kacheln (QS-6 §3.3) und auf die Dauer
   eines Zuschnitts begrenzt.
-- **Grenzen (F4 = 1):** wie voller Einträge: 500 MB roh, geschätzte Dauer 60 s, über 100 MB einer zugleich je
-  Prozess. Größer: `413` mit „Choose a smaller AOI or download the whole file“. Es gibt keinen Export-Job, weil ein
-  Job eine gelistete Eingabe im Rezept bräuchte (A14e), und Processing tritt zurück.
+- **Grenzen (F4 = 2, Otto 23.12.2026):** aus direkten COG vorerst höchstens **100 MB roh**, aus Kopien **500 MB
+  roh**, jeweils geschätzte Dauer 60 s. Die Grenze für direkte COG passt Otto nach den Zahlen von `a27-download` an
+  (F9).
+- **Eigener Pool (Bedingung zu F4):** Zuschnitte laufen getrennt vom Kachelweg in einem eigenen, begrenzten Pool von
+  Threads, mit einer festen Obergrenze für das ganze System (`EARTHX_LISTED_CROPS`, Vorgabe 2 zugleich), zusätzlich zu
+  höchstens einem je Host und Adresse (F5). Eine Kachel wartet nie auf einen Zuschnitt: Ein Zuschnitt, der keinen
+  Platz bekommt, antwortet sofort `429`, statt zu warten. Ein Test hält das fest.
+- **Zu groß:** `413` mit „Choose a smaller AOI or download the whole file“. Es gibt keinen Export-Job, weil ein Job
+  eine gelistete Eingabe im Rezept bräuchte (A14e), und Processing tritt zurück.
 - **Code [A]:** `access/listed_raster.py` bekommt `crop_file` (neben `render_tile`). Es nutzt die Schreib- und
   Prüfteile aus `access/download.py` (`_write_native_windowed_cog`, Maske, `_verify_asset_crop`, `_verify_zip`).
   `build_notice_text` bekommt ein `Attributable` für den gelisteten Eintrag: Titel, Herausgeber, Lizenz aus
@@ -380,6 +391,19 @@ Ausgabe gefiltert nach `$out\download.txt`, Dauer, Prüfung des Exit-Codes.
 ---
 
 ## 11. Fragen an Otto
+
+*Antworten von Otto, 23.12.2026: F1 = 1, F2 = 1, F3 = 1, F4 = 2, F5 = 1, F6 = 1, F7 = 1, F8 = 1, F9 = 1.*
+
+- *F3, Bedingung: Das Ergebnis des `HEAD` beim Klick wird je Block kurz gemerkt (10 min), damit wiederholte Klicks die
+  Quelle nicht erneut fragen; die Adresse steht nur in der Weiterleitung, nie in einem Log (§3.2).*
+- *F4 = 2: Zuschnitt aus direkten COG vorerst höchstens 100 MB roh, aus Kopien 500 MB, jeweils geschätzt 60 s; die
+  Grenze für direkte COG wird nach den Zahlen von `a27-download` angepasst (F9). Bedingung: Zuschnitte laufen getrennt
+  vom Kachelweg (eigener begrenzter Pool) mit einer festen Obergrenze im ganzen System (2 zugleich), zusätzlich zu
+  höchstens 1 je Host und Adresse (F5); Kacheln warten nie auf einen Zuschnitt; ein Test dazu (§4.2).*
+- *F7: Die neuen Begriffe zuerst in `docs/ui/leitfaden.md` §2, Oberflächentexte englisch.*
+- *F8: PR 2 (Frontend) erst nach dem Merge von PR 1; Otto gleicht die Berührungspunkte aus §6.2 vorher mit dem M6-Chat
+  ab.*
+- *F9: `a27-download` mit PR 1; Ausgabe nur Zahlen, ohne URLs, IDs, Hashes, Cookies und ohne Rohlog von curl.*
 
 **F1 — Welche Klassen bekommen welchen Weg (§2)?**
 1. Link zur Originaldatei für K1–K4 (jede Klasse mit gezeigtem Raster); Kopie und Zuschnitt über EarthX nur K1/K2
