@@ -292,6 +292,7 @@ forbidden_modules =
     earthx.catalog.sources
     earthx.catalog.stats_cache
     earthx.catalog.table_imports
+    earthx.catalog.table_recipes
     earthx.catalog.table_scope
 
 [importlinter:contract:datasets-isolated]
