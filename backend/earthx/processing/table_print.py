@@ -38,6 +38,7 @@ import io
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from earthx.catalog.table_recipes import LAYOUT_CODES, MAX_PRINT
 from earthx.processing.table_cells import Number, plain
@@ -49,8 +50,12 @@ from earthx.processing.vector_import import ImportFailed
 
 __all__ = [
     "LAYOUT_CODES",
+    "FileGrid",
+    "GridParts",
     "MAX_PRINT_CHARS",
     "PRINT_VERSION",
+    "file_grid",
+    "grid_parts",
     "grid_print",
     "layout_print",
     "normal_cell",
@@ -147,32 +152,54 @@ def _row_tokens(row: Row, width: int) -> list[str]:
     return [*_once(cells), *(["…"] if width > MAX_COLUMNS else [])]
 
 
-def grid_print(grid: Sequence[Row], *, country: str, fmt: str, frame: bool = True, sheet: str | None = None) -> str:
-    """The print of one grid (see the module text). ``fmt`` is the name of the format, ``frame`` whether a GENESIS frame
-    may be told (as :func:`~earthx.processing.table_layout.read_grid` asks: a CSV only with a semicolon)."""
+@dataclass(frozen=True, slots=True)
+class GridParts:
+    """Where the parts of a grid lie: the head ``head:start``, the body ``start:end``, the foot from ``end``; rows
+    before ``head`` are the preamble. ``start`` is ``None`` where no row has a value (then all is preamble)."""
+
+    framed: bool
+    head: int
+    start: int | None
+    end: int
+
+
+def grid_parts(grid: Sequence[Row], *, frame: bool = True) -> GridParts:
+    """The parts of ``grid`` as the print reads them: a GENESIS frame ends the body (``frame``: whether one may be told,
+    as :func:`~earthx.processing.table_layout.read_grid` asks: a CSV only with a semicolon); the body starts at the
+    first row with two filled cells and a value; the head is the run of filled rows above it, at most
+    :data:`MAX_HEAD_ROWS`, up to a blank row or a title."""
     framed = genesis_frame(grid) if frame else None
-    if framed is not None:
-        grid = grid[:framed]
-    first = f"{PRINT_VERSION} {country} {fmt}" + (" genesis" if framed is not None else "")
-    lines = [first]
-    if sheet is not None:
-        lines.append(f"sheet {normal_cell(sheet)}")
-    start = next((i for i, row in enumerate(grid)
-                  if _filled(row) >= 2 and any(_value(cell) for cell in row)), None)
+    end = len(grid) if framed is None else framed
+    start = next((i for i, row in enumerate(grid[:end]) if _filled(row) >= 2 and any(_value(cell) for cell in row)),
+                 None)
     if start is None:
-        lines.append("body none")
-        return _bounded(lines)
-    body = grid[start: start + BODY_ROWS]
-    width = _width(body)
-    head: list[Row] = []
-    for i in range(start - 1, max(-1, start - 1 - MAX_HEAD_ROWS), -1):
-        row = grid[i]
+        return GridParts(framed is not None, end, None, end)
+    head = start
+    while head > max(0, start - MAX_HEAD_ROWS):
+        row = grid[head - 1]
         if not _filled(row):
             break
         if _filled(row) == 1 and str(row[0]).strip() and len(" ".join(str(row[0]).split())) > MAX_CELL_CHARS:
             break
-        head.insert(0, row)
-    lines += ["head " + " | ".join(_row_tokens(row, width)) for row in head]
+        head -= 1
+    if framed is None:
+        end = max(i + 1 for i in range(start, end) if _filled(grid[i]) >= 2 and any(_value(c) for c in grid[i]))
+    return GridParts(framed is not None, head, start, end)
+
+
+def grid_print(grid: Sequence[Row], *, country: str, fmt: str, frame: bool = True, sheet: str | None = None) -> str:
+    """The print of one grid (see the module text). ``fmt`` is the name of the format, ``frame`` as for
+    :func:`grid_parts`."""
+    parts = grid_parts(grid, frame=frame)
+    lines = [f"{PRINT_VERSION} {country} {fmt}" + (" genesis" if parts.framed else "")]
+    if sheet is not None:
+        lines.append(f"sheet {normal_cell(sheet)}")
+    if parts.start is None:
+        lines.append("body none")
+        return _bounded(lines)
+    body = grid[parts.start: min(parts.start + BODY_ROWS, parts.end if parts.framed else len(grid))]
+    width = _width(body)
+    lines += ["head " + " | ".join(_row_tokens(row, width)) for row in grid[parts.head: parts.start]]
     kinds = []
     for column in range(min(width, MAX_COLUMNS)):
         counted = Counter(_kind(row[column]) if column < len(row) else "b" for row in body)
@@ -192,19 +219,32 @@ def sheet_of(detail: Sequence[str]) -> int:
     return int(found) if found.isdigit() else 0
 
 
-def layout_print(data: bytes, *, country: str, sheet: int = 0, limits: TableLimits = DEFAULT_LIMITS) -> str:
-    """The print of a file the reader or the match refused for its layout: of a CSV file, of the ``sheet`` of a
-    workbook (counted from 1; 0 or one out of range: the first), and the first line alone for PX and JSON-stat.
-    :class:`ImportFailed` where the bytes are no grid at all (the reader would have said so first)."""
+@dataclass(frozen=True, slots=True)
+class FileGrid:
+    """The grid a print or an excerpt is made of: its format name, rows, whether a frame may be told, and for a
+    workbook the name and number of its sheet (from 1) and the number of sheets."""
+
+    fmt: str
+    grid: list[Row]
+    frame: bool
+    sheet_name: str | None = None
+    sheet: int = 0
+    sheets: int = 0
+
+
+def file_grid(data: bytes, *, sheet: int = 0, limits: TableLimits = DEFAULT_LIMITS) -> FileGrid | None:
+    """The grid of a CSV file or of the ``sheet`` of a workbook (counted from 1; 0 or one out of range: the first);
+    ``None`` for PX and JSON-stat, which have no grid. :class:`ImportFailed` where the bytes are no grid at all."""
     kind = format_of(data)
     if kind in ("px", "jsonstat"):
-        return f"{PRINT_VERSION} {country} {kind}"
+        return None
     if kind == "xlsx":
         sheets = named_sheet_grids(data, limits)
         if not sheets:
             raise ImportFailed("empty")
-        name, grid = sheets[sheet - 1] if 1 <= sheet <= len(sheets) else sheets[0]
-        return grid_print(grid, country=country, fmt="xlsx", sheet=name)
+        number = sheet if 1 <= sheet <= len(sheets) else 1
+        name, grid = sheets[number - 1]
+        return FileGrid("xlsx", list(grid), True, name, number, len(sheets))
     text = decode(data, limits)
     delimiter = delimiter_of(text)
     try:
@@ -213,4 +253,13 @@ def layout_print(data: bytes, *, country: str, sheet: int = 0, limits: TableLimi
         raise ImportFailed("csv_invalid") from None
     while grid and not any(grid[-1]):
         grid.pop()
-    return grid_print(grid[: limits.max_rows], country=country, fmt=_FORMATS[delimiter], frame=delimiter == ";")
+    return FileGrid(_FORMATS[delimiter], list(grid[: limits.max_rows]), delimiter == ";")
+
+
+def layout_print(data: bytes, *, country: str, sheet: int = 0, limits: TableLimits = DEFAULT_LIMITS) -> str:
+    """The print of a file the reader or the match refused for its layout: of a CSV file, of the ``sheet`` of a
+    workbook, and the first line alone for PX and JSON-stat (:func:`file_grid`)."""
+    found = file_grid(data, sheet=sheet, limits=limits)
+    if found is None:
+        return f"{PRINT_VERSION} {country} {format_of(data)}"
+    return grid_print(found.grid, country=country, fmt=found.fmt, frame=found.frame, sheet=found.sheet_name)
