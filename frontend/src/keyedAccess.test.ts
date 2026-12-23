@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useAccountStore } from './accountStore';
 import { buildStatisticsUrl, buildTileTemplate, createMosaicSelection, fetchPixelOutlines, fetchSceneOrder } from './api';
-import { filesBase, KEY_READS, KEYED_LATER, keyedLaterReason, keyProviderOf, rememberKeyedDatasets, rememberKeys, tilesLocked, watchLockedTiles } from './keyedAccess';
+import { filesBase, KEY_READS, KEYED_LATER, keyedLaterReason, keyLayerNote, keyProviderOf, keyViewLock, rememberKeyedDatasets, rememberKeys, tilesLocked, watchLockedTiles } from './keyedAccess';
 import { processBlockReason } from './processingOrder';
 import type { Collection } from './types';
 
@@ -149,5 +149,32 @@ describe('a tile of /keyed/ refused with 403', () => {
     map.fire({ error: { status: 503, url: '/keyed/collections/keyed/items/a/tiles/WebMercatorQuad/1/0/0' } });
     map.fire({});
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+// Otto, 23.12.2026: "View whole scene" and "Crop to AOI", and the warning in the row of a layer.
+describe('what a key opens and what a layer says of it', () => {
+  const PROVIDER = { id: 'example', title: 'Example' };
+  const key = (status: string, more: Record<string, unknown> = {}) => ({ status, rejected: false, expires_on: null, ...more });
+
+  it('opens the view with a valid key or one not confirmed yet', () => {
+    expect(keyViewLock(null, undefined)).toBeNull();
+    expect(keyViewLock(PROVIDER, key('valid'))).toBeNull();
+    expect(keyViewLock(PROVIDER, key('unconfirmed'))).toBeNull();
+    expect(keyViewLock(PROVIDER, undefined)).toBe('Needs a key from Example');
+    expect(keyViewLock(PROVIDER, key('invalid'))).toBe('Needs a key from Example');
+    expect(keyViewLock(PROVIDER, key('unavailable'))).toBe("Example doesn't accept this key right now");
+  });
+
+  it('warns only where the key cannot show the layer, and not before the statuses are known', () => {
+    expect(keyLayerNote(PROVIDER, undefined, false)).toBeNull();
+    expect(keyLayerNote(null, undefined, true)).toBeNull();
+    expect(keyLayerNote(PROVIDER, key('valid'), true)).toBeNull();
+    expect(keyLayerNote(PROVIDER, key('unconfirmed'), true)).toBeNull();
+    expect(keyLayerNote(PROVIDER, key('unavailable'), true)).toBe('Key for Example not accepted – update it in the Data catalogue');
+    expect(keyLayerNote(PROVIDER, key('none', { rejected: true }), true)).toBe('Key for Example not accepted – update it in the Data catalogue');
+    expect(keyLayerNote(PROVIDER, key('expired'), true)).toBe('Key for Example expired – update it in the Data catalogue');
+    expect(keyLayerNote(PROVIDER, key('none', { rejected: true, expires_on: '2026-01-31' }), true, '2026-12-23')).toBe('Key for Example expired – update it in the Data catalogue');
+    expect(keyLayerNote(PROVIDER, undefined, true)).toBe('No key for Example – add one in the Data catalogue');
   });
 });

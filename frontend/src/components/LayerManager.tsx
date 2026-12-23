@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
 import { lockOf } from '../catalogue';
+import { useAccountStore } from '../accountStore';
+import { keyLayerNote } from '../keyedAccess';
 import { flipIdOf } from '../layerFlip';
 import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
@@ -19,7 +21,6 @@ import BandSelect from './BandSelect';
 import EyeButton from './EyeButton';
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, CogIcon, FocusIcon, GripVerticalIcon, PencilIcon, PlusIcon } from './icons';
 import InlineRename from './InlineRename';
-import KeyLock from './KeyLock';
 import { RENAME_TIP } from './InspectorParts';
 import RemoveLayerButton from './RemoveLayerButton';
 import LayerDownload from './LayerDownload';
@@ -147,9 +148,12 @@ function LayerRow({
   const addBand = useAppStore((s) => s.addBandAsLayer);
   const jobs = useProcessingStore((s) => s.jobs);
   const processBlock = layerProcessBlock(l, datasets, jobs);
-  // The lock of a dataset read with the user's own key, as in the Data catalogue (M5-47 §3.9).
+  // A layer of a dataset read with the user's own key warns only while the key cannot show it (Otto, 23.12.2026): no lock in the row.
   const keyDataset = l.derived ? undefined : datasets.find((d) => d.id === l.restore.datasetId);
   const keyLock = keyDataset ? lockOf(keyDataset.collection) : null;
+  const key = useAccountStore((s) => (keyLock ? s.keys[keyLock.id] : undefined));
+  const keysKnown = useAccountStore((s) => s.state === 'signedOut' || (s.state === 'signedIn' && (s.keysRead || !s.profile?.keys)));
+  const keyNote = keyLayerNote(keyLock, key, keysKnown);
   const locked = l.result?.deleted === true;
   // A result of several bands draws one of them (NM4-43e PR 2).
   const bands = l.result?.bands;
@@ -206,7 +210,6 @@ function LayerRow({
           onClick={() => (flipping ? flipTo(l.id) : select(l.id))}
         >
           {layerShownName(l)}
-          {keyLock && <KeyLock provider={keyLock} />}
           {l.derived === 'map_image' && <Badge>{layerMarkOf(l)}</Badge>}
           {l.derived === 'vector' && <Badge>{VECTOR_MARK}</Badge>}
           {l.derived === 'listed_raster' && l.listedRaster && <Badge>{l.listedRaster.mark}</Badge>}
@@ -269,19 +272,26 @@ function LayerRow({
         <Slot col="zoom" />
       )}
       {/* The note (an expired result) takes the place of the download, which such a result does not have: no place of its own. */}
-      <LayerDownload
-        layer={l}
-        col="download"
-        empty={
-          notes.length > 0 ? (
-            <span className="lm-note" data-col="download">
-              <Tip text={notes.join(' ')} tone="warn" />
-            </span>
-          ) : (
-            <Slot col="download" />
-          )
-        }
-      />
+      {/* So does the warning of a key that cannot show the layer: it has no download before M5-48 either. */}
+      {keyNote ? (
+        <span className="lm-note" data-col="download">
+          <Tip text={keyNote} tone="warn" />
+        </span>
+      ) : (
+        <LayerDownload
+          layer={l}
+          col="download"
+          empty={
+            notes.length > 0 ? (
+              <span className="lm-note" data-col="download">
+                <Tip text={notes.join(' ')} tone="warn" />
+              </span>
+            ) : (
+              <Slot col="download" />
+            )
+          }
+        />
+      )}
       <RemoveLayerButton layer={l} className="icon-btn sm danger" col="remove" iconSize={14} />
       {bands && bands.length > 1 && (
         <BandSelect

@@ -89,9 +89,9 @@ describe('LayerManager', () => {
     expect(container.textContent).not.toMatch(/\bm\b/u);
   });
 
-  // M5-47 §3.9: the row of a layer of a dataset read with the user's own key carries the lock of the Data catalogue, open or closed with
-  // the status of the key; a layer of any other dataset carries none.
-  it('shows the lock of the provider on a layer of a dataset read with a key', () => {
+  // Otto, 23.12.2026: the row of a layer of a dataset read with the user's own key carries no lock. A ⚠ stands where the download would be
+  // only while the key cannot show the layer; a valid key or one not confirmed yet says nothing, nor does a layer of any other dataset.
+  describe('the warning of a layer read with a key', () => {
     const provider = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'], create_key_url: 'https://www.example.org/keys' };
     const datasets = datasetsFrom([
       { id: 'keyed', title: 'Keyed radar', 'earthx:access': { cors: null, account: 'free_account', account_provider: 'example', account_paths: ['W3'], provider } },
@@ -105,13 +105,51 @@ describe('LayerManager', () => {
       overlays: [{ kind: 'raster', tileUrl: 'https://t/x/{z}/{x}/{y}', bounds: [0, 0, 1, 1], minZoom: 0, maxZoom: 12 }],
       restore: { datasetId, itemIds: [] } as never,
     });
-    useAccountStore.setState({ keys: {} });
-    useAppStore.setState({ datasets, layers: [layer('a', 'keyed'), layer('b', 'dem')], dock: 'layers' });
-    act(() => root.render(<LayerManager />));
-    const locks = () => [...container.querySelectorAll('.layer-row')].map((row) => row.querySelector('.catalogue-lock')?.getAttribute('aria-label') ?? null);
-    expect(locks()).toEqual(['Needs a key from Example Space Agency', null]);
-    act(() => useAccountStore.setState({ keys: { example: { provider: 'example', title: 'Example Space Agency', status: 'valid', expires_on: null, rejected: false } } }));
-    expect(locks()).toEqual(['Key for Example Space Agency is valid', null]);
+    const key = (status: string, more: Record<string, unknown> = {}) => ({ provider: 'example', title: 'Example Space Agency', status, expires_on: null, rejected: false, ...more });
+    const warnings = () => [...container.querySelectorAll('.layer-row')].map((row) => row.querySelector('.lm-note .tip.warn')?.getAttribute('data-tip') ?? null);
+
+    beforeEach(() => {
+      useAppStore.setState({ datasets, layers: [layer('a', 'keyed'), layer('b', 'dem')], dock: 'layers' });
+    });
+    afterEach(() => useAccountStore.setState({ state: 'unknown', profile: null, keys: {}, keysRead: false }));
+
+    it('carries no lock in the row', () => {
+      useAccountStore.setState({ state: 'signedIn', keys: {}, keysRead: true });
+      act(() => root.render(<LayerManager />));
+      expect(container.querySelector('.layer-row .catalogue-lock, .layer-row .lm-name svg')).toBeNull();
+    });
+
+    it.each([
+      ['valid', {}, null],
+      ['unconfirmed', {}, null],
+      ['unchecked', {}, null],
+      ['unavailable', {}, 'Key for Example Space Agency not accepted – update it in the Data catalogue'],
+      ['invalid', {}, 'Key for Example Space Agency not accepted – update it in the Data catalogue'],
+      ['none', { rejected: true }, 'Key for Example Space Agency not accepted – update it in the Data catalogue'],
+      ['expired', {}, 'Key for Example Space Agency expired – update it in the Data catalogue'],
+      ['none', { rejected: true, expires_on: '2026-01-31' }, 'Key for Example Space Agency expired – update it in the Data catalogue'],
+      ['none', {}, 'No key for Example Space Agency – add one in the Data catalogue'],
+    ])('warns for a key %s %o only where it cannot show the layer', (status, more, text) => {
+      useAccountStore.setState({ state: 'signedIn', keys: { example: key(status, more) as never }, keysRead: true });
+      act(() => root.render(<LayerManager />));
+      expect(warnings()).toEqual([text, null]);
+    });
+
+    it('says nothing before the statuses are read, and warns for a removed key at once', () => {
+      useAccountStore.setState({ state: 'signedIn', profile: { keys: true } as never, keys: {}, keysRead: false });
+      act(() => root.render(<LayerManager />));
+      expect(warnings()).toEqual([null, null]);
+      act(() => useAccountStore.setState({ keys: { example: key('valid') as never }, keysRead: true }));
+      expect(warnings()).toEqual([null, null]);
+      act(() => useAccountStore.setState({ keys: {} }));
+      expect(warnings()).toEqual(['No key for Example Space Agency – add one in the Data catalogue', null]);
+    });
+
+    it('warns signed out, where no key reads the tiles', () => {
+      useAccountStore.setState({ state: 'signedOut', keys: {}, keysRead: false });
+      act(() => root.render(<LayerManager />));
+      expect(warnings()).toEqual(['No key for Example Space Agency – add one in the Data catalogue', null]);
+    });
   });
 
   // M4-28: a click arrives at the row it was made on — also when every row has the

@@ -46,6 +46,32 @@ export function tilesLocked(collection: Collection | undefined): boolean {
   return provider !== null && !readingProviders.has(provider);
 }
 
+// The statuses with which a new view of the scenes opens (Otto, 23.12.2026): a valid key, or one the first tile confirms. A key the provider
+// does not accept right now still reads the tiles of a layer that is there, so that it shows again by itself once it is accepted.
+const KEY_VIEWS: readonly string[] = ['valid', 'unconfirmed'];
+
+// Why "View whole scene" and "Crop to AOI" are locked for a dataset read with a key, or `null`.
+export function keyViewLock(provider: { id: string; title: string } | null, key: { status: string } | undefined): string | null {
+  if (!provider || (key && KEY_VIEWS.includes(key.status))) return null;
+  return key?.status === 'unavailable' ? `${provider.title} doesn't accept this key right now` : `Needs a key from ${provider.title}`;
+}
+
+// What the row of a layer of such a dataset says beside its warning when the key cannot show it, or `null` while it can, or while the
+// statuses are not known yet (Otto, 23.12.2026).
+export function keyLayerNote(
+  provider: { id: string; title: string } | null,
+  key: { status: string; rejected?: boolean; expires_on?: string | null } | undefined,
+  known: boolean,
+  today: string = new Date().toISOString().slice(0, 10),
+): string | null {
+  if (!provider || !known) return null;
+  if (key && ['valid', 'unconfirmed', 'unchecked'].includes(key.status)) return null;
+  const expired = key?.status === 'expired' || (key?.rejected === true && key.expires_on != null && key.expires_on < today);
+  if (expired) return `Key for ${provider.title} expired – update it in the Data catalogue`;
+  if (key && (key.status !== 'none' || key.rejected)) return `Key for ${provider.title} not accepted – update it in the Data catalogue`;
+  return `No key for ${provider.title} – add one in the Data catalogue`;
+}
+
 // Why processing, the crop or the download of a dataset is locked, or `null`.
 export function keyedLaterReason(collection: Collection | undefined): string | null {
   return keyProviderOf(collection) ? KEYED_LATER : null;
