@@ -550,13 +550,14 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     await act(async () => {});
   });
 
-  it('carries the lock instead of "Account", with the provider in its tooltip', () => {
-    const lock = entry('Keyed radar').querySelector('.catalogue-lock')!;
-    expect(lock.getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
-    expect(lock.getAttribute('aria-label')).toBe('Needs a key from Example Space Agency');
+  it('carries the lock in "Unlock", not beside the name, and no mark "Account" (Otto, 23.12.2026)', () => {
+    const knob = entry('Keyed radar').querySelector('.catalogue-unlock')!;
+    expect(knob.getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+    expect(knob.querySelector('svg')!.getAttribute('class')!.includes('lock-open')).toBe(false);
+    expect(entry('Keyed radar').querySelector('.catalogue-title svg, .catalogue-lock')).toBeNull();
     expect(entry('Keyed radar').querySelector('.badge')).toBeNull();
     expect(entry('Closed source').querySelector('.badge')?.textContent).toBe('Account');
-    expect(entry('Closed source').querySelector('.catalogue-lock')).toBeNull();
+    expect(entry('Closed source').querySelector('.catalogue-unlock')).toBeNull();
   });
 
   it('offers "Unlock" and "Add" instead of "Source" (M5-47 §3.9)', () => {
@@ -566,6 +567,11 @@ describe('a dataset unlocked with a key (M5-44)', () => {
     expect(actions[1].getAttribute('aria-label')).toBe('Add Keyed radar');
     click(actions[1]);
     expect(useAppStore.getState().addedDatasetIds).toEqual(['relief', 'keyed']);
+    // "Unlock" stays once the dataset is added, beside "Remove" (Otto, 23.12.2026).
+    const added = [...entry('Keyed radar').querySelectorAll<HTMLElement>('.catalogue-action')];
+    expect(added.map((el) => el.textContent)).toEqual(['Unlock', 'Remove']);
+    click(added[1]);
+    expect([...entry('Keyed radar').querySelectorAll('.catalogue-action')].map((el) => el.textContent)).toEqual(['Unlock', 'Add']);
   });
 
   it('opens a form with the fields of the provider, all locked with the reason, and the link to create a key', () => {
@@ -628,7 +634,8 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
   const popup = () => document.querySelector<HTMLElement>('.catalogue-key-popup');
   const field = (name: string) => popup()!.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
   const unlock = () => popup()!.querySelector<HTMLElement>('.catalogue-key-unlock')!;
-  const lock = (title: string) => entry(title).querySelector<HTMLElement>('.catalogue-lock')!;
+  const lock = (title: string) => entry(title).querySelector<HTMLElement>('.catalogue-unlock')!;
+  const lockOpen = (title: string) => lock(title).querySelector('svg')!.getAttribute('class')!.includes('lock-open');
   const type = (input: HTMLInputElement, value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
@@ -712,10 +719,11 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
   });
 
-  it('says in the form, once GET /keys deleted a rejected key, that it was rejected, the lock asking for a key again (G11)', async () => {
+  it('says in the form, once GET /keys deleted a rejected key, that it was rejected, the lock closed and red (G11, Otto 23.12.2026)', async () => {
     stored = [keyDocument({ status: 'none', rejected: true, expires_on: null, checked_at: null, stored: null })];
     await act(async () => useAccountStore.getState().loadKeys());
-    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Needs a key from Example Space Agency');
+    expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Key rejected – click to renew');
+    expect(lock('Keyed radar').textContent).toBe('Update key');
     click(action('Keyed radar'));
     const status = popup()!.querySelector('.catalogue-key-status')!;
     expect(status.textContent).toBe('Key rejected by Example Space Agency. Enter a new one.');
@@ -740,13 +748,18 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     expect(status.querySelector('.tip')!.getAttribute('data-tip')).toBe('A new key can take up to a day to work at Example Space Agency.');
     expect(popup()!.querySelectorAll('p').length).toBe(1);
     expect(lock('Keyed radar').getAttribute('data-tip')).toBe('Key stored, not confirmed yet');
-    expect(lock('Keyed radar').querySelector('svg')!.getAttribute('class')!.includes('lock-open')).toBe(true);
+    expect(lock('Keyed radar').textContent).toBe('Update key');
+    expect(lockOpen('Keyed radar')).toBe(true);
+    expect(lock('Keyed radar').classList.contains('pending')).toBe(true);
   });
 
   it("says in the form that the provider doesn't accept a key right now, in the warning colour, the key kept (M5-47 H23)", async () => {
     stored = [keyDocument({ status: 'unavailable' })];
     await act(async () => useAccountStore.getState().loadKeys());
     expect(lock('Keyed radar').getAttribute('data-tip')).toBe("Example Space Agency doesn't accept this key right now");
+    expect(lock('Keyed radar').textContent).toBe('Update key');
+    expect(lockOpen('Keyed radar')).toBe(false);
+    expect(lock('Keyed radar').classList.contains('refused')).toBe(true);
     click(action('Keyed radar'));
     const status = popup()!.querySelector('.catalogue-key-status')!;
     expect(status.textContent).toBe("Example Space Agency doesn't accept this key right now. · Expires 31 Mar 2027");
@@ -761,17 +774,38 @@ describe('the key of a dataset stored at the account (M5-45)', () => {
     expect(popup()!.querySelector('.catalogue-key-status')!.textContent).toBe('Key for Example Space Agency expired. Enter a new one.');
   });
 
+  // The knob in each state of the key (Otto, 23.12.2026): the label, the lock inside it and its colour, the tooltip.
   it.each([
-    [{ status: 'unchecked' }, 'Key stored, not checked yet', false, false],
-    [{ status: 'valid' }, 'Key for Example Space Agency is valid', true, false],
-    [{ status: 'invalid' }, 'Key rejected – click to renew', false, true],
-    [{ status: 'expired' }, 'Key expired – click to renew', false, true],
-  ])('shows the status %o at the lock', async (status, text, open, warn) => {
+    [{ status: 'unchecked' }, 'Update key', 'Key stored, not checked yet', true, 'pending'],
+    [{ status: 'unconfirmed' }, 'Update key', 'Key stored, not confirmed yet', true, 'pending'],
+    [{ status: 'valid' }, 'Update key', 'Key for Example Space Agency is valid', true, 'valid'],
+    [{ status: 'unavailable' }, 'Update key', "Example Space Agency doesn't accept this key right now", false, 'refused'],
+    [{ status: 'invalid' }, 'Update key', 'Key rejected – click to renew', false, 'refused'],
+    [{ status: 'expired' }, 'Update key', 'Key expired – click to renew', false, 'refused'],
+    [{ status: 'none', rejected: true, expires_on: null, checked_at: null, stored: null }, 'Update key', 'Key rejected – click to renew', false, 'refused'],
+    [{ status: 'none', rejected: true, expires_on: '2026-01-31', checked_at: null, stored: null }, 'Update key', 'Key expired – click to renew', false, 'refused'],
+    [{ status: 'none', expires_on: null, checked_at: null, stored: null }, 'Unlock', 'Needs a key from Example Space Agency', false, 'none'],
+  ])('shows the status %o in the knob', async (status, label, text, open, tone) => {
     stored = [keyDocument(status)];
     await act(async () => useAccountStore.getState().loadKeys());
+    expect(lock('Keyed radar').textContent).toBe(label);
     expect(lock('Keyed radar').getAttribute('data-tip')).toBe(text);
-    expect(lock('Keyed radar').classList.contains('warn')).toBe(warn);
-    expect(lock('Keyed radar').querySelector('svg')!.getAttribute('class')!.includes('lock-open')).toBe(open);
+    expect(lockOpen('Keyed radar')).toBe(open);
+    expect(['none', 'pending', 'valid', 'refused'].filter((t) => lock('Keyed radar').classList.contains(t))).toEqual([tone]);
+  });
+
+  it('says "Update key" in the form of a stored key, which shows its status and replaces it', async () => {
+    stored = [keyDocument()];
+    await act(async () => useAccountStore.getState().loadKeys());
+    click(action('Keyed radar'));
+    expect(unlock().textContent).toBe('Update key');
+    expect(popup()!.querySelector('.catalogue-key-status')!.textContent).toBe('Key for Example Space Agency is valid · Expires 31 Mar 2027');
+    type(field('access_key_id'), ID);
+    type(field('secret_access_key'), SECRET);
+    click(unlock());
+    await act(async () => {});
+    expect(sent.filter((r) => r.method === 'PUT').map((r) => r.url)).toEqual(['/keys/example']);
+    expect(popup()!.querySelector('.catalogue-key-remove')!.textContent).toBe('Remove key');
   });
 
   it('removes a stored key after its question, Cancel keeping it', async () => {

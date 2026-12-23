@@ -155,31 +155,53 @@ export function keyUnavailableText(title: string): string {
   return `${title} doesn't accept this key right now.`;
 }
 
+// The knob of a provider's key in the Data catalogue (Otto, 23.12.2026): "Unlock" without a key, "Update key" with one, the lock inside
+// it closed without a key, open and grey for a key not confirmed yet, open and green for a valid one, closed and red for one the provider
+// does not accept right now, rejected or expired; the tooltip says the status.
+export type KeyTone = 'none' | 'pending' | 'valid' | 'refused';
+export interface KeyButton {
+  label: 'Unlock' | 'Update key';
+  open: boolean;
+  tone: KeyTone;
+  tip: string;
+}
+
+export function keyButtonOf(title: string, key: UserKey | undefined, today: string = new Date().toISOString().slice(0, 10)): KeyButton {
+  if (!key || (key.status === 'none' && !key.rejected)) return { label: 'Unlock', open: false, tone: 'none', tip: `Needs a key from ${title}` };
+  if (key.status === 'none') {
+    const expired = key.expires_on !== null && key.expires_on < today;
+    return { label: 'Update key', open: false, tone: 'refused', tip: expired ? 'Key expired – click to renew' : 'Key rejected – click to renew' };
+  }
+  if (key.status === 'valid') return { label: 'Update key', open: true, tone: 'valid', tip: `Key for ${title} is valid` };
+  if (key.status === 'unconfirmed') return { label: 'Update key', open: true, tone: 'pending', tip: KEY_UNCONFIRMED_TIP };
+  if (key.status === 'unchecked') return { label: 'Update key', open: true, tone: 'pending', tip: 'Key stored, not checked yet' };
+  return { label: 'Update key', open: false, tone: 'refused', tip: keyStatusText(title, key).text };
+}
+
 // "Expires 31 Mar 2027", from the day the user gave.
 export function expiresText(day: string): string {
   return `Expires ${formatDayLong(day)}`;
 }
 
-// The status of a provider's key in words (plan §6.2), for the tooltip of the lock and the line of the form; `warn` for the warning colour.
+// The status of a provider's key in words (plan §6.2), for the account panel and the line of the form; `warn` for the warning colour.
 // Where the line of the form says more than the tooltip, `line` holds it and `info` its (i).
 export interface KeyStatus {
   text: string;
-  open: boolean;
   warn: boolean;
   line?: string;
   info?: string;
 }
 
 export function keyStatusText(title: string, key: UserKey | undefined): KeyStatus {
-  if (!key || key.status === 'none') return { text: `Needs a key from ${title}`, open: false, warn: false };
-  if (key.status === 'valid') return { text: `Key for ${title} is valid`, open: true, warn: false };
-  if (key.status === 'invalid') return { text: 'Key rejected – click to renew', open: false, warn: true };
-  if (key.status === 'expired') return { text: 'Key expired – click to renew', open: false, warn: true };
+  if (!key || key.status === 'none') return { text: `Needs a key from ${title}`, warn: false };
+  if (key.status === 'valid') return { text: `Key for ${title} is valid`, warn: false };
+  if (key.status === 'invalid') return { text: 'Key rejected – click to renew', warn: true };
+  if (key.status === 'expired') return { text: 'Key expired – click to renew', warn: true };
   // Both read: the first tile confirms the one, the other may read again any time (M5-47 §3.11).
-  if (key.status === 'unconfirmed') return { text: KEY_UNCONFIRMED_TIP, open: true, warn: false, line: keyUnconfirmedText(title), info: keyUnconfirmedInfo(title) };
+  if (key.status === 'unconfirmed') return { text: KEY_UNCONFIRMED_TIP, warn: false, line: keyUnconfirmedText(title), info: keyUnconfirmedInfo(title) };
   if (key.status === 'unavailable') {
     const line = keyUnavailableText(title);
-    return { text: line.slice(0, -1), open: true, warn: true, line };
+    return { text: line.slice(0, -1), warn: true, line };
   }
-  return { text: 'Key stored, not checked yet', open: false, warn: false };
+  return { text: 'Key stored, not checked yet', warn: false };
 }

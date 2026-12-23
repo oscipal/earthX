@@ -3495,13 +3495,16 @@ button.pm-open:hover {
   color: var(--text);
   font-size: var(--text-sm);
 }
-/* The lock of a dataset unlocked with a user's key (M5-44, `adr/0034` §8.3), where the mark "Account" stood. */
-.catalogue-lock {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  margin-left: var(--space-2);
-  color: var(--accent-2);
+/* The lock inside "Unlock" or "Update key" (Otto, 23.12.2026): open and grey for a key not confirmed yet, open and green for a valid one,
+   closed and red for one the provider does not accept right now, rejected or expired. */
+.catalogue-unlock.pending svg {
+  color: var(--muted);
+}
+.catalogue-unlock.valid svg {
+  color: var(--success);
+}
+.catalogue-unlock.refused svg {
+  color: var(--danger);
 }
 /* The pop-up of "Unlock": the fields of the key one under the other, the link to the provider and "Unlock". */
 .popover.catalogue-key-popup {
@@ -3550,8 +3553,7 @@ button.pm-open:hover {
   margin: 0;
   font-size: var(--text-sm);
 }
-.catalogue-key-status.warn,
-.catalogue-lock.warn {
+.catalogue-key-status.warn {
   color: var(--danger);
 }
 .catalogue-error {

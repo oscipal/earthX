@@ -40,13 +40,12 @@ import { vectorOf } from '../vector';
 import { listedRasterOf, rasterMarkOf } from '../listedRaster';
 import { useAppStore } from '../store';
 import type { KeyProvider } from '../types';
-import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyRejectedText, keyStatusText } from '../userKeys';
+import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyButtonOf, keyRejectedText, keyStatusText } from '../userKeys';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
 import { DateField } from './DateField';
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
-import KeyLock from './KeyLock';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, ClearIcon, LayersIcon, LockIcon, LockOpenIcon, PlusIcon, SearchIcon, TrashIcon } from './icons';
 import Popover from './Popover';
 import RemoveKeyButton from './RemoveKeyButton';
 import Tip from './Tip';
@@ -62,7 +61,7 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
   return (
     <>
       {prototypeNote(dataset.collection) && <Badge>Prototype</Badge>}
-      {lock ? <KeyLock provider={lock} /> : accountOf(dataset.collection) && <Badge>Account</Badge>}
+      {!lock && accountOf(dataset.collection) && <Badge>Account</Badge>}
       {maturity && <Badge>{maturity}</Badge>}
     </>
   );
@@ -89,6 +88,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
   const [note, setNote] = useState<FormNote | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const status = keyStatusText(provider.title, key);
+  const knob = keyButtonOf(provider.title, key);
   const stored = key !== undefined && key.status !== 'none';
   const locked = keyLock !== null || busy;
   const set = (field: string, value: string) => setValues((v) => ({ ...v, [field]: value }));
@@ -112,16 +112,15 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
       <button
         ref={button}
         type="button"
-        className="btn catalogue-action"
+        className={`btn catalogue-action catalogue-unlock ${knob.tone}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Unlock ${dataset.title}`}
-        data-tip-level="advanced"
-        data-tip={status.text}
+        aria-label={knob.label === 'Unlock' ? `Unlock ${dataset.title}` : `Update the key for ${dataset.title}`}
+        data-tip={knob.tip}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <LockIcon lead size={14} />
-        Unlock
+        {knob.open ? <LockOpenIcon lead size={14} /> : <LockIcon lead size={14} />}
+        {knob.label}
       </button>
       <Popover anchorRef={button} open={open} onClose={close} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
         <div className="catalogue-key">
@@ -179,7 +178,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
               onClick={() => void submit()}
             >
               <LockIcon lead />
-              Unlock
+              {knob.label}
             </button>
             {stored && keyLock === null && (
               <RemoveKeyButton
@@ -294,9 +293,15 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
       </>
     );
   }
+  const lock = lockOf(dataset.collection);
+  // "Unlock" or "Update key" stands whether the dataset is added or not (Otto, 23.12.2026): the dataset is searched without a key, its
+  // tiles come with one.
+  const unlock = lock && <UnlockAction dataset={dataset} provider={lock} />;
   if (added) {
     const reason = tickedWhileBusy ? 'Wait until the search is finished' : null;
     return (
+      <>
+      {unlock}
       <button
         type="button"
         className="btn catalogue-action"
@@ -311,15 +316,14 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
         <TrashIcon lead size={14} />
         Remove
       </button>
+      </>
     );
   }
   const [source] = sourceRow(dataset.collection);
-  const lock = lockOf(dataset.collection);
-  if (lock) {
-    // "Add" beside "Unlock" (M5-47 §3.9): the dataset is searched without a key, its tiles come with one.
+  if (unlock) {
     return (
       <>
-        <UnlockAction dataset={dataset} provider={lock} />
+        {unlock}
         <AddAction dataset={dataset} />
       </>
     );
