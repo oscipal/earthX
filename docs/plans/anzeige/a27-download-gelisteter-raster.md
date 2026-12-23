@@ -327,6 +327,27 @@ Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; ser
     diesen Fall hat, zeigt erst der nächste Lauf von `a27-download`: Er nennt bei `422` den Code.
   - Test: Zuschnitt einer Kopie unter `display/` mit Farbtabelle, gelesen über eine URL des Objektspeichers und
     `/vsicurl/` wie im `tiler`, nordorientiert und mit Resten der Matrix.
+  - Zweiter Lauf (23.12.2026, 18:51): weiter `422 (rotated)` bei allen Größen. Die Kopie ist also wirklich gedreht.
+- **E2, gedrehte und südorientierte Raster (Otto 23.12.2026):**
+  - Sie bekommen keinen Zuschnitt auf die AOI. `download.json` bietet dann nur „Whole file“ an (Kopie als ZIP bzw.
+    Link zum Herausgeber), mit `crop: false` und dem Code des Gitters in `reason`, damit das Frontend „AOI crop“ gar
+    nicht zeigt. Die Route des Zuschnitts bleibt bei `422` mit Code.
+  - Das Angebot liest dafür nur den Kopf der Datei, und nur, wenn sonst ein Zuschnitt angeboten würde (Export, kein
+    Crawl-delay):
+    - bei der Kopie aus dem Objektspeicher;
+    - beim direkten COG an der Quelle, mit den Optionen des Zuschnitts. Vorher prüft der `HEAD` des Klicks über
+      `gateway` die Fassung (mit robots.txt und Ruhezeit des Hosts, 10 min gemerkt wie beim Klick). Erst danach wird
+      gelesen, im einen Platz je Host und Adresse des Zuschnitts.
+  - Gelesen wird in einem eigenen kleinen Pool, nie in dem der Kacheln. Gleichzeitige Angebote eines Blocks teilen
+    sich ein Lesen.
+  - Das Ergebnis wird je Block und Fassung ohne Frist gemerkt, denn eine Fassung ist eine Datei. Ein Zuschnitt, der den
+    Grund schon kennt, antwortet `422`, ohne die Datei zu öffnen. Die Route merkt sich selbst nur Gründe, die allein
+    vom Kopf abhängen (`no_crs`, `rotated`, `south_up`), nicht `crs_unusable`, das von der AOI abhängen kann.
+  - Ist der Kopf nicht lesbar, ist der Platz belegt, hat sich die Fassung geändert oder lehnt die Quelle ab, bleibt
+    der Zuschnitt angeboten, und nichts wird gemerkt. Die Route antwortet dann wie bei jeder solchen Datei.
+  - Das Werkzeug gibt je Stichprobe den Drehwinkel aus, auf ganze Grad gerundet und gegen den Uhrzeigersinn (0 bei
+    nord- und südorientierten Rastern), und die Zeile des Angebots: Weg der ganzen Datei, Zuschnitt ja/nein mit Code.
+  - Nicht jetzt: nordorientierte Kopien beim Anlegen (A14b); mögliche spätere Aufgabe.
 
 ---
 
@@ -340,8 +361,10 @@ Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; ser
   sie nennen kann.
 
 - `whole`: `source` (direkter COG), `copy` (Kopie mit `export`) oder `null`.
-- `crop`: wahr bei `export` und, bei direktem COG, ohne Crawl-delay.
-- `reason`, wo etwas fehlt: `licence` (K3/K4: nur der Link bzw. die Seite des Anbieters) oder `crawl_delay`.
+- `crop`: wahr bei `export`, bei direktem COG ohne Crawl-delay, und bei einem Gitter, das ohne Umrechnung
+  zugeschnitten werden kann (E2).
+- `reason`, wo etwas fehlt: `licence` (K3/K4: nur der Link bzw. die Seite des Anbieters), `crawl_delay` oder der Code
+  des Gitters (`rotated`, `south_up`, `no_crs`, `crs_unusable`; E2, §4.4).
 - Keine Adresse, Kennung oder Kopfzeile. `404`/`410` wie bei den Kacheln.
 
 ---
@@ -361,6 +384,8 @@ Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; ser
   Dazu „Style file“ wie heute für Kopie und Zuschnitt. Bandtabelle und Formfrage entfallen. Fehlt `export` (K3/K4),
   steht statt „AOI crop“ der Grund „The licence allows the original file only“ und der Link „Download at the
   provider“.
+  Nennt `reason` einen Code des Gitters (E2), fehlt „AOI crop“; es bleibt „Whole file“. Ob und wie der Dialog den
+  Grund nennt, legt PR 2 zuerst im Leitfaden §2 fest.
 - **Fehler:** `409` „The file at the source has changed since it was checked“, `413` wie §4.2, `429` wie §4.3, `502`
   „The source did not answer“ mit „Retry“.
 - **`docs/ui/leitfaden.md` §2 zuerst:** neue Begriffe „Whole file“, „AOI crop“ (bei einer Datei; bei Szenen bleibt
@@ -454,11 +479,13 @@ Get-Content (Join-Path $out 'dauer.txt')
 
 **Lauf vom 23.12.2026 (Otto):** direkte COG in Ordnung: 1 024² mit 6 Anfragen, etwa 5 MB, 2–4 s; 2 605² mit 16
 Anfragen, 8–9 MB, 6–9 s. Die Fassung beim Klick passt und wird gemerkt. Die Grenze von 100 MB für direkte COG bleibt
-(F9). Zuschnitt aus der Kopie: `422` mit 0 Anfragen (E1, §4.4); der nächste Lauf nennt den Code.
+(F9). Zuschnitt aus der Kopie: `422` mit 0 Anfragen (E1, §4.4). Zweiter Lauf 18:51: `422 (rotated)`, also eine
+echte Drehung (E2).
 
 Erwartet: je Weg die Blöcke mit und ohne Export; je direkter Stichprobe „Fassung beim Klick gleich … erste Frage ja,
 gemerkt ja“ (gemerkt in unter 0,01 s), „Crawl-delay: nein“ und drei Zuschnitte mit Status `200`, „MB roh“ unter 100,
-Anfragen etwa wie in §4.3; je Kopie Zuschnitte mit Status `200` ohne Anfragen an eine Quelle. Status `429` heißt: ein
+Anfragen etwa wie in §4.3; je Kopie Zuschnitte mit Status `200` ohne Anfragen an eine Quelle. Je Stichprobe „Drehwinkel: n Grad“ und „Angebot:
+…“; bei einem gedrehten Raster „Zuschnitt nein (rotated)“ und Zuschnitte mit `422 (rotated)`. Status `429` heißt: ein
 anderer Zuschnitt lief zugleich. Bitte `download.txt` anhängen.
 
 ---
