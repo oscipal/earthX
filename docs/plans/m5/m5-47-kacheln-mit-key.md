@@ -810,9 +810,9 @@ Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierung
      <Anbieter> – add one in the Data catalogue“ (entfernt). Mit gültigem oder unbestätigtem Key steht nichts, ebenso,
      solange `GET /keys` noch nicht geantwortet hat (kein Aufblitzen beim Laden). Der Download einer solchen Ebene ist
      gesperrt wie der der Auswahl (H13).
-  5. Ebenen nach dem Neuladen: nicht gebaut, Frage H32. Die Seite speichert Ebenen für keinen Datensatz; das hat Otto
-     am 28.10.2026 so entschieden (`docs/plans/nach-m4-backlog.md` Nr. 46). Die Schritte K6–K8 laden deshalb die Seite
-     nicht neu, sondern öffnen den Data catalogue noch einmal, der `/keys` liest.
+  5. Ebenen nach dem Neuladen: nicht in PR 2 (H32 = 2). Die Seite speichert heute Ebenen für keinen Datensatz; dass sie
+     einen Reload überleben, kommt als eigene Aufgabe M6-39 nach dem Merge von #608. Die Schritte K6–K8 laden deshalb die
+     Seite nicht neu, sondern öffnen den Data catalogue noch einmal, der `/keys` liest.
   6. Processing-Panel: bleibt, „Process“ ist gesperrt und nennt den Grund im Tooltip.
 - **Umfang:** Code rund 1 570 Zeilen, Tests rund 1 880 ohne Fixtures; deutlich über dem Richtwert und über der Schätzung
   in §6.2 (rund 450 und 550). Der größte Teil sind `/keyed/` mit Gate und Ablehnung, die Bestätigung von Keys mit
@@ -1044,7 +1044,7 @@ Kachel. Der Schritt `parallel` hebt diese Grenze nur für die Messung auf.
 2. 3 je Key, damit ein Abruf des Kopfs neben drei Blöcken nie über 4 kommt
 3. Höher als 4: widerspricht der Doku von CDSE und den Zeiten ab 5
 
-**H32 — Ebenen nach dem Neuladen der Seite?** (Gesamtprobe, Befund 5) Heute speichert die Seite keine Ebene, für keinen
+**H32 — Ebenen nach dem Neuladen der Seite?** (Gesamtprobe, Befund 5; beantwortet: 2, Otto 23.12.2026, §9a) Heute speichert die Seite keine Ebene, für keinen
 Datensatz: `layers` beginnt nach dem Laden leer, und nichts schreibt Ebenen in den Browser. So hat es Otto am 28.10.2026
 festgelegt (`docs/plans/nach-m4-backlog.md` Nr. 46: „Ein Neuladen ohne Projekt bleibt wie heute (Auswahl weg); kein
 eigenes Wiederherstellen der Sitzung im Browser“; gespeichert wird später im Reiter „Projects“). Nur über „Sign in“
@@ -1281,7 +1281,13 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
 - **Gesamtprobe, Befunde 1–6 (Otto, 23.12.2026):** „Crop to AOI“ und „View whole scene“ ohne nutzbaren Key gesperrt mit
   „Needs a key from <Anbieter>“; „Unlock“ bzw. „Update key“ immer in der Zeile; das Schloss im Knopf (zu, offen grau,
   offen grün, zu rot) statt neben dem Namen; im Layer-Manager kein Schloss, ⚠ nur bei einem Key, der die Ebene nicht
-  zeigen kann; das Processing-Panel bleibt, wie es ist. Gebaut wie §6.6. Ebenen nach dem Neuladen: Frage H32.
+  zeigen kann; das Processing-Panel bleibt, wie es ist. Gebaut wie §6.6.
+- **H32 = 2 (Otto, 23.12.2026):** Ebenen sollen einen Reload überleben; Otto ändert damit seine Entscheidung vom
+  28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46). Nicht in #608, sondern als eigene Aufgabe **M6-39** nach dem Merge
+  von #608. K6–K8 bleiben mit „Data catalogue neu öffnen“. Für Ebenen mit Key gilt dann Befund 4 unverändert.
+- **Tooltips am ⚠ (Otto, 23.12.2026), angenommen:** „Key for <Anbieter> not accepted – update it in the Data catalogue“
+  (nicht angenommen, abgelehnt), „Key for <Anbieter> expired – update it in the Data catalogue“ (abgelaufen), „No key for
+  <Anbieter> – add one in the Data catalogue“ (entfernt).
 - **Browser-Schritte von PR 2 (Otto, 23.12.2026):** Sie brauchen keinen echten CDSE-Key, nur Silo als S3-Fixture mit dem
   synthetischen Anbieter `probe` (§4.3). Im Konto der Probe erscheint neben „Probe Space Agency“ auch CDSE; die
   Prüfblöcke sagen, dass dort kein Key eingegeben wird. Prüft Otto danach mit echten Daten in seinem eigenen lokalen
