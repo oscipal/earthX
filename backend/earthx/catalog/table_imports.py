@@ -22,6 +22,7 @@ import psycopg
 from earthx.catalog.display_imports import MIN_DAYS_BETWEEN_VERSIONS, TRANSIENT_IMPORT, artifact_of
 from earthx.catalog.display_tiles import Bounds
 from earthx.catalog.table_recipes import LAYOUT_CODES
+from earthx.catalog.table_scope import TableScope
 
 __all__ = [
     "MAX_AGAIN",
@@ -95,47 +96,55 @@ def request_table_import(
 #: The most imports one run of ``catalog-load`` asks for again (F5, Otto 23.12.2026); the rest waits for the next run.
 MAX_AGAIN = 500
 
-# What a run of ``catalog-load`` asks for again (A28, plan §6.2): an import of a published entry that ended with a layout
-# code without a print (once, those from before migration 066), or with a print that a recipe names in another revision
-# than the one tried.
+# What a run of ``catalog-load`` asks for again (A28, plan §6.2): an import that ended with a layout code without a print
+# (once, those from before migration 066), or with a print that a recipe names in another revision than the one tried; a
+# recipe tried and unchanged asks for nothing (D1, Otto 23.12.2026).
 _LAYOUT_DUE = """
-    status IN ('failed', 'done')
-    AND EXISTS (SELECT 1 FROM public.earthx_listed_entry e WHERE e.dataset_id = i.dataset_id AND e.state = 'published')
-    AND coalesce(CASE WHEN status = 'failed' THEN reason ELSE check_reason END, '')
-        = ANY(%(codes)s)
-    AND (layout_print IS NULL OR EXISTS (
+    i.status IN ('failed', 'done')
+    AND coalesce(CASE WHEN i.status = 'failed' THEN i.reason ELSE i.check_reason END, '') = ANY(%(codes)s)
+    AND (i.layout_print IS NULL OR EXISTS (
         SELECT 1 FROM unnest(%(countries)s::text[], %(prints)s::text[], %(refs)s::text[]) AS r(country, print, ref)
         WHERE r.country = i.country AND r.print = i.layout_print AND i.recipe IS DISTINCT FROM r.ref))
 """
+# The due imports of entries the table queue could take at all, the oldest first; the scope decides the rest.
+_DUE = f"""
+SELECT i.dataset_id, e.state, e.source_id, e.publisher, e.content ->> 'title'
+FROM public.earthx_table_import i JOIN public.earthx_listed_entry e ON e.dataset_id = i.dataset_id
+WHERE e.state IN ('published', 'not_geodata') AND {_LAYOUT_DUE}
+ORDER BY i.updated_at, i.dataset_id
+"""
 _AGAIN = f"""
 WITH due AS (
-    SELECT dataset_id FROM public.earthx_table_import i WHERE {_LAYOUT_DUE}
-    ORDER BY updated_at, dataset_id LIMIT %(limit)s FOR UPDATE SKIP LOCKED
+    SELECT i.dataset_id FROM public.earthx_table_import i
+    WHERE i.dataset_id = ANY(%(ids)s) AND {_LAYOUT_DUE}
+    FOR UPDATE SKIP LOCKED
 )
 UPDATE public.earthx_table_import t
 SET {_QUEUED}
 FROM due WHERE t.dataset_id = due.dataset_id
 RETURNING 1
 """
-_LEFT = f"SELECT count(*) FROM public.earthx_table_import i WHERE {_LAYOUT_DUE}"
 
 
 def request_for_recipes(
-    conn: psycopg.Connection, recipes: Iterable[tuple[str, str, str]], *, limit: int = MAX_AGAIN,
+    conn: psycopg.Connection, recipes: Iterable[tuple[str, str, str]], scope: TableScope, *, limit: int = MAX_AGAIN,
 ) -> tuple[int, int]:
     """Ask again for the imports a reading recipe may change (A28, plan §6.2, F5): those that ended with a layout code
     and have no print yet, and those whose print a recipe (``country``, ``print``, ``name@revision``) names in a revision
-    they were not read with. Only requests: nothing is fetched here, the worker fetches through ``gateway`` at the
+    they were not read with. Only of entries the table queue takes (``scope``, D2): published, or hidden as
+    ``not_geodata`` from a statistics office of ``statistics_publishers``, with a title that names a level built in the
+    country of the source. Only requests: nothing is fetched here, the worker fetches through ``gateway`` at the
     spacing of every import. At most ``limit`` per run, the oldest first; the number asked for and the number left for
     the next run. Version and address stay, so a file that is gone ends with the code of its fetch."""
     if not 0 < limit <= MAX_AGAIN:
         raise ValueError(f"a run asks again for 1 to {MAX_AGAIN} imports")
     rows = list(recipes)
     values = {"codes": sorted(LAYOUT_CODES), "countries": [r[0] for r in rows], "prints": [r[1] for r in rows],
-              "refs": [r[2] for r in rows], "limit": limit}
-    asked = len(conn.execute(_AGAIN, values).fetchall())
-    left = conn.execute(_LEFT, values).fetchone()[0]
-    return asked, int(left)
+              "refs": [r[2] for r in rows]}
+    due = [row[0] for row in conn.execute(_DUE, values).fetchall()
+           if scope.stop(row[1], row[2], row[3], row[4]) is None]
+    asked = len(conn.execute(_AGAIN, {**values, "ids": due[:limit]}).fetchall()) if due else 0
+    return asked, len(due) - asked
 
 
 def confirm_table_import(conn: psycopg.Connection, dataset_id: str, version: str) -> bool:

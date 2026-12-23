@@ -59,8 +59,9 @@ from earthx.catalog.registry import ConfigError
 from earthx.catalog.schema import apply_migrations
 from earthx.catalog.search_index import write_embeddings, write_listed_search_index, write_search_index
 from earthx.catalog.sources import read_sources
-from earthx.catalog.table_imports import request_for_recipes
+from earthx.catalog.table_imports import built_levels, request_for_recipes
 from earthx.catalog.table_recipes import load_table_recipes
+from earthx.catalog.table_scope import TableScope
 
 
 class _Steps:
@@ -134,8 +135,11 @@ def main() -> int:
                 boundary_sets = write_boundary_sets(conn, boundaries)
             with step("table imports for recipes"):
                 # Only requests, at most 500 a run (A28 F5): the worker fetches through the gateway at its spacing.
+                # Of the entries the table queue takes (D2): published, or not_geodata of a statistics office.
+                table_scope = TableScope.of(built_levels(conn), {key: source.country for key, source in sources.items()},
+                                            display_rules.statistics_publishers)
                 recipes_asked, recipes_left = request_for_recipes(
-                    conn, [(recipe.country, recipe.print, recipe.ref) for recipe in recipes.recipes])
+                    conn, [(recipe.country, recipe.print, recipe.ref) for recipe in recipes.recipes], table_scope)
             with step("hand entries and blocklist"):
                 # First the rows a full entry took over: a hand entry that went full leaves listed/ in the same
                 # commit, and its row is then superseded, not a tombstone (adr/0033 §11).
