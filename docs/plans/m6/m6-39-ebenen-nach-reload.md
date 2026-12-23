@@ -1,6 +1,6 @@
 # M6-39 — Ebenen überleben das Neuladen der Seite
 
-**Stand:** 23.12.2026, **Plan-Schritt, noch nichts gebaut.** Fragen J1–J16 an Otto (§6).
+**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a).** Noch nichts gebaut.
 **Aufgabe:** Auftrag Otto vom 23.12.2026 nach M5-47 H32 = 2 (`docs/plans/m5/m5-47-kacheln-mit-key.md` §7, §9a). Ändert die
 Entscheidung vom 28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46: „Ein Neuladen ohne Projekt bleibt wie heute (Auswahl
 weg); kein eigenes Wiederherstellen der Sitzung im Browser“) **nur für die Ebenen des Layer-Managers**. Stufe B: erst
@@ -76,7 +76,8 @@ offen sind). Die Reihenfolge ist die des Arrays (oben = oben auf der Karte).
 ## 3. Wo gespeichert wird
 
 - **Browser** (`localStorage`, Schlüssel `earthx.layers`), unter `accounts` getrennt je Konto in `earthx.layers.account`
-  und beim „Sign out“ geleert, wie die Jobliste (M6-18 §2.5). J4, J5.
+  und beim „Sign out“ geleert, wie die Jobliste (M6-18 §2.5). J4, J5. Beim „Sign in“ wandern die Ebenen aus
+  `earthx.layers` nach `earthx.layers.account` (§9a, J5).
 - **Nicht am Konto.** Ein Speicher am Server bräuchte eine Tabelle in `identity` oder `jobs`, „Export my data“ und
   „Delete account“ müssten ihn mitnehmen, dazu Kontingent und Datenschutz-Zeile K-Nummer; das ist der Kern von
   „Projects“ (M7 7h, Backlog 46). **Verhältnis zu „Projects“:** Das Format aus §4 wird so gebaut, dass ein Projekt später
@@ -127,6 +128,8 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 | Vorschau des Processing-Panels | `derived = 'preview'` | wird **nicht** gespeichert (J1) |
 
 ## 6. Fragen an Otto
+
+**Beantwortet:** J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung (§9a).
 
 **J1 — Welche Arten von Ebenen?**
 1. Alle aus §1.1 außer der Vorschau des Processing-Panels (die gehört zum offenen Entwurf, der nach dem Laden fehlt)
@@ -219,7 +222,7 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 | PR | Branch | Inhalt | Umfang [A] |
 |---|---|---|---|
 | **PR 1** | `claude/…` dieser Sitzung, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Anheben der Version, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections`; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts` übergeben; Zuschnitt-AOI wieder im Register von `aoiClip.ts`; Meldungen der Statuszeile | Code ~300, Tests ~400 |
-| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9), Konto-Schlüssel und „Sign out“ (J5), Frist (J13), Nachträge: M6-14 §2.2 (P37), Leitfaden §6 (Reload = Schließen), M6-18 Z. 86, Backlog 46 | Code ~200, Tests ~300 |
+| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9), Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a), Frist (J13), Nachträge: M6-14 §2.2 (P37), Leitfaden §6 (Reload = Schließen), M6-18 Z. 86, Backlog 46 | Code ~200, Tests ~300 |
 
 ## 8. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
 
@@ -234,7 +237,22 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
   den Wert und sucht danach).
 - AOI: ohne Zuschnitt nie im Wert; mit Zuschnitt gerundet; Frist abgelaufen → Liste leer (J13).
 - „Sign out“ leert den Konto-Schlüssel, `earthx.layers` bleibt (J5).
+- „Sign in“: Ebenen aus `earthx.layers` hinten an `earthx.layers.account`, Doppelte einmal, Grenze 256 KiB, danach
+  `earthx.layers` leer; eine zweite Anmeldung übernimmt nichts doppelt (§9a).
 - Lokal nur Vitest der betroffenen Dateien; die volle Suite prüft die CI.
+
+## 9a. Antworten (Otto, 23.12.2026)
+
+**J1–J16 = 1** (Empfehlung), mit dieser Ergänzung:
+
+- **J5, Ergänzung:** Beim „Sign in“ übernimmt die Seite die Ebenen aus `earthx.layers` in `earthx.layers.account`.
+  - Sie werden **hinten angehängt**, unter die Ebenen, die das Konto in diesem Browser schon hat.
+  - **Doppelte nur einmal:** gleiche Quelle (Datensatz, gelisteter Eintrag oder Job), gleiches Item (dieselben Szenen) und
+    gleicher Look; die schon im Konto-Schlüssel stehende bleibt.
+  - Die Grenze von 256 KiB gilt wie J10: was nicht passt, sind die untersten, mit derselben Meldung.
+  - Danach wird `earthx.layers` geleert.
+  - „Sign out“ leert `earthx.layers.account` wie vorgeschlagen.
+  - Damit verliert auch „Sign in“ keine Ebenen mehr (Befund §1.3).
 
 ## 9. Nicht in M6-39
 
