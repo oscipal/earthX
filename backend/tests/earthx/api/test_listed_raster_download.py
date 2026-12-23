@@ -523,3 +523,20 @@ def test_a_crop_cancelled_before_its_thread_started_gives_its_place_back(rig: _R
     listed_raster_download.give_back_if_cancelled(rig.service, ran)
     ran.result(5)
     assert rig.service._running == 0, "a crop that ran gives its place back itself, not twice"
+
+
+def test_more_than_one_instance_warns_that_the_places_of_the_crops_are_not_shared(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A27 F10 (Otto, 23.12.2026): the places per host and address are each process's own."""
+    caplog.set_level(logging.WARNING, logger="earthx.api.listed_raster_download")
+    one = ListedRasters(_Pool(), MappingProxyType({}), RULES, frozenset(), None, {}, instances=1)
+    downloads_from_env(one, {})
+    assert caplog.records == []
+    two = ListedRasters(_Pool(), MappingProxyType({}), RULES, frozenset(), None, {}, instances=2)
+    downloads_from_env(two, {})
+    assert len(caplog.records) == 1 and "EARTHX_SOURCE_INSTANCES" in caplog.records[0].getMessage()
+    assert "only once these places are shared" in caplog.records[0].getMessage()
+    caplog.clear()
+    downloads_from_env(ListedRasters(_Pool(), MappingProxyType({}), RULES, frozenset(), None, {}, instances=3), {})
+    assert [CROPS_ENV in record.getMessage() for record in caplog.records] == [False, True], "and the cap of the system"

@@ -64,6 +64,7 @@ from earthx.catalog.display_tiles import BlockAddress
 from earthx.catalog.listed_raster import ListedFile, RasterLook, listed_file, raster_file_size, raster_file_version
 from earthx.catalog.registry import LicenseInfo
 from earthx.gateway import (
+    SOURCE_INSTANCES_ENV,
     Gateway,
     GatewayError,
     ReadSlots,
@@ -304,6 +305,12 @@ def downloads_from_env(rasters: ListedRasters, environ: Mapping[str, str] | None
     environ = os.environ if environ is None else environ
     crops = _int_env(environ, CROPS_ENV, CROPS_DEFAULT, 1, 16)
     ttl = _int_env(environ, HEAD_TTL_ENV, int(HEAD_TTL_DEFAULT_S), 0, 86_400)
+    if rasters.instances > 1:
+        # The places of the crops are this process's own; nothing shares them (A27 F10, Otto 23.12.2026, plan §4.4).
+        LOGGER.warning("%s is above 1, but the places of the crops per host and address are not shared between "
+                       "instances: each instance holds one of each, so a source sees one crop per instance. The tiler "
+                       "runs in more than one instance only once these places are shared (A27 F10, option 3)",
+                       SOURCE_INSTANCES_ENV)
     if rasters.instances > crops:
         LOGGER.warning("%s is smaller than the instances of the tiler: each instance crops one at a time, so the system "
                        "crops more than the cap at once", CROPS_ENV)
