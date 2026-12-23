@@ -4,13 +4,11 @@
   nicht nur mit weiteren Regeln im Leser gelöst, sondern auch mit **Leserezepten im Katalog**. Ein Rezept ist eine
   Folge fester Bausteine. Es gilt nur für Dateien mit passendem Layout-Fingerabdruck.
 - **Nummer:** A28, so im Auftrag vorgegeben. Steht im PR-Titel und in der Log-Zeile.
-- **Autonomiestufe dieses Plans:** C, nur Dokumente.
-  - Geändert sind dieser Plan und eine Zeile im Entscheidungslog.
-  - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, die Registry, Fixtures, die anderen Pläne,
-    `.github/`, `.claude/`, `CLAUDE.md` und `CODEOWNERS`.
-  - Gebaut wird erst nach den Antworten auf F1–F10, als Stufe B, in höchstens zwei PRs (§9).
-- **Status:** fest (Otto, 23.12.2026): F1–F10 = 1, Bedingungen zu F4, F5 und F6 in §11.1. PR 1 im Bau (§15),
-  Draft-PR [#610](https://github.com/oscipal/earthX/pull/610).
+- **Autonomiestufe:** der Plan C; der Bau nach den Antworten auf F1–F10 Stufe B, in höchstens zwei PRs (§9).
+  - Unverändert bleiben `frontend/`, `scripts/`, die anderen Pläne außer dem Verweis in A21 §17, `.github/`,
+    `.claude/`, `CLAUDE.md` und `CODEOWNERS`.
+- **Status:** fest (Otto, 23.12.2026): F1–F10 = 1, Bedingungen zu F4, F5 und F6 in §11.1. PR 1 gebaut (§15), im selben
+  Draft-PR wie der Plan: [#610](https://github.com/oscipal/earthX/pull/610). PR 2 folgt nach dem ersten Export.
 - **Grundlage:**
   - Entscheidung Otto 22.12.2026 (Auftrag, Punkte 1–4, siehe §0).
   - `docs/plans/anzeige/a21-statistik-auf-der-karte.md`: §5 (Tabelle lesen), §8.3/§8.4 (Import und Prüfung), §17
@@ -133,14 +131,15 @@ Der Fingerabdruck beschreibt ein **Raster**: eine CSV-Datei oder ein Blatt einer
 verstehen. Er muss nur **deterministisch** sein und **stabil** bleiben, solange sich das Layout nicht ändert. Bestandteile,
 in dieser Reihenfolge:
 
-1. **Kopfzeile des Abdrucks:** `v1`, das Land der Quelle (`DE`, `CH`), das Format (`csv;`, `csv,`, `csv\t`, `csv|`,
-   `xlsx`) und `genesis`, falls `genesis_frame` einen Rahmen findet.
+1. **Kopfzeile des Abdrucks:** `v1`, das Land der Quelle (`DE`, `CH`), das Format (`csv-semicolon`, `csv-comma`,
+   `csv-tab`, `csv-pipe`, `xlsx`; gebaut mit Namen statt `csv;`, §15.2) und `genesis`, falls `genesis_frame` einen
+   Rahmen findet.
 2. **Blatt** (nur XLSX): der Name des Blatts, normalisiert wie eine Kopfzelle (Punkt 4). Jahreszahlen im Namen
    (`2023`) werden `<p>`; ein neues Blatt je Jahr ändert den Abdruck der übrigen Blätter also nicht.
-3. **Rumpf:** die erste Zeile mit mindestens zwei gefüllten Zellen und einer Zahl, die kein Zeitpunkt ist. Für die ersten
-   200 Zeilen des Rumpfs wird je Spalte die häufigste Zellart bestimmt: `k` Schlüssel, `kn` Schlüssel und Name,
-   `n` Zahl, `s` Zeichen (`.`, `x`, `-` …), `p` Zeitpunkt, `t` Text, `b` leer. Gleiche Arten in Folge werden zu
-   `n+` zusammengefasst. Gezählt werden höchstens 40 Spalten, dahinter steht `…`.
+3. **Rumpf:** die erste Zeile mit mindestens zwei gefüllten Zellen und einer Zahl, die keine bloße Jahreszahl ist. Für
+   die ersten 200 Zeilen des Rumpfs wird je Spalte die häufigste Zellart bestimmt: `n` Zahl (auch ein Schlüssel ohne
+   Namen, §15.2), `kn` Schlüssel und Name, `s` Zeichen (`.`, `x`, `-` …), `p` Zeitpunkt als Text, `t` Text, `b` leer.
+   Gleiche Arten in Folge stehen einmal da. Gezählt werden höchstens 40 Spalten, dahinter steht `…`.
 4. **Kopf:** bis zu 8 Zeilen direkt über dem Rumpf, bis zur ersten leeren Zeile. Ausgenommen ist eine Zeile mit nur
    einer Zelle in Spalte 0 und mehr als 40 Zeichen, also ein Titel. Jede Kopfzelle wird normalisiert:
    - klein und ohne Umlaute (`plain`), Leerraum zusammengefasst;
@@ -148,18 +147,18 @@ in dieser Reihenfolge:
    - jede andere Ziffernfolge wird `#`;
    - eine Adresse wird `<link>`;
    - nach 40 Zeichen abgeschnitten, eine leere Zelle wird `_`;
-   - gleiche Zellen in Folge werden zu `<zelle>+` (verbundene Zellen, Jahre als Spalten).
+   - gleiche Zellen in Folge stehen einmal da (verbundene Zellen, Jahre als Spalten).
 5. **Nicht im Abdruck:** der Vorspann (Titel, Tabellencode, Gebietsstand), der Fuß, die Zahl der Zeilen, alle Werte des
    Rumpfs, Gebietsnamen, Schlüssel, die Adresse, der Host und der Eintrag.
 
 Ein Beispiel, synthetisch:
 
 ```text
-v1 DE csv; genesis
-head _ | _ | bevolkerung+ | flache+
-head _ | _ | <p>+
-head _ | _ | anzahl+ | km#+
-body k t n+
+v1 DE csv-semicolon genesis
+head _ | bevolkerung | flache
+head _ | <p>
+head _ | anzahl | km#
+body n t n
 ```
 
 ### 2.2 Wie stabil [A]
@@ -167,7 +166,7 @@ body k t n+
 | Änderung der Quelle | Abdruck | Folge |
 |---|---|---|
 | neue Zeilen, neue Gebiete | gleich | Rezept greift weiter |
-| neues Jahr als Spalte | gleich (`<p>+`, `n+`) | Rezept greift weiter |
+| neues Jahr als Spalte | gleich (`<p>`, `n` einmal) | Rezept greift weiter |
 | neues Jahr im Kopftext (`Stand 31.12.2024`) | gleich (`<p>`) | Rezept greift weiter |
 | neues Jahr als Zeile (Langform) | gleich | Rezept greift weiter |
 | neues Blatt je Jahr | gleich für die anderen Blätter | das neue Blatt hat seinen eigenen Abdruck |
@@ -191,8 +190,8 @@ body k t n+
   ausrechnen, und die Ausgabe darf keinen enthalten (Auftrag).
 - Ein Hash eines exakten Layouts wäre ein Wert, der eine einzelne Datei wiederfinden lässt. Ein Text mit `<p>` und `#`
   verrät nichts Neues über die Datei.
-- Verglichen wird der ganze Text, nach Entfernen von Leerraum am Zeilenende. Höchstens 4 096 Zeichen; ein längerer
-  Abdruck wird nicht gespeichert (`print:too_long`), und die Datei bekommt kein Rezept.
+- Verglichen wird der ganze Text, nach Entfernen von Leerraum am Zeilenende. Höchstens 4 096 Zeichen; von einem
+  längeren steht nur die erste Zeile und `too_long` da (§15.2), und die Datei bekommt kein Rezept.
 - Zur Laufzeit legt der Lader eine Tabelle `Abdruck → Rezept` im Speicher an. Ein Hash, falls überhaupt, existiert nur dort.
 
 ---
@@ -669,3 +668,98 @@ aus der Erinnerung (§3.1, §14).
   [Microsoft Research](https://www.microsoft.com/en-us/research/publication/auto-tables-synthesizing-multi-step-transformations-to-relationalize-tables-without-using-examples/),
   [Benchmark](https://github.com/LiPengCS/Auto-Tables-benchmark). Bestätigt: 8 Operatoren, darunter stack,
   wide-to-long, transpose, pivot; Benchmark mit 244 Tabellen. Die übrigen Namen prüft PR 2 am Text.
+
+---
+
+## 15. Umsetzung PR 1 (23.12.2026)
+
+PR 1 liegt im selben Draft-PR wie der Plan ([#610](https://github.com/oscipal/earthX/pull/610)), auf dem Branch der
+Sitzung; ein eigener Branch für PR 1 hätte den Plan ein zweites Mal geführt.
+
+### 15.1 Was gebaut ist
+
+| Teil | Datei | Plan |
+|---|---|---|
+| Abdruck `v1`, Raster und Teile einer Datei | `backend/earthx/processing/table_print.py` | §2 |
+| Abdruck im Kern: `result.json` bei einer Ablehnung der Zuordnung, `layout-print.txt` neben dem Code bei einer des Lesers; XLSX nennt das gelesene Blatt | `processing/table_import.py`, `table_xlsx.py`, `table_layout.py` | §2, §6.1 |
+| Migration `066_table_print` (`layout_print`, `recipe`), Hülle speichert und übernimmt beim Zwilling | `catalog/migrations/066_table_print.sql`, `jobs/table_import.py`, `jobs/table_imports.py` | §6.1, F4 |
+| strenger Lader der Rezepte, Datei leer | `catalog/table_recipes.py`, `backend/catalog/table_recipes.yaml` | §3.2, §5 |
+| neue Anfrage durch `catalog-load`, höchstens 500 je Lauf | `catalog/table_imports.py` (`request_for_recipes`), `catalog/load.py` | §6.2, F5 |
+| Export mit Auszug, Kind über `gateway` | `jobs/table_recipe_export.py`, `jobs/table_excerpt_child.py`, `processing/table_excerpt.py` | §7, F6 |
+
+Tests, alle synthetisch:
+
+- `tests/earthx/processing/test_table_print.py`: Stabilität gegen neue Zeilen, Gebiete und Jahre, neue Messgröße,
+  Zellform, GENESIS, Blatt, PX und JSON-stat, `too_long`, Kern;
+- `tests/earthx/processing/test_table_excerpt.py`: alle Masken, Vorspann und Fuß nur gezählt, Zeilen und Spalten;
+- `tests/catalog/test_table_recipes.py`: jeder Fehlerfall des Laders mit Ort, YAML-Tags und Anker;
+- `tests/integration/test_table_recipe_requests.py`: Grenze 500 mit Zähler, älteste zuerst, nur veröffentlichte
+  Einträge, `catalog-load` ohne eigene Verbindung ins Netz (Sockets gesperrt);
+- `tests/earthx/jobs/test_table_recipe_export.py`: Gruppen, Größengrenze mit Schnitt an der Gruppe, nie `source` oder
+  `dataset_id` in der Ausgabe, drei Versuche je Gruppe, Takt aus `hosts.yaml`, Kind mit Crawl-delay bis 30 s;
+- `tests/earthx/jobs/test_table_import.py`: Abdruck in der Hülle, Zwilling, falsche Größe.
+
+### 15.2 Abweichungen vom Plan
+
+1. **Formatnamen** statt `csv;`, `csv,` …: `csv-semicolon`, `csv-comma`, `csv-tab`, `csv-pipe`. Ein Tab oder `;` im
+   YAML eines Rezepts wäre fehleranfällig.
+2. **Folgen einmal** statt `+`: Gleiche Zellen oder Arten in Folge stehen einmal da. Ein Jahr mehr als Spalte ändert so
+   nichts, auch nicht von einer Spalte zu zwei.
+3. **Kein `k` im Rumpf:** Ein Schlüssel ohne Namen ist `n`. Ob `123` ein Schlüssel oder eine Anzahl ist, hängt an seiner
+   Länge, und neue Zeilen hätten den Abdruck gekippt. Eine bloße Jahreszahl ist ebenfalls `n`, beginnt aber keinen
+   Rumpf: Eine Zeile mit Jahren ist Kopf.
+4. **Zu lang und PX/JSON-stat:** Statt ohne Abdruck stehen sie mit der ersten Zeile da (`v1 DE csv-comma` und
+   `too_long`, `v1 DE px`). So bleibt `layout_print IS NULL` ein Zeichen für „vor Migration 066“, und `catalog-load`
+   fordert keine Datei bei jedem Lauf neu an. Der Lader nimmt solche Abdrücke in kein Rezept.
+5. **Neue Anfrage nur für veröffentlichte Einträge** (`earthx_listed_entry.state = 'published'`), die älteste zuerst.
+   Ein zurückgezogener Eintrag braucht keinen Abruf.
+6. **Kein Zwilling ohne Abdruck:** Ein Layout-Fehler von vor 066 wird nicht übernommen, sonst fehlte der Abdruck auch der
+   zweiten Datei. PR 2 muss dazu beim Zwilling auch die Revision des Rezepts vergleichen.
+7. **Die Layout-Codes** stehen in `catalog/table_recipes.py`; `jobs` darf `catalog` nicht importieren und hält eine
+   Kopie, die ein Test gleich hält.
+8. **Der Lader prüft schon alle Bausteine** aus §3.2 und §5, nicht nur Name und Abdruck. Ausgeführt werden sie erst mit
+   PR 2.
+9. **Der Hinweis zum Anhalten** steht im Block als Kommentar. Die Vorprüfung von `scripts/local-check.ps1` lehnt jede
+   Zeile außerhalb eines Kommentars ab, in der `compose` und `stop` stehen, auch in einem Text.
+
+### 15.3 Block `a28-export`
+
+Läuft gegen `main`, nachdem PR 1 gemergt ist und `catalog-load` die Migration `066` angewandt hat (§7.4). Davor:
+
+1. Instanz wie gewohnt aktualisieren; `catalog-load` meldet „table imports requested again for recipes: n, left for
+   the next run: m“. Ist `m` größer als 0, kommt der Rest beim nächsten `catalog-load`.
+2. Den Worker laufen lassen, bis die Warteschlange der Tabellen leer ist.
+3. Von Hand: `docker compose stop worker`.
+4. `git switch main`, dann den Block starten:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 610 -Name a28-export`
+5. `a28-export.txt` aus dem Ausgabeordner hochladen (höchstens 200 KB).
+6. Von Hand: `docker compose start worker`. Die letzte Zeile der Ausgabe sagt es auch.
+
+<!-- local-check:a28-export -->
+```powershell
+# Vorher von Hand: docker compose stop worker   (danach: docker compose start worker)
+$ErrorActionPreference = 'Continue'
+foreach ($name in @('a28-export.txt', 'dauer.txt')) {
+    Remove-Item -LiteralPath (Join-Path $out $name) -ErrorAction SilentlyContinue
+}
+$running = docker compose ps --status running --services
+if ($LASTEXITCODE -ne 0) { throw 'docker compose ps endete mit einem Fehler' }
+if (@($running) -contains 'worker') { throw 'Der worker laeuft noch: erst von Hand anhalten (Befehl in der ersten Zeile des Blocks), dann neu starten.' }
+Write-Host 'a28-export: Layout-Fehler nach Abdruck gruppieren, fuer die 25 groessten je eine Beispieldatei; hoechstens 20 min ...'
+$start = Get-Date
+docker compose run --rm --no-deps -T --build -v "${out}:/run/out" worker python -m earthx.jobs.table_recipe_export --out /run/out 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "a28-export endete mit Exit-Code $code" }
+$file = Join-Path $out 'a28-export.txt'
+if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw 'a28-export.txt fehlt oder ist leer' }
+if ((Get-Item -LiteralPath $file).Length -gt 204800) { throw 'a28-export.txt ist groesser als 200 KB' }
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+### 15.4 Prüfung vor dem Merge
+
+- Die Nummer `066` gegen `main` prüfen (`065` ist für [#608](https://github.com/oscipal/earthX/pull/608) belegt); ist
+  sie vergeben, kommt die nächste freie, mit Datei, `down/`, README und `test_migrations.py`.
+- Größe: über dem Richtwert von 400 Zeilen, wie in §9 angekündigt; die Commits sind nach Teilen getrennt.
