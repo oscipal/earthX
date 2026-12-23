@@ -138,6 +138,8 @@ from earthx.api.item_source import (
     malformed_item_detail,
 )
 from earthx.api.key_lock import refuse_keyed
+from earthx.api.listed_raster_download import downloads_from_env
+from earthx.api.listed_raster_download import router as listed_raster_download_router
 from earthx.api.listed_raster_route import ListedRasters, open_listed_rasters
 from earthx.api.listed_raster_route import router as listed_raster_router
 from earthx.api.mosaic_selection import FootprintSelection, Selection, SelectionStore, outline_source
@@ -2449,6 +2451,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.earthx_results = _result_sources()
         app.state.earthx_overviews = _overview_sources()
         app.state.earthx_listed_rasters = _listed_rasters(app, pool, versions)
+        # Their downloads (A27): a crop pool apart from the tiles; a bad setting stops the start.
+        listed = app.state.earthx_listed_rasters
+        app.state.earthx_listed_downloads = None if listed is None else downloads_from_env(listed)
         # The chunks of NetCDF references (adr/0029 A2): a view of one time step asks for the same chunk once per
         # tile, so the serving process keeps them, as GDAL keeps its `/vsicurl/` blocks (plan M5-11 F6). At the start
         # of serving, not when the module is imported, so that no other process that imports it keeps any.
@@ -2457,6 +2462,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             yield
         finally:
             configure_chunk_cache(0)
+            if app.state.earthx_listed_downloads is not None:
+                await app.state.earthx_listed_downloads.aclose()
             # The Zarr stores of this process share one gateway (M5-36 §4.2); it ends with the app, not with a store.
             # Closing waits for zarr's own loop, so in a thread, not on this one.
             await run_in_threadpool(close_shared_gateways)
@@ -2640,7 +2647,9 @@ def build_app(
     app.include_router(build_result_factory().router, prefix=RESULT_ROUTER_PREFIX, tags=["Results"])
     # The raster files of listed entries (A14b): a copy from the store, a file of a source through the gateway's rules.
     app.state.earthx_listed_rasters = None
+    app.state.earthx_listed_downloads = None
     app.include_router(listed_raster_router, tags=["Listed rasters"])
+    app.include_router(listed_raster_download_router, tags=["Listed rasters"])
     app.add_api_route(
         SCENE_ORDER_ROUTE,
         scene_order,

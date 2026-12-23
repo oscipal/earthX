@@ -1,0 +1,430 @@
+"""The download of a listed raster block in the tiler (A27; plan ``a27-download-gelisteter-raster.md`` §3–§5, §7).
+
+``servable_block``, the values and the entry are stubbed with what a test needs; the file is a synthetic GeoTIFF on disk,
+standing in for the copy in the store and for the file at a source. The ``HEAD`` at a click and the robots.txt go through
+a real ``Gateway`` on a mock transport, so that the version is computed as the probe computes it.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import threading
+import zipfile
+from collections.abc import Iterator
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import replace
+from pathlib import Path
+from types import MappingProxyType
+
+import httpx
+import numpy as np
+import pytest
+import rasterio
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from rasterio.transform import from_origin
+
+from earthx.api import listed_raster_download, listed_raster_route
+from earthx.api.listed_raster_download import CROPS_ENV, HEAD_TTL_ENV, ListedDownloads, downloads_from_env
+from earthx.api.listed_raster_download import router as download_router
+from earthx.api.listed_raster_route import ListedRasters
+from earthx.api.listed_raster_route import router as tile_router
+from earthx.catalog.display import DisplayKind, DisplayRules
+from earthx.catalog.display_tiles import BlockAddress
+from earthx.catalog.hosts import HostLimit
+from earthx.catalog.listed_raster import ListedFile, RasterLook, raster_file_version
+from earthx.gateway import ReadSlots
+from earthx.logging import RequestIdMiddleware
+from earthx.readers.cog import AssetPath
+
+ENTRY, HOST = "entry-a", "files.example.org"
+HREF = f"https://{HOST}/data/dem.tif"
+ETAG, MODIFIED = '"abc"', "Tue, 01 Dec 2026 10:00:00 GMT"
+BOUNDS = (7.40, 46.926, 7.464, 46.99)
+RULES = DisplayRules(paid_offer=False)
+LOOK = RasterLook(mode="direct", format="cog", bands=1, data_type="uint16", nodata=0.0, scale=None, offset=None,
+                  unit="m", look="grey", rescale=(100.0, 900.0), colormap=None, classes=None)
+FILE = ListedFile(title="Elevation", publisher="Example office", license_ref="cc-by-4.0",
+                  source_url="https://portal.example.org/dataset/dem", source_bytes=None)
+AOI = {"type": "Polygon", "coordinates": [[[7.41, 46.93], [7.43, 46.93], [7.43, 46.95], [7.41, 46.95], [7.41, 46.93]]]}
+INSIDE_TILE = "12/2132/1441"
+
+
+class _Pool:
+    @asynccontextmanager
+    async def connection(self) -> Iterator[object]:
+        yield object()
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def cog(tmp_path: Path) -> Path:
+    path = tmp_path / "data.tif"
+    with rasterio.open(path, "w", driver="COG", height=64, width=64, count=1, dtype="uint16", crs="EPSG:4326",
+                       transform=from_origin(7.40, 46.99, 0.001, 0.001), nodata=0) as out:
+        out.write(np.arange(64 * 64, dtype="uint16").reshape(1, 64, 64) + 1)
+    return path
+
+
+class _Source:
+    """The publisher's host on a mock transport: its robots.txt and the headers of the file."""
+
+    def __init__(self, size: int) -> None:
+        self.size = size
+        self.robots = "User-agent: *\nAllow: /\n"
+        self.heads = 0
+        self.ranges = 0
+        self.head_status = 200
+        self.etag = ETAG
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=self.robots)
+        if request.method == "HEAD":
+            self.heads += 1
+            if self.head_status != 200:
+                return httpx.Response(self.head_status)
+            return httpx.Response(200, headers={"ETag": self.etag, "Last-Modified": MODIFIED,
+                                                "Content-Length": str(self.size)})
+        self.ranges += 1
+        return httpx.Response(206, content=b"I", headers={"ETag": self.etag, "Last-Modified": MODIFIED,
+                                                         "Content-Range": f"bytes 0-0/{self.size}"})
+
+
+def _version(size: int) -> str:
+    return raster_file_version(HREF, {"etag": ETAG, "last-modified": MODIFIED}, size)
+
+
+class _Rig:
+    def __init__(self, cog: Path, monkeypatch: pytest.MonkeyPatch, *, crops: int = 2) -> None:
+        self.source = _Source(cog.stat().st_size)
+        self.block = BlockAddress(DisplayKind.RASTER, HREF, _version(self.source.size), bounds=BOUNDS, min_zoom=0,
+                                  max_zoom=14, export=True)
+        self.look = LOOK
+        self.entry = FILE
+        self.tile_slots: list[str] = []
+        self.clock = _Clock()
+        limits = {HOST: HostLimit(connections=4, interval_s=1.0, reason="test")}
+        rasters = ListedRasters(_Pool(), MappingProxyType({}), RULES, frozenset(), None, limits, clock=self.clock,
+                                resolve=lambda host, port: ("93.184.216.34",))
+        self.service = ListedDownloads(rasters, crops=crops, clock=self.clock,
+                                       transport=httpx.MockTransport(self.source))
+        rig = self
+
+        async def servable(conn, dataset_id, art, terms, rules, blocked):  # noqa: ANN001, ANN202
+            return rig.block if dataset_id == ENTRY else None
+
+        async def look(conn, dataset_id, version):  # noqa: ANN001, ANN202
+            return rig.look
+
+        async def servable_hosts(conn, terms, rules, blocked, *, art=None):  # noqa: ANN001, ANN202
+            return frozenset({HOST})
+
+        async def listed(conn, dataset_id, version):  # noqa: ANN001, ANN202
+            return rig.entry
+
+        def local(path: object, *_: object, **__: object) -> AssetPath:
+            return AssetPath(str(cog), dataset_id="listed", item_id="", asset="data", georeferencing="as_written")
+
+        class TileSlots(ReadSlots):
+            @contextmanager
+            def slot(self, host: str, address: str | None = None) -> Iterator[None]:
+                rig.tile_slots.append(host)
+                yield
+
+        monkeypatch.setattr(listed_raster_route, "servable_block", servable)
+        monkeypatch.setattr(listed_raster_route, "raster_look", look)
+        monkeypatch.setattr(listed_raster_route, "servable_hosts", servable_hosts)
+        monkeypatch.setattr(listed_raster_route, "asset_path", local)
+        monkeypatch.setattr(listed_raster_route, "ReadSlots", TileSlots)
+        monkeypatch.setattr(listed_raster_download, "listed_file", listed)
+        monkeypatch.setattr(listed_raster_download, "asset_path", local)
+        monkeypatch.setattr(listed_raster_download, "copy_path", local)
+        app = FastAPI()
+        app.add_middleware(RequestIdMiddleware)
+        app.include_router(tile_router)
+        app.include_router(download_router)
+        app.state.earthx_listed_rasters = rasters
+        app.state.earthx_listed_downloads = self.service
+        self.client = TestClient(app)
+
+    def offer(self, dataset_id: str = ENTRY) -> httpx.Response:
+        return self.client.get(f"/rasters/{dataset_id}/download.json")
+
+    def file(self, dataset_id: str = ENTRY) -> httpx.Response:
+        return self.client.get(f"/rasters/{dataset_id}/file", follow_redirects=False)
+
+    def crop(self, aoi: object = AOI, **body: object) -> httpx.Response:
+        return self.client.post(f"/rasters/{ENTRY}/download", json={"aoi": aoi, **body})
+
+    def as_copy(self, *, export: bool = True) -> None:
+        self.look = replace(LOOK, mode="convert", format="geotiff")
+        self.block = replace(self.block, export=export)
+
+
+@pytest.fixture
+def rig(cog: Path, monkeypatch: pytest.MonkeyPatch) -> _Rig:
+    return _Rig(cog, monkeypatch)
+
+
+# --- what may be downloaded ---------------------------------------------------------------------------------------
+
+
+def test_a_file_in_place_offers_the_original_and_a_crop_where_the_licence_allows_an_export(rig: _Rig) -> None:
+    rig.entry = replace(FILE, source_bytes=123_456)
+    offer = rig.offer().json()
+    assert offer == {"whole": "source", "crop": True, "bytes": 123_456, "format": "cog",
+                     "crop_max_bytes": 100_000_000, "reason": None}
+    assert HOST not in rig.offer().text
+
+
+def test_without_an_export_a_file_in_place_still_offers_the_original_but_no_crop(rig: _Rig) -> None:
+    rig.block = replace(rig.block, export=False)
+    offer = rig.offer().json()
+    assert offer["whole"] == "source" and offer["crop"] is False and offer["reason"] == "licence"
+    assert rig.source.heads == 0, "the offer asks the source nothing"
+
+
+def test_a_copy_without_an_export_offers_nothing(rig: _Rig) -> None:
+    rig.as_copy(export=False)
+    offer = rig.offer().json()
+    assert offer["whole"] is None and offer["crop"] is False and offer["reason"] == "licence"
+
+
+def test_a_crawl_delay_takes_the_crop_of_a_file_in_place_away(rig: _Rig) -> None:
+    rig.source.robots = "User-agent: *\nCrawl-delay: 5\n"
+    offer = rig.offer().json()
+    assert offer["whole"] == "source" and offer["crop"] is False and offer["reason"] == "crawl_delay"
+    assert rig.crop().status_code == 409 and rig.crop().json()["detail"] == "crawl_delay"
+
+
+def test_an_unknown_or_hidden_entry_is_not_found(rig: _Rig) -> None:
+    assert rig.offer("other").status_code == 404
+    assert rig.file("other").status_code == 404
+    assert rig.client.post("/rasters/other/download", json={"aoi": AOI}).status_code == 404
+    assert rig.offer("../etc").status_code == 404
+
+
+# --- the original at the source -----------------------------------------------------------------------------------
+
+
+def test_the_original_is_a_303_to_the_file_named_only_in_the_header(rig: _Rig) -> None:
+    response = rig.file()
+    assert response.status_code == 303 and response.headers["location"] == HREF
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert HOST not in response.text
+    assert rig.source.heads == 1
+
+
+def test_the_answer_of_the_head_is_kept_per_block_for_the_ttl(rig: _Rig) -> None:
+    assert rig.file().status_code == 303
+    rig.clock.now += 599
+    assert rig.file().status_code == 303
+    assert rig.source.heads == 1, "repeated clicks do not ask the source again"
+    rig.clock.now += 2
+    assert rig.file().status_code == 303
+    assert rig.source.heads == 2
+    rig.block = replace(rig.block, version="0" * 16)
+    assert rig.file().status_code == 409, "another version of the block is asked on its own"
+    assert rig.source.heads == 3
+
+
+def test_a_new_version_at_the_source_is_a_409_and_writes_nothing(rig: _Rig) -> None:
+    rig.source.etag = '"new"'
+    response = rig.file()
+    assert response.status_code == 409 and response.json() == {"detail": "source_changed"}
+    assert "location" not in response.headers
+    assert rig.crop().status_code == 409, "nor is a crop of a changed file made"
+
+
+def test_a_server_without_head_is_asked_for_its_first_byte(rig: _Rig) -> None:
+    rig.source.head_status = 405
+    assert rig.file().status_code == 303
+    assert rig.source.ranges == 1
+
+
+def test_a_failed_head_is_a_502_and_is_not_kept(rig: _Rig) -> None:
+    rig.source.head_status = 500
+    assert rig.file().status_code == 502
+    rig.source.head_status = 200
+    assert rig.file().status_code == 303
+    assert rig.source.heads >= 2
+
+
+# --- through EarthX -----------------------------------------------------------------------------------------------
+
+
+def test_the_whole_copy_is_a_streamed_zip_with_the_modified_notice(
+    rig: _Rig, cog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.as_copy()
+    data = cog.read_bytes()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: len(data))
+    monkeypatch.setattr(listed_raster_download, "raster_copy_chunks",
+                        lambda store, dataset_id, version, size: iter([data[:1000], data[1000:]]))
+    rig.service.rasters.store = object()  # type: ignore[assignment]
+    response = rig.file()
+    assert response.status_code == 200 and response.headers["content-type"] == "application/zip"
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert archive.read("data.tif") == data
+    assert "Converted to a Cloud Optimized GeoTIFF" in archive.read("ATTRIBUTION.txt").decode()
+    assert rig.source.heads == 0
+
+
+def test_a_copy_without_an_export_is_refused(rig: _Rig) -> None:
+    rig.as_copy(export=False)
+    assert rig.file().status_code == 403
+    assert rig.crop().status_code == 403
+
+
+def test_a_crop_of_a_file_in_place_is_a_zip_on_its_grid(rig: _Rig) -> None:
+    response = rig.crop()
+    assert response.status_code == 200
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert {"data.tif", "data_mask.tif", "aoi.geojson", "BANDS.txt", "data.qml", "ATTRIBUTION.txt"} == set(
+        archive.namelist())
+    assert "Cropped to the AOI from the publisher's file" in archive.read("ATTRIBUTION.txt").decode()
+    assert rig.tile_slots == [], "a crop never takes a place of the tiles"
+
+
+def test_a_crop_of_a_copy_says_it_was_converted(rig: _Rig) -> None:
+    rig.as_copy()
+    response = rig.crop(style="none")
+    assert response.status_code == 200
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert "data.qml" not in archive.namelist()
+    assert "Converted to a Cloud Optimized GeoTIFF and cropped" in archive.read("ATTRIBUTION.txt").decode()
+    assert rig.source.heads == 0
+
+
+@pytest.mark.parametrize("aoi", [
+    {"type": "LineString", "coordinates": [[7.41, 46.93], [7.42, 46.94]]},
+    {"type": "Polygon", "coordinates": [[[7.41, 46.93], [7.43, 46.95], [7.43, 46.93], [7.41, 46.95], [7.41, 46.93]]]},
+    {"type": "Polygon", "coordinates": []},
+    "not a geometry",
+])
+def test_a_malformed_aoi_is_refused(rig: _Rig, aoi: object) -> None:
+    assert rig.crop(aoi).status_code in (400, 422)
+
+
+def test_an_aoi_beside_the_file_or_an_unknown_style_is_refused(rig: _Rig) -> None:
+    beside = {"type": "Polygon", "coordinates": [[[1, 1], [2, 1], [2, 2], [1, 2], [1, 1]]]}
+    assert rig.crop(beside).status_code == 400
+    assert rig.crop(style="png").status_code == 400
+    assert rig.client.get(f"/rasters/{ENTRY}/file", params={"style": "png"}).status_code == 400
+    assert rig.client.post(f"/rasters/{ENTRY}/download", json={"aoi": AOI, "extra": 1}).status_code == 422
+
+
+def test_a_crop_over_the_limit_of_its_way_is_a_413(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(listed_raster_download, "MAX_DIRECT_CROP_BYTES", 100)
+    response = rig.crop()
+    assert response.status_code == 413 and "smaller AOI" in response.json()["detail"]
+    rig.as_copy()
+    assert rig.crop().status_code == 200, "a copy has its own, higher limit"
+
+
+# --- a pool of its own: tiles never wait for a crop -----------------------------------------------------------------
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[threading.Event, threading.Event]]:
+    """Crops that stop inside their thread until released."""
+    started, release = threading.Event(), threading.Event()
+    real = listed_raster_download._CropWork._crop
+
+    def hold(self, path, limit, way):  # noqa: ANN001, ANN202
+        started.set()
+        assert release.wait(10)
+        return real(self, path, limit, way)
+
+    monkeypatch.setattr(listed_raster_download._CropWork, "_crop", hold)
+    yield started, release
+    release.set()
+
+
+def _in_background(call) -> tuple[threading.Thread, list[httpx.Response]]:  # noqa: ANN001
+    answers: list[httpx.Response] = []
+    thread = threading.Thread(target=lambda: answers.append(call()))
+    thread.start()
+    return thread, answers
+
+
+def test_tiles_never_wait_for_a_crop(cog: Path, monkeypatch: pytest.MonkeyPatch, held) -> None:  # noqa: ANN001
+    started, release = held
+    rig = _Rig(cog, monkeypatch, crops=1)
+    thread, answers = _in_background(rig.crop)
+    assert started.wait(10)
+    tile = rig.client.get(f"/rasters/{ENTRY}/{INSIDE_TILE}.png")
+    assert tile.status_code == 200, "a tile is drawn while every place of the crops is held"
+    assert rig.tile_slots == [HOST], "with a place of the tiles, not of the crops"
+    busy = rig.crop()
+    assert busy.status_code == 429 and busy.headers["retry-after"] == "30", "a second crop is refused, never queued"
+    release.set()
+    thread.join(10)
+    assert answers[0].status_code == 200
+
+
+def test_one_crop_per_host_and_address_beside_the_cap_of_the_system(
+    cog: Path, monkeypatch: pytest.MonkeyPatch, held  # noqa: ANN001
+) -> None:
+    started, release = held
+    rig = _Rig(cog, monkeypatch, crops=2)
+    thread, answers = _in_background(rig.crop)
+    assert started.wait(10)
+    assert rig.crop().status_code == 429, "the host has its one crop"
+    rig.as_copy()
+    copy_thread, copy_answers = _in_background(rig.crop)
+    release.set()
+    thread.join(10)
+    copy_thread.join(10)
+    assert answers[0].status_code == 200 and copy_answers[0].status_code == 200, "a copy needs no place of the host"
+
+
+def test_places_are_given_back_after_a_failed_crop(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(self, path, limit, way):  # noqa: ANN001, ANN202
+        raise rasterio.errors.RasterioIOError("cut off")
+
+    monkeypatch.setattr(listed_raster_download._CropWork, "_crop", broken)
+    for _ in range(3):
+        assert rig.crop().status_code == 502
+    assert rig.service._running == 0 and rig.service._hosts == set() and rig.service._addresses == set()
+
+
+# --- settings and logs ----------------------------------------------------------------------------------------------
+
+
+def test_the_settings_come_from_the_environment_and_a_bad_one_names_only_its_variable() -> None:
+    rasters = ListedRasters(_Pool(), MappingProxyType({}), RULES, frozenset(), None, {}, instances=2)
+    downloads = downloads_from_env(rasters, {CROPS_ENV: "4", HEAD_TTL_ENV: "60"})
+    assert downloads.crops == 2 and downloads.head_ttl_s == 60.0, "this instance's share of the cap"
+    assert downloads_from_env(rasters, {}).crops == 1 and downloads_from_env(rasters, {}).head_ttl_s == 600.0
+    for name, value in ((CROPS_ENV, "0"), (CROPS_ENV, "two"), (HEAD_TTL_ENV, "-1"), (HEAD_TTL_ENV, "1e9")):
+        with pytest.raises(ValueError, match=name) as raised:
+            downloads_from_env(rasters, {name: value})
+        assert value not in str(raised.value)
+
+
+def test_no_log_line_names_the_entry_the_file_or_the_aoi(rig: _Rig, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    rig.source.head_status = 500
+    rig.file()
+    rig.source.head_status = 200
+    rig.file()
+    rig.crop()
+    text = "\n".join(record.getMessage() for record in caplog.records)
+    for secret in (HOST, "dem.tif", ENTRY, "46.93", ETAG.strip('"')):
+        assert secret not in text
+
+
+def test_a_tiler_without_the_service_answers_503(rig: _Rig) -> None:
+    rig.client.app.state.earthx_listed_downloads = None
+    assert rig.offer().status_code == 503 and rig.file().status_code == 503 and rig.crop().status_code == 503
