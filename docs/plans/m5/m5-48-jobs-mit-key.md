@@ -1,6 +1,6 @@
 # M5-48 — Jobs mit Key (Processing und Download von Daten mit eigenem Key, zuerst Sentinel-1 GRD von CDSE): Plan
 
-**Stand:** 23.12.2026, **Fassung 1: Plan mit Fragen J1–J15, noch kein Bau.** Draft-PR [#614](https://github.com/oscipal/earthX/pull/614).
+**Stand:** 23.12.2026, **Fassung 2: J1–J15 = 1 mit Auflagen zu J1 (Otto, 23.12.2026, §9a); Fassung 1 war der Plan mit den Fragen.** Draft-PR [#614](https://github.com/oscipal/earthX/pull/614).
 **Aufgabe:** M5-48 aus `adr/0034` §10 (Zeile M5-48); Auftrag Otto 23.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -111,17 +111,27 @@ präparierte Datei (T2) liest, was der Container liest [A].
 1. `api` nimmt den Auftrag an (§2.5) und legt den Lauf mit `key_provider = cdse` und `owner` an (§2.9).
 2. `queue.claim` schreibt für einen Key-Lauf zwei zufällige **Tickets** (je 128 Bit) als SHA-256 in die Zeile: eines
    zum Öffnen (`key_ticket_sha`), eines zum Melden einer Ablehnung (`report_ticket_sha`, §2.6), und gibt sie nur an die
-   Hülle zurück. Ein neuer Versuch schreibt neue.
+   Hülle zurück. Ein neuer Versuch schreibt neue. **Bindung (Auflage Otto, §9a):** Jedes Ticket ist an Lauf, Versuch und
+   Eigentümer gebunden (der Hash nimmt Lauf, Versuch und Eigentümer mit auf, die Zeile hält sie fest) und gilt einmal.
+   Das Ticket zum Öffnen gilt **30 s** ab dem Abholen (`key_ticket_until`); die Hülle schickt es vor dem Start des Kinds,
+   gewöhnlich binnen einer Sekunde [A]. Das Ticket zum Melden gilt, solange dieser Versuch den Lauf hält (Lease), und
+   öffnet keinen Key.
 3. Die Hülle schickt vor dem Start des Kinds eine Zeile JSON an den Socket von `api`: `{"ticket": …}`.
 4. `api` löscht das Ticket in einer Anweisung (`UPDATE … SET key_ticket_sha = NULL WHERE key_ticket_sha = $1 AND
-   status = 'running' RETURNING owner, key_provider`), öffnet den Key des Eigentümers mit S29 (dieselben Zustände wie
+   status = 'running' AND attempt = <gebundener Versuch> AND owner = <gebundener Eigentümer> AND lease_until > now() AND
+   key_ticket_until > now() RETURNING owner, key_provider`). Ist der Lauf nicht vom Worker abgeholt und laufend, ist das
+   Ticket falsch, verbraucht, fremd (anderer Lauf, Versuch oder Eigentümer) oder abgelaufen, antwortet `api` mit
+   `{"refused": "credential_missing"}`, für alle Fälle gleich. Sonst öffnet `api` den Key des Eigentümers mit S29 (dieselben Zustände wie
    `/keyed/`: `USABLE`) und antwortet mit den beiden Werten oder mit `{"refused": "credential_missing"}`. Ein Ticket
    öffnet genau einmal, auch über mehrere `api`-Prozesse; `api` hält keinen Zustand dafür.
 5. Die Hülle gibt die Werte sofort über die Pipe ans Kind (§2.3) und vergisst sie; sie stehen nie in einem Objekt, das
    geloggt, gepickelt in eine Datei oder in die Datenbank geschrieben wird.
 
-- **Socket:** ein Volume nur für `api` und `worker` (etwa `/run/earthx/keys/open.sock`), Modus 0660, eine Zeile je
-  Verbindung, Antwort höchstens 1 KiB, Frist 5 s. `api` nimmt höchstens 4 Verbindungen zugleich an und je Sekunde 20;
+- **Socket:** ein eigenes Volume nur für `api` und `worker` (etwa `/run/earthx/keys/open.sock`), Rechte nur für deren
+  Nutzer (Ordner 0770, Socket 0660, Gruppe der beiden), **kein Port im Netz**; eine Zeile je Verbindung, Antwort höchstens
+  1 KiB, Frist 5 s. Geprüft statisch in `backend/tests/compose/test_compose_prod.py` und `test_compose_worker.py` (Volume
+  nur an diesen zwei Diensten, kein Port) und im Job `compose-topology` über die Healthchecks von `api` (Socket gebunden,
+  Rechte) und `worker` (Socket erreichbar), ohne Änderung an `.github/` (§9a). `api` nimmt höchstens 4 Verbindungen zugleich an und je Sekunde 20;
   danach schließt es ohne Antwort. Kein HTTP, kein TCP, kein Port.
 - **`api` nicht da** (Neustart beim Ausrollen): Der Versuch endet als `key_unreachable` (wiederholbar, §2.7) und geht mit
   dem Rückstand der Queue erneut; ein Kind startet nie ohne Key.
@@ -340,8 +350,9 @@ synthetischen Anbieters `probe` und die synthetische Szene aus M5-47.
 
 ## 4. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
 
-- **Socket (`api`):** Ticket gültig → Werte; zweites Mal → `credential_missing`; unbekannt, abgelaufener Lauf, fremder
-  Versuch, Lauf ohne `key_provider`, Konto ohne Key, Key eines anderen Anbieters; Zeile über 1 KiB, kein JSON, zu viele
+- **Socket (`api`):** Ticket gültig → Werte; falsches, verbrauchtes, fremdes (anderer Lauf, Versuch oder Eigentümer)
+  und abgelaufenes Ticket (über 30 s) → `credential_missing`, gleiche Antwort; Lauf nicht `running` oder Lease
+  abgelaufen; Lauf ohne `key_provider`, Konto ohne Key, Key eines anderen Anbieters; Zeile über 1 KiB, kein JSON, zu viele
   Verbindungen, langsamer Absender (Frist); zwei `api`-Prozesse öffnen dasselbe Ticket nur einmal.
 - **Hülle:** kein Kind ohne Key; `api` weg → `key_unreachable` und Rückkehr in die Queue; die Nachricht `key` nie im
   Log (Spion am Logger); Kind antwortet nicht auf `key` → Ende nach 10 s.
@@ -356,7 +367,14 @@ synthetischen Anbieters `probe` und die synthetische Szene aus M5-47.
 - **Ergebnisse:** `tiler` sperrt `keyed: cdse` vor dem Lesen; `/keyed/results/` nur für den Eigentümer; Permalink und
   Bündel `409`; Download-Link nach ID ohne Sitzung `403`.
 - **Importregeln und Ausnahme:** `lint-imports`; nur `jobs/key_socket.py` öffnet einen Socket, nur `AF_UNIX`.
-- **Fangwerte:** §2.13. **Konto löschen:** §2.14.
+- **Fangwerte:** §2.13; ausdrücklich nicht im Log, in der Auftragskopie (Queue, `recipe.json`), im Ergebnis
+  (Dateien, Metadaten, `provenance.json`), in Cache-Schlüsseln (`run_key`, `cache_key`, Kopf- und Blockcache) und im
+  Audit (`key_used`, `key_rejected`). **Konto löschen:** §2.14.
+- **Compose:** Socket-Volume nur an `api` und `worker`, kein Port, Rechte; Healthchecks (§2.1).
+- **Nur ein Socket (Auflage J1):** ein AST-Test über `backend/earthx`: Verbindungen zu einem Socket (`socket.socket`,
+  `AF_UNIX`, `asyncio.open_unix_connection`, `socket.create_connection`) öffnet nur `jobs/key_socket.py`, einen
+  Unix-Socket bindet nur `api/key_socket.py`; `socket.gethostname` in `jobs/worker.py` und der Resolver in `gateway`
+  bleiben, wie sie sind.
 - **Registry:** `job_connections_per_key` fehlt, ist 0, ist ≥ `connections_per_key`; `results_shareable: false`.
 
 ---
@@ -385,8 +403,8 @@ synthetischen Anbieters `probe` und die synthetische Szene aus M5-47.
 
 | PR | Inhalt | Richtwert [A] |
 |---|---|---|
-| **PR 1** (dieser Branch, im selben Draft-PR wie der Plan) | Weg des Keys bis zum fertigen Ergebnis: Migration, Socket in `api` und `jobs`, Tickets, Kind und Kern mit `credential`, Grenze je Key, Fehlerarten, Prüfung vor dem Job, Abbruch bei „Remove key“, `run_key:owner`, `op` unter `/keyed/`, Compose; Sperre der Ergebnisse im `tiler`, kein Permalink oder Bündel mit Ergebnis; Fangwert-Tests mit Fixture-Server | Code ~650, Tests ~850 |
-| **PR 2** (zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/results/` und Download-Links für den Eigentümer, Download, Oberfläche, Leitfaden, Gesamtprobe mit Blöcken, Nachtrag M6-35 | Code ~450, Tests ~550 |
+| **PR 1** (eigener `claude/`-Branch von `main`, Otto 23.12.2026) | Weg des Keys bis zum fertigen Ergebnis: Migration, Socket in `api` und `jobs`, Tickets, Kind und Kern mit `credential`, Grenze je Key, Fehlerarten, Prüfung vor dem Job, Abbruch bei „Remove key“, `run_key:owner`, `op` unter `/keyed/`, Compose; Sperre der Ergebnisse im `tiler`, kein Permalink oder Bündel mit Ergebnis; Fangwert-Tests mit Fixture-Server | Code ~650, Tests ~850 |
+| **PR 2** (weiterer `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/results/` und Download-Links für den Eigentümer, Download, Oberfläche, Leitfaden, Gesamtprobe mit Blöcken, Nachtrag M6-35 | Code ~450, Tests ~550 |
 
 Beide über dem Richtwert von 400; den größten Teil machen Tests aus. Nach PR 1 nimmt `api` Jobs mit Key an, die
 Oberfläche sperrt sie aber noch (`KEYED_LATER`), bis PR 2 kommt. Ein Ergebnis aus Key-Daten, das ein API-Client schon
@@ -411,6 +429,8 @@ Nacheinander, Pfade sortiert, nie zwei Läufe gleichzeitig: die neuen und geänd
 ---
 
 ## 6. Fragen an Otto
+
+**Beantwortet (Otto, 23.12.2026): J1–J15 = 1, die Empfehlung; Auflagen zu J1 und Ergänzungen zu J2, J6 und J7 in §9a.**
 
 **J1 — Wer öffnet den Key eines Laufs (T2, T13; offen seit 19.12.2026)?**
 1. `api` über einen Unix-Socket nur zwischen `api` und `worker`, mit Einmal-Ticket je Versuch in der Zeile des Laufs;
@@ -519,3 +539,25 @@ Egress-Proxy (M6); Ebenen nach dem Neuladen (M6-39); lokaler Runner mit Key (ble
 `backend/earthx/identity/user_keys.py`, `keys.py`; `backend/earthx/readers/credential.py`, `keyed.py`, `key_limits.py`;
 `backend/earthx/processing/core.py`; `backend/catalog/providers.yaml`; `frontend/src/keyedAccess.ts`,
 `components/ViewBar.tsx`, `LayerDownload.tsx`; `deploy/probe/compose.keys.yaml`; `docs/ui/leitfaden.md` §2.
+
+## 9a. Antworten (Otto, 23.12.2026)
+
+**J1–J15 = 1** (Empfehlung), mit diesen Auflagen und Ergänzungen:
+
+- **J2 = 1 ist die Freigabe** der Ausnahme „Socket `jobs → api` zum Öffnen des Keys eines Laufs“. Eingetragen als
+  „Nachtrag Otto 23.12.2026“ in `KLAERUNGEN` B8 und `architekturplan.md` 3.1. Es gibt **keine weitere Kante und keinen
+  weiteren Socket**; `jobs → identity` bleibt verboten.
+- **Auflagen zu J1:**
+  1. Das Ticket ist an Lauf, Versuch und Eigentümer gebunden, gilt einmal und nur kurz: das Ticket zum Öffnen **30 s**
+     ab dem Abholen (§2.1). `api` verweigert das Öffnen, wenn der Lauf nicht vom Worker abgeholt und laufend ist
+     (`status = 'running'`, Lease nicht abgelaufen).
+  2. Der Socket liegt in einem eigenen Volume nur für `api` und `worker`, mit Rechten nur für deren Nutzer, ohne Port im
+     Netz. Der Job `compose-topology` prüft das (über die Healthchecks, §2.1).
+  3. Tests: falsches, verbrauchtes, fremdes und abgelaufenes Ticket werden abgelehnt. Der Key erscheint weder im Log
+     noch in der Auftragskopie, im Ergebnis, im Cache-Schlüssel oder im Audit. Nur `jobs/key_socket.py` öffnet einen
+     Socket (§4).
+- **J6:** Wird die Karte während eines Key-Laufs spürbar langsamer (2 statt 4 Verbindungen für Kacheln), kommt das als
+  eigene Frage wieder.
+- **J7:** Nach der Antwort des Anwalts (R28 der Agenda in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5,
+  `docs/go-live.md` V12) wird `results_shareable` neu entschieden.
+- **Schnitt:** Bau-PR 1 auf einem neuen `claude/`-Branch von `main` nach dem Merge dieses Plan-PRs, nicht im selben PR.
