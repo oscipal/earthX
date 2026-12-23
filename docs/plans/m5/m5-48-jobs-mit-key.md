@@ -1,6 +1,6 @@
 # M5-48 — Jobs mit Key (Processing und Download von Daten mit eigenem Key, zuerst Sentinel-1 GRD von CDSE): Plan
 
-**Stand:** 23.12.2026, **Fassung 1: Plan mit Fragen J1–J15, noch kein Bau.**
+**Stand:** 23.12.2026, **Fassung 1: Plan mit Fragen J1–J15, noch kein Bau.** Draft-PR [#614](https://github.com/oscipal/earthX/pull/614).
 **Aufgabe:** M5-48 aus `adr/0034` §10 (Zeile M5-48); Auftrag Otto 23.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
