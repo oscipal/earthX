@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["ListedFile", "RasterLook", "listed_file", "raster_file_version", "raster_look"]
+__all__ = ["ListedFile", "RasterLook", "listed_file", "raster_file_size", "raster_file_version", "raster_look"]
 
 _LOOK = """
     SELECT mode, format, bands, data_type, nodata, value_scale, value_offset, unit, look, rescale_min, rescale_max,
@@ -80,6 +80,19 @@ def raster_file_version(href: str, headers: Mapping[str, str], size: int | None)
     parts = [href, str(lowered.get("etag", "")).strip(), str(lowered.get("last-modified", "")).strip(),
              "" if size is None else str(size)]
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def raster_file_size(headers: Mapping[str, str], status: int) -> int | None:
+    """The size of the whole file from lower-case headers: ``Content-Range`` of a ``206``, ``Content-Length`` of a
+    ``200`` or a ``HEAD``; ``None`` where a server named none, ``0`` (a script that knows no size) or the size of an
+    encoded body. The probe and the check at a click (A27) both read it here."""
+    if headers.get("content-encoding", "identity").strip().lower() != "identity":
+        return None
+    if status == 206:
+        total = headers.get("content-range", "").rpartition("/")[2].strip()
+    else:
+        total = headers.get("content-length", "").strip()
+    return int(total) or None if total.isascii() and total.isdigit() else None
 
 
 _FILE = """
