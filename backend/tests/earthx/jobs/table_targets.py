@@ -50,6 +50,12 @@ def succeed(workdir: str, conn: Any) -> None:
 
 
 def check_fails(workdir: str, conn: Any) -> None:
+    _finish(workdir, conn, {**RESULT, "outcome": "failed", "check_reason": "values_constant", "boundary_set": None,
+                            "boundary_stand": None, "bounds": None, "repeats": "", "rows_resting": 0}, values=False)
+
+
+def unmatched_without_print(workdir: str, conn: Any) -> None:
+    """A refusal for its layout as a worker before migration 066 left it: no print (A28)."""
     _finish(workdir, conn, {**RESULT, "outcome": "failed", "check_reason": "keys_unmatched", "boundary_set": None,
                             "boundary_stand": None, "bounds": None, "repeats": "", "rows_resting": 0}, values=False)
 

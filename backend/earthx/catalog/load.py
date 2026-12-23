@@ -59,6 +59,8 @@ from earthx.catalog.registry import ConfigError
 from earthx.catalog.schema import apply_migrations
 from earthx.catalog.search_index import write_embeddings, write_listed_search_index, write_search_index
 from earthx.catalog.sources import read_sources
+from earthx.catalog.table_imports import request_for_recipes
+from earthx.catalog.table_recipes import load_table_recipes
 
 
 class _Steps:
@@ -97,6 +99,8 @@ def main() -> int:
             # Checked like every file of the image, though only the report of the harvest reads them (adr/0033 §6.2).
             licences = load_licences(sources)
             boundaries = load_boundaries(licences.terms)
+            # The reading recipes of tables (A28), checked like every file before the database is touched.
+            recipes = load_table_recipes({source.country for source in boundaries})
             display_rules = read_display_rules()
             approvals = load_approvals()
             display_approvals = read_display_approvals()
@@ -128,6 +132,10 @@ def main() -> int:
             with step("boundary sets"):
                 # The copy of boundaries.yaml the worker builds from (A21a); a changed file is built again.
                 boundary_sets = write_boundary_sets(conn, boundaries)
+            with step("table imports for recipes"):
+                # Only requests, at most 500 a run (A28 F5): the worker fetches through the gateway at its spacing.
+                recipes_asked, recipes_left = request_for_recipes(
+                    conn, [(recipe.country, recipe.print, recipe.ref) for recipe in recipes.recipes])
             with step("hand entries and blocklist"):
                 # First the rows a full entry took over: a hand entry that went full leaves listed/ in the same
                 # commit, and its row is then superseded, not a tombstone (adr/0033 §11).
@@ -189,6 +197,8 @@ def main() -> int:
         f"boundary sets new: {boundary_sets.inserted}, updated: {boundary_sets.updated}, "
         f"to build again: {boundary_sets.rebuilt}, removed: {boundary_sets.removed}"
     )
+    print(f"table recipes: {len(recipes.recipes)}")
+    print(f"table imports requested again for recipes: {recipes_asked}, left for the next run: {recipes_left}")
     print(f"listed hand entries written: {', '.join(listed) if listed else 'none'}")
     print(f"listed hand entries left out as blocked: {', '.join(blocked_hand) if blocked_hand else 'none'}")
     print(f"listed entries superseded by a full entry: {', '.join(superseded) if superseded else 'none'}")

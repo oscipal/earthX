@@ -56,6 +56,12 @@ DONE_FIELDS = (
 )
 #: The longest layout print the table holds (migration 066, A28).
 MAX_PRINT_CHARS = 4096
+#: The layout codes of A28 (:data:`earthx.catalog.table_recipes.LAYOUT_CODES`): the supervisor imports no core and no
+#: catalog, a test holds the two together.
+LAYOUT_CODES = frozenset({
+    "no_region_key", "layout_unknown", "key_breakdown", "extra_dimension", "key_duplicate", "too_few_areas",
+    "keys_unmatched",
+})
 
 
 def is_result_detail(value: object) -> bool:
@@ -184,14 +190,16 @@ class Twin:
 def twin(conn: psycopg.Connection, job: TableImport) -> Twin | None:
     """The newest import of another entry that read the same address in the same version and closed with a result
     (``done``, passed or failed its check), or ``None``: the file need not be fetched a second time (A3, Otto
-    21.12.2026). An import that ended with a code is no twin; its table is fetched again."""
+    21.12.2026). An import that ended with a code is no twin; its table is fetched again. Nor is one refused for its
+    layout before it had a print (A28): ``catalog-load`` asked for it again, and its print would be missing twice."""
     row = conn.execute(
         f"""
         SELECT dataset_id, version, checked_at, detail, {", ".join(DONE_FIELDS)} FROM public.earthx_table_import
         WHERE source = %(source)s AND version = %(version)s AND dataset_id <> %(dataset)s AND status = 'done'
+          AND NOT (check_reason = ANY(%(layout)s) AND layout_print IS NULL)
         ORDER BY checked_at DESC, dataset_id LIMIT 1
         """,
-        {"source": job.source, "version": job.version, "dataset": job.dataset_id},
+        {"source": job.source, "version": job.version, "dataset": job.dataset_id, "layout": sorted(LAYOUT_CODES)},
     ).fetchone()
     if row is None:
         return None

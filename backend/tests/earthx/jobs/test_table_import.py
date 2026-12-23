@@ -157,7 +157,7 @@ def test_a_failed_check_uploads_nothing_and_is_done_with_its_reason(
     assert _run(db, store, tmp_path, "check_fails") == "failed_check"
     row = _row(db)
     assert (row["status"], row["outcome"], row["check_reason"], row["boundary_set"], row["detail"]) == (
-        "done", "failed", "keys_unmatched", None, None
+        "done", "failed", "values_constant", None, None
     )
     assert _names(store) == []
 
@@ -237,6 +237,17 @@ def test_a_table_the_match_refused_for_its_layout_keeps_its_print_and_a_twin_tak
     for dataset_id in ("entry-a", "entry-b"):
         row = _row_of(db, dataset_id)
         assert (row["check_reason"], row["layout_print"]) == ("keys_unmatched", table_targets.PRINT)
+
+
+def test_a_refusal_for_its_layout_from_before_its_print_is_no_twin(
+    db: psycopg.Connection, store: Store, tmp_path: Path, entry: str
+) -> None:
+    # catalog-load asked for it again (A28 §6.2); taken over, the second would lack its print as well.
+    _second(db)
+    assert _run(db, store, tmp_path, "unmatched_without_print") == "failed_check"
+    assert _run(db, store, tmp_path, "layout_unmatched") == "failed_check"
+    row = _row_of(db, "entry-b")
+    assert (row["layout_print"], "reused" in (row["detail"] or [])) == (table_targets.PRINT, False)
 
 
 def test_a_print_of_the_wrong_size_is_not_stored_and_a_later_code_clears_one(
@@ -460,6 +471,9 @@ def test_the_names_and_limits_are_those_of_the_core() -> None:
         core.JOB_NAME, core.RESULT_NAME, core.VALUES_NAME, core.PRINT_NAME
     )
     assert set(TABLE_FILES) == {core.VALUES_NAME}
+    from earthx.catalog.table_recipes import LAYOUT_CODES, MAX_PRINT
+
+    assert (table_imports.LAYOUT_CODES, table_imports.MAX_PRINT_CHARS) == (LAYOUT_CODES, MAX_PRINT)
     profile = Path(__file__).parents[3] / "catalog" / "profiles" / "display" / "table-file.yaml"
     assert table_import.MAX_SOURCE_BYTES == yaml.safe_load(profile.read_text())["probe"]["max_bytes"]
 
