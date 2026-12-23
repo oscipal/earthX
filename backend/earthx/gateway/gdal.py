@@ -146,6 +146,13 @@ def crop_gdal_options(policy: Policy) -> dict[str, str]:
     return {**gdal_options(policy), "CPL_VSIL_CURL_CACHE_SIZE": str(tiler_curl_cache_bytes())}
 
 
+def listed_crop_gdal_options(policy: Policy) -> dict[str, str]:
+    """:func:`crop_gdal_options` for the AOI crop of a listed raster file read in place (A27, plan §4.3): its ranges one
+    after another (``SERIAL``), so that a crop holds one connection to the publisher, beside the places of the tiles.
+    Consecutive blocks are still merged into one range."""
+    return {**crop_gdal_options(policy), "GDAL_HTTP_MULTIRANGE": "SERIAL"}
+
+
 def vsicurl_path(checked: CheckedUrl) -> str:
     """Turn a cleared URL into the ``/vsicurl/`` path GDAL reads.
 
