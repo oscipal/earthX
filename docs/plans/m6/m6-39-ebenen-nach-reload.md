@@ -1,6 +1,6 @@
 # M6-39 — Ebenen überleben das Neuladen der Seite
 
-**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a).** Noch nichts gebaut.
+**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a); Fassung 3: PR 1 gebaut ([#615](https://github.com/oscipal/earthX/pull/615), §10).**
 **Aufgabe:** Auftrag Otto vom 23.12.2026 nach M5-47 H32 = 2 (`docs/plans/m5/m5-47-kacheln-mit-key.md` §7, §9a). Ändert die
 Entscheidung vom 28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46: „Ein Neuladen ohne Projekt bleibt wie heute (Auswahl
 weg); kein eigenes Wiederherstellen der Sitzung im Browser“) **nur für die Ebenen des Layer-Managers**. Stufe B: erst
@@ -217,12 +217,12 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 1. Zwei PRs (§7) **(Empfehlung)**
 2. Ein PR (größer als der Richtwert)
 
-## 7. Schnitt (Vorschlag, J16 = 1)
+## 7. Schnitt (J16 = 1; J5 und J13 aus PR 2 nach PR 1 vorgezogen, damit von der ersten gespeicherten Ebene an Konto und Frist gelten)
 
 | PR | Branch | Inhalt | Umfang [A] |
 |---|---|---|---|
-| **PR 1** | `claude/…` dieser Sitzung, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Anheben der Version, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections`; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts` übergeben; Zuschnitt-AOI wieder im Register von `aoiClip.ts`; Meldungen der Statuszeile | Code ~300, Tests ~400 |
-| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9), Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a), Frist (J13), Nachträge: M6-14 §2.2 (P37), Leitfaden §6 (Reload = Schließen), M6-18 Z. 86, Backlog 46 | Code ~200, Tests ~300 |
+| **PR 1** | `claude/m6-39-layers-reload-1`, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections` und der ersten Antwort zum Konto; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts`; Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a); AOI gerundet und Frist (J13); Meldungen der Statuszeile; Nachträge M6-14 P37 und Leitfaden §6 | gebaut (§10) |
+| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9 aus dem Item neu bauen statt weglassen); Nachträge M6-18 Z. 86, Backlog 46 | Code ~150, Tests ~250 |
 
 ## 8. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
 
@@ -259,3 +259,125 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 - Speicher am Konto, „Projects“, Teilen von Ebenen (M7 7h).
 - Wiederherstellen von Suche, Ansicht, Auswahl, AOI-Werkzeugen und Panels (bleibt wie am 28.10.2026 entschieden).
 - Eigene Dateien als Ebene (Backlog 46, Stufe 1, M7).
+
+## 10. Stand PR 1 (23.12.2026, [#615](https://github.com/oscipal/earthX/pull/615))
+
+### 10.1 Gebaut
+
+- `frontend/src/layerStore.ts`: Lesen, Prüfen, Bereinigen und Schreiben; `keptLayers.ts` hängt es an den Store;
+  `App.tsx` startet es nach den Datensätzen und der ersten Antwort zum Konto; `accountStore.ts` leert bei „Sign out“
+  und „Delete account“; vor „Sign in“ wird geschrieben, was noch wartet.
+- `store.ts`: `restoreKeptLayers` (unter die Ebenen der Seite; eine Vektor-Ebene ohne Stil und ein gelistetes Raster ohne
+  Legende fragen neu) und `clearLayers`.
+- `mosaicSelection.ts`: `selectionListOf`, `adoptSelectionList`; eine gespeicherte Ebene bringt die Liste ihrer Auswahl
+  mit, ein `410` wird danach wie sonst erneuert.
+- **Was schon die laufende Sitzung tut und nach dem Laden greift [P]:** abgelaufenes Ergebnis (`expireResultLayers`),
+  gelöschter Job (`syncDeletedResults` über die Jobliste), ⚠ eines Keys (`keyLayerNote` nach `GET /keys`).
+
+### 10.2 Auslegungen (gelten, bis Otto widerspricht)
+
+1. **„Sign out“ nimmt die Ebenen auch von der Seite**, nicht nur aus dem Schlüssel, wie die Jobliste des Kontos (M6-18
+   §2.5). Sonst schriebe die Seite sie danach in `earthx.layers`, und der nächste Nutzer dieses Browsers hätte sie.
+2. **Abgelaufene Sitzung ohne „Sign out“** (`sessionLost`): Die Ebenen bleiben und werden weiter in den Konto-Schlüssel
+   geschrieben; die nächste Anmeldung findet sie dort.
+3. **Der Konto-Schlüssel kennt das Konto nicht** (das Profil hat keine Kennung, und eine gehört nicht in den Browser).
+   Ein zweites Konto nach dem ersten ohne „Sign out“ sähe dessen Ebenen. Abhilfe wäre eine Kennung im Profil; Frage für
+   PR 2, falls Otto es will.
+4. **Frist (J13):** gezählt ab dem letzten Schreiben; jedes Laden der Seite schreibt einmal.
+5. **Zwei Ebenen gleicher Kennung beim „Sign in“:** die aus dem Browser bekommt ein `r` angehängt.
+
+### 10.3 Läufe in der Sitzung
+
+- Vitest: `layerStore.test.ts`, `keptLayers.test.ts`, `accountStore.test.ts`, dazu `mosaicSelection.test.ts`,
+  `store.test.ts`, `AppRail.test.tsx`, `AppTopBar.test.tsx`, `ResultsDock.test.tsx`, `mapEdges.test.tsx`,
+  `components/StatusBar.test.tsx`, `uiRules.test.ts`: alle grün. `npm run lint`, `npx tsc -b --pretty false`: ohne Befund.
+  Die volle Suite prüft die CI.
+
+### 10.4 Browser-Schritte für Otto
+
+Rückmeldung je Schritt: `R<n>: ok` oder `R<n>: FEHLER <Kurzfassung>`. Werte im `localStorage` liest und ändert man in
+den Entwicklerwerkzeugen (F12) unter „Application“ → „Local Storage“ → Adresse der App.
+
+**Teil A: eigener Stack ohne Konten** (wie üblich, Branch des PR ausgecheckt, Oberfläche mit `npm run dev`).
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| R1 | Sentinel-2 suchen; eine Szene als Quicklook „Add to layers“; eine Szene „Crop to AOI“ und „Add to layers“; einen Mosaik-Zeitschritt „Add to layers“; einen kleinen Job starten und sein Ergebnis in die Ebenen; einen WMS oder Vektor-Eintrag aus dem Data catalogue „Add“; eine Ebene umbenennen, eine ausblenden (Auge), bei einer die Deckkraft auf 50 %, bei einer ein anderes Band mit „Apply“ und „Save“, bei einer zweiten nur „Apply“ (Einstellungen offen lassen); die Processing-Vorschau einschalten | Ebenen wie gewohnt |
+| R2 | F5 | nach dem Laden der Datensätze dieselben Ebenen in derselben Reihenfolge, Namen, Auge, 50 %, gespeichertes Band; die nur mit „Apply“ geänderte Ebene im gespeicherten Look; die Zuschnitt-Ebene weiter zugeschnitten; keine Vorschau-Ebene; keine Meldung |
+| R3 | in `earthx.layers` beim Ergebnis `"expires"` auf gestern setzen (Datum im selben Format), F5 | die Ergebnis-Ebene mit ⚠ links neben dem Stift, Tooltip „Expired: start the job again“; Download und ＋ fehlen |
+| R4 | `earthx.layers` auf `{oops` setzen, F5; dann eine Ebene hinzufügen und noch einmal F5 | nach dem ersten F5 keine Ebenen, Statuszeile „Some layers could not be restored.“; nach dem zweiten die neue Ebene, keine Meldung |
+| R5 | in der Konsole (F12 → „Console“) `for (let i = 0; ; i++) { try { localStorage.setItem('fill' + i, 'x'.repeat(500000)); } catch { break; } }`; eine Ebene hinzufügen | Statuszeile „This browser does not keep your layers.“; die Ebene ist in der Liste |
+| R6 | in der Konsole `Object.keys(localStorage).filter((k) => k.startsWith('fill')).forEach((k) => localStorage.removeItem(k))`; F5 | die Ebenen vom Stand vor R5 (die in R5 hinzugefügte fehlt), keine Meldung |
+
+**Teil B: Gesamtprobe mit Konten und Key** (wie M5-47 §4.3, Overlay `keys`, Silo, Anbieter `probe`; Zertifikat aus
+`m6-35-ca` vertraut; App `https://earthx.localhost`, Basic Auth `probe` / `probe`; Mailpit `http://127.0.0.1:18026`;
+Wegwerf-Adresse `konto@probe.invalid`). Key des ersten Nutzers von Silo: `AKIAPROBEGUELTIG0001` /
+`probe-gueltig-secret-0000-0001` (Fangwerte der Probe, erkennbar unecht). Die Probe hat keine Quelle außer der Szene mit
+Key; Jobs gibt es dort nicht, darum stehen R3–R6 in Teil A.
+
+Start:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 615 -Name m6-39-probe-start
+```
+
+<!-- local-check:m6-39-probe-start -->
+```powershell
+# M6-39 PR 1, Teil B (Plan 10.4): Gesamtprobe wie m5-47-keys-start mit Overlay keys, Silo und der synthetischen Szene mit
+# Key, gebaut aus dem ausgecheckten Branch. Kein echter Key, keine echte Quelle: im Konto erscheint auch CDSE, dort keinen
+# Key eingeben.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-*, das Image
+# pgsty/silo per Digest und der Ordner probe-ca neben $out (hier nur gelesen). Ottos Stack bleibt unberuehrt. Ende mit
+# m6-39-probe-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| R7 | registrieren (wie D2, M6-35 §10.2); Data catalogue, „Probe keyed dataset“ → „Add“, „Unlock“ mit dem Key oben; AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche; „View whole scene“, „Add to layers“; Ebene umbenennen in `probe layer` | Schachbrett auf der Karte, Ebene `probe layer` |
+| R8 | F5 | `probe layer` wieder da, ohne ⚠, Schachbrett lädt |
+| R9 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“; F5 | `probe layer` bleibt, ⚠ mit „No key for Probe Space Agency – add one in the Data catalogue“, keine Kacheln |
+| R10 | „Unlock“ mit demselben Key; dann Block `m6-39-key-renew` (unten); F5 | nach „Unlock“ ohne ⚠; nach dem Block und F5 bleibt die Ebene, ⚠ mit „Key for Probe Space Agency not accepted – update it in the Data catalogue“ |
+| R11 | den Wert von `earthx.layers.account` kopieren (in eine Textdatei); Panel „Account“ → „Sign out“ | Layer-Manager leer; `earthx.layers.account` fehlt, `earthx.layers` fehlt oder ist leer |
+| R12 | `earthx.layers` neu anlegen mit dem kopierten Wert; F5 | `probe layer` als Ebene ohne Konto, ⚠ „No key for Probe Space Agency – add one in the Data catalogue“ |
+| R13 | „Sign in“ mit `konto@probe.invalid` | zurück in der App: `probe layer` genau einmal; `earthx.layers` fehlt, `earthx.layers.account` enthält die Ebene |
+| R14 | noch einmal F5 | `probe layer` genau einmal |
+
+Schritt vor R10 (laufendes Projekt):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 615 -Name m6-39-key-renew
+```
+
+<!-- local-check:m6-39-key-renew -->
+```powershell
+# M6-39 PR 1, Schritt vor R10 (Plan 10.4): wie m5-47-keys-renew; step-renew gibt in Silo dem ersten Nutzer ein anderes
+# Secret (der gespeicherte Key signiert danach falsch), age-keys stellt die Zeiten der Pruefung in der Datenbank der Probe
+# um 7 h zurueck, damit das naechste Laden prueft. Kein Wert eines Keys wird ausgegeben.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit den Images earthx-stack-probe-* und pgsty/silo per
+# Digest. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step renew -Out $out
+```
+<!-- /local-check -->
+
+Ende (auch nach einem Fehler beim Start):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 615 -Name m6-39-probe-end
+```
+
+<!-- local-check:m6-39-probe-end -->
+```powershell
+# M6-39 PR 1, Ende der Gesamtprobe (Plan 10.4): wie m5-47-keys-end; check-keys sucht die Fangwerte in den Logs und in der
+# Datenbank der Probe und gibt nur Zahlen und Namen aus; danach down -v, Entfernen der Images earthx-stack-probe-* und
+# des Images pgsty/silo per Digest, Kontrolle nichts uebrig. Die Zaehlung der Pruefungen von api weicht von M5-47 ab
+# (andere Schritte); massgeblich sind hier nur die Fangwerte und "nichts uebrig".
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-* und das Image
+# pgsty/silo per Digest. Zertifikat und Wurzel der Probe bleiben. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
