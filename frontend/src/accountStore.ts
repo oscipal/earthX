@@ -20,6 +20,7 @@ import {
 } from './account';
 import { onSessionEnded } from './api';
 import { ACCOUNT_SHELF_KEY, clearShelf } from './jobShelf';
+import { flushKeptLayers, forgetAccountLayers } from './layerStore';
 import { useAppStore } from './store';
 import { rememberKeys } from './keyedAccess';
 import { deleteKey, putKey, readKeys, type KeyAnswer, type UserKey } from './userKeys';
@@ -147,6 +148,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
 
   signIn: () => {
     beforeSignIn?.();
+    flushKeptLayers();
     navigation.to(signInHref(returnTo(window.location)));
   },
 
@@ -162,8 +164,9 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       set({ line: { text: 'Signing out did not work. Try again.', error: true } });
       return;
     }
-    // What this browser kept for the account goes with it (M6-14 E7, plan §2.5); the next sign-in fetches the list again.
+    // What this browser kept for the account goes with it (M6-14 E7, plan §2.5; its layers, M6-39 J5); the next sign-in fetches the list again.
     clearShelf(ACCOUNT_SHELF_KEY);
+    forgetAccountLayers();
     set({ state: 'signedOut', profile: null, line: null, sessionEnded: false, keys: {}, keysRead: false });
   },
 
@@ -196,6 +199,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     }
     if (res.status === 204 || res.ok) {
       clearShelf(ACCOUNT_SHELF_KEY);
+      forgetAccountLayers();
       set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false }, keys: {}, keysRead: false });
       return;
     }
