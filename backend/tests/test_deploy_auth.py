@@ -512,8 +512,29 @@ def test_the_probe_signs_in_as_operators_with_and_without_a_factor() -> None:
     phrase = re.search(r"^PHRASE='(.+)'$", accounts, re.M)[1]
     assert re.search(r"^PHRASE='(.+)'$", check, re.M)[1] == phrase.replace(" ", "+")
     assert re.findall(r"^operator (\S+)$", accounts, re.M) == ["op-none", "op-otp", "op-new"]
-    for step in ("sign_in op-none", "sign_in op-otp", "for name in op-none op-otp; do", "forgot user", "open_mail op-new"):
+    for step in ("sign_in op-none", "sign_in op-otp", "for name in op-none op-otp; do", "forgot user"):
         assert f"\n{step}\n" in check, step
+    # The order of E14 (probe of 23.12.2026): the mail of the admin after a refused reset, first in the same window.
+    assert re.findall(r"^(?:forgot|open_mail|: >\"\$JAR\"|sign_in) ?(op-new.*)?$", check[check.index("\nforgot op-new\n"):], re.M) == [
+        "op-new", 'op-new "$ADMIN"', "", 'op-new "$ADMIN"', "op-new", "", 'op-new "$ADMIN"',
+    ]
+
+
+def test_the_probe_can_send_the_operator_a_new_mail() -> None:
+    """The block m6-37-op-mail: the same actions as the mail of setup.sh, and no link of a mail in the output."""
+    def actions(name: str) -> list[str]:
+        return re.findall(r"printf '(\[.+\])'", (AUTH / "probe" / name).read_text(encoding="utf-8"))
+
+    assert actions("op-mail.sh") == actions("setup.sh") == actions("operators.sh") != []
+    links = (AUTH / "probe" / "op-links.sh").read_text(encoding="utf-8")
+    assert not re.search(r"printf[^\n]*(\$url|WORK/body)", links)
+    plan = (ROOT / "docs/plans/m6/m6-37-operator-reset.md").read_text(encoding="utf-8")
+    names = re.findall(r"^<!-- local-check:(\S+) -->$", plan, re.M)
+    assert names == ["m6-37-op-mail", "m6-37-realm-step"]
+    for name in names:
+        assert f"local-check.ps1 -Pr 609 -Name {name}`" in plan, name
+    for script in re.findall(r"'/probe/([a-z-]+\.sh)'", plan):
+        assert (AUTH / "probe" / script).is_file(), script
 
 
 # --- theme and blacklist (plan §3.6, K7 = 1) ----------------------------------------------------------------------

@@ -195,23 +195,26 @@ sign_in() {
   visit "$ORIGIN/auth/realms/earthx/protocol/openid-connect/auth?$QUERY"
   visit "$(link login-actions/authenticate)" "username=$1%40probe.invalid&$field=$PHRASE"
 }
-mails() { wget -q -T 20 -O - "$MAILPIT/api/v1/search?query=to:$1%40probe.invalid&limit=1" | grep -o "\"$2\":\"*[^\",}]*" | head -n 1 | sed 's/.*[:"]//'; }
-# open_mail NAME: the link of the newest mail to the account.
-open_mail() { visit "$(wget -q -T 20 -O - "$MAILPIT/view/$(mails "$1" ID).txt" | grep -o "$ORIGIN/auth/[^ ]*action-token[^ ]*" | head -n 1 | tr -d '\r')"; }
+# mails NAME SUBJECT KEY: KEY of the newest mail to the account with this subject; Keycloak's two mails are RESET and ADMIN.
+RESET=Reset%20password
+ADMIN=Update%20Your%20Account
+mails() { wget -q -T 20 -O - "$MAILPIT/api/v1/search?query=to:$1%40probe.invalid%20subject:%22$2%22&limit=1" | grep -o "\"$3\":\"*[^\",}]*" | head -n 1 | sed 's/.*[:"]//'; }
+# open_mail NAME SUBJECT: the link of that mail, in the browser session of $JAR.
+open_mail() { visit "$(wget -q -T 20 -O - "$MAILPIT/view/$(mails "$1" "$2" ID).txt" | grep -o "$ORIGIN/auth/[^ ]*action-token[^ ]*" | head -n 1 | tr -d '\r')"; }
 # forgot NAME: "Forgot password?" in a new browser session, then the link of the mail.
 forgot() {
   : >"$JAR"
-  before=$(mails "$1" messages_count)
+  before=$(mails "$1" "$RESET" messages_count)
   visit "$ORIGIN/auth/realms/earthx/protocol/openid-connect/auth?$QUERY"
   visit "$(link login-actions/reset-credentials)"
   visit "$(link login-actions/reset-credentials)" "username=$1%40probe.invalid"
   tries=0
-  while [ "$(mails "$1" messages_count)" = "$before" ] && [ "$tries" -lt 20 ]; do
+  while [ "$(mails "$1" "$RESET" messages_count)" = "$before" ] && [ "$tries" -lt 20 ]; do
     tries=$((tries + 1))
     sleep 1
   done
   if [ "$tries" -lt 20 ]; then ok "Passwort vergessen $1: Mail da"; else bad "Passwort vergessen $1: keine Mail"; fi
-  open_mail "$1"
+  open_mail "$1" "$RESET"
 }
 
 sign_in op-none
@@ -236,9 +239,15 @@ done
 forgot user
 expect "Passwort vergessen user: Formular fuer das Passwort" "$status $(has 'name="password-new"')" "200 ja"
 
-# The mail of an admin: password, then the page for the key, never signed in; the password alone does not suffice.
-open_mail op-new
-expect "Mail des Admins: Seite mit den Aktionen" "$status" 200
+# The mail of an admin: password, then the page for the key, never signed in; the password alone does not suffice. It
+# waits in the mailbox while "Forgot password?" is refused, and its link goes on in the same window and in a new one.
+forgot op-new
+expect "Passwort vergessen op-new: gesperrt" "$status$(header WWW-Authenticate)" 401
+open_mail op-new "$ADMIN"
+expect "Mail des Admins nach der Sperre, selbes Fenster: Seite mit den Aktionen" "$status $(has kc-info-message)" "200 ja"
+: >"$JAR"
+open_mail op-new "$ADMIN"
+expect "Mail des Admins, zweites Oeffnen in neuem Fenster: Seite mit den Aktionen" "$status $(has kc-info-message)" "200 ja"
 visit "$(link login-actions)"
 expect "Mail des Admins: Formular fuer das Passwort" "$(has 'name="password-new"')" ja
 visit "$(link login-actions/required-action)" "$field-new=$PHRASE&$field-confirm=$PHRASE"
@@ -248,6 +257,10 @@ inline "Seite fuer den Key"
 sign_in op-new
 expect "Mail des Admins, Key fehlt: Fehlerseite" "$status" 400
 expect "Mail des Admins, Key fehlt: nicht angemeldet" "$signed_in" nein
+: >"$JAR"
+open_mail op-new "$ADMIN"
+visit "$(link login-actions)"
+expect "Mail des Admins, Key fehlt: Link geht noch einmal" "$(has 'name="password-new"')" ja
 
 for path in /auth/ /auth/admin/ /auth/admin/master/console/ /auth/realms/master/ \
   /auth/realms/master/.well-known/openid-configuration /auth/.well-known/openid-configuration /auth/health/ready \
