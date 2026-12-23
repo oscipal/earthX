@@ -32,7 +32,6 @@ import {
   LayoutGrid,
   List,
   Lock,
-  LockOpen,
   ClipboardList,
   Layers,
   Library,
@@ -118,7 +117,13 @@ export const LayersIcon = icon('LayersIcon', Layers);
 export const LibraryIcon = icon('LibraryIcon', Library);
 export const JobsIcon = icon('JobsIcon', ClipboardList);
 export const LockIcon = icon('LockIcon', Lock);
-export const LockOpenIcon = icon('LockOpenIcon', LockOpen);
+// Lucide's `lock` with its shackle lifted clear of the body, both legs drawn, so that it reads as open at 14 px (Otto, 23.12.2026). Lucide's
+// own `lock-open` swings the shackle only a little to the side; the body and the line are Lucide's, the shackle is moved up by 4.
+const LOCK_OPEN_NODE: [element: 'rect' | 'path', attributes: Record<string, string>][] = [
+  ['rect', { width: '18', height: '11', x: '3', y: '11', rx: '2', ry: '2', key: 'body' }],
+  ['path', { d: 'M7 11V6a5 5 0 0 1 10 0v1', key: 'shackle' }],
+];
+export const LockOpenIcon = icon('LockOpenIcon', createLucideIcon('lock-open', LOCK_OPEN_NODE));
 export const MapPinIcon = icon('MapPinIcon', MapPin);
 export const MinusIcon = icon('MinusIcon', Minus);
 export const MonitorIcon = icon('MonitorIcon', Monitor);

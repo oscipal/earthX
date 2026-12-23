@@ -3495,10 +3495,10 @@ button.pm-open:hover {
   color: var(--text);
   font-size: var(--text-sm);
 }
-/* The lock inside "Unlock" or "Update key" (Otto, 23.12.2026): open and grey for a key not confirmed yet, open and green for a valid one,
-   closed and red for one the provider does not accept right now, rejected or expired. */
+/* The lock inside "Unlock" or "Update key" (Otto, 23.12.2026): open in the warning colour for a key not confirmed yet, open and green for a
+   valid one, closed and red for one the provider does not accept right now, rejected or expired. */
 .catalogue-unlock.pending svg {
-  color: var(--muted);
+  color: var(--accent-2);
 }
 .catalogue-unlock.valid svg {
   color: var(--success);
