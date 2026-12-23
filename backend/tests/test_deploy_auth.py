@@ -548,8 +548,9 @@ def test_the_theme_loads_nothing_from_elsewhere_and_has_no_inline_script() -> No
     """The copies of Keycloak's templates (*.ftl, M6-34) are checked by test_deploy_auth_csp.py."""
     files = [p for p in THEME.rglob("*") if p.is_file()]
     assert sorted(p.relative_to(THEME).as_posix() for p in files if p.suffix != ".ftl") == [
-        "email/theme.properties", "login/resources/css/earthx.css", "login/resources/img/logo.svg",
-        "login/resources/js/earthx-csp.js", "login/resources/js/earthx-email-confirm.js", "login/theme.properties",
+        "email/messages/messages_en.properties", "email/theme.properties", "login/resources/css/earthx.css",
+        "login/resources/img/logo.svg", "login/resources/js/earthx-csp.js", "login/resources/js/earthx-email-confirm.js",
+        "login/theme.properties",
     ]
     for path in (p for p in files if p.suffix != ".ftl"):
         text = path.read_text(encoding="utf-8")
@@ -563,6 +564,19 @@ def test_the_theme_builds_on_keycloaks_own_and_is_always_dark() -> None:
     assert "\nstyles=css/styles.css css/earthx.css\n" in login, "keycloak.v2's own styles first"
     assert "pf-v5-theme-dark" in login
     assert "\nparent=base\n" in (THEME / "email" / "theme.properties").read_text(encoding="utf-8")
+
+
+def test_the_mail_of_an_admin_names_every_required_action() -> None:
+    """Without a text of its own the mail "Update Your Account" shows the key, as requiredAction.webauthn-register did."""
+    lines = (THEME / "email" / "messages" / "messages_en.properties").read_text(encoding="utf-8").splitlines()
+    pairs = [line.split("=", 1) for line in lines if line and not line.startswith("#")]
+    texts = dict(pairs)
+    assert len(texts) == len(pairs), "a key twice"
+    # Keycloak's base theme names UPDATE_PASSWORD; its line here would look like a secret (test_deploy_setup.py).
+    aliases = {action["alias"] for action in REALM["requiredActions"]} - {"UPDATE_PASSWORD"}
+    assert set(texts) == {f"requiredAction.{alias}" for alias in aliases}
+    for key, text in texts.items():
+        assert re.fullmatch(r"[A-Z][A-Za-z ]+", text), key
 
 
 def test_the_logo_and_the_colours_are_the_frontends() -> None:
