@@ -179,6 +179,19 @@ class JsonFormatter(logging.Formatter):
 _URL_LOGGING_LIBRARIES = ("httpx", "httpx2", "botocore", "urllib3")
 
 
+#: Filters every line of :func:`configure_logging` passes, kept for its later calls (:func:`drop_records`).
+_RECORD_FILTERS: list[logging.Filter] = []
+
+
+def drop_records(record_filter: logging.Filter) -> None:
+    """Put ``record_filter`` on the handler of :func:`configure_logging`, now and after any later call; it decides
+    which lines are written at all (M5-47 H21: one fixed warning of GDAL)."""
+    if record_filter not in _RECORD_FILTERS:
+        _RECORD_FILTERS.append(record_filter)
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(record_filter)
+
+
 def configure_logging(level: int = logging.INFO) -> None:
     """Configure the root logger to emit one JSON object per line to stdout.
 
@@ -190,6 +203,8 @@ def configure_logging(level: int = logging.INFO) -> None:
     """
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
+    for record_filter in _RECORD_FILTERS:
+        handler.addFilter(record_filter)
     root = logging.getLogger()
     root.setLevel(level)
     root.handlers = [handler]

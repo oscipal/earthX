@@ -6,8 +6,8 @@ docs/plans/m5/m5-46-gateway-nachweis.md §6, §11).
 The step ``check-keys`` runs it at the end of the stack probe, before ``down -v``: it searches the logs of api, auth and
 proxy (the file the script wrote) and every row of every table of the probe's database for each canary in each
 spelling a leak could take (as ``backend/tests/canaries.py``), and counts the rows of ``identity.user_key``. Since M5-46
-it also counts the lines ``key checked`` of api by outcome, against what the browser steps N1-N8 ask of Silo, and the
-warnings that the switches of the probe are on. It prints counts and names only, never a value, and exits 1 on a hit
+it also counts the lines ``key checked`` of api by outcome, against what the browser steps ask of Silo (since M5-47
+the steps K1-K9 of docs/plans/m5/m5-47-kacheln-mit-key.md §4.3), and the warnings that the switches of the probe are on. It prints counts and names only, never a value, and exits 1 on a hit
 or another count.
 """
 
@@ -36,15 +36,15 @@ CANARIES = (
     "AKIAPROBEUNBEKANNT01",
     "probe-unbekannt-secret-0000-0000",
     "probe-gueltig-secret-0000-0010",
+    "probe-gueltig-secret-0000-0011",
 )
-# The checks N1-N8 ask of Silo, by (state, reason): N2, N4, N6 valid; N1 and N5 an unknown key, N7 a wrong secret;
-# the reload in the outage of N6 cannot reach Silo, for whichever reason (no name, no connection: "*"). A reload within
-# the six hours or the ten minutes asks nothing.
+# The checks K1-K9 ask of Silo, by (state, reason) (M5-47 plan §4.3): K3 stores an unknown key, unconfirmed; K5 the
+# first user, valid; after `renew` the refused tile of K6 and the reloads of K7 and K8 each find the old secret rejected,
+# the third deletes the key (H23 = 1). A tile or reload within the ten minutes asks nothing.
 EXPECTED_CHECKS = Counter({
-    ("valid", "ok"): 3,
-    ("invalid", "invalid_key_id"): 2,
-    ("invalid", "signature"): 1,
-    ("unavailable", "*"): 1,
+    ("unknown", "invalid_key_id"): 1,
+    ("valid", "ok"): 1,
+    ("invalid", "signature"): 3,
 })
 SWITCHES = ("EARTHX_GATEWAY_PROBE_HOSTS", "EARTHX_GATEWAY_PROBE_CA_FILE")
 
@@ -146,7 +146,7 @@ def main(argv: list[str]) -> int:
         db_hits = database_hits(conn)
         rows = conn.execute("SELECT count(*) FROM identity.user_key").fetchone()[0]
     lines.append((db_hits == 0, f"Datenbank der Probe: Fangwerte {db_hits} Treffer"))
-    lines.append((rows == 0, f"identity.user_key: {rows} Zeilen (nach N8: 0)"))
+    lines.append((rows == 0, f"identity.user_key: {rows} Zeilen (nach K9: 0)"))
     for good, said in lines:
         print(f"{'ok' if good else 'FEHLER'} check-keys: {said}")
     return 0 if all(good for good, _ in lines) else 1

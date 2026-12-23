@@ -105,6 +105,7 @@ class TestDiscovery:
             ("062", "display_import_types"),
             ("063", "display_import_mixed"),
             ("064", "display_convert_newer"),
+            ("065", "key_confirmation"),
             ("066", "table_print"),
         ]
 

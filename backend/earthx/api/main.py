@@ -27,7 +27,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
-from psycopg_pool import ConnectionPool
+from psycopg_pool import AsyncConnectionPool, ConnectionPool
 from stac_fastapi.extensions.collection_search import CollectionSearchPostExtension
 from stac_fastapi.pgstac.app import instantiate_api
 from stac_fastapi.pgstac.config import PostgresSettings, ServerSettings, Settings
@@ -58,12 +58,14 @@ from earthx.api.dependencies import (
 from earthx.api.discoverability_route import build_router as build_discoverability_router
 from earthx.api.federating_client import ESTIMATED_FROM, FederatingCoreCrudClient
 from earthx.api.geocode_route import router as geocode_router
-from earthx.api.item_source import build_item_source, check_item_holdings
+from earthx.api.item_source import build_item_batch_source, build_item_source, check_item_holdings
 from earthx.api.job_events import JobEvents
 from earthx.api.key_checker import KeyChecker
+from earthx.api.keyed_tiles import KEYED_PREFIX, KeyedTiles, build_keyed_app
 from earthx.api.keys_route import router as keys_router
 from earthx.api.map_image_route import open_map_images
 from earthx.api.map_image_route import router as map_image_router
+from earthx.api.mosaic_selection import SelectionStore
 from earthx.api.processing_route import JobApi
 from earthx.api.processing_route import router as processing_router
 from earthx.api.vector_tile_route import open_vector_tiles
@@ -73,14 +75,17 @@ from earthx.catalog.embedding import load_query_vectors
 from earthx.catalog.registry import DatasetRegistry
 from earthx.catalog.search_index import check_embeddings, check_search_index
 from earthx.gateway import CachingResolver, ReadSlots, source_instances_from_env, user_agent_from_env
-from earthx.gateway.gdal import gdal_options
+from earthx.gateway.gdal import crop_gdal_options, gdal_options, tile_gdal_options
+from earthx.identity.accounts import Accounts
 from earthx.identity.config import from_environ as identity_config
-from earthx.logging import RequestIdMiddleware, configure_logging
+from earthx.logging import RequestIdMiddleware, configure_logging, drop_records
 from earthx.objectstore.results import Store
 from earthx.processing.index_presets import check_index_presets
 from earthx.processing.operators import REGISTRY as OPERATORS
 from earthx.processing.operators import OperatorRegistry
 from earthx.processing.quick_presets import check_quick_presets
+from earthx.readers.cog import SPLINE_WARNING_FILTER
+from earthx.readers.key_limits import keyed_instances
 
 LOGGER = logging.getLogger("earthx.api.main")
 
@@ -194,6 +199,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 # M5-46: a key is checked at its provider through this process's gateway before it is stored.
                 accounts.user_keys.check = KeyChecker(app.state.earthx_registry.providers, app.state.earthx_gateway)
             app.state.earthx_accounts = accounts
+            _open_keyed(app, pool, accounts)
             # `timeout`: a request that waits for one of the four connections waits 5 s, not 30,
             # so a flood of job requests cannot hold every worker thread of the process for long
             # (the health check shares them).
@@ -247,10 +253,31 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             finally:
                 app.state.earthx_job_api = None
                 app.state.earthx_accounts = None
+                app.state.earthx_keyed_app.state.earthx_keyed = None
+                app.state.earthx_keyed_app.state.earthx_accounts = None
                 await events.stop()
                 await asyncio.to_thread(job_pool.close)
     finally:
         await close_db_connection(app)
+
+
+def _open_keyed(app: FastAPI, pool: AsyncConnectionPool, accounts: Accounts | None) -> None:
+    """What ``/keyed/`` reads with (M5-47 plan §3.4): this process's gateway, items, selections and the users' keys.
+    Without accounts or the instance key there is no key to read with, and every tile there is locked."""
+    keyed = app.state.earthx_keyed_app.state
+    gateway = app.state.earthx_gateway
+    registry = app.state.earthx_registry
+    keyed.earthx_cache_pool = pool
+    keyed.earthx_item_source = build_item_source(registry, app.state.earthx_adapters, gateway, pool)
+    keyed.earthx_item_batches = build_item_batch_source(registry, app.state.earthx_adapters, gateway, pool)
+    keyed.earthx_mosaic_selections = SelectionStore(pool)
+    keyed.earthx_accounts = accounts
+    if accounts is None or accounts.user_keys is None:
+        return
+    # A bad EARTHX_KEYED_INSTANCES, or one that leaves a provider no connection, stops the start (plan §3.7).
+    tiles = KeyedTiles(registry.providers, gateway, asyncio.get_running_loop(), instances=keyed_instances())
+    tiles.attach(accounts.user_keys)
+    keyed.earthx_keyed = tiles
 
 
 def build_app(
@@ -277,6 +304,8 @@ def build_app(
     # (K-01/K-02) — the compose command starts it with `--no-access-log`, so
     # `RequestIdMiddleware` below is this process's only access log.
     configure_logging()
+    # M5-47 H21 = 1: as in the tiler; `api` reads GCP files for the area statistics and under `/keyed/`.
+    drop_records(SPLINE_WARNING_FILTER)
     # M4-13c-3: the CRS route answers from the local EPSG database; PROJ fetches nothing, whatever
     # `PROJ_NETWORK` says in the environment.
     switch_off_proj_network()
@@ -338,6 +367,15 @@ def build_app(
     # A4: the vector tiles and the style of a listed entry's vector block, outside `/stac` as well.
     app.include_router(vector_tile_router)
     app.include_router(boundary_tile_router)
+    # M5-47: the tiles of entries read with a user's own key, in an application of their own (plan §3.4).
+    keyed = build_keyed_app(registry)
+    keyed.state.earthx_policy = policy
+    keyed.state.earthx_resolver = app.state.earthx_resolver
+    keyed.state.earthx_adapters = adapters
+    keyed.state.earthx_gdal_options = tile_gdal_options(policy)
+    keyed.state.earthx_crop_gdal_options = crop_gdal_options(policy)
+    app.state.earthx_keyed_app = keyed
+    app.mount(KEYED_PREFIX, keyed)
     # M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines; outside `/stac` as well.
     app.include_router(build_discoverability_router(registry, resolve_public_base()))
 

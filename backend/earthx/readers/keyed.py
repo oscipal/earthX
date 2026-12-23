@@ -11,7 +11,13 @@ line apply to these reads as to every other; a redirect is followed unsigned and
 many small reads of a TIFF header become one request, and the first bytes of the file: the request that also tells the
 size, or the head a :class:`~earthx.readers.head_cache.HeadCache` handed in. Beyond that head (M5-47 H8: the bytes up
 to the first data block, ``If-Match`` on every later range, ``412`` drops it) no range is shared between file objects,
-opens, threads or users (G1), and nothing else outlives the ``with`` of :func:`keyed_dataset`.
+opens, threads or users (G1), and nothing else outlives the ``with`` of :func:`keyed_dataset`, except the ranges a
+:class:`~earthx.readers.block_cache.BlockCache` keeps for the key that read them, and for no other (M5-47 H30 = 1).
+
+**A key not known on one connection.** Behind the load balancer of CDSE a key is for a while known on some connections
+and not on others (M5-47 plan §9.2). A range the provider answers with ``InvalidAccessKeyId`` or
+``SignatureDoesNotMatch`` is asked once more over a connection of its own, in the same place of the key (H24 = 1);
+only a second refusal fails the read as ``credential_rejected``.
 
 **How many at once.** Every request waits for a place of its user's key (``place``, from
 :class:`~earthx.readers.key_limits.KeyLimits`), on the gateway's loop (M5-47 H7).
@@ -45,8 +51,9 @@ from rasterio.abc import MultiByteRangeResourceContainer
 from rasterio.errors import RasterioError
 from rasterio.io import DatasetReader
 
-from earthx.gateway import Gateway, GatewayError, UpstreamError
+from earthx.gateway import Gateway, GatewayError, GatewayResponse, UpstreamError, on_a_new_connection
 from earthx.gateway.sigv4 import S3Signing
+from earthx.readers.block_cache import BlockCache, Scope
 from earthx.readers.credential import Credential, in_use, s3_signing
 from earthx.readers.failures import source_failure_kind
 from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
@@ -98,6 +105,8 @@ class KeyedVia:
     loop: asyncio.AbstractEventLoop
     heads: HeadCache
     limits: KeyLimits
+    #: The ranges read per key (H30); ``None`` keeps none.
+    blocks: BlockCache | None = None
 
 
 class KeyedReadFailed(Exception):
@@ -132,8 +141,12 @@ class _Fetch:
         place: Place | None = None,
         if_match: str | None = None,
         keep_prefix: bool = False,
+        blocks: BlockCache | None = None,
+        scope: Scope | None = None,
     ) -> None:
         self._gateway = gateway
+        self._blocks = blocks if scope is not None else None
+        self._scope = scope
         self._loop = loop
         self._url = url
         self._signing = signing
@@ -157,16 +170,38 @@ class _Fetch:
         self.failure = self.failure or kind
         raise KeyedReadFailed(kind)
 
+    async def _get(self, headers: dict[str, str], first_bytes: int) -> GatewayResponse:
+        """One signed ``GET`` in a place of the key; a refusal of the key once more over a connection of its own."""
+        async with self._place():
+            try:
+                return await self._gateway.get(
+                    self._url, headers=headers, signing=self._signing, kind="keyed", first_bytes=first_bytes
+                )
+            except UpstreamError as error:
+                if error.code not in INVALID_KEY_CODES:
+                    raise
+            with on_a_new_connection():
+                return await self._gateway.get(
+                    self._url, headers=headers, signing=self._signing, kind="keyed", first_bytes=first_bytes
+                )
+
+    def _kept(self, start: int, end: int) -> bytes | None:
+        etag = self._if_match or self.etag
+        if self._blocks is None or self._scope is None or not etag:
+            return None
+        return self._blocks.get(self._scope, self._url, etag, start, end)
+
     async def range(self, start: int, end: int, *, if_match: str | None = None) -> bytes:
         """Bytes ``start`` to ``end`` (inclusive) of the file, exactly; of the file of ``if_match`` where given."""
+        kept = None if if_match else self._kept(start, end)
+        if kept is not None:
+            self._keep_prefix(start, kept)
+            return kept
         headers = {"Range": f"bytes={start}-{end}"}
         if if_match or self._if_match:
             headers["If-Match"] = if_match or self._if_match
         try:
-            async with self._place():
-                response = await self._gateway.get(
-                    self._url, headers=headers, signing=self._signing, kind="keyed", first_bytes=end - start + 1
-                )
+            response = await self._get(headers, end - start + 1)
         except UpstreamError as error:
             if error.status_code != 412:
                 raise
@@ -182,21 +217,20 @@ class _Fetch:
         found = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", ""))
         if found is None or (int(found[1]), int(found[2])) != (start, end) or len(response.content) != end - start + 1:
             raise KeyedReadFailed("range_ignored")
-        if self.prefix is not None and start == len(self.prefix) < HEAD_MAX_BYTES:
-            self.prefix += response.content[: HEAD_MAX_BYTES - start]
+        self._keep_prefix(start, response.content)
+        etag = self._if_match or self.etag
+        if self._blocks is not None and self._scope is not None and etag:
+            self._blocks.put(self._scope, self._url, etag, start, response.content)
         return response.content
+
+    def _keep_prefix(self, start: int, data: bytes) -> None:
+        if self.prefix is not None and start == len(self.prefix) < HEAD_MAX_BYTES:
+            self.prefix += data[: HEAD_MAX_BYTES - start]
 
     async def head(self) -> tuple[int, bytes]:
         """The size of the file, from the ``Content-Range`` of its first :data:`CHUNK_BYTES`, and those bytes: the
         header of a TIFF is in them, so the open costs one request, not one for the size and one for the header."""
-        async with self._place():
-            response = await self._gateway.get(
-                self._url,
-                headers={"Range": f"bytes=0-{CHUNK_BYTES - 1}"},
-                signing=self._signing,
-                kind="keyed",
-                first_bytes=CHUNK_BYTES,
-            )
+        response = await self._get({"Range": f"bytes=0-{CHUNK_BYTES - 1}"}, CHUNK_BYTES)
         if response.url != self._url:
             raise KeyedReadFailed("redirected")
         found = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", ""))
@@ -382,6 +416,8 @@ def _open(
     driver: str,
     place: Place | None,
     heads: HeadCache | None,
+    blocks: BlockCache | None = None,
+    scope: Scope | None = None,
 ) -> tuple[DatasetReader, _Fetch, Head | None]:
     """The dataset of a keyed open, its requests and the cached head it started from; once more without that head if
     the file changed under it (``412``)."""
@@ -392,6 +428,7 @@ def _open(
         fetch = _Fetch(
             gateway, loop, url, signing,
             place=place, if_match=head.etag if head else None, keep_prefix=heads is not None and head is None,
+            blocks=blocks, scope=scope,
         )
         try:
             size, first = (head.size, head.data) if head else fetch.wait(fetch.head())
@@ -421,12 +458,15 @@ def keyed_dataset(
     driver: str = "GTiff",
     place: Place | None = None,
     heads: HeadCache | None = None,
+    blocks: BlockCache | None = None,
+    scope: Scope | None = None,
 ) -> Iterator[DatasetReader]:
     """Open the file at ``url`` on a key host with ``credential``, signed for ``region``; see the module doc.
 
     ``driver`` is the one driver GDAL may open it with, never the one it would guess (a VRT could name other files).
     ``place`` is the user's place per request; ``heads`` the cache of heads, which only a caller that checked the key
-    of this provider hands in (C1a). Raises :class:`KeyedReadFailed` for every failure of the source, the key or GDAL,
+    of this provider hands in (C1a); ``blocks`` the ranges kept per key, used under ``scope`` only, the key's own (H30).
+    Raises :class:`KeyedReadFailed` for every failure of the source, the key or GDAL,
     also from the body of the ``with`` while it reads. A ``changed`` there (the file changed under a cached head) has
     dropped the head: asked again, the read starts afresh.
     """
@@ -440,7 +480,8 @@ def keyed_dataset(
     kind: str | None = None
     with in_use(credential), rasterio.Env(**KEYED_GDAL_OPTIONS):
         dataset, fetch, head = _open(
-            url, signing, gateway=gateway, loop=loop, driver=driver, place=place, heads=heads
+            url, signing, gateway=gateway, loop=loop, driver=driver, place=place, heads=heads, blocks=blocks,
+            scope=scope,
         )
         try:
             with dataset:

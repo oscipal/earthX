@@ -1,6 +1,6 @@
 """The catalogue of the stack probe with the overlay keys (M5-45; docs/plans/m5/m5-45-keys-am-konto.md §8.2, §13).
 
-    python prepare.py <catalogue of the image> <copy> <certificates> <trust>
+    python prepare.py <catalogue of the image> <copy> <certificates> <trust> <scene>
 
 Copies the catalogue of the image and adds the synthetic provider ``probe`` (Probe Space Agency, key host
 ``data.probe.invalid``), the line of that host in ``hosts.yaml`` and the dataset ``probe-keyed`` with W3. The step
@@ -12,20 +12,32 @@ Since M5-46 (docs/plans/m5/m5-46-gateway-nachweis.md §7.1) the key host is Silo
 also writes a throwaway certificate for ``data.probe.invalid`` into ``<certificates>`` (the volume ``s3-certs``, only
 Silo mounts it) and the certificate alone into ``<trust>`` (the volume ``s3-trust``), which ``api`` trusts for that host
 and no other (``EARTHX_GATEWAY_PROBE_CA_FILE``). Its key never leaves ``s3-certs``.
+
+Since M5-47 (docs/plans/m5/m5-47-kacheln-mit-key.md §4.3) it writes the one scene of ``probe-keyed`` into ``<scene>`` (the
+volume ``keyed-scene``): ``scene.tif``, a COG located by GCPs alone with its own overviews, as CDSE's are, made of
+numbers, and ``item.json``, its item. ``setup-keys`` puts the file into Silo, ``load-keyed`` the item into pgstac.
 """
 
 from __future__ import annotations
 
 import datetime
+import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import urlunsplit
 
+import numpy as np
+import rasterio
 import yaml
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from rasterio.control import GroundControlPoint
+from rasterio.crs import CRS
+from rasterio.shutil import copy as copy_raster
 
 HERE = Path(__file__).resolve().parent
 PROVIDER_ID = "probe"
@@ -43,8 +55,15 @@ PROVIDER = {
     "create_key_url": "https://www.probe.invalid/keys",
     "terms_url": "https://www.probe.invalid/terms",
     "results_shareable": False,
-    "path_checked_at": None,
+    # Above the tier catalog a path needs its check (adr/0034 §8.1); the synthetic one is the day M5-47 made it readable.
+    "path_checked_at": "2026-12-23",
 }
+BUCKET = "probe-keyed"
+SCENE_KEY = "scenes/probe-keyed-scene.tif"
+SCENE_ID = "probe-keyed-scene"
+SCENE_SIZE = 2048
+# A quadrilateral like a radar scene's, a little sheared, over open sea: lon, lat of the four corners from top left on.
+SCENE_CORNERS = ((1.0, 2.0), (2.0, 2.1), (2.1, 1.1), (1.1, 1.0))
 HOST_LINES = (
     f"  {CATALOGUE_HOST}:\n    connections: 1\n    reason: stack probe, synthetic (M5-45)\n"
     f"  {KEY_HOST}:\n    connections: 1\n    reason: stack probe, Silo in its network (M5-46)\n    credential: {PROVIDER_ID}\n"
@@ -96,13 +115,60 @@ def certificate(target: Path, trust: Path) -> None:
     (trust / "public.crt").chmod(0o644)
 
 
+def _corner(row: float, col: float) -> tuple[float, float]:
+    """lon, lat at a pixel, bilinear between :data:`SCENE_CORNERS`."""
+    (a, b, c, d), u, v = SCENE_CORNERS, col / SCENE_SIZE, row / SCENE_SIZE
+    top = (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u)
+    bottom = (d[0] + (c[0] - d[0]) * u, d[1] + (c[1] - d[1]) * u)
+    return top[0] + (bottom[0] - top[0]) * v, top[1] + (bottom[1] - top[1]) * v
+
+
+def scene(target: Path) -> None:
+    """``scene.tif`` and ``item.json`` of :data:`SCENE_ID` in ``target``: UInt16, NoData 0, blocks of 512, ZSTD, its
+    overviews, 9 GCPs in EPSG:4326 and no geotransform (M5-47 §2, the form of CDSE's GRD-COG at a smaller size)."""
+    steps = (0, SCENE_SIZE // 2, SCENE_SIZE)
+    gcps = [GroundControlPoint(row=r, col=c, x=_corner(r, c)[0], y=_corner(r, c)[1]) for r in steps for c in steps]
+    rows, cols = np.mgrid[0:SCENE_SIZE, 0:SCENE_SIZE]
+    data = (1 + (rows // 64 + cols // 64) % 2 * 1500 + (rows + cols) % 1499).astype("uint16")
+    target.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as work:
+        plain = Path(work) / "plain.tif"
+        profile = {"driver": "GTiff", "width": SCENE_SIZE, "height": SCENE_SIZE, "count": 1, "dtype": "uint16", "nodata": 0}
+        with rasterio.open(plain, "w", **profile, gcps=gcps, crs=CRS.from_epsg(4326)) as out:
+            out.write(data, 1)
+        copy_raster(plain, target / "scene.tif", driver="COG", BLOCKSIZE=512, COMPRESS="ZSTD", OVERVIEWS="AUTO")
+    ring = [list(_corner(r, c)) for r, c in ((0, 0), (0, SCENE_SIZE), (SCENE_SIZE, SCENE_SIZE), (SCENE_SIZE, 0), (0, 0))]
+    lons, lats = [point[0] for point in ring], [point[1] for point in ring]
+    item = {
+        "type": "Feature",
+        "stac_version": "1.0.0",
+        "id": SCENE_ID,
+        "collection": BUCKET,
+        "bbox": [min(lons), min(lats), max(lons), max(lats)],
+        "geometry": {"type": "Polygon", "coordinates": [ring]},
+        "properties": {"datetime": "2024-06-01T10:00:00Z"},
+        "links": [],
+        "assets": {
+            "data": {
+                "href": urlunsplit(("https", KEY_HOST, f"/{BUCKET}/{SCENE_KEY}", "", "")),
+                "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+                "roles": ["data"],
+            }
+        },
+    }
+    (target / "item.json").write_text(json.dumps(item, indent=2), encoding="utf-8")
+    for name in ("scene.tif", "item.json"):
+        (target / name).chmod(0o644)
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 4:
-        print("usage: prepare.py <catalogue of the image> <copy> <certificates> <trust>", file=sys.stderr)
+    if len(argv) != 5:
+        print("usage: prepare.py <catalogue of the image> <copy> <certificates> <trust> <scene>", file=sys.stderr)
         return 2
     prepare(Path(argv[0]), Path(argv[1]))
     certificate(Path(argv[2]), Path(argv[3]))
-    print(f"prepare-keys: provider {PROVIDER_ID} and dataset probe-keyed in the copy of the catalogue, certificate of {KEY_HOST}")
+    scene(Path(argv[4]))
+    print(f"prepare-keys: provider {PROVIDER_ID} and dataset probe-keyed in the copy of the catalogue, certificate of {KEY_HOST}, one scene")
     return 0
 
 

@@ -1,6 +1,6 @@
 # M5-47 — Kacheln mit Key und erster CDSE-Datensatz (Sentinel-1 GRD): Plan
 
-**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a)**, Draft-PR [#599](https://github.com/oscipal/earthX/pull/599).
+**Stand:** 20.12.2026, **Fassung 3: H1–H18 = 1 mit Ergänzungen (Otto, 20.12.2026, §9a), Messpunkte S1–S6 (§4.1); PR 1 gebaut (§6.5), Messblock §4.2; Fassung 4: H19 = 1, Live-Smoke = 1, Suche unter Last (§3.10); H20 = 1; H11 = 1 (21.12.2026); Fassung 5: Messblock Lauf 2 (§9.1), Nachfüllen des Kopfs (§3.6), H21 = 1 (21.12.2026); Fassung 6: Messblock Lauf 3 (§9.2), Filter als CQL2 JSON; Fassung 7: H22–H24 = 1 mit Änderungen, H25 = 3, Bestätigung von Keys (§3.11, PR 2); H26 = 1, H27 = 1, Ausbreitung (22.12.2026); Fassung 8: Messblock Lauf 4 (§9.3), G1-Ausweg entfällt, Beleg TPS bei jedem Zoom (H28); Fassung 9: H28 = 1 (gebaut in PR 1), H30 = 1 und H31 = 1 mit Ergänzungen (22.12.2026); Onboarding-Check bei Key-Pflicht (§9a); Fassung 10: PR 1 gemergt, drei CI-Korrekturen angenommen, Auflage Stack-Probe, PR 2 begonnen (23.12.2026); Fassung 11: PR 2 gebaut (§6.6), Gesamtprobe K1–K9 (§4.3)**, Plan und PR 1 in [#599](https://github.com/oscipal/earthX/pull/599), PR 2 in [#608](https://github.com/oscipal/earthX/pull/608).
 **Aufgabe:** M5-47 aus `adr/0034` §10 (Zeile M5-47); Auftrag Otto 20.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -379,8 +379,8 @@ ersten `SignatureDoesNotMatch`. Ergebnis:
 - **Bestätigter Key:** gelöscht erst nach mindestens 3 Prüfungen über mindestens 30 Minuten, deren Ergebnis jedes Mal
   `rejected` war, und zwar mit **allen** Versuchen `SignatureDoesNotMatch`. Ein `206` dazwischen setzt den Zähler zurück.
   Ist ein angegebenes `expires_on` vorbei, wird beim ersten `rejected` sofort gelöscht (H11). `InvalidAccessKeyId`
-  allein löscht einen bestätigten Key nie; er gilt dann als „derzeit nicht nutzbar“ (Textvorschlag für die Oberfläche:
-  „The provider does not accept this key at the moment.“).
+  allein löscht einen bestätigten Key nie; er gilt dann als „derzeit nicht nutzbar“ (Oberfläche: „<Anbieter> doesn't
+  accept this key right now.“, Otto 23.12.2026, §9a).
 - **Unbestätigter Key:** gelöscht, wenn er 24 Stunden nach dem Anlegen noch keinen `206` hatte. Geprüft bei der
   nächsten Nutzung oder Prüfung, ohne eigenen Hintergrundjob (`adr/0034` §6.3: keine Prüfung ohne den Nutzer); Audit
   `key_rejected` mit Code `InvalidAccessKeyId`. Was ein `SignatureDoesNotMatch` an einem unbestätigten gespeicherten
@@ -531,13 +531,138 @@ exit 0
 ```
 <!-- /local-check -->
 
-### 4.3 Gesamtprobe mit PR 2 (Entwurf)
+### 4.3 Gesamtprobe mit PR 2
 
-Overlay `keys` mit Silo (M5-46): `setup-keys` legt zusätzlich eine **synthetische** COG mit GCPs und Übersichten (aus dem
-Testcode erzeugt) in Silo und einen Eintrag `probe-keyed` mit `W3` in `prepare.py` an. Browser-Schritte: ohne Key Coverage
-ohne Kacheln, Schloss zu; Key gespeichert → Kacheln bei z2 und z12, Schloss offen; Key in Silo entfernt → nächste Kachel
-`403`, Schloss zu, Zeile gelöscht; Endblock zählt Kacheln, Prüfungen, Fangwerte. Mit echten Daten prüft Otto danach in
-seinem eigenen lokalen Stack mit seinem Key (Browser-Schritte ohne Block).
+Overlay `keys` mit Silo wie M5-46 §11.3, erweitert für Kacheln mit Key. Die Probe braucht **keinen echten CDSE-Key**,
+nur Silo als S3-Fixture mit dem synthetischen Anbieter `probe`:
+
+- `prepare-keys` (ohne Netz) schreibt dazu **eine synthetische Szene** in das Volume `keyed-scene`. Sie hat die Form der
+  GRD-COG von CDSE, nur kleiner: 2048 × 2048 UInt16, NoData 0, Blöcke 512, ZSTD, 2 Übersichten, 9 GCPs, kein
+  Geotransform, ein Schachbrett aus Zahlen. Dazu kommt ihr Item.
+- `setup-keys` legt die Szene in Silo, `load-keyed` das Item in pgstac (Funktion des Harvests, nur im Netz der Probe).
+- `probe-keyed` ist dafür ein materialisierter Eintrag mit `gcp_tps`, `preview_tiles` und `overview: scenes` wie CDSE.
+  Er kommt nur in die Katalogkopie der Probe, nie nach `backend/catalog`.
+- Neue Schritte: `renew` (Silo gibt dem ersten Nutzer ein anderes Secret, Silo antwortet dann `SignatureDoesNotMatch`
+  wie CDSE bei einem gelöschten Key) und `age` (stellt die Zeiten der Prüfung und die erste Ablehnung um 7 h zurück).
+- **CDSE im Konto der Probe:** Im Data catalogue und im Panel „Account“ erscheint neben „Probe Space Agency“ auch
+  „Copernicus Data Space Ecosystem“ mit dem Eintrag „Sentinel-1 GRD (CDSE)“, weil die Probe den Katalog des Images
+  kopiert. **Dort keinen Key eingeben.** Die Probe hat ohnehin keinen Weg nach außen. Ein Key dort ergäbe „The key
+  can't be checked at Copernicus Data Space Ecosystem right now“, und nichts würde gespeichert. Dass nichts in der Probe
+  CDSE von selbst fragt, belegen `test_probe_asks_no_cdse.py` und `test_nothing_of_the_probe_reaches_cdse_by_itself`
+  (§9a, Auflage).
+
+Voraussetzung wie M5-46: Zertifikat der Probe aus `m6-35-ca` vorhanden und vertraut. Fangwerte zum Eintippen, erkennbar
+unecht:
+
+| Wofür | Key-ID | Secret |
+|---|---|---|
+| unbekannter Key (K3) | `AKIAPROBEUNBEKANNT01` | `probe-unbekannt-secret-0000-0000` |
+| erster Nutzer von Silo (K5) | `AKIAPROBEGUELTIG0001` | `probe-gueltig-secret-0000-0001` |
+
+**Start** (wie `m5-46-keys-start`, dazu die Szene in Silo und ihr Item in pgstac):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-start
+```
+
+<!-- local-check:m5-47-keys-start -->
+```powershell
+# M5-47 PR 2, Gesamtprobe mit Overlay keys, Silo und einer Szene mit Key (Plan 4.3): wie m5-46-keys-start;
+# prepare-keys (ohne Netz) schreibt dazu eine synthetische Szene mit GCPs und ihr Item ins Volume keyed-scene; nach dem
+# up legt setup-keys Bucket, Pruefobjekt, Szene und die zwei Nutzer in Silo an, load-keyed das Item in pgstac (internes
+# Netz probe, kein Harvest). Kein echter Key, keine echte Quelle: im Konto erscheint auch CDSE, dort keinen Key eingeben.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-*, das Image
+# pgsty/silo per Digest (wird geladen) und der Ordner probe-ca neben $out (hier nur gelesen). Eigene Volumes und Netze,
+# kein Wert aus .env. Ottos Stack bleibt unberuehrt. Ende mit m5-47-keys-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+**Browser-Schritte K1–K9** (Chrome oder Edge, nach dem Start; App `https://earthx.localhost`, Basic Auth `probe` /
+`probe`; Mailpit `http://127.0.0.1:18026`; Wegwerf-Adresse `konto@probe.invalid`). „Expires on“ bleibt leer. Die Szene
+liegt im Golf von Guinea, etwa 1° bis 2,1° O und 1° bis 2,1° N, Aufnahme 01.06.2024.
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| K1 | registrieren wie D2 (M6-35 §10.2); Data catalogue, Eintrag „Probe keyed dataset“ | Knopf „Unlock“ mit geschlossenem Schloss, Tooltip „Needs a key from Probe Space Agency“; daneben „Add“ (kein „Source“), kein Schloss neben dem Namen. „Sentinel-1 GRD (CDSE)“ ebenso, dort nichts tun |
+| K2 | „Add“; Karte zur Szene, AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche | in der Zeile weiter „Unlock“, daneben jetzt „Remove“; nach der Suche, noch ohne Auswahl, der grüne Umriss der Szene an der Stelle der Vorschau, **kein Bild**; „Crop to AOI“ und „View whole scene“ gesperrt, Tooltip „Needs a key from Probe Space Agency“; „Download crop“, „Download full scene“ und „Process“ gesperrt, Tooltip „Not available yet for data that needs your own key“, kein Absatz |
+| K3 | „Unlock“ mit dem unbekannten Key | im Formular „Key stored. Not confirmed by Probe Space Agency yet.“ mit (i) „A new key can take up to a day to work at Probe Space Agency.“ (keine zweite Zeile „Key stored.“); der Knopf heißt „Update key“, Schloss offen (Bügel klar angehoben) in der Warnfarbe, Tooltip „Key stored, not confirmed yet“; „Crop to AOI“ und „View whole scene“ frei; der grüne Umriss geht, die Karte fragt Kacheln, Silo kennt den Key nicht, **kein Bild** |
+| K4 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“ | wieder „Unlock“, Schloss zu, „Needs a key …“; „Crop to AOI“ und „View whole scene“ wieder gesperrt |
+| K5 | „Unlock“ mit dem ersten Nutzer; dann bei der Szene „View whole scene“, auf z8 und dann auf z12 zoomen; „Add to layers“ | „Key stored.“, Knopf „Update key“, Schloss offen (Bügel klar angehoben) und grün, Tooltip „Key for Probe Space Agency is valid“; das Schachbrett erscheint bei jeder Zoomstufe scharf und lagerichtig im Umriss; die Layer-Zeile ohne Schloss, der Platz links neben dem Stift leer |
+| K6 | Block `m5-47-keys-renew`; dann die Karte verschieben, sodass neue Kacheln geladen werden; danach den Data catalogue schließen und wieder öffnen (die Seite nicht neu laden, sonst ist die Ebene weg, §6.6) | neue Kacheln bleiben leer (`502`, der Key wird nicht gesperrt); nach dem Öffnen „Update key“ mit Schloss zu und rot, Tooltip „Probe Space Agency doesn't accept this key right now“, im Formular „Probe Space Agency doesn't accept this key right now.“; in der Layer-Zeile ⚠ links neben dem Stift, Tooltip „Key for Probe Space Agency not accepted – update it in the Data catalogue“; „Crop to AOI“ und „View whole scene“ gesperrt mit „Probe Space Agency doesn't accept this key right now“ |
+| K7 | Block `m5-47-keys-age`; Data catalogue schließen und wieder öffnen | weiter wie K6 (zweite Ablehnung) |
+| K8 | Block `m5-47-keys-age`; Data catalogue schließen und wieder öffnen; „Update key“ öffnen | dritte Ablehnung über 30 min: Knopf „Update key“, Schloss zu und rot, Tooltip „Key rejected – click to renew“, im Formular „Key rejected by Probe Space Agency. Enter a new one.“; die Layer-Zeile mit ⚠ „Key for Probe Space Agency not accepted – update it in the Data catalogue“, die Karte fragt keine Kacheln mehr; „Crop to AOI“ und „View whole scene“ gesperrt mit „Needs a key from Probe Space Agency“ |
+| K9 | Panel „Account“ → „Delete account“ (wie D9); dann `https://earthx.localhost/keys` | `/keys` antwortet `401` |
+
+Rückmeldung je Schritt: `K<n>: ok` oder `K<n>: FEHLER <Kurzfassung>`, dazu `$out\lauf.txt` von Start, Schritten und Ende.
+K3, K5 und die Prüfungen von K6–K8 sind drei Eingaben und drei Prüfungen; die Grenze von fünf Eingaben je Stunde hält.
+Zwischen K5 und K6 höchstens 10 min, sonst prüft schon das Laden in K6.
+
+**Schritte während K6–K8** (laufendes Projekt; je ein Block):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-renew
+```
+
+<!-- local-check:m5-47-keys-renew -->
+```powershell
+# M5-47 PR 2, Schritt renew vor K6 (Plan 4.3): step-renew gibt in Silo dem ersten Nutzer ein anderes Secret (der
+# gespeicherte Key signiert danach falsch, Silo antwortet SignatureDoesNotMatch), age-keys stellt checked_at, den letzten
+# Versuch und die erste Ablehnung jedes Keys in der Datenbank der Probe um 7 h zurueck. Die Fristen im Code bleiben fest.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit den Images earthx-stack-probe-* und pgsty/silo per
+# Digest. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step renew -Out $out
+```
+<!-- /local-check -->
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-age
+```
+
+<!-- local-check:m5-47-keys-age -->
+```powershell
+# M5-47 PR 2, Schritt age vor K7 und K8 (Plan 4.3): age-keys stellt checked_at, den letzten Versuch und die erste
+# Ablehnung jedes Keys in der Datenbank der Probe um 7 h zurueck, damit das naechste Laden sofort prueft und die dritte
+# Ablehnung nach den 30 min aus H23 liegt. Kein Wert eines Keys wird geaendert.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit dem Image earthx-stack-probe-search. Ottos Stack bleibt
+# unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step age -Out $out
+```
+<!-- /local-check -->
+
+**Ende** (auch nach einem Fehler beim Start): wie `m5-46-keys-end`. `check-keys` sucht die Fangwerte der Tabelle oben
+und das neue Secret von `renew` in den Logs von `api`, `auth`, `proxy` und in der Datenbank. Es zählt die Prüfungen von
+`api` (erwartet: `unknown/invalid_key_id` 1 aus K3, `valid/ok` 1 aus K5, `invalid/signature` 3 aus K6–K8) und die
+Warnzeilen beider Schalter. Danach `identity.user_key: 0 Zeilen`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 608 -Name m5-47-keys-end
+```
+
+<!-- local-check:m5-47-keys-end -->
+```powershell
+# M5-47 PR 2, Ende der Gesamtprobe (Plan 4.3): wie m5-46-keys-end; check-keys im internen Netz der Probe sucht die
+# Fangwerte von K1-K9 und der Nutzer von Silo in den Logs und in der Datenbank, zaehlt die Pruefungen von api, die
+# Warnzeilen der Schalter und die Zeilen von identity.user_key; es gibt nur Zahlen und Namen aus. Danach down -v (mit den
+# Wegwerf-Secrets, dem Zertifikat von Silo, der Szene und der Katalogkopie unter $out\probe), Entfernen der Images
+# earthx-stack-probe-* und des Images pgsty/silo per Digest, Kontrolle nichts uebrig.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-* und das Image
+# pgsty/silo per Digest. Zertifikat und Wurzel der Probe bleiben. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+Die Schritte N1–N8 aus M5-46 §11.3 gelten mit PR 2 nicht mehr so: Ein unbekannter Key wird seit H22 unbestätigt
+gespeichert und ein entfernter Nutzer (`InvalidAccessKeyId`) löscht einen bestätigten Key nicht mehr (H23). K1–K9
+ersetzen sie für dieses Overlay.
+
+**Mit echten Daten danach** (ohne Block, in Ottos eigenem lokalen Stack, nicht in der Probe): Key nur im Browser über
+„Unlock“ (`PUT /keys/cdse`) eingeben, nie in einem Befehl, einer Datei des Repos oder einem Log. Eine Szene von
+„Sentinel-1 GRD (CDSE)“ suchen, „View whole scene“, Kacheln bei z8 und z12 ansehen.
 
 ---
 
@@ -640,6 +765,72 @@ Gebaut wie §3.1–§3.7 und §9a, mit diesen Präzisierungen:
   wie bei jeder Quelle; Speicher und Key nie.
 - **Umfang:** Code rund 1 650 Zeilen (davon Eintrag rund 200, Messwerkzeug rund 450), Tests rund 1 400 ohne Fixtures; deutlich über dem
   Richtwert, wie in §6.2 angekündigt, aber mehr als geschätzt.
+
+### 6.6 Stand PR 2 (23.12.2026)
+
+Gebaut wie §3.4, §3.8, §3.9, §3.11, §4.3 und §9a, mit diesen Präzisierungen und Abweichungen:
+
+- **Obergrenze von `/keyed/` (H6):** 8 gleichzeitige Anfragen je Prozess. Die neunte wartet höchstens 2 s und bekommt
+  dann `503` mit `Retry-After: 2` und `no-store`; die Suche läuft weiter (Test). **Abweichung:** kein eigener Thread-Pool
+  mit 8 Plätzen. Eine Middleware begrenzt die Anfragen, die Lesevorgänge laufen im gemeinsamen Pool. Die Wirkung ist
+  dieselbe: höchstens 8 Kacheln mit Key belegen ihn.
+- **Unbestätigt** steht in der Datenbank als `status = 'unchecked'`, ohne eigene Spalte `confirmed_at`; `/keys` antwortet
+  `unconfirmed`. Für „derzeit nicht nutzbar“ kam die Spalte `unknown_since` dazu (Migration 065).
+- **Übersichtsrouten** gibt es unter `/keyed/` nicht: Der Eintrag hat `overview: scenes` und keinen Ersatz.
+- **Jobs mit Key** (`op` an einer Kachel, Auftragsannahme): `409` bis M5-48, wie mit PR 1.
+- **„expired“ statt „rejected“ (H11):** Die Antwort, die einen Key löscht, behält dafür den Tag, den der Nutzer angegeben
+  hatte; nur diese eine Antwort.
+- **Oberfläche (§3.9):** „Add“ neben „Unlock“; ein Eintrag mit Key kommt nicht in die Auswahl des ersten Besuchs. Kacheln
+  fragt die Karte nur, wenn `/keys` den Key als `valid`, `unconfirmed` oder `unavailable` meldet, sonst Umriss ohne
+  Bild. Auch Mosaik, Reihenfolge der Szenen, Pixel und Statistik laufen über `/keyed/`. Eine `403` einer Kachel unter
+  `/keyed/` holt `/keys` einmal neu, höchstens alle 10 s. Download und Processing sind gesperrt mit dem Tooltip „Not
+  available yet for data that needs your own key“; das Processing-Panel schließt sich bei einem solchen Datensatz.
+  Texte nach Otto, 23.12.2026 (§9a), im Leitfaden in der Zeile „Unlock“.
+- **Proxy:** `/keyed` und `/keyed/*` gehen an `api`, im Caddyfile und im Dev-Server. `EARTHX_KEYED_INSTANCES` setzt kein
+  Dienst: Es gibt einen Prozess `api`, das ist der Grundwert 1, und der Name enthält `KEY`, gehörte also in eine Datei
+  (`test_it_names_no_value_of_a_secret`). Ein Test hält fest, dass der Grundwert zur Zahl der Prozesse passt.
+- **Stack-Probe:** eine synthetische Szene in Silo statt einer Kachel aus dem Testcode (§4.3); `probe-keyed` wird dafür
+  materialisiert, `path_checked_at` des Anbieters `probe` steht auf dem Tag dieses PRs. `load-keyed` startet `load.py` mit `PYTHONPATH=/app`, weil das Skript `earthx` importiert und das Paket im Image nur unter `/app` liegt (Befund der Gesamtprobe vom 23.12.2026). Ein Test verlangt das für jeden Dienst der Probe, der ein solches Skript startet.
+- **Gesamtprobe (Otto, 23.12.2026 16:00–17:00, Stand `4e32acc6`):** Start grün; K1 und K3–K9 bis auf die Befunde unten
+  wie erwartet: das Schachbrett bei z8 und z12 scharf und lagerichtig, „Key rejected by Probe Space Agency. Enter a new
+  one.“ nach der dritten Ablehnung, `/keys` nach „Delete account“ `401`. K2 erst mit richtig gezeichneter AOI.
+- **Zweite Probe (Otto, 23.12.2026 bis 18:48, Stand `38e763bd`):** K1–K9 bis auf vier Punkte wie erwartet. Gebaut in PR 2:
+  1. Das Schloss eines unbestätigten Keys steht in der Warnfarbe der App (`--accent-2`, auch `.tip.warn`; ein Token `--warn`
+     gibt es nicht), Rot bleibt für nicht angenommen, abgelehnt, abgelaufen.
+  2. Das offene Schloss (`LockOpenIcon`) ist Lucides `lock` mit um 4 angehobenem Bügel, beide Schenkel gezeichnet, nur in
+     `icons.ts`; Bilder der Zustände in `frontend/e2e/m5-47/` und im PR-Text.
+  3. Ohne nutzbaren Key zeichnet die Karte nach der Suche an Stelle der Vorschau die Umrisse derselben Treffer (die der
+     offenen Gruppe, sonst alle in der AOI), auch ohne Auswahl, im Grün der Umrisse der Abdeckung und in der Lage der
+     Vorschau unter den Umrissen der Auswahl (`mapLayers.ts::lockedOutlines`). Neu ist das nur für Datensätze mit Key: Die
+     anderen zeigen an dieser Stelle ihre Vorschau, ein Fall für UI-14 ist es nicht. Ein Key, der kommt oder geht, zeichnet
+     neu.
+  4. Die Zeile im Layer-Manager hat einen festen Platz für ⚠ links neben dem Stift, leer ohne Warnung; dort stehen die
+     Warnung eines abgelaufenen Ergebnisses und die eines Keys. Der Platz des Downloads bleibt bei ihnen leer. Dreizehn
+     Plätze statt zwölf; Raster im Leitfaden §4.
+- **Befunde der Gesamtprobe, alle in PR 2:**
+  1. „Crop to AOI“ und „View whole scene“ (bzw. „Crop and merge to AOI“, „View merged scenes“) sind ohne nutzbaren Key
+     gesperrt mit „Needs a key from <Anbieter>“. Frei sind sie mit einem gültigen Key und mit einem unbestätigten, weil
+     erst die erste Kachel ihn bestätigt (H22). Nimmt der Anbieter den Key gerade nicht an, nennt der Tooltip das:
+     „<Anbieter> doesn't accept this key right now“.
+  2. „Unlock“ bzw. „Update key“ steht immer da, neben „Add“ oder „Remove“.
+  3. Knopf und Schloss: ohne Key „Unlock“, Schloss zu; sonst „Update key“, das Schloss im Knopf offen und grau
+     (unbestätigt), offen und grün (gültig) oder zu und rot (derzeit nicht angenommen, abgelehnt, abgelaufen), Tooltips wie
+     bisher. Das Schloss neben dem Namen entfällt. Das Formular zeigt den Status, sein Knopf heißt ebenfalls „Update key“
+     und ersetzt den Key; „Remove key“ bleibt.
+  4. Layer-Manager: kein Schloss. ⚠ am Platz des Downloads, wie bei einem abgelaufenen Ergebnis, nur wenn der Key die
+     Ebene nicht zeigen kann: „Key for <Anbieter> not accepted – update it in the Data catalogue“ (derzeit nicht
+     angenommen, abgelehnt), „Key for <Anbieter> expired – update it in the Data catalogue“ (abgelaufen) und „No key for
+     <Anbieter> – add one in the Data catalogue“ (entfernt). Mit gültigem oder unbestätigtem Key steht nichts, ebenso,
+     solange `GET /keys` noch nicht geantwortet hat (kein Aufblitzen beim Laden). Der Download einer solchen Ebene ist
+     gesperrt wie der der Auswahl (H13).
+  5. Ebenen nach dem Neuladen: nicht in PR 2 (H32 = 2). Die Seite speichert heute Ebenen für keinen Datensatz; dass sie
+     einen Reload überleben, kommt als eigene Aufgabe M6-39 nach dem Merge von #608. Die Schritte K6–K8 laden deshalb die
+     Seite nicht neu, sondern öffnen den Data catalogue noch einmal, der `/keys` liest.
+  6. Processing-Panel: bleibt, „Process“ ist gesperrt und nennt den Grund im Tooltip.
+- **Umfang:** Code rund 1 570 Zeilen, Tests rund 1 880 ohne Fixtures; deutlich über dem Richtwert und über der Schätzung
+  in §6.2 (rund 450 und 550). Der größte Teil sind `/keyed/` mit Gate und Ablehnung, die Bestätigung von Keys mit
+  Migration und die Szene der Probe.
+- **Keine neue Abhängigkeit**, nichts unter `.github/`.
 
 ## 7. Fragen an Otto
 
@@ -866,6 +1057,18 @@ Kachel. Der Schritt `parallel` hebt diese Grenze nur für die Messung auf.
 2. 3 je Key, damit ein Abruf des Kopfs neben drei Blöcken nie über 4 kommt
 3. Höher als 4: widerspricht der Doku von CDSE und den Zeiten ab 5
 
+**H32 — Ebenen nach dem Neuladen der Seite?** (Gesamtprobe, Befund 5; beantwortet: 2, Otto 23.12.2026, §9a) Heute speichert die Seite keine Ebene, für keinen
+Datensatz: `layers` beginnt nach dem Laden leer, und nichts schreibt Ebenen in den Browser. So hat es Otto am 28.10.2026
+festgelegt (`docs/plans/nach-m4-backlog.md` Nr. 46: „Ein Neuladen ohne Projekt bleibt wie heute (Auswahl weg); kein
+eigenes Wiederherstellen der Sitzung im Browser“; gespeichert wird später im Reiter „Projects“). Nur über „Sign in“
+kommt ein vollständiger Auftrag des Processing-Panels zurück, und den gibt es bei Daten mit Key nicht. Ebenen mit Key
+gehen also genauso verloren wie alle anderen.
+1. So lassen, wie am 28.10.2026 entschieden. Ebenen kommen mit „Projects“ zurück, die Regeln aus Befund 4 gelten dann
+   unverändert. K6–K8 öffnen den Data catalogue neu, statt die Seite neu zu laden **(Empfehlung)**
+2. Alle Ebenen im Browser speichern und nach dem Laden wiederherstellen: eine eigene Aufgabe außerhalb von M5-47, weil sie
+   die Entscheidung vom 28.10.2026 ändert und jeden Datensatz betrifft
+3. Nur Ebenen mit Key speichern: widerspricht „wie alle anderen“
+
 ## 8. Nicht in M5-47
 
 Jobs mit Key, Fehlerarten `credential_rejected`/`quota_exhausted` im Job, Provenienz `access: user_key`, Teilung
@@ -1061,6 +1264,52 @@ anderes Produkt derselben Aufnahme ersetzt (neue ID, etwa nach einer Neuprozessi
 2. Satz in `limitations` („recent scenes are near-real-time products“) und das Warndreieck aus `adr/0038` §3.7 bei Items
    mit `NRT-3h`, ohne Ersetzungsregel
 3. Als vorläufig nach `adr/0038` führen (verlangt Materialisieren; scheidet bei rund 950 Produkten am Tag aus, §3.2)
+
+- **PR 1 gemergt, CI-Korrekturen angenommen (Otto, 23.12.2026):** `hosts.yaml` `connections: 2` für den Katalog von
+  CDSE, Filter-Smoke ohne Einträge mit `coverage.same_as`, Stack-Probe mit `probe` neben `cdse`: so angenommen.
+- **Auflage Stack-Probe (Otto, 23.12.2026), belegt mit PR 2:** In der Stack-Probe erreicht nichts CDSE von selbst: kein
+  Harvest, keine Prüfung, keine Suche beim Start. Nur ein Key, den Otto im Browser eingibt, darf zu CDSE führen. Befund
+  am Code [P]: Die Probe hat keinen Weg nach außen. Jeder Dienst außer Proxy und Mailpit sitzt nur im internen Netz
+  `probe` (`deploy/probe/compose.yaml`), es gibt dort weder `tiler` noch Harvest noch Worker. Damit erreicht in der Probe
+  auch ein im Browser eingegebener Key CDSE nicht: `PUT /keys/cdse` antwortet `503` („can't be checked“), und nichts wird
+  gespeichert. Der Test in PR 2 hält beides fest: (a) kein Dienst der Probe mit `api` hat einen Weg nach außen, und
+  (b) `api` mit dem Katalog der Probe fragt beim Start, bei `GET /keys` ohne gespeicherten Key und bei einer Suche ohne
+  `collections` keinen Host von CDSE.
+  **Gebaut (PR 2):** (a) `test_nothing_of_the_probe_reaches_cdse_by_itself` in `test_deploy_probe.py`: kein Dienst der
+  Probe startet `tiler`, Harvest, Discovery oder Worker, keine Datei der Probe nennt einen Host von CDSE; das Netz bleibt
+  intern (bestehender Test). (b) `tests/integration/test_probe_asks_no_cdse.py`: `api` startet mit dem Katalog des
+  Images, den die Probe unverändert kopiert, und zeichnet jeden Host auf, den der Prozess fragt. Start, Katalog, Suche
+  ohne `collections` und `/keyed/` ohne Sitzung fragen keinen der beiden Hosts von CDSE. Die Gegenprobe zeigt, dass eine
+  Suche, die den Eintrag nennt, den Katalog von CDSE fragt. `GET /keys` ohne gespeicherten Key prüft nichts
+  (`test_user_key_check.py`).
+- **Umfang PR 2 (Otto, 23.12.2026):** so lassen, kein eigener PR für die Gesamtprobe.
+- **Hinweistexte (Otto, 23.12.2026), ersetzen die Vorschläge zu H22, H23 und H13:** Leitfaden „Key stored.“, Anbieter
+  beim Namen, Erklärung ins (i), Sperrgrund als Tooltip ohne Punkt.
+  1. Unbestätigt: im Formular „Key stored. Not confirmed by <Anbieter> yet.“ mit (i) „A new key can take up to a day to
+     work at <Anbieter>.“; Tooltip am Schloss „Key stored, not confirmed yet“.
+  2. Derzeit nicht nutzbar: „<Anbieter> doesn't accept this key right now.“ (Tooltip am Schloss ohne Punkt).
+  3. Abgelaufen: „Key for <Anbieter> expired. Enter a new one.“
+  4. Kein Absatz; Download und Processing gesperrt mit dem Tooltip „Not available yet for data that needs your own key“.
+  Eingetragen in `docs/ui/leitfaden.md` (Zeile „Unlock“), in den Tests und in K1–K9 (§4.3).
+- **Gesamtprobe, Befunde 1–6 (Otto, 23.12.2026):** „Crop to AOI“ und „View whole scene“ ohne nutzbaren Key gesperrt mit
+  „Needs a key from <Anbieter>“; „Unlock“ bzw. „Update key“ immer in der Zeile; das Schloss im Knopf (zu, offen grau,
+  offen grün, zu rot) statt neben dem Namen; im Layer-Manager kein Schloss, ⚠ nur bei einem Key, der die Ebene nicht
+  zeigen kann; das Processing-Panel bleibt, wie es ist. Gebaut wie §6.6.
+- **Zweite Probe, vier Punkte (Otto, 23.12.2026):** das unbestätigte Schloss in der Warnfarbe statt Grau; das offene Schloss
+  deutlicher offen (Lucide oder nur `icons.ts`, Bild im PR-Text); ohne Key die Umrisse der Treffer an der Stelle der
+  Vorschau anderer Datensätze; ⚠ links neben dem Stift, auch das eines abgelaufenen Ergebnisses, mit festem Platz. Gebaut wie
+  §6.6.
+- **H32 = 2 (Otto, 23.12.2026):** Ebenen sollen einen Reload überleben; Otto ändert damit seine Entscheidung vom
+  28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46). Nicht in #608, sondern als eigene Aufgabe **M6-39** nach dem Merge
+  von #608. K6–K8 bleiben mit „Data catalogue neu öffnen“. Für Ebenen mit Key gilt dann Befund 4 unverändert.
+- **Tooltips am ⚠ (Otto, 23.12.2026), angenommen:** „Key for <Anbieter> not accepted – update it in the Data catalogue“
+  (nicht angenommen, abgelehnt), „Key for <Anbieter> expired – update it in the Data catalogue“ (abgelaufen), „No key for
+  <Anbieter> – add one in the Data catalogue“ (entfernt).
+- **Browser-Schritte von PR 2 (Otto, 23.12.2026):** Sie brauchen keinen echten CDSE-Key, nur Silo als S3-Fixture mit dem
+  synthetischen Anbieter `probe` (§4.3). Im Konto der Probe erscheint neben „Probe Space Agency“ auch CDSE; die
+  Prüfblöcke sagen, dass dort kein Key eingegeben wird. Prüft Otto danach mit echten Daten in seinem eigenen lokalen
+  Stack, gibt er den Key nur im Browser über `PUT /keys` ein, nie in einem Befehl. Key und Key-Datei bleiben bei Otto, bis
+  PR 2 gemergt ist. Die Hinweistexte bestätigt Otto mit PR 2.
 
 ## 9. Messergebnisse
 

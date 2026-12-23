@@ -36,6 +36,7 @@ never by the one GDAL would guess, so that a VRT behind a ``.tif`` reads no othe
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
@@ -65,6 +66,8 @@ __all__ = [
     "CogReader",
     "FILE_DRIVERS",
     "SPLINE_WARNINGS",
+    "SPLINE_WARNING_FILTER",
+    "SplineWarningFilter",
     "Georeferencing",
     "KeyedAsset",
     "asset_host",
@@ -110,6 +113,22 @@ _UNSUPPORTED_OPTION = re.compile(r"\bdoes not support option\b")
 def is_spline_warning(message: str) -> bool:
     """Whether ``message`` is exactly one of :data:`SPLINE_WARNINGS`; nothing like it, no other option, no other text."""
     return message in SPLINE_WARNINGS
+
+
+class SplineWarningFilter(logging.Filter):
+    """Keeps :data:`SPLINE_WARNINGS` out of the log of the `tiler` and of `api`, exactly those lines of rasterio and
+    nothing else (M5-47 H21 = 1): every tile of a GCP file would write one."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not record.name.startswith("rasterio"):
+            return True
+        try:
+            return not is_spline_warning(record.getMessage())
+        except Exception:  # noqa: BLE001 - a line that cannot be formatted is not the spline's
+            return True
+
+
+SPLINE_WARNING_FILTER = SplineWarningFilter()
 
 
 def is_unsupported_option(message: str) -> bool:
@@ -418,6 +437,8 @@ class CogReader(Reader):
                     loop=via.loop,
                     place=lambda: via.limits.place(self.account, self.input.provider),
                     heads=via.heads,
+                    blocks=via.blocks,
+                    scope=(self.account, self.input.provider),
                 )
             )
         elif not self.dataset:

@@ -785,6 +785,7 @@ Get-Content (Join-Path $out 'dauer.txt')
 
 ### 15.4 Prüfung vor dem Merge
 
-- Die Nummer `066` gegen `main` prüfen (`065` ist für [#608](https://github.com/oscipal/earthX/pull/608) belegt); ist
-  sie vergeben, kommt die nächste freie, mit Datei, `down/`, README und `test_migrations.py`.
+- Die Nummer `066` gegen `main` prüfen; ist sie vergeben, kommt die nächste freie, mit Datei, `down/`, README und
+  `test_migrations.py`. Stand 23.12.2026 nach dem Merge von `main`: `065` kam mit
+  [#608](https://github.com/oscipal/earthX/pull/608) auf `main`, `066` ist frei.
 - Größe: über dem Richtwert von 400 Zeilen, wie in §9 angekündigt; die Commits sind nach Teilen getrennt.

@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 import yaml
 
+from earthx.readers.key_limits import keyed_instances
+
 REPO = Path(__file__).resolve().parents[3]
 BASE_TEXT = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
 PROD_TEXT = (REPO / "compose.prod.yaml").read_text(encoding="utf-8")
@@ -497,6 +499,17 @@ def test_every_sharing_service_counts_all_of_them(name: str) -> None:
     same in each of them; with 1 in both api and tiler the two together took twice a host's cap."""
     environment = _environment(name) if name in BASE else PROD[name].get("environment") or {}
     assert environment.get("EARTHX_SOURCE_INSTANCES") == _expected_instances(name), name
+
+
+def test_the_processes_of_keyed_tiles_are_the_one_api_its_default_counts() -> None:
+    """M5-47 plan §3.7: /keyed/ runs in api only (H6), and each of its processes takes its share of the connections per
+    key. Its default (1) is the one container of api with one process; a second one needs EARTHX_KEYED_INSTANCES, which
+    then goes in a file like every name with KEY (``test_it_names_no_value_of_a_secret``). No service sets it today."""
+    assert "--workers" not in _command("api")
+    assert _sharing_services()["api"] == keyed_instances({}) == 1
+    for name in sorted((set(BASE) | set(PROD)) - REMOVED):
+        environment = _environment(name) if name in BASE else PROD[name].get("environment") or {}
+        assert "EARTHX_KEYED_INSTANCES" not in environment, name
 
 
 def test_one_instance_each_was_the_old_mistake() -> None:

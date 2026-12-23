@@ -21,6 +21,7 @@ import {
 import { onSessionEnded } from './api';
 import { ACCOUNT_SHELF_KEY, clearShelf } from './jobShelf';
 import { useAppStore } from './store';
+import { rememberKeys } from './keyedAccess';
 import { deleteKey, putKey, readKeys, type KeyAnswer, type UserKey } from './userKeys';
 
 // The page leaves for the IdP and comes back; tests replace the way out.
@@ -65,6 +66,8 @@ interface AccountStore {
   termsError: string | null;
   // The status of the user's key per provider (M5-45 plan §6.3), never a value of a key; empty while signed out.
   keys: Record<string, UserKey>;
+  // Whether `keys` is the answer of `GET /keys` of this session: until then a layer read with a key says nothing of its key.
+  keysRead: boolean;
 
   refresh: () => Promise<void>;
   refreshOnFocus: (now?: number) => void;
@@ -116,11 +119,12 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   termsBusy: false,
   termsError: null,
   keys: {},
+  keysRead: false,
 
   refresh: async () => {
     set({ askedAt: Date.now() });
     const { state, profile } = await readAccount();
-    set({ state, profile, settled: true, ...(state === 'signedIn' ? { sessionEnded: false } : { keys: {} }) });
+    set({ state, profile, settled: true, ...(state === 'signedIn' ? { sessionEnded: false } : { keys: {}, keysRead: false }) });
   },
 
   refreshOnFocus: (now = Date.now()) => {
@@ -160,7 +164,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     }
     // What this browser kept for the account goes with it (M6-14 E7, plan §2.5); the next sign-in fetches the list again.
     clearShelf(ACCOUNT_SHELF_KEY);
-    set({ state: 'signedOut', profile: null, line: null, sessionEnded: false, keys: {} });
+    set({ state: 'signedOut', profile: null, line: null, sessionEnded: false, keys: {}, keysRead: false });
   },
 
   follow: (link, reason) => {
@@ -173,7 +177,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
 
   sessionLost: () => {
     if (get().state !== 'signedIn') return;
-    set({ state: 'signedOut', profile: null, sessionEnded: true, deleteStep: 'closed', keys: {} });
+    set({ state: 'signedOut', profile: null, sessionEnded: true, deleteStep: 'closed', keys: {}, keysRead: false });
   },
 
   dismissSessionEnded: () => set({ sessionEnded: false }),
@@ -192,7 +196,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     }
     if (res.status === 204 || res.ok) {
       clearShelf(ACCOUNT_SHELF_KEY);
-      set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false }, keys: {} });
+      set({ state: 'signedOut', profile: null, deleteStep: 'closed', line: { text: 'Account deleted.', error: false }, keys: {}, keysRead: false });
       return;
     }
     let body: Record<string, unknown> = {};
@@ -245,7 +249,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     const { state, profile } = get();
     if (state !== 'signedIn' || !profile?.keys) return;
     const read = await readKeys();
-    if (read.state === 'on') set({ keys: read.keys });
+    if (read.state === 'on') set({ keys: read.keys, keysRead: true });
     else if (read.state === 'signedOut') get().sessionLost();
   },
 
@@ -273,3 +277,8 @@ onSessionEnded(() => useAccountStore.getState().sessionLost());
 export function useAccountBlock(action: AccountAction): string | null {
   return useAccountStore((s) => accountBlock(s.state, s.profile, action));
 }
+
+// Which datasets read with a key the map may ask tiles for follows the statuses of `GET /keys` (M5-47 §3.9).
+useAccountStore.subscribe((s, prev) => {
+  if (s.keys !== prev.keys) rememberKeys(s.keys);
+});

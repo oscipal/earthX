@@ -40,7 +40,7 @@ import { vectorOf } from '../vector';
 import { listedRasterOf, rasterMarkOf } from '../listedRaster';
 import { useAppStore } from '../store';
 import type { KeyProvider } from '../types';
-import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyRejectedText, keyStatusText } from '../userKeys';
+import { expiresText, KEY_NOT_REMOVED, KEY_STORED, keyButtonOf, keyRejectedText, keyStatusText } from '../userKeys';
 import Badge from './Badge';
 import ClearableInput from './ClearableInput';
 import CloseButton from './CloseButton';
@@ -61,21 +61,9 @@ function Marks({ dataset }: { dataset: DatasetOption }) {
   return (
     <>
       {prototypeNote(dataset.collection) && <Badge>Prototype</Badge>}
-      {lock ? <LockMark provider={lock} /> : accountOf(dataset.collection) && <Badge>Account</Badge>}
+      {!lock && accountOf(dataset.collection) && <Badge>Account</Badge>}
       {maturity && <Badge>{maturity}</Badge>}
     </>
-  );
-}
-
-// The lock of a dataset a user unlocks with a key of their own (`adr/0034` §8.3, an exception to "no marks"), with the status of the key
-// (M5-45 plan §6.2): open only for a key the provider accepted; `unchecked` (a key of M5-45 until `GET /keys` checks it) stays closed.
-function LockMark({ provider }: { provider: KeyProvider }) {
-  const key = useAccountStore((s) => s.keys[provider.id]);
-  const { text, open, warn } = keyStatusText(provider.title, key);
-  return (
-    <span className={`catalogue-lock${warn ? ' warn' : ''}`} role="img" aria-label={text} data-tip={text}>
-      {open ? <LockOpenIcon size={14} /> : <LockIcon size={14} />}
-    </span>
   );
 }
 
@@ -100,6 +88,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
   const [note, setNote] = useState<FormNote | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const status = keyStatusText(provider.title, key);
+  const knob = keyButtonOf(provider.title, key);
   const stored = key !== undefined && key.status !== 'none';
   const locked = keyLock !== null || busy;
   const set = (field: string, value: string) => setValues((v) => ({ ...v, [field]: value }));
@@ -115,31 +104,32 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
     setBusy(true);
     const answer = await storeKey(provider.id, provider.title, sent);
     setBusy(false);
-    setNote(answer.ok ? { text: KEY_STORED, error: false } : { text: answer.message, error: true });
+    // An unconfirmed key says "Key stored." in its own line already (M5-47 H22).
+    setNote(answer.ok ? (answer.key.status === 'unconfirmed' ? null : { text: KEY_STORED, error: false }) : { text: answer.message, error: true });
   };
   return (
     <>
       <button
         ref={button}
         type="button"
-        className="btn catalogue-action"
+        className={`btn catalogue-action catalogue-unlock ${knob.tone}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Unlock ${dataset.title}`}
-        data-tip-level="advanced"
-        data-tip={status.text}
+        aria-label={knob.label === 'Unlock' ? `Unlock ${dataset.title}` : `Update the key for ${dataset.title}`}
+        data-tip={knob.tip}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <LockIcon lead size={14} />
-        Unlock
+        {knob.open ? <LockOpenIcon lead size={14} /> : <LockIcon lead size={14} />}
+        {knob.label}
       </button>
       <Popover anchorRef={button} open={open} onClose={close} className="catalogue-key-popup" role="dialog" ariaLabel={`Key for ${provider.title}`} focusOnOpen form minWidth={KEY_FORM_WIDTH}>
         <div className="catalogue-key">
-          {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title)}</p>}
+          {!stored && key?.rejected && <p className="catalogue-key-status warn">{keyRejectedText(provider.title, key.expires_on)}</p>}
           {stored && (
             <p className={`catalogue-key-status${status.warn ? ' warn' : ''}`}>
-              {status.text}
+              {status.line ?? status.text}
               {key.expires_on && <span className="hint"> · {expiresText(key.expires_on)}</span>}
+              {status.info && <Tip text={status.info} />}
             </p>
           )}
           {provider.fields.map((field) => {
@@ -188,7 +178,7 @@ function UnlockAction({ dataset, provider }: { dataset: DatasetOption; provider:
               onClick={() => void submit()}
             >
               <LockIcon lead />
-              Unlock
+              {knob.label}
             </button>
             {stored && keyLock === null && (
               <RemoveKeyButton
@@ -287,7 +277,6 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
   const tickedWhileBusy = useAppStore(
     (s) => s.selectedDatasetIds.includes(dataset.id) && (s.searching || s.sceneLookupLoading),
   );
-  const addDataset = useAppStore((s) => s.addDataset);
   const removeDataset = useAppStore((s) => s.removeDataset);
   const wmsEnabled = useAppStore((s) => s.wmsEnabled);
   if (isListed(dataset.collection)) {
@@ -304,9 +293,15 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
       </>
     );
   }
+  const lock = lockOf(dataset.collection);
+  // "Unlock" or "Update key" stands whether the dataset is added or not (Otto, 23.12.2026): the dataset is searched without a key, its
+  // tiles come with one.
+  const unlock = lock && <UnlockAction dataset={dataset} provider={lock} />;
   if (added) {
     const reason = tickedWhileBusy ? 'Wait until the search is finished' : null;
     return (
+      <>
+      {unlock}
       <button
         type="button"
         className="btn catalogue-action"
@@ -321,20 +316,15 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
         <TrashIcon lead size={14} />
         Remove
       </button>
+      </>
     );
   }
   const [source] = sourceRow(dataset.collection);
-  const lock = lockOf(dataset.collection);
-  if (lock) {
-    // "Source" stays beside "Unlock" until a dataset with a key can be added (M5-47; M5-44 plan R2 = 1).
+  if (unlock) {
     return (
       <>
-        <UnlockAction dataset={dataset} provider={lock} />
-        {source?.href && (
-          <a className="btn catalogue-action" href={source.href} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip="Open at the source">
-            Source
-          </a>
-        )}
+        {unlock}
+        <AddAction dataset={dataset} />
       </>
     );
   }
@@ -345,6 +335,11 @@ function RowAction({ dataset }: { dataset: DatasetOption }) {
       </a>
     );
   }
+  return <AddAction dataset={dataset} />;
+}
+
+function AddAction({ dataset }: { dataset: DatasetOption }) {
+  const addDataset = useAppStore((s) => s.addDataset);
   const reason = notAddableReason(dataset);
   return (
     <button

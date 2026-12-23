@@ -45,6 +45,8 @@ export default defineConfig({
       '/account': { target: apiTarget, changeOrigin: true },
       // M5-45: the users' keys at their account; `api` answers 404 without accounts or the instance key.
       '/keys': { target: apiTarget, changeOrigin: true },
+      // M5-47: the tiles of datasets read with the user's own key; `api` signs every read with it, the tiler never sees one.
+      '/keyed': { target: apiTarget, changeOrigin: true },
       // M5-25: a page with JSON-LD per dataset, the sitemap and robots.txt, for search engines.
       '/datasets': { target: apiTarget, changeOrigin: true },
       '/sitemap.xml': { target: apiTarget, changeOrigin: true },
