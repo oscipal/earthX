@@ -41,13 +41,13 @@ export interface StoredEntry {
   selections?: (SelectionList & { id: string })[];
 }
 
-interface Storage_ {
+interface KeptStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
 }
 
-const storageOf = (): Storage_ | null => {
+const storageOf = (): KeptStorage | null => {
   try {
     return globalThis.localStorage ?? null;
   } catch {
@@ -57,7 +57,7 @@ const storageOf = (): Storage_ | null => {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown, max = MAX_TEXT): v is string => typeof v === 'string' && v.length <= max;
-const isFinite_ = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 // A copy that holds only what JSON can and the page expects: no key that reaches a prototype, no number that is not finite, no text of
 // unbounded length, no endless nesting. `undefined` where the value fails.
@@ -102,12 +102,12 @@ export function isKeepableUrl(url: unknown, base: string = BASE): url is string 
 }
 
 const isBbox = (v: unknown): boolean =>
-  Array.isArray(v) && v.length === 4 && v.every(isFinite_) && Math.abs(v[0] as number) <= 360 && Math.abs(v[2] as number) <= 360 && Math.abs(v[1] as number) <= 90 && Math.abs(v[3] as number) <= 90;
+  Array.isArray(v) && v.length === 4 && v.every(isNumber) && Math.abs(v[0] as number) <= 360 && Math.abs(v[2] as number) <= 360 && Math.abs(v[1] as number) <= 90 && Math.abs(v[3] as number) <= 90;
 
 function overlayOk(o: unknown, base: string): boolean {
   if (!isObject(o)) return false;
   if (o.kind === 'image') return isKeepableUrl(o.url, base) && Array.isArray(o.coords) && o.coords.length === 4;
-  if (o.kind === 'raster' || o.kind === 'vector') return isKeepableUrl(o.tileUrl, base) && isBbox(o.bounds) && isFinite_(o.minZoom) && isFinite_(o.maxZoom);
+  if (o.kind === 'raster' || o.kind === 'vector') return isKeepableUrl(o.tileUrl, base) && isBbox(o.bounds) && isNumber(o.minZoom) && isNumber(o.maxZoom);
   return false;
 }
 
@@ -117,7 +117,7 @@ export function layerOf(value: unknown, base: string = BASE): MapLayer | null {
   const v = plain(value);
   if (!isObject(v)) return null;
   if (!isText(v.id, 128) || v.id.length === 0 || !isText(v.name, 400) || typeof v.visible !== 'boolean') return null;
-  if (!isFinite_(v.opacity) || v.opacity < 0 || v.opacity > 1) return null;
+  if (!isNumber(v.opacity) || v.opacity < 0 || v.opacity > 1) return null;
   if (v.derived !== undefined && (typeof v.derived !== 'string' || !DERIVED.has(v.derived))) return null;
   if (!Array.isArray(v.overlays) || !v.overlays.every((o) => overlayOk(o, base))) return null;
   const r = v.restore;
@@ -221,7 +221,7 @@ export interface ReadLayers {
 
 const NOTHING: ReadLayers = { entries: [], dropped: 0, foreign: false };
 
-export function readLayers(key: string, now: number, storage: Storage_ | null = storageOf(), base: string = BASE): ReadLayers {
+export function readLayers(key: string, now: number, storage: KeptStorage | null = storageOf(), base: string = BASE): ReadLayers {
   let text: string | null = null;
   try {
     text = storage?.getItem(key) ?? null;
@@ -235,7 +235,7 @@ export function readLayers(key: string, now: number, storage: Storage_ | null = 
   } catch {
     return { ...NOTHING, dropped: 1 };
   }
-  if (!isObject(value) || !isFinite_(value.v)) return { ...NOTHING, dropped: 1 };
+  if (!isObject(value) || !isNumber(value.v)) return { ...NOTHING, dropped: 1 };
   if (value.v > LAYERS_FORMAT) return { ...NOTHING, foreign: true };
   if (value.v !== LAYERS_FORMAT || !Array.isArray(value.layers)) return { ...NOTHING, dropped: 1 };
   const saved = isText(value.saved, 64) ? Date.parse(value.saved) : NaN;
@@ -318,7 +318,7 @@ export interface LayerKeeperHost {
 
 interface Keeper {
   host: LayerKeeperHost;
-  storage: Storage_ | null;
+  storage: KeptStorage | null;
   key: string | null;
   foreign: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -364,7 +364,7 @@ const flush = () => writeNow();
 
 // Once the datasets and the first answer about the account are there: the kept layers come back, and from then on every change is
 // written. `signedIn` takes the browser's layers into the account's key (§9a).
-export function startKeepingLayers(host: LayerKeeperHost, signedIn: boolean, now: number = Date.now(), storage: Storage_ | null = storageOf()): void {
+export function startKeepingLayers(host: LayerKeeperHost, signedIn: boolean, now: number = Date.now(), storage: KeptStorage | null = storageOf()): void {
   stopKeepingLayers();
   const key = signedIn ? ACCOUNT_LAYERS_KEY : LAYERS_KEY;
   const own = readLayers(key, now, storage);
@@ -393,7 +393,7 @@ export function startKeepingLayers(host: LayerKeeperHost, signedIn: boolean, now
 
 // "Sign out" and "Delete account": the account's layers go from the browser and from the page; what comes after is kept without an
 // account (J5).
-export function forgetAccountLayers(storage: Storage_ | null = storageOf()): void {
+export function forgetAccountLayers(storage: KeptStorage | null = storageOf()): void {
   try {
     storage?.removeItem(ACCOUNT_LAYERS_KEY);
   } catch {
