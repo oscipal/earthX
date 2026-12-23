@@ -125,6 +125,9 @@ class LocalTurns:
         self.close()
 
     def close(self) -> None:
+        # A turn given and never accounted (a child stopped by its time limit) still waits out the spacing (A28).
+        if self._given:
+            self._next = max(self._next, time.monotonic() + self._spacing)
         self._asked = self._given = False
 
 

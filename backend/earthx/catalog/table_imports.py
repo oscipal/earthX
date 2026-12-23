@@ -13,7 +13,7 @@ After the guard of a run, a passed import goes into its block (:func:`take_table
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,8 +21,11 @@ import psycopg
 
 from earthx.catalog.display_imports import MIN_DAYS_BETWEEN_VERSIONS, TRANSIENT_IMPORT, artifact_of
 from earthx.catalog.display_tiles import Bounds
+from earthx.catalog.table_recipes import LAYOUT_CODES
+from earthx.catalog.table_scope import TableScope
 
 __all__ = [
+    "MAX_AGAIN",
     "MOVED",
     "REFUSED",
     "TAKEN",
@@ -33,6 +36,7 @@ __all__ = [
     "geo_tables",
     "held_tables",
     "read_table_imports",
+    "request_for_recipes",
     "request_table_import",
     "take_table_import",
 ]
@@ -43,15 +47,16 @@ TAKEN, MOVED, REFUSED = "taken", "moved", "refused"
 
 _COUNTRY = re.compile(r"[A-Z]{2}")
 
-_RESET = """
+#: A request again: every field of the last import cleared.
+_QUEUED = """status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL,
+    detail = NULL, outcome = NULL, check_reason = NULL, format = NULL, boundary_set = NULL, boundary_stand = NULL,
+    regions = NULL, matched = NULL, rows_other_level = NULL, measures = NULL, periods = NULL, west = NULL, south = NULL,
+    east = NULL, north = NULL, source_bytes = NULL, seconds = NULL, peak_mb = NULL, checked_at = NULL,
+    confirmed_at = NULL, layout_print = NULL, recipe = NULL, requested_at = now(), updated_at = now()"""
+_RESET = f"""
 UPDATE public.earthx_table_import
-SET version = %(version)s, source = %(source)s, host = %(host)s, country = %(country)s,
-    status = 'queued', attempts = 0, claim = NULL, worker = NULL, lease_until = NULL, reason = NULL, detail = NULL,
-    outcome = NULL, check_reason = NULL, format = NULL, boundary_set = NULL, boundary_stand = NULL, regions = NULL,
-    matched = NULL, rows_other_level = NULL, measures = NULL, periods = NULL, west = NULL, south = NULL, east = NULL,
-    north = NULL, source_bytes = NULL, seconds = NULL, peak_mb = NULL, checked_at = NULL, confirmed_at = NULL,
-    requested_at = now(), updated_at = now()
-WHERE dataset_id = %(dataset)s AND ({condition})
+SET version = %(version)s, source = %(source)s, host = %(host)s, country = %(country)s, {_QUEUED}
+WHERE dataset_id = %(dataset)s AND ({{condition}})
 RETURNING 1
 """
 
@@ -86,6 +91,60 @@ def request_table_import(
         if conn.execute(_RESET.format(condition=condition), values).fetchone() is not None:
             return "requested"
     return "confirmed" if confirm_table_import(conn, dataset_id, version) else "kept"
+
+
+#: The most imports one run of ``catalog-load`` asks for again (F5, Otto 23.12.2026); the rest waits for the next run.
+MAX_AGAIN = 500
+
+# What a run of ``catalog-load`` asks for again (A28, plan §6.2): an import that ended with a layout code without a print
+# (once, those from before migration 066), or with a print that a recipe names in another revision than the one tried; a
+# recipe tried and unchanged asks for nothing (D1, Otto 23.12.2026).
+_LAYOUT_DUE = """
+    i.status IN ('failed', 'done')
+    AND coalesce(CASE WHEN i.status = 'failed' THEN i.reason ELSE i.check_reason END, '') = ANY(%(codes)s)
+    AND (i.layout_print IS NULL OR EXISTS (
+        SELECT 1 FROM unnest(%(countries)s::text[], %(prints)s::text[], %(refs)s::text[]) AS r(country, print, ref)
+        WHERE r.country = i.country AND r.print = i.layout_print AND i.recipe IS DISTINCT FROM r.ref))
+"""
+# The due imports of entries the table queue could take at all, the oldest first; the scope decides the rest.
+_DUE = f"""
+SELECT i.dataset_id, e.state, e.source_id, e.publisher, e.content ->> 'title'
+FROM public.earthx_table_import i JOIN public.earthx_listed_entry e ON e.dataset_id = i.dataset_id
+WHERE e.state IN ('published', 'not_geodata') AND {_LAYOUT_DUE}
+ORDER BY i.updated_at, i.dataset_id
+"""
+_AGAIN = f"""
+WITH due AS (
+    SELECT i.dataset_id FROM public.earthx_table_import i
+    WHERE i.dataset_id = ANY(%(ids)s) AND {_LAYOUT_DUE}
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE public.earthx_table_import t
+SET {_QUEUED}
+FROM due WHERE t.dataset_id = due.dataset_id
+RETURNING 1
+"""
+
+
+def request_for_recipes(
+    conn: psycopg.Connection, recipes: Iterable[tuple[str, str, str]], scope: TableScope, *, limit: int = MAX_AGAIN,
+) -> tuple[int, int]:
+    """Ask again for the imports a reading recipe may change (A28, plan §6.2, F5): those that ended with a layout code
+    and have no print yet, and those whose print a recipe (``country``, ``print``, ``name@revision``) names in a revision
+    they were not read with. Only of entries the table queue takes (``scope``, D2): published, or hidden as
+    ``not_geodata`` from a statistics office of ``statistics_publishers``, with a title that names a level built in the
+    country of the source. Only requests: nothing is fetched here, the worker fetches through ``gateway`` at the
+    spacing of every import. At most ``limit`` per run, the oldest first; the number asked for and the number left for
+    the next run. Version and address stay, so a file that is gone ends with the code of its fetch."""
+    if not 0 < limit <= MAX_AGAIN:
+        raise ValueError(f"a run asks again for 1 to {MAX_AGAIN} imports")
+    rows = list(recipes)
+    values = {"codes": sorted(LAYOUT_CODES), "countries": [r[0] for r in rows], "prints": [r[1] for r in rows],
+              "refs": [r[2] for r in rows]}
+    due = [row[0] for row in conn.execute(_DUE, values).fetchall()
+           if scope.stop(row[1], row[2], row[3], row[4]) is None]
+    asked = len(conn.execute(_AGAIN, {**values, "ids": due[:limit]}).fetchall()) if due else 0
+    return asked, len(due) - asked
 
 
 def confirm_table_import(conn: psycopg.Connection, dataset_id: str, version: str) -> bool:
