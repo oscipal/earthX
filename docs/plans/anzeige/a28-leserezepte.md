@@ -686,6 +686,7 @@ Sitzung; ein eigener Branch für PR 1 hätte den Plan ein zweites Mal geführt.
 | strenger Lader der Rezepte, Datei leer | `catalog/table_recipes.py`, `backend/catalog/table_recipes.yaml` | §3.2, §5 |
 | neue Anfrage durch `catalog-load`, höchstens 500 je Lauf | `catalog/table_imports.py` (`request_for_recipes`), `catalog/load.py` | §6.2, F5 |
 | Export mit Auszug, Kind über `gateway` | `jobs/table_recipe_export.py`, `jobs/table_excerpt_child.py`, `processing/table_excerpt.py` | §7, F6 |
+| Rezeptdatei im Image; `runner` darf `catalog.table_recipes` nicht importieren (Vertrag verschärft, nicht gelockert) | `backend/Dockerfile`, `.importlinter` | §5, §12 |
 
 Tests, alle synthetisch:
 
