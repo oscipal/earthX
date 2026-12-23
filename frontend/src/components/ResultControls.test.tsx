@@ -136,12 +136,13 @@ describe('"Download (ZIP)" in the row of a result layer', () => {
     act(() => useAppStore.getState().expireResultLayers(Date.parse(layers()[0].result!.expires) + 1));
     act(() => root.render(<LayerManager />));
     const row = container.querySelector('.layer-row')!;
-    // The ⚠ stands in the place of the download, which such a result does not have (UI-09: no place of its own for a note).
-    const place = row.querySelector<HTMLElement>('[data-col="download"]')!;
+    // The ⚠ stands in the place of a warning, left of the pencil (Otto, 23.12.2026); the place of the download stays empty.
+    const place = row.querySelector<HTMLElement>('[data-col="warn"]')!;
     expect([place.tagName, place.className]).toEqual(['SPAN', 'lm-note']);
+    expect(row.querySelector('[data-col="download"]')!.className).toBe('lm-slot');
     expect(row.querySelector('a')).toBeNull();
     expect(row.querySelector('.lm-note .tip')?.getAttribute('data-tip')).toContain('Expired: results are kept for 7 days.');
-    expect([...row.children].map((c) => c.getAttribute('data-col'))).toHaveLength(12);
+    expect([...row.children].map((c) => c.getAttribute('data-col'))).toHaveLength(13);
   });
 
   it('is not made of a job id that is none', () => {

@@ -106,7 +106,7 @@ describe('LayerManager', () => {
       restore: { datasetId, itemIds: [] } as never,
     });
     const key = (status: string, more: Record<string, unknown> = {}) => ({ provider: 'example', title: 'Example Space Agency', status, expires_on: null, rejected: false, ...more });
-    const warnings = () => [...container.querySelectorAll('.layer-row')].map((row) => row.querySelector('.lm-note .tip.warn')?.getAttribute('data-tip') ?? null);
+    const warnings = () => [...container.querySelectorAll('.layer-row')].map((row) => row.querySelector('[data-col="warn"] .tip.warn')?.getAttribute('data-tip') ?? null);
 
     beforeEach(() => {
       useAppStore.setState({ datasets, layers: [layer('a', 'keyed'), layer('b', 'dem')], dock: 'layers' });
@@ -259,10 +259,10 @@ describe('LayerManager', () => {
       act(() => root.render(<LayerManager />));
     });
 
-    it('have the twelve places in the same order, whatever the kind of layer (the button of the legend since M5-62)', () => {
+    it('have the thirteen places in the same order, whatever the kind of layer (the button of the legend since M5-62)', () => {
       expect(rows()).toHaveLength(kinds.length);
       for (const row of rows()) {
-        expect(places(row)).toEqual(['grip', 'legend-toggle', 'eye', 'name', 'rename', 'opacity', 'up', 'down', 'process', 'zoom', 'download', 'remove']);
+        expect(places(row)).toEqual(['grip', 'legend-toggle', 'eye', 'name', 'warn', 'rename', 'opacity', 'up', 'down', 'process', 'zoom', 'download', 'remove']);
       }
     });
 
@@ -301,9 +301,14 @@ describe('LayerManager', () => {
       }
     });
 
-    it('say their notes in a symbol with a tooltip, in the place of the download they do not have', () => {
-      const note = rows()[kinds.findIndex((k) => k.id === 'old')].querySelector('.lm-note')!;
-      expect(note.getAttribute('data-col')).toBe('download');
+    it('say their notes in a symbol with a tooltip, in the place of a warning left of the pencil (Otto, 23.12.2026)', () => {
+      const row = rows()[kinds.findIndex((k) => k.id === 'old')];
+      const note = row.querySelector('.lm-note')!;
+      expect(note.getAttribute('data-col')).toBe('warn');
+      expect(note.nextElementSibling?.getAttribute('data-col')).toBe('rename');
+      expect(row.querySelector('[data-col="download"]')!.className).toBe('lm-slot');
+      // Every other row keeps the place, empty.
+      for (const other of rows().filter((r) => r !== row)) expect(other.querySelector('[data-col="warn"]')!.className).toBe('lm-slot');
       expect(note.className).toBe('lm-note');
       expect(note.querySelector('.tip')?.getAttribute('data-tip')).toBe(EXPIRED_LAYER_TEXT);
       // No text of a note lies in the row, which keeps its height.
@@ -428,9 +433,9 @@ describe('the result layer of a deleted job', () => {
     expect(lockedWithoutReason(probe)).toEqual(['Find', 'Find', 'Find']);
   });
 
-  it('keeps its twelve places', () => {
+  it('keeps its thirteen places', () => {
     deleteJobAt(1, NOW + DAY);
-    expect([...rows()[0].children].map((c) => c.getAttribute('data-col'))).toEqual(['grip', 'legend-toggle', 'eye', 'name', 'rename', 'opacity', 'up', 'down', 'process', 'zoom', 'download', 'remove']);
+    expect([...rows()[0].children].map((c) => c.getAttribute('data-col'))).toEqual(['grip', 'legend-toggle', 'eye', 'name', 'warn', 'rename', 'opacity', 'up', 'down', 'process', 'zoom', 'download', 'remove']);
   });
 
   it('cannot be switched on with the eye while it is locked, and can still be removed', () => {
