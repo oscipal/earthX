@@ -12,7 +12,8 @@
     Quellenvermerk und „Daten verändert“ (`attribution_modified`, z. B. dl-de/by).
   - Processing tritt zurück: Für das Processing wird nichts Neues gebaut; Bestehendes bleibt nutzbar.
 - **Status:** Otto hat am 23.12.2026 geantwortet (§11): F1–F3 und F5–F9 = 1, F4 = 2, mit Bedingungen zu F3 und F4.
-  PR 1 (Backend mit Prüfwerkzeug) wird gebaut; PR 2 (Frontend) erst nach dem Merge von PR 1 (F8).
+  PR 1 (Backend mit Prüfwerkzeug und Prüfblock, §8) ist gebaut, [#611](https://github.com/oscipal/earthX/pull/611);
+  was der Bau anders macht als hier geplant, steht in §4.4. PR 2 (Frontend) erst nach dem Merge von PR 1 (F8).
 - **Autonomiestufe dieses Plans:** nur Dokumente. Geändert sind dieser Plan und zwei Zeilen im Entscheidungslog;
   `backend/`, `frontend/`, Migrationen, Registry, Leitfaden, `.github/`, `.claude/`, `CLAUDE.md` bleiben unverändert.
 - **Grundlage:** `KLAERUNGEN.md` B8 (mit Nachträgen), B9, B11 (Nachträge 27.11. und 29.11.2026); `adr/0002`,
@@ -158,9 +159,11 @@ Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
 
 1. `servable_block` mit Art `raster`, Weg `direct` und `RASTER_READY`; sonst `404` (`410` beim Grabstein). Damit
    bekommt ein Block mit `newer_version` keinen Link: Er ist verborgen, bis die neue Fassung geprüft ist (QS-6 PR 2).
-2. Ein `HEAD` auf `endpoint` über `gateway`, mit Policy `listed_raster`, Plätzen, robots.txt und ohne Weiterleitung.
-   Daraus kommt die Fassung, genau so gerechnet wie bei der Probe (`display_probe`, `ETag`, `Last-Modified`,
-   `Content-Length`).
+2. Ein `HEAD` auf `endpoint` über `gateway`, mit Policy `listed_raster`, eigenen Plätzen und robots.txt;
+   Weiterleitungen nur zu Hosts der Allowlist, wie bei der Probe. Daraus kommt die Fassung, genau so gerechnet wie bei
+   der Probe (`ETag`, `Last-Modified`, `Content-Length`; die Formel liegt jetzt in
+   `catalog.listed_raster.raster_file_version`, die Probe ruft sie auch). Ohne `HEAD` (`405`, `501`) oder ohne Größe
+   fragt der Bau wie die Probe das erste Byte (`Range: bytes=0-0`).
 3. Gleiche Fassung: `303`. Andere Fassung: `409` `source_changed`. Der Dialog nennt dann „The file at the source has
    changed since it was checked“ und bietet „Download at the provider“ an. Geschrieben wird nichts; der nächste Lauf
    merkt die Fassung und verbirgt den Block (QS-6 PR 2). Antwortet die Quelle nicht oder verbietet robots.txt das
@@ -174,8 +177,8 @@ Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
   71 MB“). Eine Grenze gibt es nicht, weil kein Byte über EarthX läuft. Eine direkte Datei kann über 2 GB groß sein
   (A14a F4).
 - **Gleiche Datei:** Der Link zeigt auf genau die Adresse, die die Probe gelesen hat. Leitet der Herausgeber weiter
-  (signierte Adresse eines Speichers), folgt der Browser. `gateway` folgt beim `HEAD` nicht, und eine Weiterleitung
-  zählt nicht als gleiche Fassung (F3).
+  (signierte Adresse eines Speichers), folgt der Browser. `gateway` folgt beim `HEAD` nur innerhalb der Allowlist;
+  die Fassung wird für die Adresse des Blocks gerechnet, wie bei der Probe (F3).
 - **Kosten:** ein `HEAD` je Klick an der Quelle, mit Plätzen und Takt; keine Bytes über EarthX.
 - **Alternativen:** F3 = 2 schreibt bei `409` sofort `note_newer` (Spalten aus Migration 064). Das verbirgt den Block
   ohne Warten, braucht aber Schreibrecht des `tiler` auf `earthx_display_convert`; heute liest er dort nur. F3 = 3
@@ -213,7 +216,7 @@ Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
   `ATTRIBUTION.txt` nennt den Grund als Code (`recipe_omitted_cause`, `listed_entry`), wie heute bei einem fehlenden
   Rezept.
 - **Lesen:** Kopie aus dem Objektspeicher. Direkter COG über `readers.cog.asset_path` (Policy `listed_raster`,
-  `check_url`), Profil `crop_gdal_options`, ein Platz je Leser (`ReadSlots`); vor dem Lesen derselbe `HEAD` wie §3.2.
+  `check_url`), Profil `listed_crop_gdal_options`, eigene Plätze (§4.4); vor dem Lesen derselbe `HEAD` wie §3.2.
   Die Fassung beim Lesen prüft GDAL nicht. Die Lücke ist dieselbe wie bei den Kacheln (QS-6 §3.3) und auf die Dauer
   eines Zuschnitts begrenzt.
 - **Grenzen (F4 = 2, Otto 23.12.2026):** aus direkten COG vorerst höchstens **100 MB roh**, aus Kopien **500 MB
@@ -225,11 +228,7 @@ Blöcke nur einmal je 7 Tage (QS-6 §4.2). Vorschlag (F3 = 1):
   Platz bekommt, antwortet sofort `429`, statt zu warten. Ein Test hält das fest.
 - **Zu groß:** `413` mit „Choose a smaller AOI or download the whole file“. Es gibt keinen Export-Job, weil ein Job
   eine gelistete Eingabe im Rezept bräuchte (A14e), und Processing tritt zurück.
-- **Code [A]:** `access/listed_raster.py` bekommt `crop_file` (neben `render_tile`). Es nutzt die Schreib- und
-  Prüfteile aus `access/download.py` (`_write_native_windowed_cog`, Maske, `_verify_asset_crop`, `_verify_zip`).
-  `build_notice_text` bekommt ein `Attributable` für den gelisteten Eintrag: Titel, Herausgeber, Lizenz aus
-  `terms.yaml`, Link „Source“ (`earthx:listing.source_url`), kein Zitat. Es entsteht kein neuer Modulpfad und keine
-  neue Importregel.
+- **Code:** im Bau anders als geplant, siehe §4.4.
 
 ### 4.3 Kosten des Zuschnitts direkter COG über `gateway` (F5)
 
@@ -247,7 +246,7 @@ Schätzung [A], gemessen wird im Bau lokal (Range-Server, synthetische COG) und 
 - **Plätze:** Ein Host ohne Zeile in `hosts.yaml` hat 2 Plätze, die die Hosts einer Adresse teilen (Takt je Adresse).
   Ein Zuschnitt hält einen davon bis zu 60 s. Vorschlag (F5 = 1): **höchstens ein Zuschnitt je Host und Adresse
   zugleich**, damit die Kacheln immer einen Platz behalten; ein zweiter bekommt `429` „The source is busy — try again
-  in a moment“ (Wort wie im Leitfaden).
+  in a moment“ (Wort wie im Leitfaden). Im Bau nimmt der Zuschnitt keinen dieser Plätze, sondern einen eigenen (§4.4).
 - **Crawl-delay:** Direkte Blöcke gibt es nur bei Hosts mit höchstens 1 s Crawl-delay (§1.2). Für eine Kachel ist das
   belanglos, für 35–70 Anfragen am Stück nicht. Vorschlag (F5 = 1): Verlangt die robots.txt des Hosts einen
   Crawl-delay über 0, gibt es keinen Zuschnitt des direkten COG. `download.json` sagt das, und die ganze Datei beim
@@ -255,13 +254,53 @@ Schätzung [A], gemessen wird im Bau lokal (Range-Server, synthetische COG) und 
   zwischen GDALs Anfragen ginge nur über einen Opener wie `readers/keyed.py` (QS-6 §3.5); das wäre viel größer.
 - Kopien kosten an der Quelle nichts; dort gelten nur die Grenzen aus F4.
 
+**Gemessen im Bau [M, lokal]:** synthetischer COG 8 192² `uint16`, DEFLATE mit Prädiktor, Blöcke 512 (55 MB), über
+`/vsicurl/` von einem Server auf der Loopback-Adresse (`tests/s3_fixture.py`), Median aus drei Läufen. „roh“ ist Daten
+und Maske; die Zeit ist hier vor allem das Schreiben der COG, nicht das Netz.
+
+| Zuschnitt | roh | ZIP | von der Quelle | Anfragen | Zeit seriell (parallel) |
+|---|---|---|---|---|---|
+| 1 024² | 3,2 MB | 1,3 MB | 3,8 MB | 10 | 0,9 s (0,6 s) |
+| 4 096² | 50,5 MB | 19,5 MB | 19,8 MB | 50 | 5,8 s (3,6 s) |
+| 5 196² (größter unter 100 MB) | 81,2 MB | 32,1 MB | 27,3 MB | 71 | 8,1 s (5,3 s) |
+
+Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; seriell hält nur eine Verbindung zum Host
+(F5) und kostet hier gut die Hälfte mehr Zeit. Die echten Zahlen bringt `a27-download` (§8).
+
+### 4.4 Was der Bau anders macht [P]
+
+- **Module:** Statt `crop_file` in `access/listed_raster.py` gibt es `access/listed_raster_download.py` (`plan_crop`,
+  `crop_zip`, `copy_zip`, `notice_text`) und die Routen in `api/listed_raster_download.py`, eingebunden im `tiler`
+  neben den Kacheln. Keine neue Importregel; `lint-imports` hält.
+- **Vermerk:** ein eigener `ATTRIBUTION.txt` für gelistete Einträge statt eines `Attributable` in `build_notice_text`,
+  der nach Items und Szenen gebaut ist. Er nennt Titel, je Lizenz `attribution_modified` (sonst `unmodified`) mit
+  ersetztem `{publisher}`, Name und Adresse der Lizenz, Hinweis auf Nutzungsbedingungen, Herausgeber, die Seite „Source“
+  (nie die Adresse der Datei), was EarthX verändert hat, die Dateien, die Maske und den Grund `listed_entry` für das
+  fehlende `recipe.json`.
+- **Schreiben:** Blockweise Kopie der Pixel im Fenster (`dataset.read(window=…)`), keine `WarpedVRT`. Die COG schreibt
+  GDALs eigener Treiber `COG` (DEFLATE, Blöcke 512, Übersichten „nearest“): `rio-cogeo` verliert die Einheit eines Bandes.
+  Eine Datei, die nicht nordorientiert ist, bekommt keinen Zuschnitt (`422`).
+- **Zuschnitte nehmen keinen Platz der Kacheln (Auslegung der Bedingung zu F4):** Ein Zuschnitt hält weder einen Platz
+  aus `ReadSlots` der Kacheln noch einen Thread ihres Pools. Er hat eigene Plätze: höchstens `EARTHX_LISTED_CROPS` je
+  System (Anteil dieser Instanz über `instance_share`), einen je Host und einen je Adresse; alle werden ohne Warten
+  genommen, sonst `429` mit `Retry-After: 30`. Den Platz gibt der Thread des Zuschnitts zurück, auch wenn die Anfrage
+  vorher abbricht. Folge: Ein Host sieht höchstens seine Plätze der Kacheln **plus eine** Verbindung eines Zuschnitts.
+- **Der `HEAD` beim Klick** läuft über ein eigenes, langlebiges `Gateway` mit eigenen Plätzen; es liest robots.txt je Host
+  einmal (höchstens 24 h) und wird neu gebaut, wenn sich die Hosts der Raster-Blöcke ändern.
+- **Takt:** `listed_crop_gdal_options` = `crop_gdal_options` mit `GDAL_HTTP_MULTIRANGE=SERIAL` (§4.3).
+- **Gestreamte Kopie:** ZIP64 mit Datenbeschreibung, Stücke von 8 MB aus dem Objektspeicher; die Länge steht nicht im
+  Kopf der Antwort.
+
 ---
 
 ## 5. Antwort `download.json` [A]
 
 ```json
-{"whole": "source", "crop": true, "bytes": 70400000, "format": "cog", "reason": null}
+{"whole": "source", "crop": true, "bytes": 70400000, "format": "cog", "crop_max_bytes": 100000000, "reason": null}
 ```
+
+- `crop_max_bytes` (im Bau ergänzt): die Grenze des Zuschnitts roh für den Weg des Blocks (F4 = 2), damit der Dialog
+  sie nennen kann.
 
 - `whole`: `source` (direkter COG), `copy` (Kopie mit `export`) oder `null`.
 - `crop`: wahr bei `export` und, bei direktem COG, ohne Crawl-delay.
@@ -351,10 +390,35 @@ Policy und Plätzen; es liest die Datenbank und schreibt nichts. Ausgabe nur Zah
 - je Host die Zahl der Adressen, Plätze und ob ein Crawl-delay gesetzt ist (ja/nein).
 
 Keine URL, Kennung, AOI, Hash, Kopfzeile oder Cookie; `CPL_CURL_VERBOSE` bleibt aus (wie QS-6 §5), und ein Test prüft
-die Ausgabe auf solche Muster. Den Block mit Marker nach `docs/lokale-pruefung.md` bringt PR 1 in diesen Plan, mit dem
-Aufruf `scripts/local-check.ps1 -Pr <PR 1> -Name a27-download`. Er folgt `a14b-raster` (A14 §10b):
-`docker compose run --rm --no-deps -T --build tiler python -m earthx.api.listed_raster_download_check --sample 2`,
-Ausgabe gefiltert nach `$out\download.txt`, Dauer, Prüfung des Exit-Codes.
+die Ausgabe auf solche Muster. Stichproben sind nur Einträge mit Export (K1/K2), je Weg bis zu `--sample`; Hosts heißen
+`host <n>`.
+
+Aufruf (PR 1, #611): `scripts/local-check.ps1 -Pr 611 -Name a27-download`. Format und Regeln: `docs/lokale-pruefung.md`.
+
+<!-- local-check:a27-download -->
+```powershell
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$log = Join-Path $out 'download.txt'
+Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+$start = Get-Date
+docker compose run --rm --no-deps -T --build tiler python -m earthx.api.listed_raster_download_check --sample 2 2>&1 | Where-Object { "$_" -notmatch 'earthx\.|VSICURL|CPLE_|http' } | ForEach-Object {
+    $text = "$_"
+    [System.IO.File]::AppendAllText($log, $text + "`n", $utf8)
+    $text
+}
+$code = $LASTEXITCODE
+"Dauer: {0:N0} s" -f ((Get-Date) - $start).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
+if ($code -ne 0) { throw "Prüfung des Downloads endete mit Exit-Code $code" }
+if (-not (Test-Path -LiteralPath $log) -or (Get-Item -LiteralPath $log).Length -eq 0) { throw 'download.txt fehlt oder ist leer' }
+Get-Content (Join-Path $out 'dauer.txt')
+```
+<!-- /local-check -->
+
+Erwartet: je Weg die Blöcke mit und ohne Export; je direkter Stichprobe „Fassung beim Klick gleich … erste Frage ja,
+gemerkt ja“ (gemerkt in unter 0,01 s), „Crawl-delay: nein“ und drei Zuschnitte mit Status `200`, „MB roh“ unter 100,
+Anfragen etwa wie in §4.3; je Kopie Zuschnitte mit Status `200` ohne Anfragen an eine Quelle. Status `429` heißt: ein
+anderer Zuschnitt lief zugleich. Bitte `download.txt` anhängen.
 
 ---
 
@@ -362,7 +426,7 @@ Ausgabe gefiltert nach `$out\download.txt`, Dauer, Prüfung des Exit-Codes.
 
 | PR | Inhalt | Umfang [A] |
 |---|---|---|
-| 1 | Backend: `download.json`, `file` (Link und ganze Kopie), Zuschnitt, `Attributable` des gelisteten Eintrags, Plätze je Host, Prüfwerkzeug und Prüfblock, Tests, Nachträge in `adr/0028` §6 und A14 §10b, Log-Zeile | ~450 Zeilen mit Tests |
+| 1 | Backend: `download.json`, `file` (Link und ganze Kopie), Zuschnitt, Vermerk des gelisteten Eintrags, eigener Pool und Plätze, Prüfwerkzeug und Prüfblock, Tests, Nachträge in `adr/0028` §6 und A14 §10b, Log-Zeile | ~450 Zeilen geplant; gebaut siehe PR |
 | 2 | Frontend: Leitfaden §2, `download.ts`, `LayerDownload.tsx`, Zweig in `DownloadDialog.tsx`, Tests, Browser-Check | ~300 Zeilen |
 
 - Beide als Draft, gemergt nur von Otto. PR 2 braucht PR 1 auf `main` oder wird darauf gestapelt.
@@ -382,7 +446,8 @@ Ausgabe gefiltert nach `$out\download.txt`, Dauer, Prüfung des Exit-Codes.
   gilt nur für direkte COG und nur nach der Prüfung beim Klick, und die Adresse steht nur in der Weiterleitung.
 - **Fassung beim Zuschnitt:** Ändert sich die Datei zwischen `HEAD` und dem Lesen, liest GDAL Bytes einer neuen
   Fassung. Das Fenster ist so lang wie ein Zuschnitt (höchstens etwa 60 s).
-- **Plätze:** Ein langer Zuschnitt hält einen von zwei Plätzen eines Hosts. Mit F5 = 1 bleibt den Kacheln der zweite.
+- **Plätze:** Ein langer Zuschnitt hält eine Verbindung zum Host, neben den Plätzen der Kacheln, nie einen von ihnen
+  (§4.4). Der Host sieht also bis zu eine Verbindung mehr als die Kacheln allein.
 - **Egress:** Ganze Kopien bis 2 GB laufen über die Plattform. Eine Grenze je Tag gibt es nicht; die Zahl der
   Downloads zeigt erst der Betrieb.
 - **Schätzung:** Die Zahlen in §4.3 sind abgeleitet. Weicht der Prüfblock stark ab, passt der Bau die Grenze für direkte
