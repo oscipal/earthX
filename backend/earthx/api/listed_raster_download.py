@@ -100,6 +100,21 @@ _STORE_OPTIONS = {"CPL_VSIL_CURL_USE_HEAD": "NO"}
 router = APIRouter()
 
 
+class _Releasing(StreamingResponse):
+    """A stream that gives its place back when its answer ends, however it ends (sent, broken off, never started)."""
+
+    def __init__(self, release: Callable[[], None] | None, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._release = release
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if self._release is not None:
+                self._release()
+
+
 class _Once:
     """Gives a place back once, whichever of its callers comes first."""
 
@@ -431,10 +446,10 @@ async def _whole_copy(
 
     stream = body()
     if release is not None:
-        # A body that never starts (the browser went away first) runs no ``finally``: the place comes back when the
-        # stream is dropped.
+        # A body that never starts (the browser went away first) runs no ``finally``: the response gives the place back
+        # at its end, and the stream once it is dropped, whichever comes first.
         weakref.finalize(stream, release)
-    return StreamingResponse(stream, media_type="application/zip",
+    return _Releasing(release, stream, media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{dataset_id}.zip"',
                                       "Cache-Control": "no-store"})
 

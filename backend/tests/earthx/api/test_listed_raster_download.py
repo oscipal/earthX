@@ -8,7 +8,6 @@ a real ``Gateway`` on a mock transport, so that the version is computed as the p
 from __future__ import annotations
 
 import asyncio
-import gc
 import io
 import logging
 import threading
@@ -489,11 +488,22 @@ def test_the_place_of_a_large_copy_comes_back_when_its_stream_never_starts(
     rig: _Rig, cog: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _large_copy(rig, cog, monkeypatch)
-    response = asyncio.run(listed_raster_download._whole_copy(rig.service, ENTRY, rig.block, rig.look, "none"))
-    assert response.status_code == 200 and not rig.service.take_large()
-    del response
-    gc.collect()
-    assert rig.service.take_large(), "dropped unread, the stream gave its place back"
+    async def gone_before_the_body() -> None:
+        response = await listed_raster_download._whole_copy(rig.service, ENTRY, rig.block, rig.look, "none")
+        assert response.status_code == 200 and not rig.service.take_large()
+        sent: list[dict] = []
+
+        async def receive() -> dict:
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            sent.append(message)
+
+        await response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send)
+        assert not any(message.get("body") for message in sent), "no byte of the body was sent"
+
+    asyncio.run(gone_before_the_body())
+    assert rig.service.take_large(), "the browser went away before the body: the place came back"
 
 
 def test_a_crop_cancelled_before_its_thread_started_gives_its_place_back(rig: _Rig) -> None:
