@@ -279,7 +279,9 @@ Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; ser
   fehlende `recipe.json`.
 - **Schreiben:** Blockweise Kopie der Pixel im Fenster (`dataset.read(window=…)`), keine `WarpedVRT`. Die COG schreibt
   GDALs eigener Treiber `COG` (DEFLATE, Blöcke 512, Übersichten „nearest“): `rio-cogeo` verliert die Einheit eines Bandes.
-  Eine Datei, die nicht nordorientiert ist, bekommt keinen Zuschnitt (`422`).
+  Eine Datei, die nicht nordorientiert ist, bekommt keinen Zuschnitt: `422` mit einem Code (`rotated`, `south_up`,
+  `no_crs`, `crs_unusable`), den auch das Prüfwerkzeug ausgibt. Drehglieder, die über die ganze Datei weniger als ein
+  Tausendstel Pixel verschieben, gelten als 0 (`ROTATION_SLACK`, E1 unten).
 - **Zuschnitte nehmen keinen Platz der Kacheln (Auslegung der Bedingung zu F4):** Ein Zuschnitt hält weder einen Platz
   aus `ReadSlots` der Kacheln noch einen Thread ihres Pools. Er hat eigene Plätze: höchstens `EARTHX_LISTED_CROPS` je
   System (Anteil dieser Instanz über `instance_share`), einen je Host und einen je Adresse; alle werden ohne Warten
@@ -300,9 +302,31 @@ Die Zahl der Anfragen ist mit und ohne `GDAL_HTTP_MULTIRANGE=SERIAL` gleich; ser
   zwei Zuschnitte aus Kopien zugleich können so bis etwa 1–2 GB im `tiler` halten.
 - **Dauer:** Die Schätzung (1 s + 0,034 s je MB) bleibt bei 500 MB unter 18 s; wirksam sind die Bytegrenzen. Eine
   Grenze der tatsächlichen Laufzeit gibt es nicht.
-- **Mehrere Instanzen (offen, F10):** Plätze je Host und Adresse gelten je Prozess. Mit `EARTHX_SOURCE_INSTANCES=N`
-  sieht ein Host bis zu N Zuschnitte zugleich; ist `N` größer als `EARTHX_LISTED_CROPS`, warnt der Start, weil das
-  System dann mehr Zuschnitte zugleich laufen lässt als die Grenze.
+- **Mehrere Instanzen (F10 = 1, Otto 23.12.2026):** Geprüft, ob `gateway` die Plätze je Host und Adresse schon über
+  Postgres teilt [P]. **Nein, nicht für diese Wege:**
+  - Geteilte Takte, Plätze und Sperren über Postgres gibt es (`gateway/coordinator.py`, `PostgresHostCoordinator` in
+    `catalog/source_hosts.py`, M5-37). Sie gelten aber nur für Anfragen über ein `Gateway`, dem der Aufrufer einen
+    solchen Koordinator übergibt: heute die Läufe (`discovery/source_gateway.py`) und die Kartenbilder der `api`
+    (`api/map_image_route.py`). Im `tiler` übergibt niemand einen.
+  - Kacheln und Zuschnitte lesen über GDAL; ihr Zähler `ReadSlots` gilt nur im eigenen Prozess
+    (`gateway/slots.py`). Die Kacheln teilen die Plätze eines Hosts fest durch `EARTHX_SOURCE_INSTANCES`
+    (`instance_share`, M5-36 §5.1). Den einen Platz je Host und Adresse eines Zuschnitts kann man so nicht teilen; mit
+    `N` Instanzen sieht eine Quelle bis zu `N` Zuschnitte zugleich. Auch der `HEAD` beim Klick hat nur Plätze im Prozess.
+  - **Folge:** Der `tiler` darf erst in mehreren Instanzen laufen, wenn diese Plätze geteilt sind (Option 3). Steht
+    `EARTHX_SOURCE_INSTANCES` über 1, sagt das eine Warnung beim Start. Ist `EARTHX_LISTED_CROPS` kleiner als die Zahl der
+    Instanzen, warnt der Start zusätzlich, weil das System dann mehr Zuschnitte zugleich laufen lässt als die Grenze.
+- **E1, Zuschnitt aus der Kopie mit `422` (Prüfblock 23.12.2026):**
+  - Befund: `422` mit 0 Anfragen bei allen drei Größen. Der Fehler fällt also vor dem ersten Lesen eines Blocks, in
+    der Prüfung des Gitters (`source_crop_grid`: kein CRS oder nicht nordorientiert); den Kopf der Datei hatte das
+    Werkzeug kurz vorher schon gelesen.
+  - Lokal nachgestellt: Eine Datei, deren Lage als volle Matrix steht (`ModelTransformationTag`), trägt in den
+    Drehgliedern Reste wie 1e-13. Die strenge Prüfung `transform.b or transform.d` lehnt sie ab, mit genau diesem
+    Bild. Die Kopie übernimmt die Lage unverändert (`raster_convert._layout`).
+  - Behoben: Solche Reste gelten als 0, der Zuschnitt liegt dann auf dem nordorientierten Gitter derselben Pixel.
+    Echte Drehung oder ein südorientiertes Raster bleiben `422`, jetzt mit Code. Ob die Kopie der Stichprobe genau
+    diesen Fall hat, zeigt erst der nächste Lauf von `a27-download`: Er nennt bei `422` den Code.
+  - Test: Zuschnitt einer Kopie unter `display/` mit Farbtabelle, gelesen über eine URL des Objektspeichers und
+    `/vsicurl/` wie im `tiler`, nordorientiert und mit Resten der Matrix.
 
 ---
 
@@ -428,6 +452,10 @@ Get-Content (Join-Path $out 'dauer.txt')
 ```
 <!-- /local-check -->
 
+**Lauf vom 23.12.2026 (Otto):** direkte COG in Ordnung: 1 024² mit 6 Anfragen, etwa 5 MB, 2–4 s; 2 605² mit 16
+Anfragen, 8–9 MB, 6–9 s. Die Fassung beim Klick passt und wird gemerkt. Die Grenze von 100 MB für direkte COG bleibt
+(F9). Zuschnitt aus der Kopie: `422` mit 0 Anfragen (E1, §4.4); der nächste Lauf nennt den Code.
+
 Erwartet: je Weg die Blöcke mit und ohne Export; je direkter Stichprobe „Fassung beim Klick gleich … erste Frage ja,
 gemerkt ja“ (gemerkt in unter 0,01 s), „Crawl-delay: nein“ und drei Zuschnitte mit Status `200`, „MB roh“ unter 100,
 Anfragen etwa wie in §4.3; je Kopie Zuschnitte mit Status `200` ohne Anfragen an eine Quelle. Status `429` heißt: ein
@@ -542,3 +570,7 @@ gelten je Prozess.
    Instanzen; geteilte Plätze erst, wenn mehr als eine Instanz läuft **(Empfehlung)**
 2. Bei mehr als einer Instanz keinen Zuschnitt eines direkten COG
 3. Geteilte Plätze in Postgres wie der Takt der Läufe (M6-26), schon jetzt
+
+*Antwort Otto 23.12.2026: F10 = 1, Warnung beim Start; vorher prüfen, ob `gateway` die Plätze schon über Postgres
+teilt. Ergebnis (§4.4): nein, nicht für die Wege des `tiler`. Deshalb läuft der `tiler` erst mit geteilten Plätzen
+(Option 3) in mehreren Instanzen, und das steht in der Warnung. Umfang: so lassen.*
