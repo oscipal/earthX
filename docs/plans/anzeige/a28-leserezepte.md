@@ -9,7 +9,8 @@
   - Unverändert bleiben `backend/`, `frontend/`, `scripts/`, Migrationen, die Registry, Fixtures, die anderen Pläne,
     `.github/`, `.claude/`, `CLAUDE.md` und `CODEOWNERS`.
   - Gebaut wird erst nach den Antworten auf F1–F10, als Stufe B, in höchstens zwei PRs (§9).
-- **Status:** Entwurf mit Fragen an Otto (§11).
+- **Status:** fest (Otto, 23.12.2026): F1–F10 = 1, Bedingungen zu F4, F5 und F6 in §11.1. PR 1 im Bau (§15),
+  Draft-PR [#610](https://github.com/oscipal/earthX/pull/610).
 - **Grundlage:**
   - Entscheidung Otto 22.12.2026 (Auftrag, Punkte 1–4, siehe §0).
   - `docs/plans/anzeige/a21-statistik-auf-der-karte.md`: §5 (Tabelle lesen), §8.3/§8.4 (Import und Prüfung), §17
@@ -201,8 +202,9 @@ body k t n+
 ### 3.1 Vorbild [S, §14]
 
 Auto-Tables (Li, He, Yan, Wang, Chaudhuri, VLDB 2023) beschreibt acht Operatoren, mit denen sich nicht relationale
-Tabellen in relationale bringen lassen. Bestätigt sind `stack`, `wide-to-long`, `transpose` und `pivot` [S]. Nach meiner
-Erinnerung gehören `explode`, `ffill` und `subtitles` dazu [A]; PR 2 prüft das am Text des Papiers. Anders als dort
+Tabellen in relationale bringen lassen. Bestätigt sind `stack`, `wide-to-long`, `transpose` und `pivot` [S]. Die übrigen vier
+Namen sind nicht belegt; PR 2 belegt sie am Text des Papiers oder des Benchmarks (Otto, 23.12.2026), bis dahin gelten
+die Zuordnungen in der Spalte „Auto-Tables“ von §3.2 als offen. Anders als dort
 sucht hier kein Programm die Folge: Claude schreibt sie, der Leser führt sie aus, und die Prüfung §8.4 entscheidet.
 
 ### 3.2 Die Bausteine (F3)
@@ -377,7 +379,10 @@ viele Anfragen an die Quellen bei jedem Lauf, und die Zahlen gelten nur für die
 - ein Layout-Fehler noch keinen Abdruck hat (`layout_print IS NULL`); das gilt einmal für die Fehler von vor PR 1;
 - oder sein Abdruck im Katalog steht und `recipe` nicht dessen `name@revision` ist.
 
-Die Ausgabe nennt die Zahl („table imports requested again for recipes: n“). Der Worker holt die Dateien mit Takt,
+Die Ausgabe nennt die Zahl („table imports requested again for recipes: n“).
+
+**F5 mit Bedingung (Otto, 23.12.2026):** `catalog-load` legt nur Aufträge an und ruft selbst nichts ab, höchstens 500 je
+Lauf. Der Rest kommt beim nächsten Lauf und steht gezählt in der Ausgabe („… left for the next run: n“). Der Worker holt die Dateien mit Takt,
 Plätzen, `robots.txt` und Crawl-delay wie jeden Import. Fassung und Adresse bleiben; eine nicht mehr erreichbare Datei
 endet mit ihrem Abruf-Code.
 
@@ -610,6 +615,24 @@ zeigt, welche Gruppen es gibt.
 **F10, Layout-Codes (§10):**
 1. Die sieben Codes aus §10, mit `keys_unmatched`. **(Empfehlung)**
 2. Ohne `keys_unmatched`. Gebiete in Spalten kämen dann erst mit einer Regel im Leser in den Export.
+
+### 11.1 Antworten (Otto, 23.12.2026)
+
+| | Antwort | Festlegung |
+|---|---|---|
+| F1 | 1 | Fingerabdruck als lesbarer Text nach §2.1 im Katalog, kein Hash |
+| F2 | 1 | Kopfwörter erlaubt, kein Vorspann, kein Titel; Werte und Gebiete der Fixtures erfunden, außer Namen von Ländern und Kantonen |
+| F3 | 1 | neun Bausteine nach §3.2 mit den Grenzen aus §3.4; Rezept nur als Rückfall nach einem Layout-Code |
+| F4 | 1, mit Bedingung | Migration `066`; die Nummer wird direkt vor dem Merge gegen `main` geprüft (`065` ist für [#608](https://github.com/oscipal/earthX/pull/608) belegt) |
+| F5 | 1, mit Bedingung | `catalog-load` legt nur Aufträge an und ruft selbst nichts ab, höchstens 500 je Lauf; der Rest kommt beim nächsten Lauf und wird gezählt. Die Abstände hält wie immer der Worker über `gateway`. Ein Test sichert das ab |
+| F6 | 1, mit Bedingung | Den Worker hält Otto von Hand an, der Block prüft das und bricht sonst ab. Der Aufruf `docker compose stop worker` steht im Text des Blocks, und die Ausgabe endet mit „worker wieder starten: docker compose start worker“ |
+| F7 | 1 | Trockenlauf `a28-rezepte` vor dem Merge von PR 2 |
+| F8 | 1 | PR 1: Abdruck, Migration, Lader, Export; PR 2: Bausteine, Rezepte, Messung |
+| F9 | 1 | spätere Rezept-PRs Stufe B mit einem Lauf von `a28-rezepte`; Nachtrag zu `KLAERUNGEN.md` B13, kein ADR |
+| F10 | 1 | die sieben Codes aus §10, mit `keys_unmatched` |
+
+**Dazu (Otto, 23.12.2026):** Die Operatoren von Auto-Tables belegt PR 2 am Text des Papiers oder des Benchmarks, nicht
+aus der Erinnerung (§3.1, §14).
 
 ---
 
