@@ -13,6 +13,7 @@ import type { AreaStatistics } from './api';
 import type { PassesRule } from './processingDefaults';
 import { addsBand, bandNamesOf, isExpression, nameProblem, ownersOf, readsBandsAddsBand, resultNameOf } from './processingBands';
 import { terrainForm } from './terrainFields';
+import { keyedLaterReason } from './keyedAccess';
 import {
   AFTER_REPROJECT,
   ANEW,
@@ -566,6 +567,9 @@ export function processBlockReason(
   sceneCount: number,
 ): string | null {
   if (!dataset?.viewable) return 'Choose a dataset first.';
+  // M5-47 H13 = 1: jobs on data read with the user's own key come with M5-48.
+  const keyed = keyedLaterReason(dataset.collection);
+  if (keyed) return keyed;
   if (!processingAllowed(dataset.collection)) {
     const tier = dataset.collection['earthx:license_flags']?.tier ?? 'unknown';
     return `The licence of this dataset does not allow processing (tier: ${tier}).`;

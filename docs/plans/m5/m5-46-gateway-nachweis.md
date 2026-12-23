@@ -642,6 +642,10 @@ PR 2 liegt auf dem zweiten Branch `claude/m5-46-key-check-1797772412`, abgezweig
 
 ### 11.3 Lokale Prüfung (Gesamtprobe mit Overlay `keys` und Silo)
 
+**Nachtrag 23.12.2026 (M5-47 PR 2):** Seit H22 und H23 wird ein unbekannter Key unbestätigt gespeichert, und ein
+entfernter Nutzer von Silo löscht einen bestätigten Key nicht mehr. Für das Overlay `keys` gelten deshalb die Schritte
+K1–K9 aus `docs/plans/m5/m5-47-kacheln-mit-key.md` §4.3; N1–N8 unten beschreiben den Stand von M5-46.
+
 Voraussetzung: Zertifikat der Probe aus `m6-35-ca` (PR 581) vorhanden und vertraut. Die Probe erreicht keine Quelle:
 `api` prüft die Keys an Silo im internen Netz der Probe unter `data.probe.invalid`, ohne Weg nach außen. Fangwerte zum
 Eintippen, erkennbar unecht:

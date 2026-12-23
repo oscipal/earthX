@@ -358,6 +358,9 @@ class Accounts:
         """Steps 1 to 4 of §3.6; each may be run again. Returns whether the IdP has deleted the user too."""
         async with self.pool.connection() as conn, conn.transaction():
             subject = await store.start_deletion(conn, account_id)
+        if self.user_keys is not None:
+            # Its keys left with step 1; what a service holds of them in memory goes now (M5-47 plan §3.4).
+            self.user_keys.changed(account_id, None)
         if subject is None:
             return True
         if self.jobs_step is not None:

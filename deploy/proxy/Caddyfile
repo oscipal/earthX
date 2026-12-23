@@ -194,8 +194,9 @@
 
 	# The same paths as the proxy of the dev server (frontend/vite.config.ts), each with its subpaths. /account holds the
 	# accounts of api (M6-17b, adr/0043 §7.1): login, callback, logout, the account and its export; the frontend asks it
-	# for the stage since M6-18 (A4 = 1), so the dev server passes it on as well. /keys holds the users' keys (M5-45).
-	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /boundaries /boundaries/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt /account /account/* /keys /keys/*
+	# for the stage since M6-18 (A4 = 1), so the dev server passes it on as well. /keys holds the users' keys (M5-45), /keyed
+	# the tiles read with them (M5-47): api answers them `private, no-store`, nothing here caches them.
+	@api path /stac /stac/* /coverage /coverage/* /aoi /aoi/* /geocode /geocode/* /catalogue /catalogue/* /listed /listed/* /boundaries /boundaries/* /processing /processing/* /datasets /datasets/* /sitemap.xml /sitemaps /sitemaps/* /robots.txt /account /account/* /keys /keys/* /keyed /keyed/*
 	handle @api {
 		reverse_proxy api:8000
 	}

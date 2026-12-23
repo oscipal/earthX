@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { canDownloadLayer, decideDownloadOutcomeForLayer, layerDownloadKind } from '../download';
 import { downloadsIndexOnly, indexDownloadBlock, indexOfferedFor } from '../indexDownload';
 import { LOCKED_LAYER_TIP, NO_PROVIDER_PAGE_TIP, PROVIDER_DOWNLOAD_TIP, providerPageOf, type MapLayer } from '../layers';
+import { keyedLaterReason } from '../keyedAccess';
 import { isJobId, resultUrl } from '../processing';
 import { ZIP_LABEL } from '../processingStore';
 import { RESULT_ZIP } from '../resultLayer';
@@ -62,6 +63,15 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
     );
   }
   if (kind !== 'dialog') return <>{empty}</>;
+  // M5-47 H13 = 1: no download of data read with the user's own key before M5-48.
+  const keyedLater = keyedLaterReason(datasets.find((d) => d.id === layer.restore.datasetId)?.collection);
+  if (keyedLater) {
+    return (
+      <button type="button" className={className} data-col={col} disabled data-tip={keyedLater} aria-label={label ? undefined : 'Download'}>
+        {text}
+      </button>
+    );
+  }
   const outcome = decideDownloadOutcomeForLayer(layer, datasets);
   const index = indexOfferedFor(layer, datasets);
   // A layer of a preset alone downloads the preset and nothing else (UI-03d): where it cannot, the button says why.

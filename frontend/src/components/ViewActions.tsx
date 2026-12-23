@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../download';
 import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
 import { processBlockReason } from '../processingOrder';
+import { keyedLaterReason } from '../keyedAccess';
 import { useProcessingStore } from '../processingStore';
 import { pinnedLayerOf, shownImageOf, useAppStore } from '../store';
 import { imagesOf, sectionsForView } from '../viewImages';
@@ -41,6 +42,8 @@ export default function ViewActions() {
   const images = useMemo(() => imagesOf(downloaded, viewSections, datasets), [downloaded, viewSections, datasets]);
   const shown = shownImageOf(images, shownKey);
   const shownDataset = shown ? datasets.find((d) => d.id === shown.datasetId) : undefined;
+  // M5-47 H13 = 1: no crop or download of data read with the user's own key before M5-48.
+  const keyedLater = keyedLaterReason(shownDataset?.collection);
   const count = shown?.ids.length ?? Object.keys(downloaded).length;
   // What "Download full scene" will load, told in its tooltip.
   const originalsSummary = useMemo(() => {
@@ -96,8 +99,8 @@ export default function ViewActions() {
       <button
         type="button"
         className="btn"
-        disabled={!aoi}
-        data-tip-level="advanced" data-tip={aoi ? 'Download the image shown at full resolution as the AOI crop, one file per group' : DRAW_AOI_TO_CROP}
+        disabled={!aoi || keyedLater !== null}
+        data-tip-level="advanced" data-tip={keyedLater ?? (aoi ? 'Download the image shown at full resolution as the AOI crop, one file per group' : DRAW_AOI_TO_CROP)}
         onClick={() => openDownloadForView('crop')}
       >
         <DownloadIcon lead />Download crop
@@ -106,8 +109,8 @@ export default function ViewActions() {
         <button
           type="button"
           className="btn"
-          disabled={!originalsAllowed}
-          data-tip-level="advanced" data-tip={originalsAllowed ? originalsTitle(count > 1, shownDataset?.collection['earthx:access']?.cors === true, originalsSummary) : noOriginalsReason(shownDataset)}
+          disabled={!originalsAllowed || keyedLater !== null}
+          data-tip-level="advanced" data-tip={keyedLater ?? (originalsAllowed ? originalsTitle(count > 1, shownDataset?.collection['earthx:access']?.cors === true, originalsSummary) : noOriginalsReason(shownDataset))}
           onClick={() => openDownloadForView('originals')}
         >
           <DownloadIcon lead />Download full scene

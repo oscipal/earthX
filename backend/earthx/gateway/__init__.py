@@ -8,7 +8,14 @@ The GDAL configuration follows in M1-03c.
 """
 
 from earthx.gateway.checks import CheckedUrl, check_url
-from earthx.gateway.client import AddressGroup, Gateway, GatewayResponse, failed_connection_kind, without_waiting
+from earthx.gateway.client import (
+    AddressGroup,
+    Gateway,
+    GatewayResponse,
+    failed_connection_kind,
+    on_a_new_connection,
+    without_waiting,
+)
 from earthx.gateway.coordinator import (
     ADDRESS_KEY_PREFIX,
     MAX_SHARED_WAIT_S,
@@ -134,6 +141,7 @@ __all__ = [
     "log_paths_from_env",
     "net_key",
     "normalize_host",
+    "on_a_new_connection",
     "overview_interval_from_env",
     "policy_from_env",
     "resolve_host",

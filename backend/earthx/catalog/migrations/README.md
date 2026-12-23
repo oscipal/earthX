@@ -242,6 +242,11 @@ Lauf innerhalb der 7 Tage seit dem letzten Auftrag fand. Solange sie gesetzt ist
 (`RASTER_READY`); der nächste Auftrag leert sie und fordert die neue Fassung an. Kopien nehmen sie nie. Additiv; die
 Migration läuft vor dem Image, das die Spalten liest. Der Rückweg löscht die Spalten.
 
+`065_key_confirmation.sql` — die Bestätigung eines Keys (M5-47, `docs/plans/m5/m5-47-kacheln-mit-key.md` §3.11, H22–H27):
+an `identity.user_key` `rejections`, `rejected_since` und `unknown_since`, an `identity.audit` die Spalte `code`, nur bei
+`key_rejected` und nur mit `InvalidAccessKeyId` oder `SignatureDoesNotMatch`. Ein unbestätigter Key steht als `unchecked`
+ohne `checked_at`. Nur additiv.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

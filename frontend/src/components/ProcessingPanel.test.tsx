@@ -377,6 +377,25 @@ describe('the panel built from the schema', () => {
   });
 });
 
+describe('data read with the own key (M5-47)', () => {
+  it('closes and says nothing, the reason in the tooltip of "Process" only', async () => {
+    const keyed = dataset('processing', 'keyed-radar');
+    (keyed.collection as unknown as Record<string, unknown>)['earthx:access'] = {
+      account: 'free_account',
+      account_provider: 'example',
+      account_paths: ['W3'],
+      provider: { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'] },
+    };
+    select([scene('S1')]);
+    await openPanel();
+    expect(useProcessingStore.getState().open).toBe(true);
+    act(() => select([scene('S1')], 'processing', keyed));
+    await flush();
+    expect(useProcessingStore.getState().open).toBe(false);
+    expect(container.textContent).not.toContain('Not available yet for data that needs your own key');
+  });
+});
+
 describe('the account (M6-18 §2.4)', () => {
   afterEach(() => useAccountStore.setState({ state: 'unknown', profile: null }));
   const estimates = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/estimate'));
