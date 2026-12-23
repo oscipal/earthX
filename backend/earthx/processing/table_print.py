@@ -26,8 +26,9 @@ body, the address, the host and the entry. A print longer than :data:`MAX_PRINT_
 ``too_long``; PX and JSON-stat are their first line alone. Neither can be named by a recipe, which reads only CSV and
 XLSX.
 
-:data:`LAYOUT_CODES` are the codes of the reader and the match that another reading of the same file could change
-(F10 = 1): only an import that ended with one of them gets a print. Pure functions on bytes (B9).
+:data:`LAYOUT_CODES` (from :mod:`earthx.catalog.table_recipes`, where ``catalog-load`` reads them too) are the codes of
+the reader and the match that another reading of the same file could change (F10 = 1): only an import that ended with
+one of them gets a print. Pure functions on bytes (B9).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
+from earthx.catalog.table_recipes import LAYOUT_CODES, MAX_PRINT
 from earthx.processing.table_cells import Number, plain
 from earthx.processing.table_csv import decode, delimiter_of
 from earthx.processing.table_formats import format_of
@@ -55,14 +57,9 @@ __all__ = [
     "sheet_of",
 ]
 
-#: The codes of a table the layout of which may be at fault (plan §10).
-LAYOUT_CODES = frozenset({
-    "no_region_key", "layout_unknown", "key_breakdown", "extra_dimension", "key_duplicate", "too_few_areas",
-    "keys_unmatched",
-})
 PRINT_VERSION = "v1"
 #: The longest print stored and compared (migration 066).
-MAX_PRINT_CHARS = 4096
+MAX_PRINT_CHARS = MAX_PRINT
 MAX_HEAD_ROWS = 8
 MAX_CELL_CHARS = 40
 MAX_COLUMNS = 40
