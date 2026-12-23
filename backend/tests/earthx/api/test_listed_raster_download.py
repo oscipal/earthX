@@ -7,6 +7,8 @@ a real ``Gateway`` on a mock transport, so that the version is computed as the p
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import io
 import logging
 import threading
@@ -120,7 +122,7 @@ class _Rig:
         rig = self
 
         async def servable(conn, dataset_id, art, terms, rules, blocked):  # noqa: ANN001, ANN202
-            return rig.block if dataset_id == ENTRY else None
+            return rig.block if dataset_id == ENTRY else ("gone" if dataset_id == "tombstone" else None)
 
         async def look(conn, dataset_id, version):  # noqa: ANN001, ANN202
             return rig.look
@@ -211,6 +213,7 @@ def test_an_unknown_or_hidden_entry_is_not_found(rig: _Rig) -> None:
     assert rig.file("other").status_code == 404
     assert rig.client.post("/rasters/other/download", json={"aoi": AOI}).status_code == 404
     assert rig.offer("../etc").status_code == 404
+    assert rig.offer("tombstone").status_code == 410 and rig.file("tombstone").status_code == 410
 
 
 # --- the original at the source -----------------------------------------------------------------------------------
@@ -428,3 +431,85 @@ def test_no_log_line_names_the_entry_the_file_or_the_aoi(rig: _Rig, caplog: pyte
 def test_a_tiler_without_the_service_answers_503(rig: _Rig) -> None:
     rig.client.app.state.earthx_listed_downloads = None
     assert rig.offer().status_code == 503 and rig.file().status_code == 503 and rig.crop().status_code == 503
+
+
+def test_without_an_export_the_original_is_still_a_303(rig: _Rig) -> None:
+    rig.block = replace(rig.block, export=False)
+    response = rig.file()
+    assert response.status_code == 303 and response.headers["location"] == HREF
+
+
+@pytest.mark.parametrize("headers", [{"Content-Length": "0"}, {"Content-Length": "4096", "Content-Encoding": "gzip"}])
+def test_a_head_without_a_usable_size_asks_the_first_byte_as_the_probe_does(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch, headers: dict[str, str]
+) -> None:
+    real = rig.source.__call__
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            rig.source.heads += 1
+            return httpx.Response(200, headers={"ETag": ETAG, "Last-Modified": MODIFIED, **headers})
+        return real(request)
+
+    rig.service.transport = httpx.MockTransport(answer)
+    assert rig.file().status_code == 303, "the size comes from Content-Range, as in the probe"
+    assert rig.source.ranges == 1
+
+
+def test_a_robots_txt_that_forbids_the_file_is_a_503(rig: _Rig) -> None:
+    rig.source.robots = "User-agent: *\nDisallow: /data/\n"
+    assert rig.file().status_code == 503
+
+
+def test_a_page_source_that_is_the_file_itself_is_not_named(rig: _Rig) -> None:
+    rig.entry = replace(FILE, source_url=HREF)
+    archive = zipfile.ZipFile(io.BytesIO(rig.crop().content))
+    assert HOST not in archive.read("ATTRIBUTION.txt").decode()
+
+
+def _large_copy(rig: _Rig, cog: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.as_copy()
+    data = cog.read_bytes()
+    monkeypatch.setattr(listed_raster_download, "_copy_size", lambda service, dataset_id, version: 150_000_000)
+    monkeypatch.setattr(listed_raster_download, "copy_zip", lambda *args, **kwargs: iter([data]))
+    rig.service.rasters.store = object()  # type: ignore[assignment]
+
+
+def test_a_whole_copy_over_100_mb_runs_one_at_a_time(rig: _Rig, cog: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _large_copy(rig, cog, monkeypatch)
+    assert rig.service.take_large()
+    busy = rig.file()
+    assert busy.status_code == 429 and busy.headers["retry-after"] == "30"
+    rig.service.give_large()
+    assert rig.file().status_code == 200
+    assert rig.file().status_code == 200, "the place came back after the stream"
+
+
+def test_the_place_of_a_large_copy_comes_back_when_its_stream_never_starts(
+    rig: _Rig, cog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _large_copy(rig, cog, monkeypatch)
+    response = asyncio.run(listed_raster_download._whole_copy(rig.service, ENTRY, rig.block, rig.look, "none"))
+    assert response.status_code == 200 and not rig.service.take_large()
+    del response
+    gc.collect()
+    assert rig.service.take_large(), "dropped unread, the stream gave its place back"
+
+
+def test_a_crop_cancelled_before_its_thread_started_gives_its_place_back(rig: _Rig) -> None:
+    rig.service.crops = 1
+    blocker = threading.Event()
+    pool = rig.service.pool()
+    pool.submit(blocker.wait, 10)
+    assert rig.service.take_crop()
+
+    queued = pool.submit(lambda: None)
+    listed_raster_download.give_back_if_cancelled(rig.service, queued)
+    assert queued.cancel()
+    blocker.set()
+    assert rig.service.take_crop()
+    rig.service.give_crop()
+    ran = pool.submit(lambda: None)
+    listed_raster_download.give_back_if_cancelled(rig.service, ran)
+    ran.result(5)
+    assert rig.service._running == 0, "a crop that ran gives its place back itself, not twice"

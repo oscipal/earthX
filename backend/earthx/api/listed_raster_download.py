@@ -34,9 +34,10 @@ import logging
 import os
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import rasterio
@@ -60,9 +61,17 @@ from earthx.access.qgis_style import DEFAULT_STYLE_FORMAT, STYLE_FORMATS
 from earthx.api.listed_raster_route import ROUTE, ListedRasters, servable_raster
 from earthx.api.result_tiles import stored_path
 from earthx.catalog.display_tiles import BlockAddress
-from earthx.catalog.listed_raster import ListedFile, RasterLook, listed_file, raster_file_version
+from earthx.catalog.listed_raster import ListedFile, RasterLook, listed_file, raster_file_size, raster_file_version
 from earthx.catalog.registry import LicenseInfo
-from earthx.gateway import Gateway, GatewayError, ReadSlots, UpstreamError, host_of, instance_share
+from earthx.gateway import (
+    Gateway,
+    GatewayError,
+    ReadSlots,
+    RobotsDisallowed,
+    UpstreamError,
+    host_of,
+    instance_share,
+)
 from earthx.gateway.gdal import crop_gdal_options, listed_crop_gdal_options
 from earthx.objectstore.display import raster_copy_chunks, raster_copy_size
 from earthx.objectstore.errors import ObjectStoreError
@@ -91,8 +100,20 @@ _STORE_OPTIONS = {"CPL_VSIL_CURL_USE_HEAD": "NO"}
 router = APIRouter()
 
 
-class SourceChanged(Exception):
-    """The file at the source is not the version that was checked."""
+class _Once:
+    """Gives a place back once, whichever of its callers comes first."""
+
+    def __init__(self, give: Callable[[], None]) -> None:
+        self._give = give
+        self._lock = threading.Lock()
+        self._done = False
+
+    def __call__(self) -> None:
+        with self._lock:
+            if self._done:
+                return
+            self._done = True
+        self._give()
 
 
 class Busy(Exception):
@@ -137,7 +158,7 @@ class ListedDownloads:
     _running: int = field(default=0, init=False)
     _hosts: set[str] = field(default_factory=set, init=False)
     _addresses: set[str] = field(default_factory=set, init=False)
-    _large: threading.Lock = field(default_factory=threading.Lock, init=False)
+    _large: bool = field(default=False, init=False)
     _answers: dict[tuple[str, str], tuple[float, bool]] = field(default_factory=dict, init=False)
     _heads: _Heads | None = field(default=None, init=False)
     _heads_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
@@ -176,10 +197,16 @@ class ListedDownloads:
                 self._addresses.discard(address)
 
     def take_large(self) -> bool:
-        return self._large.acquire(blocking=False)
+        """The one place of a whole copy over 100 MB in this process, never waited for."""
+        with self._lock:
+            if self._large:
+                return False
+            self._large = True
+            return True
 
     def give_large(self) -> None:
-        self._large.release()
+        with self._lock:
+            self._large = False
 
     async def heads(self, host: str) -> _Heads | None:
         """The gateway for a ``HEAD`` of ``host``, made new when the hosts of the raster blocks change."""
@@ -236,7 +263,7 @@ async def _version_of(heads: _Heads, href: str) -> str:
     try:
         head = await heads.gateway.head(href, within=policy, kind="download")
         headers = {name.lower(): value for name, value in head.headers.items()}
-        size = _int(headers.get("content-length"))
+        size = raster_file_size(headers, 200)
     except UpstreamError as error:
         if error.status_code not in _NO_HEAD:
             raise
@@ -244,19 +271,8 @@ async def _version_of(heads: _Heads, href: str) -> str:
         first = await heads.gateway.get(href, headers={"Range": "bytes=0-0"}, kind="download", first_bytes=1)
         got = {name.lower(): value for name, value in first.headers.items()}
         headers = headers or got
-        size = _total(got, first.status_code)
+        size = raster_file_size(got, first.status_code) if first.status_code in (200, 206) else None
     return raster_file_version(href, headers, size)
-
-
-def _int(value: str | None) -> int | None:
-    return int(value) if value is not None and value.strip().isdigit() else None
-
-
-def _total(headers: Mapping[str, str], status: int) -> int | None:
-    if status == 206:
-        total = headers.get("content-range", "").rpartition("/")[2]
-        return _int(total)
-    return _int(headers.get("content-length")) if status == 200 else None
 
 
 def _int_env(environ: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
@@ -273,6 +289,9 @@ def downloads_from_env(rasters: ListedRasters, environ: Mapping[str, str] | None
     environ = os.environ if environ is None else environ
     crops = _int_env(environ, CROPS_ENV, CROPS_DEFAULT, 1, 16)
     ttl = _int_env(environ, HEAD_TTL_ENV, int(HEAD_TTL_DEFAULT_S), 0, 86_400)
+    if rasters.instances > crops:
+        LOGGER.warning("%s is smaller than the instances of the tiler: each instance crops one at a time, so the system "
+                       "crops more than the cap at once", CROPS_ENV)
     return ListedDownloads(rasters, crops=instance_share(crops, rasters.instances), head_ttl_s=float(ttl))
 
 
@@ -297,12 +316,18 @@ def _refused(status: int, detail: str, *, retry: bool = False) -> JSONResponse:
 
 def _source_failed(error: BaseException) -> JSONResponse:
     LOGGER.warning("raster download: the source failed: %s", type(error).__name__)
+    if isinstance(error, RobotsDisallowed):
+        return _refused(503, "source_failed")
     return _refused(502, "source_failed")
 
 
 async def _entry(service: ListedDownloads, dataset_id: str, block: BlockAddress) -> ListedFile | None:
+    """The entry of the block; a page "Source" that is the file itself is dropped, so the notice never names it."""
     async with service.rasters.pool.connection() as conn:
-        return await listed_file(conn, dataset_id, block.version)
+        entry = await listed_file(conn, dataset_id, block.version)
+    if entry is not None and entry.source_url is not None and entry.source_url.split("#")[0] == block.endpoint:
+        return replace(entry, source_url=None)
+    return entry
 
 
 def _licences(service: ListedDownloads, entry: ListedFile) -> list[LicenseInfo]:
@@ -394,15 +419,22 @@ async def _whole_copy(
     store = service.rasters.store
     assert store is not None  # _copy_size refused without one
 
+    release = _Once(service.give_large) if large else None
+
     def body() -> Iterator[bytes]:
         try:
             yield from copy_zip(raster_copy_chunks(store, dataset_id, block.version, size), size, bands, look, entry,
                                 _licences(service, entry), style_format=style)
         finally:
-            if large:
-                service.give_large()
+            if release is not None:
+                release()
 
-    return StreamingResponse(body(), media_type="application/zip",
+    stream = body()
+    if release is not None:
+        # A body that never starts (the browser went away first) runs no ``finally``: the place comes back when the
+        # stream is dropped.
+        weakref.finalize(stream, release)
+    return StreamingResponse(stream, media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{dataset_id}.zip"',
                                       "Cache-Control": "no-store"})
 
@@ -423,6 +455,11 @@ def estimated_seconds(raw_bytes: int) -> float:
     from earthx.processing.plan import SECONDS_PER_ASSET, SECONDS_PER_INPUT_MB
 
     return SECONDS_PER_ASSET + SECONDS_PER_INPUT_MB * raw_bytes / 1_000_000
+
+
+def give_back_if_cancelled(service: ListedDownloads, future: Future[Any]) -> None:
+    """A crop cancelled before a thread took it never runs, so ``run`` never gives its place back: this does."""
+    future.add_done_callback(lambda done: service.give_crop() if done.cancelled() else None)
 
 
 @router.post(ROUTE + "/{dataset_id}/download")
@@ -466,6 +503,7 @@ async def listed_raster_crop(request: Request, dataset_id: str, body: CropReques
     except RuntimeError:
         service.give_crop()
         return Response(status_code=503)
+    give_back_if_cancelled(service, future)
     try:
         # A request that goes away does not free the place: the thread gives it back once it stopped reading.
         data = await asyncio.wrap_future(future)
