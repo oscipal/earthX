@@ -52,6 +52,7 @@ from earthx.access.listed_raster_download import (
     MAX_COPY_CROP_BYTES,
     MAX_DIRECT_CROP_BYTES,
     AoiOutsideFile,
+    GridRefused,
     bands_text,
     copy_zip,
     crop_zip,
@@ -544,8 +545,11 @@ async def listed_raster_crop(request: Request, dataset_id: str, body: CropReques
     except RasterioError as error:
         LOGGER.warning("raster download: the file is not readable: %s", type(error).__name__)
         return Response(status_code=502)
+    except GridRefused as error:
+        return JSONResponse({"detail": "the file cannot be cropped without a warp of its grid", "code": error.code},
+                            status_code=422)
     except ValueError:
-        return _refused(422, "the file cannot be cropped without a warp of its grid")
+        return JSONResponse({"detail": "the file cannot be cropped", "code": "not_croppable"}, status_code=422)
     return Response(content=data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{dataset_id}_crop.zip"',
                              "Cache-Control": "no-store"})

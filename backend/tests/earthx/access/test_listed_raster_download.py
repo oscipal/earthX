@@ -26,6 +26,7 @@ from earthx.access.listed_raster_download import (
     DATA_FILENAME,
     MASK_FILENAME,
     AoiOutsideFile,
+    GridRefused,
     copy_zip,
     crop_zip,
     notice_text,
@@ -122,14 +123,39 @@ def test_an_aoi_beside_the_file_or_over_nodata_alone_is_refused(source: Path) ->
                      style_format="none")
 
 
-def test_a_file_that_is_not_north_up_is_not_cropped(tmp_path: Path) -> None:
-    path = tmp_path / "rotated.tif"
-    transform = Affine(PIXEL, 1.0, ORIGIN[0], 1.0, -PIXEL, ORIGIN[1])
-    with rasterio.open(path, "w", driver="GTiff", height=20, width=20, count=1, dtype="uint8", crs=CRS,
+def _file(tmp_path: Path, transform: Affine, crs: str | None = CRS, size: int = 200) -> Path:
+    path = tmp_path / "grid.tif"
+    with rasterio.open(path, "w", driver="GTiff", height=size, width=size, count=1, dtype="uint8", crs=crs,
                        transform=transform) as out:
-        out.write(np.ones((1, 20, 20), dtype="uint8"))
-    with rasterio.open(path) as dataset, pytest.raises(ValueError, match="north-up"):
+        out.write(np.ones((1, size, size), dtype="uint8"))
+    return path
+
+
+@pytest.mark.parametrize(("transform", "crs", "code"), [
+    (Affine(PIXEL, 1.0, ORIGIN[0], 1.0, -PIXEL, ORIGIN[1]), CRS, "rotated"),
+    (Affine(PIXEL, 0.0, ORIGIN[0], 0.0, PIXEL, ORIGIN[1] - 2000), CRS, "south_up"),
+    (Affine(PIXEL, 0.0, ORIGIN[0], 0.0, -PIXEL, ORIGIN[1]), None, "no_crs"),
+])
+def test_a_grid_that_needs_a_warp_is_refused_with_its_code(
+    tmp_path: Path, transform: Affine, crs: str | None, code: str
+) -> None:
+    with rasterio.open(_file(tmp_path, transform, crs)) as dataset, pytest.raises(GridRefused) as refused:
         plan_crop(dataset, _aoi(ORIGIN[0], ORIGIN[1] - 100, ORIGIN[0] + 100, ORIGIN[1]))
+    assert refused.value.code == code
+
+
+def test_rests_of_a_full_matrix_in_the_rotation_terms_count_as_north_up(tmp_path: Path) -> None:
+    """A27 E1: a place written as ``ModelTransformationTag`` carries rests such as 1e-13 where 0 belongs."""
+    transform = Affine(PIXEL, 1e-13, ORIGIN[0], -2e-13, -PIXEL, ORIGIN[1])
+    aoi = _aoi(ORIGIN[0] + 105, ORIGIN[1] - 503, ORIGIN[0] + 504, ORIGIN[1] - 102)
+    with rasterio.open(_file(tmp_path, transform)) as dataset:
+        plan = plan_crop(dataset, aoi)
+        archive = _zip(crop_zip(dataset, plan, aoi, mapping(aoi), LOOK, ENTRY, [DL_DE_BY], way="crop_copy",
+                                style_format="none"))
+    assert plan.transform.b == 0.0 and plan.transform.d == 0.0
+    assert (plan.window.col_off, plan.window.row_off) == (10, 10)
+    with MemoryFile(archive.read(DATA_FILENAME)) as memory, memory.open() as crop:
+        assert crop.transform == plan.transform and crop.read().all()
 
 
 def test_a_colour_table_stays_with_the_crop(tmp_path: Path) -> None:

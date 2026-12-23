@@ -108,3 +108,17 @@ def test_only_entries_with_an_export_are_picked() -> None:
     assert check._pick(drawable, 1) == ["a", "c"]
     assert check._counts(drawable) == ["Raster-Blöcke mit Kacheln, je Weg und Export:",
                                        "  Kopie: 1 mit Export (K1/K2), 1 ohne", "  direkt: 2 mit Export (K1/K2), 1 ohne"]
+
+
+def test_a_refusal_names_its_code_and_never_its_free_text() -> None:
+    assert check.refusal_code(b'{"detail": "the file cannot be cropped", "code": "rotated"}') == "rotated"
+    assert check.refusal_code(b'{"detail": "busy"}') == "busy"
+    assert check.refusal_code(b'{"detail": "Choose a smaller AOI or download the whole file"}') is None
+    assert check.refusal_code(b'{"detail": "https://files.example.org/x.tif"}') is None
+    assert check.refusal_code(b"not json") is None and check.refusal_code(b"[1]") is None
+
+
+def test_the_line_of_a_refused_crop_names_the_code() -> None:
+    line = check.Crop(1024, 422, 2.1, 0.0, 0.0, 0, 0, 0.01, "rotated").text
+    assert line.startswith("1024² Pixel: Status 422 (rotated), 2.1 MB roh")
+    assert "()" not in check.Crop(1024, 200, 2.1, 1.0, 1.0, 6, 1, 2.0).text

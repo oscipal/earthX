@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import math
 import os
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -58,7 +60,7 @@ from earthx.objectstore.errors import StoreConfigError
 from earthx.objectstore.results import Store
 from earthx.readers.cog import asset_path, listed_raster_policy, open_file
 
-__all__ = ["Crop", "crop_sides", "main", "size_class", "window_around"]
+__all__ = ["Crop", "crop_sides", "main", "refusal_code", "size_class", "window_around"]
 
 _MB = 1_000_000
 #: The sides of the crops asked of each sample, before the largest under the limit.
@@ -110,10 +112,12 @@ class Crop:
     requests: int
     size_requests: int
     seconds: float
+    reason: str | None = None
 
     @property
     def text(self) -> str:
-        return (f"{self.side}² Pixel: Status {self.status}, {self.raw_mb:.1f} MB roh, ZIP {self.zip_mb:.1f} MB, von der"
+        why = f" ({self.reason})" if self.reason else ""
+        return (f"{self.side}² Pixel: Status {self.status}{why}, {self.raw_mb:.1f} MB roh, ZIP {self.zip_mb:.1f} MB, von der"
                 f" Quelle {self.read_mb:.1f} MB, {self.requests} Anfragen ({self.size_requests} Größe,"
                 f" {self.requests - self.size_requests} Bereiche), {self.seconds:.2f} s")
 
@@ -169,12 +173,31 @@ async def _crop(request: Any, dataset_id: str, side: int, aoi: dict[str, Any], b
         try:
             response = await listed_raster_crop(request, dataset_id, CropRequest(aoi=aoi, style="none"))
             status, size = response.status_code, len(response.body)
+            reason = refusal_code(response.body) if status >= 400 else None
         except Exception as error:  # noqa: BLE001 — the class only, never the text: it may name the address
             print(f"  Fehler: {type(error).__name__}", file=sys.stderr)
-            status, size = 0, 0
+            status, size, reason = 0, 0, type(error).__name__
         seconds = time.perf_counter() - started
     return Crop(side, status, side * side * bytes_per_pixel / _MB, size / _MB, counter.bytes / _MB, counter.requests,
-                counter.size_requests, seconds)
+                counter.size_requests, seconds, reason)
+
+
+_CODE = re.compile(r"[a-z][a-z_]{0,31}")
+
+
+def refusal_code(body: bytes) -> str | None:
+    """The code of a refusal of the route (``code``, else a ``detail`` that is a code), never its free text."""
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(answer, dict):
+        return None
+    for key in ("code", "detail"):
+        value = answer.get(key)
+        if isinstance(value, str) and _CODE.fullmatch(value):
+            return value
+    return None
 
 
 async def _head(service: ListedDownloads, dataset_id: str, block: BlockAddress) -> str:

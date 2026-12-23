@@ -24,10 +24,13 @@ import pytest
 import rasterio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from rasterio.transform import from_origin
+from rasterio.io import MemoryFile
+from rasterio.shutil import copy as copy_dataset
+from rasterio.transform import Affine, from_origin
 
 from earthx.api import listed_raster_download, listed_raster_route
 from earthx.api.listed_raster_download import CROPS_ENV, HEAD_TTL_ENV, ListedDownloads, downloads_from_env
+from earthx.api.listed_raster_download import copy_path as stored_copy_path
 from earthx.api.listed_raster_download import router as download_router
 from earthx.api.listed_raster_route import ListedRasters
 from earthx.api.listed_raster_route import router as tile_router
@@ -37,7 +40,9 @@ from earthx.catalog.hosts import HostLimit
 from earthx.catalog.listed_raster import ListedFile, RasterLook, raster_file_version
 from earthx.gateway import ReadSlots
 from earthx.logging import RequestIdMiddleware
+from earthx.objectstore.display import artifact_prefix
 from earthx.readers.cog import AssetPath
+from tests.s3_fixture import S3Fixture, serve
 
 ENTRY, HOST = "entry-a", "files.example.org"
 HREF = f"https://{HOST}/data/dem.tif"
@@ -540,3 +545,64 @@ def test_more_than_one_instance_warns_that_the_places_of_the_crops_are_not_share
     caplog.clear()
     downloads_from_env(ListedRasters(_Pool(), MappingProxyType({}), RULES, frozenset(), None, {}, instances=3), {})
     assert [CROPS_ENV in record.getMessage() for record in caplog.records] == [False, True], "and the cap of the system"
+
+
+def _store_copy(tmp_path: Path, transform: Affine) -> bytes:
+    """A copy as A14b writes it (``raster_convert``: COG, DEFLATE, predictor 2, blocks of 512): uint8 with a colour
+    table, in a metric CRS."""
+    plain = tmp_path / "plain.tif"
+    with rasterio.open(plain, "w", driver="GTiff", height=1500, width=1500, count=1, dtype="uint8", crs="EPSG:2056",
+                       transform=transform) as out:
+        out.write((np.arange(1500 * 1500).reshape(1, 1500, 1500) % 4).astype("uint8"))
+        out.write_colormap(1, {0: (0, 0, 0, 255), 1: (200, 0, 0, 255), 2: (0, 200, 0, 255), 3: (0, 0, 200, 255)})
+    target = tmp_path / "copy.tif"
+    with rasterio.open(plain) as source:
+        copy_dataset(source, target, driver="COG", COMPRESS="DEFLATE", PREDICTOR=2, BLOCKSIZE=512,
+                     OVERVIEW_RESAMPLING="MODE", BIGTIFF="IF_SAFER")
+    return target.read_bytes()
+
+
+def _aoi_2056(left: float, bottom: float, right: float, top: float) -> dict:
+    from rasterio.warp import transform_bounds
+    from shapely.geometry import box, mapping
+
+    return dict(mapping(box(*transform_bounds("EPSG:2056", "EPSG:4326", left, bottom, right, top))))
+
+
+@pytest.mark.parametrize("rests", [0.0, 1e-13], ids=["north-up", "rests-of-a-full-matrix"])
+def test_a_crop_of_a_copy_in_the_store_with_a_colour_table(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rests: float
+) -> None:
+    """A27 E1: the copy under ``display/`` read as the tiler reads it, a signed URL of the store through ``/vsicurl/``."""
+    rig.as_copy()
+    rig.look = replace(rig.look, look="colormap", data_type="uint8", nodata=None, rescale=None,
+                       colormap={0: (0, 0, 0, 255), 1: (200, 0, 0, 255)})
+    fixture = S3Fixture(secrets={})
+    key = "/earthx/" + artifact_prefix(ENTRY, rig.block.version) + "data.tif"
+    fixture.put("127.0.0.1", key, _store_copy(tmp_path, Affine(2.0, rests, 2_600_000, -rests, -2.0, 1_200_000)), None)
+    monkeypatch.setattr(listed_raster_download, "copy_path", stored_copy_path)
+    with serve(fixture) as port:
+        monkeypatch.setattr(ListedRasters, "copy_url",
+                            lambda self, dataset_id, version: f"http://127.0.0.1:{port}{key}?X-Amz-Signature=test")
+        response = rig.crop(_aoi_2056(2_600_400, 1_198_400, 2_601_600, 1_199_600), style="qml")
+    assert response.status_code == 200, response.text
+    assert [seen for seen in fixture.seen if key in seen.path], "read from the store"
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    with MemoryFile(archive.read("data.tif")) as memory, memory.open() as crop:
+        assert crop.colormap(1)[3] == (0, 0, 200, 255) and crop.dtypes[0] == "uint8"
+        assert crop.transform.b == 0.0 and crop.transform.a == 2.0
+    assert "data.qml" in archive.namelist()
+
+
+def test_a_grid_that_needs_a_warp_answers_422_with_its_code(
+    rig: _Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rotated = tmp_path / "rotated.tif"
+    with rasterio.open(rotated, "w", driver="GTiff", height=64, width=64, count=1, dtype="uint16", crs="EPSG:4326",
+                       transform=Affine(0.001, 0.0002, 7.40, 0.0002, -0.001, 46.99)) as out:
+        out.write(np.ones((1, 64, 64), dtype="uint16"))
+    rig.as_copy()
+    monkeypatch.setattr(listed_raster_download, "copy_path", lambda *_: AssetPath(
+        str(rotated), dataset_id="listed", item_id="", asset="data", georeferencing="as_written"))
+    response = rig.crop()
+    assert response.status_code == 422 and response.json()["code"] == "rotated"

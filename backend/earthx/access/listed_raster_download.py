@@ -29,6 +29,7 @@ from typing import Any, Literal
 import numpy
 import rasterio
 from rasterio.enums import MaskFlags
+from rasterio.errors import CRSError
 from rasterio.io import MemoryFile
 from rasterio.shutil import copy as copy_dataset
 from rasterio.warp import transform_geom
@@ -51,6 +52,7 @@ __all__ = [
     "MAX_COPY_CROP_BYTES",
     "MAX_DIRECT_CROP_BYTES",
     "AoiOutsideFile",
+    "GridRefused",
     "CropPlan",
     "copy_zip",
     "crop_zip",
@@ -94,11 +96,50 @@ class CropPlan:
     raw_bytes: int
 
 
+class GridRefused(ValueError):
+    """The grid of the file allows no crop without a warp; ``code`` says why, and names nothing of the file."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+#: Rotation terms that move a pixel by less than this share of a pixel over the whole file count as none: a file whose
+#: place is written as a full matrix (``ModelTransformationTag``) often carries rests such as 1e-13 there (A27 E1).
+ROTATION_SLACK = 1e-3
+
+
+def north_up_transform(dataset: rasterio.DatasetReader) -> rasterio.Affine:
+    """The transform of ``dataset`` as a north-up one, or :class:`GridRefused`: ``no_crs``, ``south_up`` (rows run
+    north) or ``rotated`` (rotation terms that move pixels)."""
+    if dataset.crs is None:
+        raise GridRefused("no_crs")
+    t = dataset.transform
+    if t.a <= 0 or t.e == 0:
+        raise GridRefused("rotated")
+    if abs(t.b) * dataset.height > ROTATION_SLACK * t.a or abs(t.d) * dataset.width > ROTATION_SLACK * abs(t.e):
+        raise GridRefused("rotated")
+    if t.e > 0:
+        raise GridRefused("south_up")
+    return rasterio.Affine(t.a, 0.0, t.c, 0.0, t.e, t.f)
+
+
+@dataclass(frozen=True, slots=True)
+class _Grid:
+    """What ``source_crop_grid`` reads of a dataset: its CRS and its transform, here the north-up one."""
+
+    crs: Any
+    transform: rasterio.Affine
+
+
 def plan_crop(dataset: rasterio.DatasetReader, aoi: BaseGeometry) -> CropPlan:
     """The window of ``dataset`` that holds the AOI (WGS84), on the file's own pixel lattice; :class:`AoiOutsideFile`
-    where the two do not meet, ``ValueError`` for a file without CRS or not north-up (``source_crop_grid``)."""
-    _, grid, width, height = source_crop_grid(dataset, aoi)
-    origin = dataset.transform
+    where the two do not meet, :class:`GridRefused` where the grid allows no crop without a warp."""
+    origin = north_up_transform(dataset)
+    try:
+        _, grid, width, height = source_crop_grid(_Grid(dataset.crs, origin), aoi)  # type: ignore[arg-type]
+    except CRSError:
+        raise GridRefused("crs_unusable") from None
     first_column = round((grid.c - origin.c) / origin.a)
     first_row = round((origin.f - grid.f) / -origin.e)
     left, top = max(0, first_column), max(0, first_row)
@@ -108,7 +149,7 @@ def plan_crop(dataset: rasterio.DatasetReader, aoi: BaseGeometry) -> CropPlan:
     window = Window(left, top, right - left, bottom - top)
     pixels = window.width * window.height
     item = numpy.dtype(dataset.dtypes[0]).itemsize
-    return CropPlan(window, dataset.window_transform(window), pixels * dataset.count * item + pixels)
+    return CropPlan(window, window_transform(window, origin), pixels * dataset.count * item + pixels)
 
 
 def _copy_band_metadata(source: rasterio.DatasetReader, target: Any) -> None:
