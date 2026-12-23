@@ -12,7 +12,9 @@ import { useMemo } from 'react';
 
 import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../download';
 import { processBlockReason } from '../processingOrder';
-import { keyedLaterReason } from '../keyedAccess';
+import { useAccountStore } from '../accountStore';
+import { lockOf } from '../catalogue';
+import { keyedLaterReason, keyViewLock } from '../keyedAccess';
 import { useProcessingStore } from '../processingStore';
 import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
 import { selectionItemsFrom, ticksOfOpen, ticksOfSearch, useAppStore } from '../store';
@@ -47,6 +49,10 @@ export default function ViewBar() {
   const datasets = useAppStore((s) => s.datasets);
   const openSectionId = useAppStore((s) => s.openSectionId);
   const datasetId = useAppStore((s) => s.datasetId);
+  // Viewing the scenes of a dataset read with a key wants a key that reads them (Otto, 23.12.2026).
+  const keyProvider = dataset ? lockOf(dataset.collection) : null;
+  const keys = useAccountStore((s) => s.keys);
+  const viewLock = keyViewLock(keyProvider, keyProvider ? keys[keyProvider.id] : undefined);
   const summary = useMemo(() => {
     if (!dataset) return '';
     const picked = selectionItemsFrom({ groups, activeGroupIndex, selectedIds, items });
@@ -83,11 +89,11 @@ export default function ViewBar() {
       <button
         type="button"
         className="btn primary"
-        disabled={focusLoading || !aoi}
-        data-tip-level="advanced" data-tip={
-          aoi
+        disabled={focusLoading || !aoi || viewLock !== null}
+        data-tip-level={viewLock ? undefined : 'advanced'} data-tip={
+          viewLock ?? (aoi
             ? `View the selected scene${plural ? 's' : ''} at full resolution, cut to your AOI${plural ? ' and merged' : ''}`
-            : 'Draw an AOI first to crop the full-resolution view to it'
+            : 'Draw an AOI first to crop the full-resolution view to it')
         }
         onClick={() => enterFocus(true)}
       >
@@ -96,8 +102,8 @@ export default function ViewBar() {
       <button
         type="button"
         className="btn"
-        disabled={focusLoading}
-        data-tip-level="advanced" data-tip={`View the whole selected scene${plural ? 's, merged,' : ''} at full resolution, tiled straight from the source`}
+        disabled={focusLoading || viewLock !== null}
+        data-tip-level={viewLock ? undefined : 'advanced'} data-tip={viewLock ?? `View the whole selected scene${plural ? 's, merged,' : ''} at full resolution, tiled straight from the source`}
         onClick={() => enterFocus(false)}
       >
         {focusLoading ? 'Loading…' : plural ? 'View merged scenes' : 'View whole scene'}
