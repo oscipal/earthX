@@ -188,3 +188,24 @@ def test_the_whole_copy_streams_into_a_zip_byte_for_byte(source: Path) -> None:
     assert archive.getinfo(DATA_FILENAME).compress_type == zipfile.ZIP_STORED
     assert set(archive.namelist()) == {DATA_FILENAME, BANDS_FILENAME, "data.qml", NOTICE_FILENAME}
     assert "(modified)" in archive.read(NOTICE_FILENAME).decode()
+
+
+def test_a_mask_band_of_the_file_stays_with_the_crop(tmp_path: Path) -> None:
+    path = tmp_path / "masked.tif"
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(
+        path, "w", driver="GTiff", height=64, width=64, count=1, dtype="uint8", crs=CRS,
+        transform=from_origin(*ORIGIN, PIXEL, PIXEL), tiled=True, blockxsize=32, blockysize=32,
+    ) as out:
+        out.write(np.full((1, 64, 64), 7, dtype="uint8"))
+        valid = np.full((64, 64), 255, dtype="uint8")
+        valid[:, :32] = 0
+        out.write_mask(valid)
+    aoi = _aoi(ORIGIN[0] + 100, ORIGIN[1] - 600, ORIGIN[0] + 600, ORIGIN[1] - 100)
+    with rasterio.open(path) as dataset:
+        plan = plan_crop(dataset, aoi)
+        archive = _zip(crop_zip(dataset, plan, aoi, mapping(aoi), LOOK, ENTRY, [DL_DE_BY], way="crop_source",
+                                style_format="none"))
+        column = int(plan.window.col_off)
+    with MemoryFile(archive.read(DATA_FILENAME)) as memory, memory.open() as crop:
+        mask = crop.dataset_mask()
+        assert (mask[:, : 32 - column] == 0).all() and (mask[:, 32 - column:] == 255).all()

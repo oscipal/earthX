@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 import numpy
 import rasterio
+from rasterio.enums import MaskFlags
 from rasterio.io import MemoryFile
 from rasterio.shutil import copy as copy_dataset
 from rasterio.warp import transform_geom
@@ -125,17 +126,22 @@ def _copy_band_metadata(source: rasterio.DatasetReader, target: Any) -> None:
 
 
 def _write_crop(dataset: rasterio.DatasetReader, plan: CropPlan, aoi: BaseGeometry) -> tuple[bytes, bytes]:
-    """The data COG and the mask of ``plan``, block by block, never more than one block in memory."""
+    """The data COG and the mask of ``plan``, read and written block by block. The plain file before the COG lies in
+    memory, compressed; at most the raw size of the crop, which its limit caps.
+
+    A file without nodata but with a mask of its own (a COG with a mask band) keeps it: the crop carries it as its
+    internal mask, so that pixels without data stay without data."""
     window = plan.window
     width, height = int(window.width), int(window.height)
     profile = {
         "driver": "GTiff", "dtype": dataset.dtypes[0], "count": dataset.count, "width": width, "height": height,
         "crs": dataset.crs, "transform": plan.transform, "nodata": dataset.nodata, "tiled": True,
-        "blockxsize": _BLOCK, "blockysize": _BLOCK,
+        "blockxsize": _BLOCK, "blockysize": _BLOCK, "compress": "deflate", "zlevel": 1,
     }
+    own_mask = dataset.nodata is None and any(MaskFlags.per_dataset in flags for flags in dataset.mask_flag_enums)
     local_aoi = shape(transform_geom("EPSG:4326", dataset.crs, mapping(aoi)))
     has_data = False
-    with MemoryFile() as plain, MemoryFile() as mask_file:
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), MemoryFile() as plain, MemoryFile() as mask_file:
         with plain.open(**profile) as dst, mask_file.open(**mask_profile(height=height, width=width, crs=dataset.crs,
                                                                          transform=plan.transform)) as mask_dst:
             _copy_band_metadata(dataset, dst)
@@ -148,6 +154,9 @@ def _write_crop(dataset: rasterio.DatasetReader, plan: CropPlan, aoi: BaseGeomet
                                            transform=window_transform(block, plan.transform))
                     has_data = has_data or bool((inside.astype(bool) & ~numpy.ma.getmaskarray(values).all(axis=0)).any())
                     dst.write(values.data, window=block)
+                    if own_mask:
+                        valid = ~numpy.ma.getmaskarray(values).all(axis=0)
+                        dst.write_mask(valid.astype("uint8") * 255, window=block)
                     mask_dst.write(inside, 1, window=block)
         if not has_data:
             raise AoiOutsideFile("the AOI covers no pixel with data")
