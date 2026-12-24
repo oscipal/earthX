@@ -151,10 +151,10 @@ class RunTurns:
             self._ended.set()
 
 
-def wait_for_key(conn: Any, timeout_s: float = KEY_WAIT_S) -> dict[str, str]:
-    """The values of the key, the first message of the supervisor; :class:`CredentialMissing` if none comes in time,
-    :class:`RunCancelled` for a cancel instead."""
-    deadline = time.monotonic() + timeout_s
+def wait_for_key(conn: Any, timeout_s: float | None = None) -> dict[str, str]:
+    """The values of the key, the first message of the supervisor; :class:`CredentialMissing` if none comes within
+    ``timeout_s`` (:data:`KEY_WAIT_S`), :class:`RunCancelled` for a cancel instead."""
+    deadline = time.monotonic() + (KEY_WAIT_S if timeout_s is None else timeout_s)
     while (left := deadline - time.monotonic()) > 0:
         if not conn.poll(min(left, _ANSWER_POLL_S)):
             continue
