@@ -56,6 +56,7 @@ EXAMPLE = KeyProvider(
     check_host="data.example.invalid",
     key_hosts=frozenset({"data.example.invalid"}),
     connections_per_key=2,
+    job_connections_per_key=1,
     create_key_url="https://example.invalid/keys",
     terms_url="https://example.invalid/terms",
     results_shareable=False,

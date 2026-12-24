@@ -137,7 +137,10 @@ class KeyedTiles:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.providers = providers
-        shares = share_per_process({pid: spec.connections_per_key for pid, spec in providers.items()}, instances)
+        # The tiles have what the runs of the worker leave of the key's connections (M5-48 J6).
+        shares = share_per_process(
+            {pid: spec.connections_per_key - spec.job_connections_per_key for pid, spec in providers.items()}, instances
+        )
         self.blocks = BlockCache()
         self.via = KeyedVia(gateway, loop, HeadCache(), KeyLimits(shares), self.blocks)
         self.statistics = StatisticsInMemory()
