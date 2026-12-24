@@ -379,6 +379,7 @@ class TestStatus:
             "deleted_until",
             "owner",
             "counted",
+            "keyed",
         }
         text = repr(status)
         assert "c1:" not in text and HOST not in text and "run_id" not in text

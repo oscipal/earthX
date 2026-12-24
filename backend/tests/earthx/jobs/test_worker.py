@@ -310,11 +310,11 @@ class TestFailures:
     ) -> None:
         calls: list[str] = []
 
-        def second_file_fails(store: Store, result_id: str, name: str, path: Path) -> None:
+        def second_file_fails(store: Store, result_id: str, name: str, path: Path, **marks: str | None) -> None:
             calls.append(name)
             if name == "mask.tif":
                 raise StoreUnavailable("the store did not answer")
-            upload_result(store, result_id, name, path)
+            upload_result(store, result_id, name, path, **marks)
 
         monkeypatch.setattr("earthx.jobs.worker.upload_result", second_file_fails)
         make_supervisor("succeed").start()
@@ -538,9 +538,9 @@ class TestLeaseAndAttempts:
     ) -> None:
         # The upload outlasts the lease by half a second; the heartbeat may come up to 2.7 s late
         # before the lease runs out under it (NM4-23).
-        def slow(store: Store, result_id: str, name: str, path: Path) -> None:
+        def slow(store: Store, result_id: str, name: str, path: Path, **marks: str | None) -> None:
             time.sleep(3.5)
-            upload_result(store, result_id, name, path)
+            upload_result(store, result_id, name, path, **marks)
 
         monkeypatch.setattr("earthx.jobs.worker.upload_result", slow)
         make_supervisor("succeed", slots=1, lease_seconds=3.0, heartbeat_seconds=0.3).start()
@@ -883,7 +883,7 @@ class TestLogs:
             _wait_for(db, job, "successful" if item == "ITEM_OK" else "failed")
         wait_until(lambda: sum(r.getMessage() == "run ended" for r in caplog.records) == 3)
 
-        def failing_upload(store: Store, result_id: str, name: str, path: Path) -> None:
+        def failing_upload(store: Store, result_id: str, name: str, path: Path, **marks: str | None) -> None:
             raise StoreUnavailable("the store did not answer")
 
         monkeypatch.setattr("earthx.jobs.worker.upload_result", failing_upload)
