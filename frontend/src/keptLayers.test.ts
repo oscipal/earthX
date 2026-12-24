@@ -4,12 +4,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { keepLayersOfPage } from './keptLayers';
+import { useAccountStore } from './accountStore';
+import { keepLayersOfPage, keepsAccountLayers } from './keptLayers';
 import type { MapLayer } from './layers';
-import { ACCOUNT_LAYERS_KEY, forgetAccountLayers, LAYERS_KEY, stopKeepingLayers } from './layerStore';
+import { ACCOUNT_LAYERS_KEY, flushKeptLayers, forgetAccountLayers, LAYERS_KEY, stopKeepingLayers } from './layerStore';
 import { useAppStore } from './store';
 
 const INITIAL = useAppStore.getState();
+const ACCOUNT = useAccountStore.getState();
 
 const restore: MapLayer['restore'] = {
   focusMode: false,
@@ -41,6 +43,7 @@ const keep = (key: string, layers: MapLayer[]) =>
 let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   useAppStore.setState(INITIAL, true);
+  useAccountStore.setState(ACCOUNT, true);
   window.localStorage.clear();
   fetcher = vi.fn(async () => new Response(null, { status: 404 }));
   vi.stubGlobal('fetch', fetcher);
@@ -83,3 +86,30 @@ describe('keepLayersOfPage', () => {
     expect(useAppStore.getState().notice).toBe('Some layers could not be restored.');
   });
 });
+
+// Teil A of the browser steps (plan §10.4) failed in a stack without accounts: the layers must be kept whatever `/account` answers.
+describe('without a signed-in account', () => {
+  it.each([
+    ['404, no accounts', () => new Response(null, { status: 404 }), 'off'],
+    ['401, signed out', () => new Response(null, { status: 401 }), 'signedOut'],
+    ['503', () => new Response(null, { status: 503 }), 'unknown'],
+    ['a failed request', () => Promise.reject(new TypeError('offline')), 'unknown'],
+  ])('after %s the answer is in and the layers go to the browser key at once', async (_what, reply, state) => {
+    fetcher.mockImplementation(async (url: string) => (String(url).endsWith('/account') ? reply() : new Response(null, { status: 404 })));
+    await useAccountStore.getState().refresh();
+    const account = useAccountStore.getState();
+    expect(account.settled).toBe(true);
+    expect(account.state).toBe(state);
+    expect(keepsAccountLayers(account.state)).toBe(false);
+    keepLayersOfPage(keepsAccountLayers(account.state));
+    useAppStore.setState({ layers: [vectorLayer] });
+    flushKeptLayers();
+    expect(JSON.parse(window.localStorage.getItem(LAYERS_KEY) ?? 'null')?.layers?.[0]?.layer?.id).toBe('V1');
+    expect(window.localStorage.getItem(ACCOUNT_LAYERS_KEY)).toBeNull();
+  });
+
+  it('keeps the key of the account only while signed in', () => {
+    expect(keepsAccountLayers('signedIn')).toBe(true);
+  });
+});
+

@@ -27,7 +27,7 @@ import { mapEdgeClasses } from './mapEdges';
 import { openDatasetInAddress } from './datasetLink';
 import { openPermalinkInAddress } from './permalink';
 import { takeDraft } from './signInDraft';
-import { keepLayersOfPage } from './keptLayers';
+import { keepLayersOfPage, keepsAccountLayers } from './keptLayers';
 import { forgetJobsWindow } from './preferences';
 import { refreshAccountJobsSoon, useProcessingStore } from './processingStore';
 import { ticksOfSearch, useAppStore } from './store';
@@ -65,12 +65,13 @@ export default function App() {
   }, [loadDatasets]);
 
   // The layers of before the reload come back once the datasets and the first answer about the account are there (M6-39 J15), from the
-  // key of the account while signed in, which takes over those of the browser (J5).
+  // key of the account while signed in, which takes over those of the browser (J5). Any other answer, a failed request included, is
+  // an answer too: the account store is settled after it, and the layers are those of the browser.
   const layersKept = useRef(false);
   useEffect(() => {
     if (!datasetsLoaded || !accountKnown || layersKept.current) return;
     layersKept.current = true;
-    keepLayersOfPage(accountState === 'signedIn');
+    keepLayersOfPage(keepsAccountLayers(accountState));
   }, [datasetsLoaded, accountKnown, accountState]);
 
   // "System" in the settings: the theme follows the system's colour scheme, also while the page is open.
@@ -94,8 +95,13 @@ export default function App() {
     if (accountKnown) setJobSource(accountState);
   }, [accountKnown, accountState, setJobSource]);
   // The account and with it the stage of the platform (M6-18 §2.1): once at the start, again when the window comes back.
+  // Once per load: React's StrictMode runs an effect twice in development, and a second start would ask `/account` again.
+  const accountStarted = useRef(false);
   useEffect(() => {
-    void useAccountStore.getState().start();
+    if (!accountStarted.current) {
+      accountStarted.current = true;
+      void useAccountStore.getState().start();
+    }
     const onFocus = () => {
       useAccountStore.getState().refreshOnFocus();
       refreshAccountJobsSoon();
