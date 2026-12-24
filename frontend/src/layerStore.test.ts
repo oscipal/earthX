@@ -22,6 +22,7 @@ import {
   WRITE_GAP_MS,
   type LayerKeeperHost,
 } from './layerStore';
+import { clipTileUrl, parseClipUrl } from './aoiClip';
 import { adoptSelectionList, resetSelections, selectionListOf } from './mosaicSelection';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
@@ -189,6 +190,43 @@ describe('what is kept of a layer', () => {
   it('keeps the list of a mosaic selection the page made', () => {
     adoptSelectionList(SELECTION, { kind: 'mosaic', datasetId: 's2', ids: ['a', 'b'], assets: ['visual'] });
     expect(entryOf(mosaic('M'), '')!.selections).toEqual([{ id: SELECTION, kind: 'mosaic', datasetId: 's2', ids: ['a', 'b'], assets: ['visual'] }]);
+  });
+});
+
+describe('a layer cut to the AOI in the browser', () => {
+  // Its overlays draw through `earthx-clip://` with a key that lives only in the page (Otto's Teil A, R1/R2: such layers were dropped).
+  const TILE = '/collections/s2/items/a/tiles/WebMercatorQuad/{z}/{x}/{y}?asset=visual';
+  const cut = () => scenes('C', { overlays: [raster(clipTileUrl(TILE, AOI))] }, { cropToAoi: true });
+
+  it('is kept without the cut and cut again to its AOI when it comes back', () => {
+    const entry = entryOf(cut(), '')!;
+    expect(entry).not.toBeNull();
+    expect((entry.layer.overlays[0] as { tileUrl: string }).tileUrl).toBe(TILE);
+    expect(entry.clipped).toEqual([0]);
+    write(storage, [entry]);
+    const back = readLayers(LAYERS_KEY, NOW, storage, '').entries[0].layer;
+    const url = (back.overlays[0] as { tileUrl: string }).tileUrl;
+    expect(url.startsWith('earthx-clip://')).toBe(true);
+    expect(parseClipUrl(url.replaceAll('{z}', '9').replaceAll('{x}', '268').replaceAll('{y}', '180'))?.inner).toContain('/collections/s2/items/a/tiles');
+  });
+
+  it('keeps its AOI even where the layer would not need it otherwise', () => {
+    const layer = scenes('C', { overlays: [raster(clipTileUrl(TILE, AOI))] }, { cropToAoi: false });
+    expect(entryOf(layer, '')!.layer.restore.aoi).not.toBeNull();
+  });
+
+  it('comes back whole where the kept record has no AOI', () => {
+    const entry = entryOf(cut(), '')!;
+    write(storage, [{ ...entry, layer: { ...entry.layer, restore: { ...entry.layer.restore, aoi: null } } }]);
+    expect((readLayers(LAYERS_KEY, NOW, storage, '').entries[0].layer.overlays[0] as { tileUrl: string }).tileUrl).toBe(TILE);
+  });
+
+  it('is the same layer at "Sign in" whatever key its cut has', () => {
+    write(storage, [entryOf(cut(), '')], ACCOUNT_LAYERS_KEY);
+    write(storage, [entryOf(cut(), '')]);
+    const page = host();
+    startKeepingLayers(page.h, true, NOW, storage);
+    expect(page.get()).toHaveLength(1);
   });
 });
 

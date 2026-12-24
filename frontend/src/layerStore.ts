@@ -12,6 +12,7 @@
 
 import { selectionIdOfUrl, selectionListOf, adoptSelectionList, type SelectionList } from './mosaicSelection';
 import type { LayerOverlay, MapLayer } from './layers';
+import { AOI_CLIP_PROTOCOL, clipTileUrl } from './aoiClip';
 import { BASE } from './api';
 import { counted } from './plural';
 
@@ -39,6 +40,9 @@ const RING_DIGITS = 2;
 export interface StoredEntry {
   layer: MapLayer;
   selections?: (SelectionList & { id: string })[];
+  // The places of the overlays the map cuts to the AOI in the browser (`aoiClip.ts`): kept without the cut, whose key lives only in the
+  // page, and cut again to the layer's AOI when they come back.
+  clipped?: number[];
 }
 
 interface KeptStorage {
@@ -184,12 +188,23 @@ function roundGeometry(g: GeoJSON.Geometry): GeoJSON.Geometry {
 // Whether a layer needs its AOI after a reload (J13): it is cut to it, or it is a quicklook of scenes whose download is the crop.
 const needsAoi = (layer: MapLayer): boolean => layer.restore.cropToAoi || (layer.derived === undefined && !layer.restore.focusMode);
 
+// `earthx-clip://<key>/{z}/{x}/{y}/<template>` (`aoiClip.ts::clipTileUrl`): the template inside, or `null` for an address not cut.
+const CLIPPED = new RegExp(`^${AOI_CLIP_PROTOCOL}://[^/]+/\\{z\\}/\\{x\\}/\\{y\\}/(.+)$`, 'u');
+export const unclippedUrl = (url: string): string | null => CLIPPED.exec(url)?.[1] ?? null;
+
 // The record kept for a layer, or `null` for one that is never kept (J1, §2.1).
 export function entryOf(layer: MapLayer, base: string = BASE): StoredEntry | null {
   if (layer.derived === 'preview') return null;
   const look = savedLook(layer);
-  const aoi = needsAoi(look) && look.restore.aoi ? roundGeometry(look.restore.aoi) : null;
-  const overlays = look.overlays.map((o): LayerOverlay => (o.kind === 'image' && o.clipRings ? { ...o, clipRings: roundCoords(o.clipRings, round(RING_DIGITS)) as [number, number][][] } : o));
+  const clipped: number[] = [];
+  const overlays = look.overlays.map((o, place): LayerOverlay => {
+    if (o.kind === 'image') return o.clipRings ? { ...o, clipRings: roundCoords(o.clipRings, round(RING_DIGITS)) as [number, number][][] } : o;
+    const inner = unclippedUrl(o.tileUrl);
+    if (inner === null) return o;
+    clipped.push(place);
+    return { ...o, tileUrl: inner };
+  });
+  const aoi = (needsAoi(look) || clipped.length > 0) && look.restore.aoi ? roundGeometry(look.restore.aoi) : null;
   const kept = layerOf({ ...look, overlays, restore: { ...look.restore, aoi } }, base);
   if (!kept) return null;
   const urls = [...kept.overlays.map((o) => (o.kind === 'image' ? o.url : o.tileUrl)), ...Object.values(kept.restore.downloaded).map((d) => d.tileUrl)];
@@ -198,7 +213,16 @@ export function entryOf(layer: MapLayer, base: string = BASE): StoredEntry | nul
     const list = selectionListOf(id);
     if (list) selections.push({ id, ...list });
   }
-  return selections.length > 0 ? { layer: kept, selections } : { layer: kept };
+  return { layer: kept, ...(selections.length > 0 ? { selections } : {}), ...(clipped.length > 0 ? { clipped } : {}) };
+}
+
+// The overlays at `clipped` cut again to the layer's AOI; without an AOI they stay whole.
+function clippedAgain(layer: MapLayer, clipped: unknown): MapLayer {
+  if (!Array.isArray(clipped) || !layer.restore.aoi) return layer;
+  const places = new Set(clipped.filter((p): p is number => Number.isInteger(p)));
+  if (places.size === 0) return layer;
+  const aoi = layer.restore.aoi;
+  return { ...layer, overlays: layer.overlays.map((o, place) => (o.kind !== 'image' && places.has(place) ? { ...o, tileUrl: clipTileUrl(o.tileUrl, aoi) } : o)) };
 }
 
 const selectionOk = (v: unknown): v is SelectionList & { id: string } =>
@@ -249,7 +273,8 @@ export function readLayers(key: string, now: number, storage: KeptStorage | null
       continue;
     }
     const selections = Array.isArray(item.selections) ? item.selections.filter(selectionOk) : [];
-    entries.push(selections.length > 0 ? { layer, selections } : { layer });
+    const clipped = Array.isArray(item.clipped) ? item.clipped.filter((p): p is number => Number.isInteger(p)) : [];
+    entries.push({ layer: clippedAgain(layer, clipped), ...(selections.length > 0 ? { selections } : {}), ...(clipped.length > 0 ? { clipped } : {}) });
   }
   return { entries, dropped, foreign: false };
 }
@@ -282,7 +307,7 @@ export function sameLayerKey(layer: MapLayer): string {
     layer.result?.jobID ?? null,
     [...layer.restore.itemIds].sort(),
     layer.restore.cropToAoi,
-    layer.overlays.map((o) => (o.kind === 'image' ? o.url : o.tileUrl)),
+    layer.overlays.map((o) => (o.kind === 'image' ? o.url : (unclippedUrl(o.tileUrl) ?? o.tileUrl))),
     layer.restore.appliedRender,
   ]);
 }
