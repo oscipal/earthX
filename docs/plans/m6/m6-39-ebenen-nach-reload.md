@@ -1,6 +1,6 @@
 # M6-39 — Ebenen überleben das Neuladen der Seite
 
-**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a); Fassung 3: PR 1 gebaut ([#615](https://github.com/oscipal/earthX/pull/615), §10).**
+**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a); Fassung 3: PR 1 gebaut ([#615](https://github.com/oscipal/earthX/pull/615), §10); Fassung 4: Auslegungen 1 und 3 bestätigt, Bindung des Konto-Schlüssels für PR 2 (Otto, 24.12.2026, §9a).**
 **Aufgabe:** Auftrag Otto vom 23.12.2026 nach M5-47 H32 = 2 (`docs/plans/m5/m5-47-kacheln-mit-key.md` §7, §9a). Ändert die
 Entscheidung vom 28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46: „Ein Neuladen ohne Projekt bleibt wie heute (Auswahl
 weg); kein eigenes Wiederherstellen der Sitzung im Browser“) **nur für die Ebenen des Layer-Managers**. Stufe B: erst
@@ -222,7 +222,7 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 | PR | Branch | Inhalt | Umfang [A] |
 |---|---|---|---|
 | **PR 1** | `claude/m6-39-layers-reload-1`, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections` und der ersten Antwort zum Konto; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts`; Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a); AOI gerundet und Frist (J13); Meldungen der Statuszeile; Nachträge M6-14 P37 und Leitfaden §6 | gebaut (§10) |
-| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9 aus dem Item neu bauen statt weglassen); Nachträge M6-18 Z. 86, Backlog 46 | Code ~150, Tests ~250 |
+| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9 aus dem Item neu bauen statt weglassen); Bindung von `earthx.layers.account` an eine zufällige Kennung des Kontos aus `GET /account` (Spalte in `identity`, Migration; §9a, Nachtrag 24.12.2026), mit Test und Browser-Schritt; Nachträge M6-18 Z. 86, Backlog 46 | Code ~250, Tests ~350 |
 
 ## 8. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
 
@@ -254,6 +254,18 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
   - „Sign out“ leert `earthx.layers.account` wie vorgeschlagen.
   - Damit verliert auch „Sign in“ keine Ebenen mehr (Befund §1.3).
 
+**Nachtrag (Otto, 24.12.2026, zu PR 1 #615):**
+
+- **Auslegungen §10.2 Nr. 1 und Nr. 3 gelten so:** „Sign out“ nimmt die Ebenen auch von der Seite. Ohne Bindung (Nr. 3)
+  gilt das nur bis PR 2.
+- **Bindung des Konto-Schlüssels, Bau in PR 2:**
+  - Das Konto bekommt eine eigene **zufällige Kennung**, nur für diesen Zweck. Es ist weder die E-Mail noch das `sub` von
+    Keycloak. `GET /account` liefert sie.
+  - Die Seite speichert sie mit `earthx.layers.account`.
+  - Passt sie beim Laden nicht zum angemeldeten Konto, wird die Liste **verworfen und nicht gezeigt**. Es kommt keine
+    Meldung, die etwas über den Inhalt sagt.
+  - Dazu ein Test und ein Browser-Schritt in PR 2.
+
 ## 9. Nicht in M6-39
 
 - Speicher am Konto, „Projects“, Teilen von Ebenen (M7 7h).
@@ -276,13 +288,13 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 
 ### 10.2 Auslegungen (gelten, bis Otto widerspricht)
 
-1. **„Sign out“ nimmt die Ebenen auch von der Seite**, nicht nur aus dem Schlüssel, wie die Jobliste des Kontos (M6-18
+1. **„Sign out“ nimmt die Ebenen auch von der Seite** (bestätigt, Otto 24.12.2026), nicht nur aus dem Schlüssel, wie die Jobliste des Kontos (M6-18
    §2.5). Sonst schriebe die Seite sie danach in `earthx.layers`, und der nächste Nutzer dieses Browsers hätte sie.
 2. **Abgelaufene Sitzung ohne „Sign out“** (`sessionLost`): Die Ebenen bleiben und werden weiter in den Konto-Schlüssel
    geschrieben; die nächste Anmeldung findet sie dort.
-3. **Der Konto-Schlüssel kennt das Konto nicht** (das Profil hat keine Kennung, und eine gehört nicht in den Browser).
-   Ein zweites Konto nach dem ersten ohne „Sign out“ sähe dessen Ebenen. Abhilfe wäre eine Kennung im Profil; Frage für
-   PR 2, falls Otto es will.
+3. **Der Konto-Schlüssel kennt das Konto in PR 1 noch nicht.** Ein zweites Konto nach dem ersten ohne „Sign out“ sähe
+   dessen Ebenen. **Otto, 24.12.2026:** gilt so bis PR 2. PR 2 bindet den Schlüssel an eine eigene zufällige Kennung des
+   Kontos aus `GET /account`; passt sie nicht, wird die Liste verworfen (§9a, Nachtrag).
 4. **Frist (J13):** gezählt ab dem letzten Schreiben; jedes Laden der Seite schreibt einmal.
 5. **Zwei Ebenen gleicher Kennung beim „Sign in“:** die aus dem Browser bekommt ein `r` angehängt.
 
