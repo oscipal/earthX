@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from earthx.processing.errors import (
     AoiOutsideInputs,
+    CredentialMissing,
     GridMismatch,
     PassDoesNotJoin,
     RecipeInvalid,
@@ -19,6 +20,8 @@ from earthx.processing.errors import (
     UnsupportedRecipe,
 )
 from earthx.readers import read_failure_kind, source_failure_kind
+from earthx.readers.failures import SOURCE_KINDS
+from earthx.readers.keyed import KeyedReadFailed
 
 __all__ = ["failure_kind", "run_failure_kind"]
 
@@ -41,6 +44,13 @@ def failure_kind(error: BaseException) -> str:
         return "grid_mismatch"
     if isinstance(error, AoiOutsideInputs):
         return "aoi_outside_inputs"
+    if isinstance(error, CredentialMissing):
+        return "credential_missing"
+    if isinstance(error, KeyedReadFailed):
+        # A read with a user's key (M5-48 §2.7): its refusals by name, the source's failures as for any read.
+        if error.kind.startswith("credential_") or error.kind in SOURCE_KINDS:
+            return error.kind
+        return "unknown"
     return source_failure_kind(error) or "unknown"
 
 

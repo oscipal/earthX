@@ -29,6 +29,7 @@ from rio_tiler.models import ImageData
 
 from earthx.access.radar import JoinedPass, RadarGrid, RadarGridError, read_joined
 from earthx.processing.errors import GridMismatch, UnsupportedRecipe
+from earthx.processing.keyed import reader_for
 from earthx.processing.recipe import ResolvedInput
 from earthx.processing.scaling import Scaling, apply_scaling, scaling_for_cog, scaling_for_zarr
 from earthx.readers.cog import AssetPath, CogReader, source_host
@@ -81,7 +82,7 @@ class Source:
     @classmethod
     def open(cls, entry: ResolvedInput, target: AssetPath | ZarrAsset, stack: ExitStack) -> Source:
         """The reader for ``target`` entered into ``stack`` (closed with it), and the source on top of it."""
-        reader = CogReader(target) if isinstance(target, AssetPath) else ZarrReader(target)
+        reader = reader_for(target) if isinstance(target, AssetPath) else ZarrReader(target)
         stack.enter_context(reader)
         if isinstance(target, AssetPath) and target.georeferencing == "gcp_tps":
             return RadarSource.single(entry, reader)
