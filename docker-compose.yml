@@ -621,8 +621,12 @@ services:
       S3_BUCKET: ${S3_BUCKET:-earthx}
       S3_ACCESS_KEY_FILE: /run/secrets/objectstore/access_key
       S3_SECRET_KEY_FILE: /run/secrets/objectstore/secret_key
+      # M5-48 (J1, J2): the directory of the socket over which the worker has the key of a run opened; /health is a 503
+      # while the socket is not bound with mode 0660 in a directory open to nobody else.
+      EARTHX_KEY_SOCKET_DIR: /run/earthx/keys
     volumes:
       - objectstore-key-api:/run/secrets/objectstore:ro
+      - key-socket:/run/earthx/keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -746,8 +750,12 @@ services:
       S3_BUCKET: ${S3_BUCKET:-earthx}
       S3_ACCESS_KEY_FILE: /run/secrets/objectstore/access_key
       S3_SECRET_KEY_FILE: /run/secrets/objectstore/secret_key
+      # M5-48 (J1, J2): where api's socket for the keys of runs lies; /health is a 503 while the directory is open to
+      # anyone but its owner and group.
+      EARTHX_KEY_SOCKET_DIR: /run/earthx/keys
     volumes:
       - objectstore-key-jobs:/run/secrets/objectstore:ro
+      - key-socket:/run/earthx/keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -813,3 +821,6 @@ volumes:
   objectstore-key-jobs:
   objectstore-key-api:
   objectstore-key-tiler:
+  # M5-48 (KLAERUNGEN B8, Nachtrag Otto 23.12.2026): the socket of api that opens the key of a run, mounted by api and
+  # worker alone; no port on any network.
+  key-socket:
