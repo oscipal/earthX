@@ -10,8 +10,11 @@ sees the same status.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 
+import psycopg
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -20,6 +23,9 @@ from earthx.api.account_route import _json_only, _session
 from earthx.api.processing_route import Problem
 from earthx.catalog.providers import KeyProvider
 from earthx.identity.keys import MAX_BODY, KeyRefused, Keys, KeySpec
+from earthx.jobs import queue
+
+LOGGER = logging.getLogger("earthx.api.keys")
 
 
 class _KeysRoute(APIRoute):
@@ -102,5 +108,28 @@ async def store_key(request: Request, provider_id: str) -> Response:
 async def remove_key(request: Request, provider_id: str) -> Response:
     _json_only(request)
     session = await _session(request)
-    await _keys(request).remove(session, _provider(request, provider_id).provider)
+    spec = _provider(request, provider_id)
+    await _keys(request).remove(session, spec.provider)
+    await _withdraw_runs(request, session.account_id, spec.provider)
     return Response(status_code=204)
+
+
+async def _withdraw_runs(request: Request, account_id: str, provider_id: str) -> None:
+    """The account's runs that read with the key it removed end (M5-48 J4, plan §2.6): waiting ones at once, running
+    ones between two blocks, as ``credential_removed``. Where the queue cannot be reached now, no ticket opens the
+    removed key anyway: `api` finds none to open."""
+    job_api = getattr(request.app.state, "earthx_job_api", None)
+    if job_api is None:
+        return
+
+    def withdraw() -> int:
+        with job_api.pool.connection() as conn:
+            return queue.withdraw_keys(conn, account_id, provider_id)
+
+    try:
+        touched = await asyncio.to_thread(withdraw)
+    except psycopg.Error as error:
+        LOGGER.warning("the runs of a removed key were not ended", extra={"error": type(error).__name__})
+        return
+    if touched:
+        LOGGER.info("runs of a removed key ended", extra={"provider": provider_id, "runs": touched})
