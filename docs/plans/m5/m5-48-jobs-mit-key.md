@@ -1,0 +1,563 @@
+# M5-48 — Jobs mit Key (Processing und Download von Daten mit eigenem Key, zuerst Sentinel-1 GRD von CDSE): Plan
+
+**Stand:** 23.12.2026, **Fassung 2: J1–J15 = 1 mit Auflagen zu J1 (Otto, 23.12.2026, §9a); Fassung 1 war der Plan mit den Fragen.** Draft-PR [#614](https://github.com/oscipal/earthX/pull/614).
+**Aufgabe:** M5-48 aus `adr/0034` §10 (Zeile M5-48); Auftrag Otto 23.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
+zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
+
+**Grundlage (Rang beachten):** `adr/0034` §5.4 mit dem Nachtrag Otto vom 19.12.2026 (Hülle `jobs` liest den Key des
+Eigentümers aus `identity.user_key`, öffnet ihn mit S29, gibt die Werte über die Pipe ans Kind; keine Freigabe je Lauf;
+der Key nie in der Auftragskopie), §5.5, §6.3 mit den Nachträgen bis 21.12.2026, §6.4, §7.1 (C1a), §7.2, §7.3, §9 (T2,
+T7, T8, T13), §10 (Zeile M5-48), §13 (F3, F6); `docs/plans/m5/m5-47-kacheln-mit-key.md` §3.4, §3.7, §3.8, §3.11, §9a
+(H5, H6, H13, H22–H24, H30, H31); `docs/plans/m5/m5-46-gateway-nachweis.md` §3.3, §4.2; `docs/plans/m5/m5-45-keys-am-konto.md`
+(S29); `docs/plans/m6/m6-35-lokale-gesamtprobe.md` §2.3, §3 (PR 2); `docs/plans/m6/m6-28-key-arten-clms-aws.md` §7;
+`KLAERUNGEN` B8 (mit den Nachträgen M5-44 und M5-46), B9, B11; `architekturplan.md` 3.1, 6.4 (mit Nachtrag NM4-33), 7.3,
+11; `docs/ui/leitfaden.md` §2 (Zeilen „Unlock“, „Update key“), §8a; `docs/lokale-pruefung.md`.
+
+**Grenzen:** Modulgrenzen nach `architekturplan.md` 3.1; **keine Importregel ändert sich ohne Ottos Freigabe** (J2). Der
+Worker-Kern (`processing`) bleibt zustandslos und ohne Plattformdienste (B9). Ausgehend nur über `gateway`, Nachweis nur
+an Key-Hosts aus `hosts.yaml`. Keine Secrets, Keys, Hostnamen außer den öffentlichen der Registry, Konto-IDs, Item-IDs
+oder AOIs im Repo oder PR. Keine Anfrage an eine reale Quelle aus der Sitzung. Nichts unter `.github/` ohne Ottos
+Erlaubnis (§5.4: nicht nötig). Oberflächentexte nur Englisch.
+
+**Belegstufen:** **P** im Repo gelesen (Stand `main` 3ab3412), **S** Vorwissen, Wortlaut nicht geprüft, **A** eigene
+Ableitung. Gemessen wurde in dieser Sitzung nichts.
+
+---
+
+## 0. Kurzfassung
+
+1. **Wer öffnet den Key (§2.1, J1):** Empfehlung: **nicht der Worker.** `api` hält S29 schon allein und öffnet den Key
+   eines Laufs auf Anfrage der Hülle `jobs` über einen **Unix-Socket**, den nur `api` und `worker` teilen. Die Hülle
+   zeigt dafür ein **Einmal-Ticket**, das sie beim Abholen des Laufs in die Zeile des Laufs schreibt; `api` löscht es
+   beim Öffnen. So bleibt S29 in einem Dienst (T13 nicht doppelt, wie M5-47 H6), der Worker bekommt weder S29 noch
+   Zugang zum Schema `identity`, und ein Einbruch in den Worker reicht nur an die Keys von Konten mit wartenden
+   Key-Läufen, nicht an alle.
+2. **Importkante (§2.2, J2):** Mit J1 = 1 braucht `jobs` **kein** `identity`; der Vertrag `jobs` bleibt, wie er ist. Neu
+   ist eine eng begrenzte Ausnahme von „nur über gateway“ für den Socket `jobs → api` (Nachtrag B8, nur Otto). Nur mit
+   J1 = 3 (S29 im Worker) wäre die Kante `jobs → identity` nötig, dann nur zu zwei Dateien.
+3. **Kern bleibt zustandslos (§2.3):** Das Kind bekommt die Werte als erste Nachricht über die Pipe, baut daraus den
+   `Credential` und gibt ihn dem Kern als Argument; nichts davon in `recipe.json`, Arbeitsverzeichnis, Argumenten des
+   Prozesses, Umgebung oder Log.
+4. **Prüfung vor dem Job (§2.5, J3):** `api` prüft den Key bei der Annahme (Regeln H22/H23, Sperre G5). Bestätigt →
+   Annahme; unbestätigt → `409` mit „Key stored. Not confirmed by <Anbieter> yet.“; abgelehnt → `409` mit Schloss;
+   nicht erreichbar → `503`; Ablauf vor dem geschätzten Ende → `409`.
+5. **Während des Laufs (§2.6, J4, J5):** „Remove key“ bricht die wartenden und laufenden Key-Läufe des Kontos bei diesem
+   Anbieter ab. Eine Ablehnung wird wie an der Kachel einmal über eine neue Verbindung wiederholt; danach endet der Lauf
+   mit eigener Fehlerart, und die Hülle meldet sie `api`, das die Prüfung nach H23 anstößt. Der Worker löscht und sperrt
+   nie einen Key („502 statt Sperre“).
+6. **Grenze je Key (§2.8, J6):** feste Teilung der 4 Verbindungen: Kacheln 2, Jobs 2; höchstens ein Key-Lauf je Konto
+   und Anbieter zugleich; das Kind zählt mit `KeyLimits` auf 2.
+7. **Lauf und Cache (§2.9, J10):** Key-Läufe verschiedener Konten teilen nie einen Lauf und nie einen Cache-Treffer;
+   Kennzeichen des Laufs als Spalte, nicht im Rezept.
+8. **Ergebnisse privat (§2.10, J7):** `results_shareable: false` für CDSE bis zur Antwort des Anwalts (R28); Ergebnisse
+   aus Key-Daten sieht und lädt nur das Konto des Eigentümers, Kacheln über `api` mit Prüfung des Eigentümers; „Share“
+   gesperrt.
+9. **Download (§2.11, J8):** „Download crop“ und der Download einer Ebene als **Export-Job** im Worker (wie bei allen
+   anderen über der Grenze des synchronen Zuschnitts); „Download full scene“ bleibt beim Anbieter (Link), weil kein Byte
+   der Originale durch das Backend läuft (`architekturplan.md` 6.4, NM4-33) und der Browser ohne Key nicht bei CDSE liest.
+10. **Logs (§2.13):** kein Key, kein href, keine signierte URL; Fangwert durch Job, Abbruch, Ablehnung und Löschen des
+    Kontos.
+11. **Konto löschen (§2.14):** D9 nimmt Key-Läufe mit; Zählung `0` im Endblock.
+12. **Gesamtprobe (§3, J12):** Overlay `keys` um `worker` und einen zweiten Silo als Objektspeicher der Probe erweitert;
+    echte Jobs auf der synthetischen Szene aus M5-47, ohne echten Key. **Ersetzt M6-35 PR 2** (Job-Stand-ins).
+13. **Schnitt (§5, J14):** PR 1 der Weg des Keys bis zum fertigen Ergebnis (Backend); PR 2 Ergebnisse privat, Download,
+    Oberfläche, Gesamtprobe.
+
+---
+
+## 1. Befund am Code [P]
+
+| Thema | heute | Folge für M5-48 |
+|---|---|---|
+| Annahme (`api/intake.py`, `_prepare`) | `registry.key_provider(config)` gesetzt → `409` „processing … with your own key comes later“ | ersetzt durch die Prüfung §2.5 |
+| `/keyed/` (`api/keyed_tiles.py`) | ein `op` an einer Kachel → `409` (H13) | J9 |
+| Oberfläche (`frontend/src/keyedAccess.ts`) | `KEYED_LATER` „Not available yet for data that needs your own key“ an „Download crop“, „Download full scene“, Download einer Ebene, „Process“ (`ViewBar.tsx`, `LayerDownload.tsx`, `ProcessingPanel.tsx`) | §2.15 |
+| Hülle (`jobs/worker.py`) | `_run_one` schreibt `recipe.json`, startet das Kind per `spawn` mit Pipe; loggt Lauf, Versuch, Ausgang, Fehlerklasse, Hosts | Abholen des Keys vor dem Start (§2.1) |
+| Kind (`jobs/child.py`) | liest `recipe.json`, `configure_logging()`, Nachrichten `progress`, `pace`/`account`, `done`, `failed` | erste Nachricht `key` (§2.3) |
+| Abholen (`jobs/queue.py`, `CLAIM_SQL`) | Grenzen global, je Host, je Konto (`earthx_account_limits.running`); `Claim` ohne Eigentümer | Ticket, Anbieter, Regel „ein Key-Lauf je Konto und Anbieter“ (§2.1, §2.8) |
+| Lauf und Job (`jobs/submit.py`) | gleiche Aufträge teilen einen Lauf (`run_key`), Cache über `cache_key`; Export mit eigenem Schlüssel `run_key:recipe_id`; `earthx_run.owner` nur bei `counted` | §2.9 |
+| Fehlerarten (`jobs/queue.py`) | `RETRYABLE` = `source_timeout`, `source_5xx`, `lease_lost`; `readers/keyed.py::failure_kind` kennt `credential_rejected` | neue Arten §2.7 |
+| `Credential` (`readers/credential.py`) | nicht picklebar, Filter `in_use` am Log; `jobs` darf `readers` nicht importieren | Bau im Kind über `processing` (§2.3) |
+| `KeyedVia` (`readers/keyed.py`) | Gateway, Loop, Kopfcache, `KeyLimits`, Blockcache je Prozess; gebaut in `api` | Bau im Kind über `readers` (§2.3) |
+| Grenze je Key (`readers/key_limits.py`) | `floor(connections_per_key / EARTHX_KEYED_INSTANCES)` je Prozess, heute nur `api` (4) | §2.8 |
+| Secrets (`compose.prod.yaml`) | S29 (`identity-user-keys`) und `identity-pgpass` nur in `api`; `worker` hat Datenbank (Rolle der Jobs) und Objektspeicher, kein `identity` | §2.1 |
+| Importregeln (`.importlinter`) | `jobs` darf `gateway`, `catalog`, `readers`, `access`, `identity` nicht; `architekturplan.md` 3.1 nennt `identity` „nur für die Freigaben je Lauf (F3, mit M5-48)“ | §2.2 |
+| Ergebnisse | Jobs nur für ihr Konto (`processing_route._own`, K8); Kacheln eines Ergebnisses im `tiler` unter `/results/{result_id}` ohne Datenbank, die ID ist der Zugang; Download-Links nach ID; Permalinks und Bündel | §2.10 |
+| `providers.yaml` | `cdse.results_shareable: true` (H5, „bis zur Rechtsklärung“) | J7 |
+| Konto löschen (`jobs/owners.py::forget`) | bricht Laufendes ab, löscht Jobs mit Frist, Permalinks, Bündel | §2.14 |
+| Probe (`deploy/probe/compose.keys.yaml`) | `api`, Silo als S3-Fixture, synthetische Szene `probe-keyed`; kein `worker`, kein `tiler`, kein Objektspeicher | §3 |
+| M6-35 PR 2 | Job-Stand-ins in der Datenbank der Probe, nicht gebaut | ersetzt (§3, J12) |
+
+---
+
+## 2. Entwurf
+
+### 2.1 Wer öffnet den Key (J1)
+
+Der Nachtrag vom 19.12.2026 lässt offen, ob der Worker-Container S29 halten darf (T2, T13). Was der Worker heute
+hält: Datenbank (Rolle der Jobs) und den Schlüssel des Objektspeichers für Ergebnisse. Das Kind parst fremde Rasterdateien
+mit GDAL im selben Container und unter demselben Nutzer wie die Hülle [P, `jobs/worker.py`]; ein Einbruch über eine
+präparierte Datei (T2) liest, was der Container liest [A].
+
+| | S29 bei | Zugang zu `identity` | Einbruch in den Worker reicht an | Importkante | neue Ausnahme |
+|---|---|---|---|---|---|
+| **1** `api` öffnet über Unix-Socket (**Empfehlung**) | `api` allein | nur `api` | Keys der Konten, deren Key-Läufe die Rolle der Jobs abholen kann (wartend) | keine | Socket `jobs → api` (B8) |
+| 2 eigener kleiner Dienst `key-opener` | `api` und `key-opener` | `key-opener` mit enger Rolle | wie 1 | keine | wie 1, dazu ein Dienst |
+| 3 Worker hält S29 (Nachtrag wörtlich) | `api` und `worker` | `worker` (Lesen von `identity.user_key`) | **alle** Keys | `jobs → identity` | keine |
+| 4 keine Cloud-Jobs mit Key | `api` | `api` | nichts | keine | keine; nur Runner (W4) |
+
+**Ablauf bei J1 = 1:**
+
+1. `api` nimmt den Auftrag an (§2.5) und legt den Lauf mit `key_provider = cdse` und `owner` an (§2.9).
+2. `queue.claim` schreibt für einen Key-Lauf zwei zufällige **Tickets** (je 128 Bit) als SHA-256 in die Zeile: eines
+   zum Öffnen (`key_ticket_sha`), eines zum Melden einer Ablehnung (`report_ticket_sha`, §2.6), und gibt sie nur an die
+   Hülle zurück. Ein neuer Versuch schreibt neue. **Bindung (Auflage Otto, §9a):** Jedes Ticket ist an Lauf, Versuch und
+   Eigentümer gebunden (der Hash nimmt Lauf, Versuch und Eigentümer mit auf, die Zeile hält sie fest) und gilt einmal.
+   Das Ticket zum Öffnen gilt **30 s** ab dem Abholen (`key_ticket_until`); die Hülle schickt es vor dem Start des Kinds,
+   gewöhnlich binnen einer Sekunde [A]. Das Ticket zum Melden gilt, solange dieser Versuch den Lauf hält (Lease), und
+   öffnet keinen Key.
+3. Die Hülle schickt vor dem Start des Kinds eine Zeile JSON an den Socket von `api`: `{"ticket": …}`.
+4. `api` löscht das Ticket in einer Anweisung (`UPDATE … SET key_ticket_sha = NULL WHERE key_ticket_sha = $1 AND
+   status = 'running' AND attempt = <gebundener Versuch> AND owner = <gebundener Eigentümer> AND lease_until > now() AND
+   key_ticket_until > now() RETURNING owner, key_provider`). Ist der Lauf nicht vom Worker abgeholt und laufend, ist das
+   Ticket falsch, verbraucht, fremd (anderer Lauf, Versuch oder Eigentümer) oder abgelaufen, antwortet `api` mit
+   `{"refused": "credential_missing"}`, für alle Fälle gleich. Sonst öffnet `api` den Key des Eigentümers mit S29 (dieselben Zustände wie
+   `/keyed/`: `USABLE`) und antwortet mit den beiden Werten oder mit `{"refused": "credential_missing"}`. Ein Ticket
+   öffnet genau einmal, auch über mehrere `api`-Prozesse; `api` hält keinen Zustand dafür.
+5. Die Hülle gibt die Werte sofort über die Pipe ans Kind (§2.3) und vergisst sie; sie stehen nie in einem Objekt, das
+   geloggt, gepickelt in eine Datei oder in die Datenbank geschrieben wird.
+
+- **Socket:** ein eigenes Volume nur für `api` und `worker` (etwa `/run/earthx/keys/open.sock`), Rechte nur für deren
+  Nutzer (Ordner 0770, Socket 0660, Gruppe der beiden), **kein Port im Netz**; eine Zeile je Verbindung, Antwort höchstens
+  1 KiB, Frist 5 s. Geprüft statisch in `backend/tests/compose/test_compose_prod.py` und `test_compose_worker.py` (Volume
+  nur an diesen zwei Diensten, kein Port) und im Job `compose-topology` über die Healthchecks von `api` (Socket gebunden,
+  Rechte) und `worker` (Socket erreichbar), ohne Änderung an `.github/` (§9a). `api` nimmt höchstens 4 Verbindungen zugleich an und je Sekunde 20;
+  danach schließt es ohne Antwort. Kein HTTP, kein TCP, kein Port.
+- **`api` nicht da** (Neustart beim Ausrollen): Der Versuch endet als `key_unreachable` (wiederholbar, §2.7) und geht mit
+  dem Rückstand der Queue erneut; ein Kind startet nie ohne Key.
+- **Mehrere `api`-Prozesse auf einem Rechner:** je Prozess ein eigener Name im Volume; die Hülle nimmt den ersten, der
+  antwortet. Über mehrere Rechner trägt ein Unix-Socket nicht; dann TCP im internen Netz mit eigener Prüfung (nicht in
+  M5-48, Prinzip 16 bleibt mit einem Rechner erfüllt).
+- **Was die Rolle der Jobs dafür darf:** das Ticket schreiben, nichts in `identity`. Ob sie Läufe anlegen kann
+  (`INSERT` auf `earthx_run`), prüft PR 1; wenn ja, wird das Recht entzogen, damit ein Einbruch keinen Key-Lauf eines
+  fremden Kontos erfinden kann (sonst wäre Option 1 so weit wie 3).
+- **Audit (J15):** Jedes Öffnen schreibt `key_used` mit Anbieter und Zeit an das Konto, ohne Lauf, Fläche oder Datensatz.
+
+### 2.2 Importkante `jobs → identity` (J2)
+
+- **Mit J1 = 1 oder 2:** keine Kante. Die Hülle spricht den Socket mit der Standardbibliothek (`jobs/key_socket.py`),
+  die Gegenseite liegt in `api` (`api/key_socket.py`, importiert `identity` und `jobs`, beides erlaubt). Der Vertrag
+  `jobs` bleibt unverändert. Neu ist ein Test, dass in `jobs` nur `key_socket.py` einen Socket öffnet, nur `AF_UNIX`, nur
+  zum Pfad aus der Konfiguration, und in `api` nur `key_socket.py` einen solchen Socket bindet.
+- **Regeltexte (nur Otto):** `KLAERUNGEN` B8 bekommt einen Nachtrag „`jobs` zu `api` nur über den Unix-Socket zum
+  Öffnen des Keys eines Laufs, kein anderes Ziel“; `architekturplan.md` 3.1 Zeile `jobs`: „`identity` nur für die
+  Freigaben je Lauf“ wird gestrichen und durch „Socket zu `api` nur zum Öffnen des Keys eines Laufs“ ersetzt.
+- **Mit J1 = 3:** Kante `jobs → identity` nur zu `earthx.identity.user_keys` und einer neuen Datei
+  `earthx.identity.run_keys` (Lesen einer Zeile), durchgesetzt wie beim `runner` mit der Liste der übrigen Dateien von
+  `identity` als verboten; dazu S29 und eine eigene Datenbankrolle mit `SELECT` auf `identity.user_key` im Worker.
+
+### 2.3 Das Kind und der Kern (B9)
+
+- Für einen Key-Lauf schickt die Hülle als **erste** Nachricht `("key", {"access_key_id": …, "secret_access_key": …})`,
+  nach dem Start und vor allem anderen; ein Lauf ohne Key bekommt keine. Kommt sie nicht binnen 10 s, endet das Kind mit
+  `credential_missing`. Nie in `args` des Prozesses, in der Umgebung, im Arbeitsverzeichnis oder in `recipe.json`.
+- Das Kind baut daraus den `Credential` über `processing` (neu: `processing.keyed.credential_for(provider, values)`,
+  reicht an `readers` durch) und einen `KeyedVia` des Kinds über `readers` (neu: `readers.keyed.child_via(hosts,
+  share)`: eigenes Gateway mit der Allowlist aus den Hosts des Rezepts, Loop in einem Faden, Kopfcache, `KeyLimits` mit
+  dem Anteil aus §2.8, **kein Blockcache**, weil ein Lauf jeden Block einmal liest [A]).
+- Der Kern bekommt `credential` als Argument von `run(…)`, gibt ihn an `access.open_asset_ref` weiter und hält nichts
+  zwischen Aufrufen. Ein Lauf ohne Key bekommt `None`; ein Key-Datensatz ohne `credential` scheitert vor dem ersten
+  Lesen (Test).
+- Das Kind schaltet `credential.in_use` ein, `CPL_DEBUG` und `CPL_CURL_VERBOSE` bleiben aus; Kern-Dumps aus
+  (`RLIMIT_CORE` 0), damit ein Absturz keinen Speicher mit dem Key auf die Platte schreibt [A].
+- Am Ende jedes Ausgangs endet das Kind; die Werte leben nur in seinem Speicher. Ein zweiter Versuch holt den Key neu
+  (neues Ticket).
+
+### 2.4 Nur über `gateway`, nur an Key-Hosts
+
+- Der Nachweis geht nur an Hosts mit `credential: cdse` in `hosts.yaml` (M5-46); jeder andere Host des Rezepts wird
+  ohne Signatur gelesen oder abgelehnt, wie in `api`. Die Allowlist des Kinds bleibt die aus dem Rezept (B9).
+- Die Plätze je Host (M6-26) gelten wie heute über `("pace", host)`; die Grenze je Key kommt dazu (§2.8).
+- Signatur V4 nur am ersten Hop, nie Weiterleitung, nie vorsignierte URL (`adr/0034` §5.4, §5.5).
+
+### 2.5 Prüfung vor dem Job (J3)
+
+`api` prüft bei der Annahme, synchron, mit dem Weg von `Keys.recheck` (H22: bis zu 5 Versuche über neue Verbindungen;
+G5: ein Ergebnis jünger als 10 min gilt ohne neue Anfrage):
+
+| Ergebnis | Antwort der Annahme |
+|---|---|
+| bestätigt (`206`) | angenommen |
+| unbestätigt bzw. nur `InvalidAccessKeyId` | `409` „Key stored. Not confirmed by <Anbieter> yet.“ |
+| abgelehnt (`SignatureDoesNotMatch`, H23 zählt) | `409` mit `X-EarthX-Locked`; gelöscht nur nach H23 |
+| kein Key | `409` mit `X-EarthX-Locked` |
+| nicht erreichbar | `503` „The key can't be checked at <Anbieter> right now. Try again later.“ |
+| `expires_on` vor dem Ende der Frist des Laufs (`max_seconds` und Wartezeit, höchstens 24 h) | `409` „Key for <Anbieter> expires before the job could end.“ |
+
+- Die Kostenschätzung (`POST …/estimate`) prüft nicht, sie sagt nur, was der Lauf bei CDSE liest
+  („Reads about 3.2 GB at <Anbieter> with your key“, `adr/0034` §7.3). Kein zweiter Prüfweg im Worker: Der erste
+  Bereich des Kinds ist ohnehin eine Prüfung.
+
+### 2.6 Key entfernt oder abgelehnt während des Laufs (J4, J5)
+
+- **Entfernt („Remove key“, J4 = 1):** `DELETE /keys/{provider}` bricht nach dem Löschen alle wartenden und laufenden
+  Key-Läufe des Kontos bei diesem Anbieter ab (über `jobs.submit`, wie `owners.forget`). Ein laufendes Kind endet
+  zwischen zwei Blöcken, spätestens nach `cancel_grace_seconds`. Fehlerart `credential_removed`. Ein Lauf, der danach
+  noch startet, bekommt kein Ticket-Öffnen und endet mit `credential_missing`. „Update key“ (`PUT`) bricht nichts ab:
+  der Lauf liest mit dem Key, den er hat.
+- **Abgelehnt (J5 = 1):** wie an der Kachel (H24): eine `403` mit Key-Code wird einmal über eine neue Verbindung
+  wiederholt.
+  - Bleibt `SignatureDoesNotMatch`: Lauf endet mit `credential_rejected`, ohne zweiten Versuch.
+  - Bleibt `InvalidAccessKeyId` (frischer Key hinter dem Load Balancer, `adr/0034` §6.3): `credential_unknown`,
+    **wiederholbar** mit dem Rückstand der Queue (ein zweiter Versuch, H22 „derzeit nicht nutzbar“).
+  - Die Hülle meldet den Code über denselben Socket (`{"report": <zweites Ticket>, "code": "<Code>"}`, §2.1); `api`
+    löscht das Ticket und stößt `Keys.recheck` für Eigentümer und Anbieter des Laufs an. Löschen nur nach H23, das Audit `key_rejected`
+    schreibt den Code. Der Worker löscht und sperrt nie selbst („502 statt Sperre“).
+  - Teildateien werden verworfen wie bei jedem Fehler.
+- **`429`** ist kein Key-Fehler: Warten wie heute. Ist das Monatskontingent erschöpft, stuft CDSE herab und sperrt nicht
+  (`adr/0034` §6.1); es gibt kein eigenes Signal. Die Fehlerart `quota_exhausted` aus `adr/0034` §6.4 bekommt damit bei
+  CDSE keinen Anlass und wird nicht gebaut; sie kommt mit dem ersten Anbieter, der ein Kontingent mit eigener Antwort
+  meldet [A].
+
+### 2.7 Fehlerarten
+
+| Art | wann | wiederholbar | Text am Job (Englisch, J13) |
+|---|---|---|---|
+| `credential_missing` | kein Key beim Start | nein | „No key for <Anbieter> when the job started. Add one in the Data catalogue and run again.“ |
+| `credential_removed` | Key während des Laufs entfernt | nein | „Stopped: the key for <Anbieter> was removed.“ |
+| `credential_rejected` | `SignatureDoesNotMatch` nach Wiederholung | nein | „<Anbieter> rejected the key during the job. Update it in the Data catalogue and run again.“ |
+| `credential_unknown` | `InvalidAccessKeyId` nach Wiederholung | ja (einmal) | „<Anbieter> doesn't accept this key right now. Try again later.“ |
+| `key_unreachable` | Socket von `api` antwortet nicht | ja | „The job could not start. Try again later.“ |
+
+Nur der Name der Art geht über die Pipe und in die Datenbank, nie ein Text der Quelle.
+
+### 2.8 Grenze je Key auch im Worker (J6)
+
+- `connections_per_key` (CDSE 4, H31) für alle Prozesse zusammen. Empfehlung **feste Teilung**: Kacheln 2 (`api`,
+  `floor(2 / EARTHX_KEYED_INSTANCES)`), Jobs 2. Neue Spalte in `providers.yaml`: `job_connections_per_key: 2`, Startcheck
+  `job_connections_per_key < connections_per_key`.
+- **Höchstens ein Key-Lauf je Konto und Anbieter zugleich**, als Bedingung in `CLAIM_SQL` (cluster-weit, unter dem
+  Advisory Lock des Abholens). Das Kind bekommt dann den ganzen Anteil der Jobs (2) für seine `KeyLimits`; die Summe
+  bleibt ≤ 4.
+- Preis [A]: Kacheln mit Key haben 2 statt 4 Verbindungen, auch wenn kein Job läuft. Option 2 (Zähler in Postgres)
+  vermeidet das um eine Datenbankrunde je Bereich.
+
+### 2.9 Lauf, Cache, Kennzeichen (J10)
+
+- **Kein geteilter Lauf über Konten:** für einen Key-Lauf ist der Schlüssel `run_key:owner` (wie der Export mit
+  `run_key:recipe_id`). Zwei Konten mit demselben Rezept lesen je mit ihrem Key (T7, C1a).
+- **Cache-Treffer nur im selben Konto** (C1a: alles Dauerhafte je Nutzer): `cache_key:owner`; nie aus dem Lauf eines
+  anderen Kontos. Ein Treffer liest nichts bei CDSE und braucht keinen Key.
+- **Kennzeichen:** Spalte `earthx_run.key_provider` (Migration), gesetzt von `api` aus der Registry; `owner` ist bei
+  einem Key-Lauf Pflicht (auch für Operatoren, `counted` bleibt davon getrennt). **Nicht im Rezept**: `adr/0034` §5.5
+  schlug `requires_key` im Rezept vor; ein neues Feld änderte Fassung und Hash aller Rezepte (`adr/0020`), die Registry
+  sagt dasselbe. Provenienz: `access: user_key`, `provider: cdse`, nie eine Kennung des Keys.
+
+### 2.10 Ergebnisse aus Daten mit Key: privat (J7)
+
+Vorgabe Otto (Auftrag 23.12.2026): bis zur Antwort des Anwalts (R28 in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md`
+§5, `docs/go-live.md` V12) privat, standardmäßig nicht teilbar. Das ändert H5 (`results_shareable: true`).
+
+- `providers.yaml`: `cdse.results_shareable: false`. Bedeutung von `false` neu: **nur das Konto des Eigentümers**,
+  nicht „jedes Konto mit gültigem Key desselben Anbieters“ (`adr/0034` §7.2). Nachtrag dort.
+- **Kacheln eines solchen Ergebnisses** nicht im `tiler` (der kennt kein Konto): Die Hülle schreibt beim Hochladen
+  `keyed: cdse` in die Metadaten des Objekts (`FILES_META`); der `tiler` antwortet für ein solches Ergebnis `403` mit
+  `X-EarthX-Locked` und `no-store`, vor jedem Lesen. `api` liefert sie unter `/keyed/results/{result_id}/…` mit Sitzung
+  und Prüfung des Eigentümers, `private, no-store` (dieselbe Fabrik wie `api/result_tiles.py`).
+- **Download:** Links nur mit Sitzung des Eigentümers; „Links nach ID für jeden“ gilt dafür nicht. `ATTRIBUTION.txt`
+  wie bei Sentinel („Contains modified Copernicus Sentinel data [Jahr]“).
+- **Teilen:** Permalink und Bündel nehmen kein solches Ergebnis an (`409`); „Share“ gesperrt mit Tooltip (§2.15). Ein
+  Permalink mit dem Auftrag (ohne Ergebnis) bleibt möglich: der Empfänger braucht dann seinen eigenen Key.
+- Wechselt `results_shareable` später auf `true`, gilt das ohne Umbau für neue und alte Ergebnisse (Metadaten nennen nur
+  den Anbieter).
+
+### 2.11 Download mit Key (J8)
+
+| Knopf | heute (ohne Key-Daten) | mit Key (Empfehlung) |
+|---|---|---|
+| „Download crop“ / „Download merged crop“ | synchron im `tiler`, über der Grenze Export-Job (M4-11a) | **immer Export-Job** im Worker (§2.1–§2.9); kein synchroner Zuschnitt in `api` (ein Zuschnitt braucht bis zu mehrere GB im Prozess [P, `api/tiler.py`], `api` hat 4 GB) |
+| Download einer Ebene | wie „Download crop“ | wie „Download crop“; Ebene eines fertigen Key-Ergebnisses nur für den Eigentümer (§2.10) |
+| „Download full scene(s)“ | Browser holt die Originale selbst von der Quelle (NM4-33) | **Link zur Quelle** („Download at the provider“), weil der Browser ohne Key nicht bei CDSE lesen kann und kein Byte der Originale durch das Backend läuft |
+
+### 2.12 Vorschau mit Operator unter `/keyed/` (J9)
+
+`architekturplan.md` 7.3: Vorschau und Ergebnis mit derselben Implementierung. Heute antwortet ein `op` an einer Kachel
+unter `/keyed/` `409` (H13). Empfehlung: mit M5-48 frei, mit denselben Schritten wie jede Kachel unter `/keyed/`
+(Prüfung vor jedem Cache, Budget, `private, no-store`).
+
+### 2.13 Logs und Fangwerte
+
+- **Nie im Log, in Fehlern, Antworten, Datenbank, Dateien:** Key, Teile davon, href, Bereich, signierte URL, Ticket.
+  Die Hülle loggt wie heute Lauf, Versuch, Ausgang, Fehlerklasse und Host; die Nachricht `key` und die Antwort des
+  Sockets nie, auch nicht ihre Länge. Fehler am Socket nur mit Klassennamen.
+- **Fangwert-Test** (`backend/tests/canaries.py`, zwei Fangwert-Keys): Annahme, Lauf, Export, Abbruch, Ablehnung mitten
+  im Lesen, „Remove key“ mitten im Lauf, Löschen des Kontos; danach kein Fangwert in Logs von `api`, Hülle und Kind,
+  Arbeitsverzeichnis, `recipe.json`, `provenance.json`, Tabellen der Queue, Objekt-Metadaten, Ergebnisdateien. Die
+  Signaturen am Fixture-Server gehören je dem Konto des Laufs.
+
+### 2.14 Konto löschen (D9)
+
+- `owners.forget` nimmt Key-Läufe mit (wartend: weg; laufend: Abbruch wie §2.6). Das Löschen der Keys bleibt Schritt
+  von `identity`; ein Kind hält den Key höchstens bis zu seinem Ende (`cancel_grace_seconds`).
+- Endblock der Gesamtprobe: `0` Jobs, `0` Läufe mit `owner` des gelöschten Kontos, `0` Zeilen in `identity.user_key`
+  (§3, ersetzt M6-35 §2.3).
+
+### 2.15 Oberfläche (Texte nach `docs/ui/leitfaden.md`, J13)
+
+- `KEYED_LATER` entfällt. „Process“, „Download crop“ und der Download einer Ebene folgen dem Key wie „Crop to AOI“
+  (`keyViewLock`): ohne Key „Needs a key from <Anbieter>“, nicht angenommen „<Anbieter> doesn't accept this key right
+  now“, unbestätigt **gesperrt** mit „Key stored, not confirmed yet“ (J3 = 1: ein Job braucht einen bestätigten Key).
+- „Download full scene“: der Link der Quelle mit Tooltip „Download at the provider“, wie bei gelisteten Einträgen.
+- Fehlertexte am Job: §2.7. Annahme `409`/`503`: die Texte aus §2.5.
+- Ergebnis aus Key-Daten: „Share“ gesperrt mit „Results from data that needs your own key can't be shared yet“; im
+  Layer-Manager sonst wie jedes Ergebnis.
+- Schätzung: „Reads about <n> GB at <Anbieter> with your key“ unter der Laufzeit.
+- Leitfaden: Zeile „Unlock“ (Absatz zu Download und Processing) und eine Zeile zu „Share“ ergänzt.
+
+---
+
+## 3. Gesamtprobe (Ersatz für M6-35 PR 2, J12)
+
+Overlay `keys` wie M5-47 §4.3, erweitert; **kein echter Key, keine echte Quelle**, nur Silo als S3-Fixture des
+synthetischen Anbieters `probe` und die synthetische Szene aus M5-47.
+
+- **Neu im Overlay:** `worker` aus `earthx-stack-probe-worker:local` (Ziel `worker` des Branches) im internen Netz
+  `probe`, mit dem Socket-Volume zu `api`; ein **zweiter Silo** (`store.probe.invalid`, dasselbe Image per Digest wie der
+  erste, also innerhalb der Erweiterung von F7 vom 19.12.2026) als Objektspeicher der Probe, Bucket und Schlüssel als
+  Wegwerfwerte; `api` signiert Downloads für ihn, der Proxy der Probe leitet `/probe-store/*` nur dorthin. Kein `tiler`
+  (Ergebnisse aus Key-Daten kommen über `api`, §2.10).
+- **`setup-keys`** legt zusätzlich den Bucket der Ergebnisse an.
+- **Browser-Schritte J-K1 bis J-K8** (Entwurf, Texte mit PR 2):
+  1. Anmelden, Key `AKIAPROBEGUELTIG0001` speichern (bestätigt), „Process“ mit einem kleinen Operator auf der Szene:
+     Job läuft, Ergebnis als Ebene, Schachbrett lagerichtig.
+  2. „Download crop“: Export-Job, ZIP mit `ATTRIBUTION.txt`.
+  3. „Share“ am Ergebnis gesperrt mit Tooltip; Ergebnis-Link in einem zweiten Browser ohne Sitzung: `403`.
+  4. Job starten, während er läuft „Remove key“: Job endet mit „Stopped: the key for Probe Space Agency was removed.“
+  5. Key neu speichern, Job starten, Schritt `renew` während des Laufs: „Probe Space Agency rejected the key during the
+     job. …“; der Key bleibt gespeichert (H23 zählt).
+  6. Job mit unbekanntem Key `AKIAPROBEUNBEKANNT01` (gespeichert als unbestätigt): „Process“ gesperrt mit „Key stored,
+     not confirmed yet“.
+  7. Zwei Jobs desselben Kontos zugleich: der zweite wartet, bis der erste endet (§2.8).
+  8. „Delete account“ (D9): Endblock zählt `0` Jobs, `0` Läufe, `0` Keys des Kontos.
+- **`check-keys`** sucht die Fangwerte zusätzlich in den Logs von `worker` und im Objektspeicher der Probe, zählt die
+  Öffnungen am Socket und die Tickets ohne Öffnung.
+- Blöcke: `m5-48-keys-start`, `m5-48-step-renew`, `m5-48-keys-end` als `local-check`-Blöcke in diesem Plan mit PR 2,
+  Aufruf `scripts/local-check.ps1 -Pr <PR 2> -Name …`; Kopf jedes Blocks mit der Ausnahme F7 und ihrer Erweiterung vom
+  19.12.2026 wie M5-47 §4.3.
+- M6-35 bekommt einen Nachtrag: PR 2 entfällt, D9 mit Jobs prüft diese Probe.
+
+---
+
+## 4. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
+
+- **Socket (`api`):** Ticket gültig → Werte; falsches, verbrauchtes, fremdes (anderer Lauf, Versuch oder Eigentümer)
+  und abgelaufenes Ticket (über 30 s) → `credential_missing`, gleiche Antwort; Lauf nicht `running` oder Lease
+  abgelaufen; Lauf ohne `key_provider`, Konto ohne Key, Key eines anderen Anbieters; Zeile über 1 KiB, kein JSON, zu viele
+  Verbindungen, langsamer Absender (Frist); zwei `api`-Prozesse öffnen dasselbe Ticket nur einmal.
+- **Hülle:** kein Kind ohne Key; `api` weg → `key_unreachable` und Rückkehr in die Queue; die Nachricht `key` nie im
+  Log (Spion am Logger); Kind antwortet nicht auf `key` → Ende nach 10 s.
+- **Kind und Kern:** Lauf mit Key gegen den Fixture-Server aus M5-46 (Signatur am Key-Host, keine an einem anderen Host
+  des Rezepts); Key-Datensatz ohne `credential` scheitert vor dem ersten Lesen; `KeyLimits` des Kinds: nie mehr als 2
+  gleichzeitige Bereiche; Ablehnung mit Wiederholung, `credential_rejected` und `credential_unknown`.
+- **Queue:** ein Key-Lauf je Konto und Anbieter; zwei Konten laufen zugleich; Ticket je Versuch neu; `run_key:owner` und
+  `cache_key:owner` (kein Treffer über Konten, Treffer im selben Konto).
+- **Annahme:** jede Zeile von §2.5; Sperre G5 (zwei Annahmen in 10 min, eine Prüfung).
+- **„Remove key“ während des Laufs:** wartender und laufender Lauf enden mit `credential_removed`; „Update key“ bricht
+  nichts ab.
+- **Ergebnisse:** `tiler` sperrt `keyed: cdse` vor dem Lesen; `/keyed/results/` nur für den Eigentümer; Permalink und
+  Bündel `409`; Download-Link nach ID ohne Sitzung `403`.
+- **Importregeln und Ausnahme:** `lint-imports`; nur `jobs/key_socket.py` öffnet einen Socket, nur `AF_UNIX`.
+- **Fangwerte:** §2.13; ausdrücklich nicht im Log, in der Auftragskopie (Queue, `recipe.json`), im Ergebnis
+  (Dateien, Metadaten, `provenance.json`), in Cache-Schlüsseln (`run_key`, `cache_key`, Kopf- und Blockcache) und im
+  Audit (`key_used`, `key_rejected`). **Konto löschen:** §2.14.
+- **Compose:** Socket-Volume nur an `api` und `worker`, kein Port, Rechte; Healthchecks (§2.1).
+- **Nur ein Socket (Auflage J1):** ein AST-Test über `backend/earthx`: Verbindungen zu einem Socket (`socket.socket`,
+  `AF_UNIX`, `asyncio.open_unix_connection`, `socket.create_connection`) öffnet nur `jobs/key_socket.py`, einen
+  Unix-Socket bindet nur `api/key_socket.py`; `socket.gethostname` in `jobs/worker.py` und der Resolver in `gateway`
+  bleiben, wie sie sind.
+- **Registry:** `job_connections_per_key` fehlt, ist 0, ist ≥ `connections_per_key`; `results_shareable: false`.
+
+---
+
+## 5. Dateien, Schnitt, Läufe
+
+### 5.1 Dateien (Schätzung)
+
+| Datei | Änderung | PR |
+|---|---|---|
+| `backend/earthx/api/key_socket.py` (neu), `api/main.py`, `identity/keys.py` | Socket, Öffnen, Meldung einer Ablehnung, Audit `key_used` | 1 |
+| `backend/earthx/jobs/key_socket.py` (neu), `worker.py`, `child.py`, `queue.py`, `submit.py`, `owners.py` | Ticket, Abholen, Nachricht `key`, Fehlerarten, Regel je Konto, `run_key:owner` | 1 |
+| `backend/earthx/processing/core.py`, `processing/keyed.py` (neu), `readers/keyed.py`, `access/resolve.py` | `credential` als Argument, `child_via` | 1 |
+| `backend/earthx/api/intake.py`, `keys_route.py`, `keyed_tiles.py` | Prüfung vor dem Job, Abbruch bei „Remove key“, `op` frei (J9) | 1 |
+| `backend/earthx/catalog/migrations/0xx_keyed_runs.sql` | `key_provider`, `key_ticket_sha`, Recht der Rolle; Audit-Art `key_used` | 1 |
+| `backend/catalog/providers.yaml`, `catalog/providers.py` | `job_connections_per_key`, `results_shareable: false` | 1 |
+| `compose.prod.yaml`, `docker-compose.yml` | Socket-Volume für `api` und `worker` | 1 |
+| `backend/earthx/objectstore/results.py`, `api/result_tiles.py`, `jobs/permalinks.py`, `jobs/bundles.py` | Marke `keyed` am Ergebnis, Sperre im `tiler`, kein Permalink und kein Bündel mit Ergebnis (damit nach PR 1 nichts teilbar ist) | 1 |
+| `backend/earthx/api/keyed_tiles.py`, `processing_route.py` | `/keyed/results/` für den Eigentümer, Download-Links nur mit Sitzung (§2.10) | 2 |
+| `frontend/src/keyedAccess.ts`, `ViewBar.tsx`, `LayerDownload.tsx`, `ProcessingPanel.tsx`, `processingStore.ts`, Tests | §2.15 | 2 |
+| `deploy/probe/compose.keys.yaml`, `deploy/probe/keys/*`, `scripts/stack-probe.ps1` | Gesamtprobe §3 | 2 |
+| `backend/tests/…` | §4 | 1, 2 |
+| `docs/…` | `adr/0034` Nachträge (§5.4, §5.5, §6.4, §7.2, §7.3), `KLAERUNGEN` B8 (nach J2), `architekturplan.md` 3.1, M6-35, Leitfaden, `docs/lokale-pruefung.md`, Log | 1, 2 |
+
+### 5.2 Schnitt (J14)
+
+| PR | Inhalt | Richtwert [A] |
+|---|---|---|
+| **PR 1** (eigener `claude/`-Branch von `main`, Otto 23.12.2026) | Weg des Keys bis zum fertigen Ergebnis: Migration, Socket in `api` und `jobs`, Tickets, Kind und Kern mit `credential`, Grenze je Key, Fehlerarten, Prüfung vor dem Job, Abbruch bei „Remove key“, `run_key:owner`, `op` unter `/keyed/`, Compose; Sperre der Ergebnisse im `tiler`, kein Permalink oder Bündel mit Ergebnis; Fangwert-Tests mit Fixture-Server | Code ~650, Tests ~850 |
+| **PR 2** (weiterer `claude/`-Branch, von `main` nach dem Merge von PR 1) | `/keyed/results/` und Download-Links für den Eigentümer, Download, Oberfläche, Leitfaden, Gesamtprobe mit Blöcken, Nachtrag M6-35 | Code ~450, Tests ~550 |
+
+Beide über dem Richtwert von 400; den größten Teil machen Tests aus. Nach PR 1 nimmt `api` Jobs mit Key an, die
+Oberfläche sperrt sie aber noch (`KEYED_LATER`), bis PR 2 kommt. Ein Ergebnis aus Key-Daten, das ein API-Client schon
+nach PR 1 erzeugt, ist nur über den Job seines Kontos erreichbar, nie über den `tiler` oder einen Permalink.
+
+### 5.3 Läufe in der Sitzung
+
+Nacheinander, Pfade sortiert, nie zwei Läufe gleichzeitig: die neuen und geänderten Tests unter
+`backend/tests/catalog/`, `backend/tests/earthx/api/`, `backend/tests/earthx/jobs/`, `backend/tests/earthx/processing/`,
+`backend/tests/earthx/readers/`, `backend/tests/integration/` (Jobs mit Key, Fangwerte), `test_module_boundaries.py`,
+`test_no_outbound_outside_gateway.py`, `test_plans_layout.py`, `test_decision_log_format.py`; bei Dateien unter
+`deploy/` immer auch `backend/tests/test_deploy_setup.py` (dazu `test_deploy_probe.py`, `compose/test_compose_prod.py`);
+`ruff check backend`; `PYTHONPATH=backend lint-imports --config .importlinter`; im Frontend `npx tsc -b --pretty false`,
+`npm run lint`, Vitest der geänderten Dateien. Die volle Suite prüft die CI.
+
+### 5.4 Abhängigkeiten und `.github/`
+
+- **Keine neue Abhängigkeit:** Socket und JSON aus der Standardbibliothek.
+- **Nichts unter `.github/`:** kein neues Secret im Worker (J1 = 1), also kein Platzhalter in `ci.yml`; die Probe läuft
+  nur bei Otto. Mit J1 = 3 bräuchte `ci.yml` Platzhalter für S29 und die neue Rolle am Worker: dann frage ich vorher.
+
+---
+
+## 6. Fragen an Otto
+
+**Beantwortet (Otto, 23.12.2026): J1–J15 = 1, die Empfehlung; Auflagen zu J1 und Ergänzungen zu J2, J6 und J7 in §9a.**
+
+**J1 — Wer öffnet den Key eines Laufs (T2, T13; offen seit 19.12.2026)?**
+1. `api` über einen Unix-Socket nur zwischen `api` und `worker`, mit Einmal-Ticket je Versuch in der Zeile des Laufs;
+   S29 bleibt allein in `api`, der Worker bekommt weder S29 noch `identity` (§2.1) **(Empfehlung)**
+2. Ein eigener kleiner Dienst `key-opener` mit S29 und enger Datenbankrolle, sonst wie 1 (S29 in zwei Diensten, ein
+   Container mehr)
+3. Der Worker hält S29 und liest `identity.user_key` selbst (Nachtrag wörtlich; ein Einbruch in den Worker öffnet alle
+   Keys)
+4. Keine Cloud-Jobs mit Key; nur der lokale Runner (W4)
+
+**J2 — Importkante `jobs → identity`?**
+1. Mit J1 = 1 bleibt sie verboten; neu nur die Ausnahme „Socket `jobs → api` zum Öffnen des Keys“ als Nachtrag in
+   `KLAERUNGEN` B8 und in `architekturplan.md` 3.1, mit Test, dass nur `jobs/key_socket.py` einen Socket öffnet
+   **(Empfehlung)**
+2. Mit J1 = 3: Kante nur zu `identity.user_keys` und `identity.run_keys`, Vertrag wie beim `runner`
+3. Kante zu ganz `identity` (wie `adr/0034` F3)
+
+**J3 — Prüfung vor dem Job, unbestätigter Key?**
+1. Prüfung bei der Annahme nach H22/H23 mit Sperre G5 (§2.5); nur ein bestätigter Key nimmt einen Job an, unbestätigt
+   `409` „Key stored. Not confirmed by <Anbieter> yet.“; Ablauf vor dem Ende `409` **(Empfehlung)**
+2. Wie 1, aber unbestätigt angenommen; der Lauf scheitert gegebenenfalls mit `credential_unknown`
+3. Keine Prüfung, nur der Status aus der Datenbank
+
+**J4 — Key während des Laufs entfernt?**
+1. „Remove key“ bricht wartende und laufende Key-Läufe des Kontos bei diesem Anbieter ab (`credential_removed`); „Update
+   key“ bricht nichts ab **(Empfehlung)**
+2. Laufende Läufe enden mit dem Key, den sie haben; nur der nächste Start fehlt (Nachtrag wörtlich)
+
+**J5 — Key während des Laufs abgelehnt?**
+1. Einmal über neue Verbindung wiederholen (H24); dann `credential_rejected` (nicht wiederholbar) bzw.
+   `credential_unknown` (einmal wiederholbar); die Hülle meldet den Code über den Socket, `api` prüft nach H23; der
+   Worker löscht und sperrt nie **(Empfehlung)**
+2. Wie 1 ohne Meldung an `api`; geprüft wird erst beim nächsten `GET /keys`
+3. Jede Ablehnung beendet den Lauf ohne Wiederholung, keine Unterscheidung der Codes
+
+**J6 — Teilung der 4 Verbindungen je Key?**
+1. Fest: Kacheln 2, Jobs 2 (`job_connections_per_key` in `providers.yaml`), höchstens ein Key-Lauf je Konto und
+   Anbieter zugleich **(Empfehlung)**
+2. Zähler je Konto und Anbieter in Postgres für `api` und Worker (exakt, eine Datenbankrunde je Bereich)
+3. Kacheln 3, Jobs 1
+
+**J7 — Ergebnisse aus Daten mit Key (Vorgabe: privat bis zur Antwort des Anwalts)?**
+1. `cdse.results_shareable: false`; `false` heißt nur das Konto des Eigentümers; Kacheln über `api` mit Prüfung des
+   Eigentümers, `tiler` sperrt solche Ergebnisse; keine Links nach ID, kein Permalink oder Bündel mit Ergebnis; „Share“
+   gesperrt (§2.10) **(Empfehlung)**
+2. `false` wie `adr/0034` §7.2: jedes Konto mit gültigem Key desselben Anbieters
+3. `results_shareable` bleibt `true` (H5)
+
+**J8 — Download mit Key?**
+1. „Download crop“ und Download einer Ebene immer als Export-Job; „Download full scene“ bleibt ein Link zur Quelle
+   **(Empfehlung)**
+2. Zuschnitt zusätzlich synchron unter `/keyed/` in `api` (mit dem Größendeckel des `tiler`; Speicher von `api`)
+3. Wie 1, dazu ganze Szenen als Export-Job ohne AOI (COG der Messdateien, ohne Annotation)
+
+**J9 — Operatoren an Kacheln unter `/keyed/` (Vorschau, `architekturplan.md` 7.3)?**
+1. Mit M5-48 frei, gleiche Schritte wie jede Kachel unter `/keyed/` **(Empfehlung)**
+2. Bleiben `409` bis zu einer eigenen Aufgabe
+
+**J10 — Lauf und Cache?**
+1. Key-Läufe nie über Konten geteilt (`run_key:owner`), Cache-Treffer nur im selben Konto, Kennzeichen als Spalte
+   `key_provider` statt Feld im Rezept (§2.9) **(Empfehlung)**
+2. Wie 1, aber gar kein Cache für Key-Läufe
+3. `requires_key` im Rezept wie `adr/0034` §5.5 (neue Fassung des Rezepts)
+
+**J11 — Kern-Dumps und Speicher des Kinds?**
+1. `RLIMIT_CORE` 0 im Kind eines Key-Laufs, sonst nichts Neues (§2.3) **(Empfehlung)**
+2. Zusätzlich das Kind eines Key-Laufs unter eigenem Nutzer (Rechte am Arbeitsverzeichnis, mehr Bau im Image)
+3. Nichts
+
+**J12 — Gesamtprobe?**
+1. Overlay `keys` um `worker` und einen zweiten Silo als Objektspeicher erweitern (dasselbe Image per Digest), Schritte
+   J-K1–J-K8; ersetzt M6-35 PR 2, D9 zählt Jobs, Läufe und Keys (§3) **(Empfehlung)**
+2. Eigenes Overlay `jobs` neben `keys` (`stack-probe.ps1` nimmt dann mehrere Overlays)
+3. Garage als Objektspeicher wie im lokalen Stack (neues Image, Erweiterung von F7)
+
+**J13 — Texte (Englisch, §2.5, §2.7, §2.15)?**
+1. Wie vorgeschlagen; Sperrgründe als Tooltip ohne Punkt, Meldungen mit Punkt, „Update it“ wie im Leitfaden
+   **(Empfehlung)**
+2. Kürzer: nur „Key for <Anbieter> rejected“, „Key for <Anbieter> removed“, „No key for <Anbieter>“
+
+**J14 — Schnitt?**
+1. PR 1 Backend bis zum fertigen Ergebnis, PR 2 Ergebnisse privat, Download, Oberfläche, Gesamtprobe (§5.2)
+   **(Empfehlung)**
+2. PR 1 mit Ergebnissen privat (Backend vollständig), PR 2 nur Oberfläche und Gesamtprobe
+
+**J15 — Audit der Nutzung durch Jobs?**
+1. Jedes Öffnen am Socket schreibt `key_used` mit Anbieter und Zeit an das Konto, ohne Lauf, Datensatz oder Fläche
+   **(Empfehlung)**
+2. Kein Audit; nur `key_rejected` wie heute
+
+---
+
+## 7. Nicht in M5-48
+
+SLC und weitere CDSE-Datensätze; Kalibrierung aus der Annotation (M5-31, DS-05d); Keys anderer Anbieter (M6-28);
+Kosten in Geld vor dem Job (nur AWS, M6-28 §7); Socket über mehrere Rechner; getrennte Pools für Key-Daten und
+Egress-Proxy (M6); Ebenen nach dem Neuladen (M6-39); lokaler Runner mit Key (bleibt nach `adr/0027` F4).
+
+## 8. Quellen im Repo [P]
+
+`adr/0034` §3, §5.4, §5.5, §6, §7, §9, §10, §13; `docs/plans/m5/m5-47-kacheln-mit-key.md` §1, §3.4, §3.7, §3.8, §3.11,
+§6.6, §9a; `docs/plans/m6/m6-35-lokale-gesamtprobe.md` §2.3, §3; `docs/plans/m6/m6-28-key-arten-clms-aws.md` §7;
+`architekturplan.md` 3.1, 6.4, 7.3, 11; `.importlinter`; `compose.prod.yaml` (`api`, `worker`, Secrets);
+`backend/earthx/jobs/worker.py`, `child.py`, `queue.py`, `submit.py`, `owners.py`, `source_hosts.py`;
+`backend/earthx/api/intake.py`, `keyed_tiles.py`, `key_lock.py`, `result_tiles.py`, `processing_route.py`;
+`backend/earthx/identity/user_keys.py`, `keys.py`; `backend/earthx/readers/credential.py`, `keyed.py`, `key_limits.py`;
+`backend/earthx/processing/core.py`; `backend/catalog/providers.yaml`; `frontend/src/keyedAccess.ts`,
+`components/ViewBar.tsx`, `LayerDownload.tsx`; `deploy/probe/compose.keys.yaml`; `docs/ui/leitfaden.md` §2.
+
+## 9a. Antworten (Otto, 23.12.2026)
+
+**J1–J15 = 1** (Empfehlung), mit diesen Auflagen und Ergänzungen:
+
+- **J2 = 1 ist die Freigabe** der Ausnahme „Socket `jobs → api` zum Öffnen des Keys eines Laufs“. Eingetragen als
+  „Nachtrag Otto 23.12.2026“ in `KLAERUNGEN` B8 und `architekturplan.md` 3.1. Es gibt **keine weitere Kante und keinen
+  weiteren Socket**; `jobs → identity` bleibt verboten.
+- **Auflagen zu J1:**
+  1. Das Ticket ist an Lauf, Versuch und Eigentümer gebunden, gilt einmal und nur kurz: das Ticket zum Öffnen **30 s**
+     ab dem Abholen (§2.1). `api` verweigert das Öffnen, wenn der Lauf nicht vom Worker abgeholt und laufend ist
+     (`status = 'running'`, Lease nicht abgelaufen).
+  2. Der Socket liegt in einem eigenen Volume nur für `api` und `worker`, mit Rechten nur für deren Nutzer, ohne Port im
+     Netz. Der Job `compose-topology` prüft das (über die Healthchecks, §2.1).
+  3. Tests: falsches, verbrauchtes, fremdes und abgelaufenes Ticket werden abgelehnt. Der Key erscheint weder im Log
+     noch in der Auftragskopie, im Ergebnis, im Cache-Schlüssel oder im Audit. Nur `jobs/key_socket.py` öffnet einen
+     Socket (§4).
+- **J6:** Wird die Karte während eines Key-Laufs spürbar langsamer (2 statt 4 Verbindungen für Kacheln), kommt das als
+  eigene Frage wieder.
+- **J7:** Nach der Antwort des Anwalts (R28 der Agenda in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5,
+  `docs/go-live.md` V12) wird `results_shareable` neu entschieden.
+- **Schnitt:** Bau-PR 1 auf einem neuen `claude/`-Branch von `main` nach dem Merge dieses Plan-PRs, nicht im selben PR.
