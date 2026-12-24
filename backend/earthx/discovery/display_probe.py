@@ -25,6 +25,7 @@ from typing import Any
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import DisplayProfile, format_token
 from earthx.catalog.display_tiles import BlockAddress
+from earthx.catalog.listed_raster import raster_file_size, raster_file_version
 from earthx.discovery.display_fetch import Fetch
 from earthx.discovery.feature_capabilities import (
     JSON_ACCEPT,
@@ -243,15 +244,8 @@ def _not_raster(content_type: str) -> Note | None:
 
 
 def _total(headers: Mapping[str, str], status: int) -> int | None:
-    """The size of the whole file: ``Content-Range`` of a ``206``, ``Content-Length`` of a ``200`` or a ``HEAD``;
-    ``None`` where a server named none, ``0`` (a script that knows no size) or the size of an encoded body."""
-    if headers.get("content-encoding", "identity").strip().lower() != "identity":
-        return None
-    if status == 206:
-        total = headers.get("content-range", "").rpartition("/")[2].strip()
-    else:
-        total = headers.get("content-length", "").strip()
-    return int(total) or None if total.isascii() and total.isdigit() else None
+    """The size of the whole file (``catalog.listed_raster.raster_file_size``)."""
+    return raster_file_size(headers, status)
 
 
 def _signature(body: bytes, partial: bool, size: int | None, *, large: bool = False) -> RasterDraft | Note:
@@ -321,9 +315,9 @@ def _readable(href: str) -> bool:
 
 
 def _raster_version(href: str, headers: Mapping[str, str], size: int | None) -> str:
-    """The version of a raster file: as :func:`vector_version`, with the size the whole file has."""
-    return vector_version(href, {"etag": headers.get("etag", ""), "last-modified": headers.get("last-modified", ""),
-                                 "content-length": "" if size is None else str(size)})
+    """The version of a raster file: as :func:`vector_version`, with the size the whole file has; computed in
+    ``catalog.listed_raster``, where the check at a click of the download (A27) computes it too."""
+    return raster_file_version(href, headers, size)
 
 
 async def _probe_raster(

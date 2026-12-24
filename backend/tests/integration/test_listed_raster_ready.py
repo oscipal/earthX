@@ -19,6 +19,7 @@ from earthx.api.listed_raster_check import _counts
 from earthx.api.listed_raster_route import ListedRasters
 from earthx.catalog.display_checks import servable_block, servable_hosts, servable_sql
 from earthx.catalog.display_search import DisplayFilter, display_page, kinds_of
+from earthx.catalog.listed_raster import listed_file
 from earthx.catalog.listed_search import ListedFilter, listed_page
 from earthx.catalog.listed_shown import listed_shown
 from earthx.catalog.schema import MIGRATIONS_DIR, apply_migrations
@@ -196,3 +197,26 @@ def test_the_migration_of_the_newer_version_goes_back_and_forth(conn: psycopg.Co
     assert conn.execute("SELECT 1 FROM public.earthx_migrations WHERE version = '064'").fetchone() is None
     assert apply_migrations(conn) == ("064",)
     assert conn.execute(columns).fetchall() == before
+
+
+@pytest.mark.parametrize(("licence", "export"), [("lic-k1", True), ("lic-k2", True), ("lic-k3", False),
+                                                 ("lic-k4", False)])
+def test_a_served_block_says_whether_its_licence_allows_a_download_through_earthx(
+    conn: psycopg.Connection, licence: str, export: bool
+) -> None:
+    """A27 F1: the copy and the crop only for an export (K1, K2), worked out from the licence at each request."""
+    shown(conn, "dem", kind="raster", host="files.example.org", licence=licence)
+    raster_ready(conn, "dem")
+    assert _served(conn).export is export  # type: ignore[union-attr]
+
+
+def test_the_download_names_the_entry_its_page_and_the_size_of_the_source(conn: psycopg.Connection) -> None:
+    """A27: title, publisher, licence, the page of the link "Source" and the size the probe wrote for the version."""
+    _raster(conn)
+    raster_ready(conn, "dem", mode="direct")
+    conn.execute("UPDATE public.earthx_display_convert SET source_bytes = 4096 WHERE dataset_id = 'dem'")
+    found = asyncio.run(listed_file(AsyncFace(conn), "dem", RASTER_VERSION))  # type: ignore[arg-type]
+    assert found is not None and found.title == "Entry dem" and found.license_ref == "lic-k1"
+    assert found.source_bytes == 4096
+    assert asyncio.run(listed_file(AsyncFace(conn), "dem", "other")).source_bytes is None  # type: ignore[arg-type, union-attr]
+    assert asyncio.run(listed_file(AsyncFace(conn), "unknown", RASTER_VERSION)) is None  # type: ignore[arg-type]

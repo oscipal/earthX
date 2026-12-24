@@ -32,7 +32,7 @@ Alle Schritte vom ersten Konto bis zum Aufheben der Zugangssperre in einer Reihe
 | V9 | **Anwalt gibt Pflichtenliste und Texte frei** (M6-12 §5 R1–R14; §7 G1–G4: Vertreter in der EU, AV-Verträge, Esri) | offen | vor P7 | Sperre bleibt; M6-13b nimmt mit aktiver Sperre ab (G7 = 1) |
 | V10 | **M6-12 Teil B gebaut:** Seiten `/legal`, `/privacy`, `/terms`, `/source`, Grenzen je IP, Links im App-Rahmen (M6-12 §6.1, §6.5) | nicht gebaut | vor P7 | wie V9 |
 | V11 | **Wiedervorlage ECC** (`adr/0042` §5.5, Nachtrag Otto 03.12.2026): Hardware-Entscheidung AX42-1 ohne ECC, AX42-2 (ECC) oder EX63-4 (ECC); Modelle und Preise im Konfigurator neu prüfen (O-K4) | offen | **vor der Bestellung** | keine Bestellung; bei ECC in P1.1 das gewählte Modell, Tabelle in `adr/0042` §11 neu rechnen |
-| V12 | **Anwalt bestätigt die Weitergabe von Ergebnissen aus Daten mit Key** (M5-47 H5, Otto 20.12.2026; R28 in M6-12 §5): `results_shareable: true` für CDSE in `backend/catalog/providers.yaml` gilt bis zur Rechtsklärung | offen | vor P7 | `results_shareable: false` für den Anbieter, Release; dann verlangt jeder weitergegebene Ergebnis-Link einen Key |
+| V12 | **Anwalt bestätigt die Weitergabe von Ergebnissen aus Daten mit Key** (M5-47 H5, Otto 20.12.2026; R28 in M6-12 §5): `results_shareable: true` für CDSE in `backend/catalog/providers.yaml` gilt bis zur Rechtsklärung; **Nachtrag Otto 23.12.2026 (M5-48 J7):** ab M5-48 PR 1 gilt bis zur Antwort `false` (nur der Eigentümer), danach neu entscheiden | offen | vor P7 | `results_shareable: false` für den Anbieter, Release; dann verlangt jeder weitergegebene Ergebnis-Link einen Key |
 
 ## 2. Phasen
 
