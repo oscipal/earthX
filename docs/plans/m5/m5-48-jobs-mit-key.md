@@ -561,3 +561,68 @@ Egress-Proxy (M6); Ebenen nach dem Neuladen (M6-39); lokaler Runner mit Key (ble
 - **J7:** Nach der Antwort des Anwalts (R28 der Agenda in `docs/plans/m6/m6-12-oeffentlicher-betrieb.md` §5,
   `docs/go-live.md` V12) wird `results_shareable` neu entschieden.
 - **Schnitt:** Bau-PR 1 auf einem neuen `claude/`-Branch von `main` nach dem Merge dieses Plan-PRs, nicht im selben PR.
+
+## 9b. Stand nach Bau-PR 1 (24.12.2026)
+
+Gebaut wie §2 und §9a, mit diesen Abweichungen und Präzisierungen. Jede ist im Code getestet; offen sind nur J16 und
+J17 unten.
+
+- **Rolle der Jobs (§2.1, letzter Punkt):** Geprüft: `worker` und `api` verbinden sich heute mit **derselben**
+  Datenbankrolle (`PGUSER` aus `POSTGRES_USER`, `docker-compose.yml` und `compose.prod.yaml`). Ein `REVOKE INSERT` auf
+  `earthx_run` für den Worker geht damit nicht. Statt dessen **signiert `api` die Freigabe eines Laufs**:
+  HMAC-SHA256 über Konto, Anbieter und Ende (24 h), unter einem Schlüssel, den HKDF aus S29 ableitet
+  (`identity/user_keys.py::grant`, Kontext `earthx/run-grant/1`). Die Zeile hält nur die Signatur (`key_grant`) und das
+  Ende (`key_grant_until`). `api` öffnet einen Key nur, wenn die Signatur zu Konto und Anbieter des Laufs passt. Ein
+  Einbruch in den Worker kann Zeilen schreiben, aber keine Freigabe für ein fremdes Konto erfinden; er reicht damit so
+  weit wie in §2.1 Option 1 beschrieben (Läufe, die `api` schon angenommen hat). Siehe J16.
+- **Version des Items bei der Annahme (§2.9):** Für einen Key-Lauf fragt `api` keinen `HEAD` am Key-Host (ohne Key
+  wäre das ein anonymer Zugriff dort). Die Fassung im Cache-Schlüssel kommt nur aus der Angabe des Items selbst
+  (`file:checksum` aus STAC); fehlt sie, gibt es für diesen Auftrag keinen Treffer aus einem früheren Lauf, und der
+  Lauf liest neu.
+- **Healthcheck des Workers (§2.1):** Er prüft den Ordner des Sockets (Verzeichnis, kein Link, nicht offen für andere,
+  `& 0o007 == 0`), nicht die Antwort von `api`. Sonst hinge die Gesundheit des Workers an der von `api`, und ein
+  Neustart von `api` stoppte den Worker. `api` meldet `503` an `/health`, solange der Socket nicht mit 0660 in einem
+  solchen Ordner gebunden ist.
+- **Volume:** `key-socket` an `/run/earthx/keys`, nur an `api` und `worker`, in beiden beschreibbar (`api` bindet,
+  der Worker verbindet sich). Der Einhängepunkt entsteht im Image mit `mkdir -m 0770`; ein neues Volume übernimmt
+  Besitzer und Rechte. Beide Dienste laufen im Image heute als root, die Gruppe ist also die von root. Hier lief kein
+  Docker-Daemon: Ob die Rechte im Container stimmen, prüft erst `compose-topology` in der CI.
+- **„Nur `jobs/key_socket.py` öffnet einen Socket“ (Auflage J1.3):** So gelesen, dass nur dort eine Verbindung
+  aufgebaut wird. `api/key_socket.py` bindet den Socket (`start_unix_server`), das ist die andere Seite derselben
+  Ausnahme. Der AST-Test `tests/earthx/test_sockets_of_their_own.py` lässt genau diese beiden zu, dazu
+  `socket.gethostname` und den Resolver von `gateway`.
+- **Permalinks:** Ein Permalink hält Auftrag und Ansicht, nie ein Ergebnis (`PermalinkView`). Es gibt dort nichts zu
+  sperren; ein Permalink mit einem Auftrag auf CDSE bleibt möglich (§2.10).
+- **Bündel:** `POST /bundles` mit einem Job aus Daten mit Key: `409` „a result made with your own key can't go into a
+  bundle“. Ohne Konten (`EARTHX_ACCESS` nicht `accounts`) gehört ein Job mit Key niemandem: `404` wie für einen
+  fremden Job. Anlegen lässt er sich ohne Konten ohnehin nicht.
+- **`tiler`:** `403` mit `X-EarthX-Locked` und `no-store` für Kachel, TileJSON und Statistik eines solchen Ergebnisses,
+  bevor ein Byte gelesen wird. Die Marke steht als Metadatum `keyed: <provider>` am Objekt (nicht in `FILES_META`, das
+  der `tiler` nicht liest); der `HEAD`, den der `tiler` ohnehin macht, liefert sie mit.
+- **Provenienz:** `recipe.json` bekommt `provenance.access: {"via": "user_key", "provider": "cdse"}`, vom Kind des
+  Exports und von `api` gleich. Ohne Key bleibt die Datei Byte für Byte, wie sie war.
+- **Crawler-Seite:** `deploy/proxy/about/crawler.html` nennt den neuen Leseweg `earthx.readers.keyed:child_via` unter
+  „Data files of those datasets … when a visitor orders a cut-out or a computation“. Das verlangt der Test der Seite.
+  Dass mit dem Key eines Nutzers gelesen wird, sagt die Seite nicht (schon seit M5-47 nicht). Siehe J17.
+- **Probe:** `deploy/probe/keys/prepare.py` setzt für den Anbieter der Probe `job_connections_per_key: 1` (bei 2
+  Verbindungen); ohne das Feld lud die Registry der Probe nicht mehr.
+- **`quota_exhausted`:** nicht gebaut, wie §2.7.
+
+### Neue Fragen
+
+**J16. Eigene Datenbankrolle für den Worker?** Heute teilen `api` und `worker` eine Rolle; die signierte Freigabe oben
+ersetzt das `REVOKE`.
+
+1. Signierte Freigabe genügt; keine eigene Rolle in M5-48 (**Empfehlung**: schützt dasselbe, braucht kein neues Secret
+   und keine Änderung an `ci.yml`)
+2. Eigene Rolle `earthx_jobs` ohne `INSERT` auf `earthx_run`, als eigene Aufgabe nach M5-48 (neues Secret S-Nummer,
+   Platzhalter in `ci.yml`, Rechte aller Tabellen der Jobs)
+3. Beides: Freigabe jetzt, Rolle später
+
+**J17. Satz zu Keys auf der Crawler-Seite?** Die öffentliche Seite sagt „We do not log in“. Gelesen wird mit dem Key
+eines Nutzers, auf seinen Auftrag, bei dessen Anbieter.
+
+1. Ein Satz mit PR 2, etwa „With a visitor's own key, we read the files of a dataset that needs one, at its provider,
+   only when that visitor asks for them.“ (**Empfehlung**)
+2. Nichts ändern
+3. Eigener Abschnitt mit den Anbietern aus `providers.yaml`
