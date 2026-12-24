@@ -9,6 +9,7 @@ open fails the attempt as ``credential_missing`` before any child starts; a sock
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
 import time
@@ -29,9 +30,11 @@ from earthx.jobs.entry import ChildTarget
 from earthx.jobs.submit import job_status, submit
 from earthx.jobs.worker import Supervisor
 from earthx.objectstore.results import Store, result_written
+from tests.canaries import found_in
 from tests.earthx.jobs.support import make_recipe, run_row, wait_until
 from tests.earthx.jobs.test_key_socket import (  # noqa: F401
     ACCOUNT,
+    CANARIES,
     IDENTITY,
     STRANGER,
     V1,
@@ -162,6 +165,28 @@ def test_the_child_gets_the_key_first_and_the_run_succeeds(db, api, supervisor, 
     assert status.keyed == "example"
     for name in ("result.tif", "mask.tif"):
         assert result_written(store, status.result_id, name)[1] == "example", "the tiler locks it before reading"
+
+
+def test_the_key_is_in_no_row_object_or_log_of_the_run(db, api, supervisor, store: Store, caplog, capfd) -> None:
+    """J1: not in the order's copy, the run (its cache key and result), the result's files, the audit or a log line."""
+    caplog.set_level(logging.DEBUG)
+    store_key(db)
+    job_id, _ = keyed_job(db)
+    supervisor()
+    assert ended(db, job_id).status == "successful"
+    rows = " ".join(
+        str(row)
+        for table in ("public.earthx_run", "public.earthx_job", "public.earthx_recipe", "identity.audit")
+        for row in db.execute(f"SELECT * FROM {table}").fetchall()  # noqa: S608 - fixed names
+    )
+    listed = store.s3._internal.list_objects_v2(Bucket=store.config.bucket).get("Contents") or []
+    objects = b"".join(
+        store.s3._internal.get_object(Bucket=store.config.bucket, Key=entry["Key"])["Body"].read() for entry in listed
+    )
+    assert listed and not found_in(rows, CANARIES)
+    assert not found_in(objects.decode("latin-1"), CANARIES)
+    logs = "\n".join(f"{record.getMessage()} {vars(record)}" for record in caplog.records)
+    assert not found_in(logs + "".join(capfd.readouterr()), CANARIES)
 
 
 def test_a_key_api_will_not_open_fails_the_run_before_a_child_starts(db, api, supervisor) -> None:
