@@ -1654,6 +1654,7 @@ def job_recipe_json(
     started: datetime | None,
     finished: datetime | None,
     years: AcquisitionYears | None,
+    keyed: str | None = None,
 ) -> bytes:
     """``recipe.json`` of a job, from the job's **own** recipe and what the run reported (adr/0014 §10.1).
 
@@ -1674,6 +1675,7 @@ def job_recipe_json(
         started=started,
         finished=finished,
         notices=recipe_notices(config) if config else (),
+        keyed=keyed,
     )
 
 

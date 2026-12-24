@@ -1327,6 +1327,7 @@ def _recipe_bytes(api: JobApi, body: dict[str, Any], status: JobStatus) -> bytes
             finished=_instant(result.get("finished")) or status.finished_at,
             methods=stored if isinstance(stored, str) and stored else None,
             notices=[RecipeNotice.model_validate(notice) for notice in result.get("notices") or []],
+            keyed=status.keyed,
         )
         if methods_of(document) is not None:
             return document
@@ -1338,6 +1339,7 @@ def _recipe_bytes(api: JobApi, body: dict[str, Any], status: JobStatus) -> bytes
             started=status.started_at,
             finished=status.finished_at,
             years=_years_of(config, status),
+            keyed=status.keyed,
         )
     return recipe_json_with_methods(document, config, api.operators, acquired_on=status.acquired_on)
 

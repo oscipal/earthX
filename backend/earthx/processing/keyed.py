@@ -127,6 +127,12 @@ def reading_with(key: RunKey | None) -> Iterator[None]:
         _KEY.reset(token)
 
 
+def provider_in_use() -> str | None:
+    """The provider whose key the reads of this run go with, ``None`` without one: for the provenance (§2.9)."""
+    key = _KEY.get()
+    return None if key is None else key.provider
+
+
 def set_for_request(key: RunKey) -> None:
     """The key of one request of ``/keyed/`` in `api`, set in the request's own context like ``KEYED_READ``."""
     _KEY.set(key)

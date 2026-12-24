@@ -103,7 +103,7 @@ from earthx.access.radar import (
     scene_lines,
 )
 from earthx.processing.errors import AoiOutsideInputs, ProcessingError, UnsupportedRecipe
-from earthx.processing.keyed import open_ref, reader_for
+from earthx.processing.keyed import open_ref, provider_in_use, reader_for
 from earthx.processing.methods import DatasetFacts, methods_of, recipe_with_methods
 from earthx.processing.operators import REGISTRY
 from earthx.processing.plan import estimate
@@ -889,6 +889,7 @@ def export(recipe: Recipe, *, workdir: Path, progress: Progress, attachments: At
                     started=started,
                     finished=finished,
                     notices=attachments.notices,
+                    keyed=provider_in_use(),
                 ),
                 dataset=attachments.dataset,
                 acquired_on=attachments.acquired_on,

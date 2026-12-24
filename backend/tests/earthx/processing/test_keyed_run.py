@@ -91,6 +91,14 @@ def test_the_run_reads_with_its_key_what_it_reads_without_one(
     logs = "\n".join(f"{record.getMessage()} {vars(record)}" for record in caplog.records)
     assert not found_in(logs + "".join(capfd.readouterr()), CANARIES)
     assert "secret" not in repr(key).lower() and KEY_ID not in repr(key)
+    assert _provenance(keyed.path)["access"] == {"via": "user_key", "provider": "cdse"}
+    assert "access" not in _provenance(plain.path), "a run without a key writes the file it wrote before"
+
+
+def _provenance(path: Path) -> dict[str, Any]:
+    with zipfile.ZipFile(path) as archive:
+        [name] = [name for name in archive.namelist() if name.endswith("recipe.json")]
+        return json.loads(archive.read(name))["provenance"]
 
 
 def test_a_run_on_a_key_host_without_its_key_fails_before_it_reads(s3: S3Fixture, served: None, tmp_path: Path) -> None:
@@ -144,3 +152,17 @@ def test_a_run_on_the_key_hosts_of_two_providers_is_refused(monkeypatch: pytest.
     )
     with pytest.raises(UnsupportedRecipe):
         key_provider_of([_keyed_url("a"), "https://other.example.invalid/b.tif"])
+
+
+def test_the_recipe_json_of_a_keyed_job_names_the_provider_and_no_other_changes() -> None:
+    """§2.9: `api` writes the same provenance for the link as the export for its ZIP; without a key, the old bytes."""
+    from earthx.processing.recipe import job_recipe_document
+
+    body = {"recipe_id": "r", "inputs": []}
+    plain = job_recipe_document(body, attribution=["A"], result={}, started=None, finished=None)
+    keyed = job_recipe_document(body, attribution=["A"], result={}, started=None, finished=None, keyed="cdse")
+    assert b'"access"' not in plain and b"user_key" not in plain
+    document = json.loads(keyed)
+    assert document["provenance"]["access"] == {"provider": "cdse", "via": "user_key"}
+    del document["provenance"]["access"]
+    assert document == json.loads(plain)
