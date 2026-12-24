@@ -7,9 +7,10 @@
 //   - "Show on map" does not put one layer at the top of the layer manager, marked as its row, or a second click makes a second or reads the
 //     TileJSON again;
 //   - the row of the layer offers processing (its place stays empty) or has no "Zoom to layer";
-//   - the download of the layer whose `download.json` offers nothing is not the page of the provider, or that of the layer whose offer has a
-//     file and a crop does not open "Download file" with "Whole file" / "AOI crop" (locked without an AOI, with its reason) and the line of
-//     the origin, inside the window and without scrolling (A27 PR 2);
+//   - showing the layers asks `download.json` (G1 = 2: only the open dialog asks), the download of a layer is not the button "Download this
+//     file", the dialog of the layer whose offer has a file and a crop does not show "Whole file" / "AOI crop" (locked without an AOI, with its
+//     reason) and the line of the origin inside the window and without scrolling, or that of the layer whose offer has nothing does not link
+//     the page of the provider (A27 PR 2);
 //   - after "Zoom to layer" the map asks no tile of the route `/rasters/{id}/{z}/{x}/{y}.png`, a tile above the last level of the file, or a host
 //     of the source (`*.example.org`) itself, or the attribution of the block is not on the map;
 //   - the legend over the map or under the row does not list the classes of the TileJSON in their colours, or the grey layer has no bar with the
@@ -198,11 +199,13 @@ async function check(browser, theme, viewport) {
   const layerRow = rows.first();
   const processTag = await layerRow.locator('[data-col="process"]').evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
   if (processTag !== 'SPAN.lm-slot') problems.push(`the place "process" holds ${processTag}`);
-  const downloadOf = (n) => rows.nth(n).locator('[data-col="download"]').evaluate((el) => ({ tag: el.tagName, href: el.getAttribute('href'), target: el.target, tip: el.getAttribute('data-tip') })).catch(() => null);
-  const provider = await downloadOf(1);
-  if (!provider || provider.tag !== 'A' || provider.href !== 'https://data.example.org/dem' || provider.target !== '_blank' || provider.tip !== 'Download at the provider') problems.push(`the download of the layer without an offer holds ${JSON.stringify(provider)}`);
-  const offered = await downloadOf(0);
-  if (!offered || offered.tag !== 'BUTTON' || offered.tip !== 'Download the whole file or an AOI crop') problems.push(`the download of the layer with an offer holds ${JSON.stringify(offered)}`);
+  const downloadOf = (n) => rows.nth(n).locator('[data-col="download"]').evaluate((el) => ({ tag: el.tagName, tip: el.getAttribute('data-tip') })).catch(() => null);
+  for (const n of [0, 1]) {
+    const held = await downloadOf(n);
+    if (!held || held.tag !== 'BUTTON' || held.tip !== 'Download this file') problems.push(`the download of the row ${n} holds ${JSON.stringify(held)}`);
+  }
+  const offersAsked = () => asked.filter((p) => p.endsWith('/download.json')).length;
+  if (offersAsked()) problems.push('showing the layers asked download.json');
   const zoom = layerRow.locator('button[data-col="zoom"]');
   if ((await zoom.count()) !== 1) problems.push('the row has no "Zoom to layer"');
   else await zoom.click();
@@ -260,6 +263,7 @@ async function check(browser, theme, viewport) {
   if (await dialog.count()) {
     const title = ((await dialog.locator('h2').textContent()) ?? '').trim();
     if (title !== 'Download file') problems.push(`the dialog is titled "${title}"`);
+    await dialog.locator('.raster-download-choice').waitFor({ timeout: 3000 }).catch(() => {});
     const ways = (await dialog.locator('.raster-download-choice .btn.seg').allTextContents()).map((t) => t.trim());
     if (JSON.stringify(ways) !== JSON.stringify(['Whole file', 'AOI crop'])) problems.push(`the dialog offers ${JSON.stringify(ways)}`);
     const crop = dialog.locator('.raster-download-choice .btn.seg', { hasText: 'AOI crop' });
@@ -272,6 +276,17 @@ async function check(browser, theme, viewport) {
     await page.screenshot({ path: path.join(OUT, `raster-download-${theme}-${viewport}.png`) });
     await dialog.locator('.dialog-actions button', { hasText: 'Close' }).click();
   }
+  if (offersAsked() !== 1) problems.push(`download.json was asked ${offersAsked()} times for one open dialog`);
+  // The elevation model offers nothing: its dialog links the page at the provider.
+  await rows.nth(1).locator('[data-col="download"]').click();
+  if (await dialog.count()) {
+    const link = dialog.locator('a', { hasText: 'Download at the provider' });
+    await link.waitFor({ timeout: 3000 }).catch(() => {});
+    const href = (await link.count()) ? await link.getAttribute('href') : null;
+    if (href !== 'https://data.example.org/dem') problems.push(`the dialog without an offer links ${JSON.stringify(href)}`);
+    if (await dialog.locator('.raster-download-choice').count()) problems.push('the dialog without an offer offers a choice');
+    await dialog.locator('.dialog-actions button', { hasText: 'Close' }).click();
+  } else problems.push('"Download file" of the elevation model does not open');
   const files = asked.filter((p) => /\/(file|download)$/.test(p) || p.includes('/file?'));
   if (files.length) problems.push(`the page asked ${JSON.stringify(files)} without a click on "Download"`);
 

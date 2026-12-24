@@ -31,8 +31,8 @@ export const DRAW_AOI_TO_CROP_FILE = 'Draw an AOI to crop this file';
 export const LICENCE_ORIGINAL_ONLY = 'The licence allows the original file only';
 export const NOT_CROPPABLE = "This file can't be cropped to an AOI";
 export const READ_SLOWLY = "The publisher's server asks to be read slowly, so this file can't be cropped";
-export const RASTER_DOWNLOAD_TIP = 'Download the whole file or an AOI crop';
-export const RASTER_WHOLE_TIP = 'Download the whole file';
+export const RASTER_DOWNLOAD_TIP = 'Download this file';
+export const OFFER_FAILED = 'What can be downloaded could not be loaded. Try again later.';
 
 // The codes of `download.json` and of a `422` for a grid that allows no crop without a warp (E2).
 const GRID_REASONS = new Set(['rotated', 'south_up', 'no_crs', 'crs_unusable']);
@@ -61,7 +61,7 @@ export function parseRasterOffer(document: unknown): RasterOffer | null {
   };
 }
 
-// Whether the dialog has anything to give; where it has not, the layer keeps "Download at the provider".
+// Whether the dialog has anything to give; where it has not, it links the page at the provider.
 export const offersSomething = (offer: RasterOffer | null): offer is RasterOffer => offer !== null && (offer.whole !== null || offer.crop);
 
 // The way the dialog starts with: the whole file where there is one.
@@ -169,7 +169,7 @@ export async function fetchRasterCrop(
 // The name of the ZIP of a crop, as the route names it.
 export const rasterCropName = (entryId: string): string => `${entryId}_crop.zip`;
 
-// An offer is asked once per entry for a while (the server keeps its answers as long), whichever row or dialog asks.
+// An offer is asked once the dialog is open (G1 = 2), and kept per entry for a while (the server keeps its answers as long).
 const OFFER_TTL_MS = 10 * 60 * 1000;
 const offers = new Map<string, { at: number; offer: Promise<RasterOffer | null> }>();
 

@@ -9,13 +9,12 @@ import { canDownloadLayer, decideDownloadOutcomeForLayer, layerDownloadKind } fr
 import { downloadsIndexOnly, indexDownloadBlock, indexOfferedFor } from '../indexDownload';
 import { LOCKED_LAYER_TIP, NO_PROVIDER_PAGE_TIP, PROVIDER_DOWNLOAD_TIP, providerPageOf, type MapLayer } from '../layers';
 import { keyedLaterReason } from '../keyedAccess';
-import { offersSomething, RASTER_DOWNLOAD_TIP, RASTER_WHOLE_TIP } from '../rasterDownload';
+import { RASTER_DOWNLOAD_TIP } from '../rasterDownload';
 import { isJobId, resultUrl } from '../processing';
 import { ZIP_LABEL } from '../processingStore';
 import { RESULT_ZIP } from '../resultLayer';
 import { useAppStore } from '../store';
 import { DownloadIcon } from './icons';
-import { useRasterOffer } from './useRasterOffer';
 
 interface Props {
   layer: MapLayer;
@@ -34,8 +33,6 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
   const kind = layerDownloadKind(layer);
   const styleFormat = useAppStore((s) => s.downloadStyleFormat);
   const text = label ? (<><DownloadIcon lead />{label}</>) : <DownloadIcon size={14} />;
-  // A raster layer of a listed entry opens "Download file" where `download.json` offers something, else it keeps the page at the provider (A27).
-  const rasterOffer = useRasterOffer(layer.derived === 'listed_raster' ? layer.listedRaster?.entryId : null);
   // The ZIP of a deleted job can come back with it: it stays in its place, locked with the reason of the row. That of an expired result is
   // gone for good and is not shown (Otto, 26.10.2026).
   if (layer.result?.deleted && !layer.result.expired && isJobId(layer.result.jobID)) {
@@ -52,10 +49,11 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
       </a>
     );
   }
-  const raster = layer.derived === 'listed_raster' && offersSomething(rasterOffer ?? null) ? rasterOffer : null;
-  if (raster) {
+  // A raster layer of a listed entry opens "Download file", which asks what it offers only once it is open (A27 G1 = 2, Otto 24.12.2026): showing
+  // the layer asks nothing of the server or the source. Where nothing is offered, the dialog links the page at the provider.
+  if (layer.derived === 'listed_raster') {
     return (
-      <button type="button" className={className} data-col={col} data-tip-level="advanced" data-tip={raster.crop ? RASTER_DOWNLOAD_TIP : RASTER_WHOLE_TIP} aria-label={label ? undefined : 'Download'} onClick={() => void openDownload(layer.id)}>
+      <button type="button" className={className} data-col={col} data-tip-level="advanced" data-tip={RASTER_DOWNLOAD_TIP} aria-label={label ? undefined : 'Download'} onClick={() => void openDownload(layer.id)}>
         {text}
       </button>
     );

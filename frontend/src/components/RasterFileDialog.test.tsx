@@ -2,15 +2,16 @@
 //
 // A27 PR 2: "Download file" of a raster layer of a listed entry, by what `download.json` offers: a file in place (the publisher's file or an
 // AOI crop), a copy of EarthX, a rotated raster (no "AOI crop") and a licence without an export (K3/K4: the original file only, and the
-// page at the provider). The button of the layer opens it only where there is something to offer. Synthetic entries, `example.org` only.
+// page at the provider). The button of the layer always opens it and asks nothing (G1 = 2, Otto 24.12.2026): the offer is asked once the
+// dialog is open, so showing a layer sends no request to the server or the source. Synthetic entries, `example.org` only.
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PROVIDER_DOWNLOAD_TIP, type MapLayer } from '../layers';
+import { NO_PROVIDER_PAGE_TIP, PROVIDER_DOWNLOAD_TIP, type MapLayer } from '../layers';
 import { listedRasterLayer } from '../listedRaster';
-import { forgetRasterOffers, NOT_CROPPABLE, LICENCE_ORIGINAL_ONLY, RASTER_DOWNLOAD_TIP, RASTER_WHOLE_TIP } from '../rasterDownload';
+import { forgetRasterOffers, LICENCE_ORIGINAL_ONLY, NOT_CROPPABLE, OFFER_FAILED, RASTER_DOWNLOAD_TIP } from '../rasterDownload';
 import { useAppStore } from '../store';
 import type { Collection } from '../types';
 import DownloadDialog from './DownloadDialog';
@@ -189,38 +190,58 @@ describe('Download file where the licence allows the original only (K3/K4)', () 
   });
 });
 
+describe('Download file where nothing is offered', () => {
+  it('links the page at the provider, with the reason (a copy under K3/K4)', async () => {
+    await open(NOTHING);
+    expect(button('Download')).toBeUndefined();
+    expect(text()).toContain(LICENCE_ORIGINAL_ONLY);
+    const link = [...container.querySelectorAll('a')].find((a) => a.textContent === PROVIDER_DOWNLOAD_TIP)!;
+    expect(link.getAttribute('href')).toBe('https://data.example.org/page');
+  });
+
+  it('says so and links the page at the provider where the offer does not come', async () => {
+    answer = () => new Response('', { status: 503 });
+    await open(DIRECT);
+    expect(text()).toContain(OFFER_FAILED);
+    expect([...container.querySelectorAll('a')].some((a) => a.textContent === PROVIDER_DOWNLOAD_TIP)).toBe(true);
+    expect(button('Download')).toBeUndefined();
+  });
+
+  it('says that there is no page where the entry has none', async () => {
+    const bare = { ...ENTRY, 'earthx:listing': { publisher: 'Example Office', approved_on: '2026-11-10' } } as unknown as Collection;
+    offer = NOTHING;
+    useAppStore.setState({ layers: [listedRasterLayer(bare, 'L1')!], datasets: [], downloadDialogLayerId: 'L1', downloadSelection: false, aoi: AOI });
+    act(() => root.render(<DownloadDialog />));
+    await flush();
+    expect(text()).toContain(NO_PROVIDER_PAGE_TIP);
+    expect(container.querySelector('a')).toBeNull();
+  });
+});
+
 describe('the download button of a raster layer', () => {
-  const place = async (found: unknown, status = 200) => {
-    offer = found;
-    answer = (url) => (url.endsWith('/download.json') ? new Response(JSON.stringify(offer), { status }) : new Response('{}', { status: 404 }));
+  const place = async () => {
     useAppStore.setState({ layers: [layer()], datasets: [], dock: 'layers' });
     act(() => root.render(<LayerManager />));
     await flush();
     return container.querySelector('.layer-row')!.querySelector<HTMLElement>('[data-col="download"]')!;
   };
 
-  it('opens Download file where the offer has a file and a crop', async () => {
-    const at = await place(DIRECT);
+  it('asks nothing when the layer is shown: no offer, no request to the source', async () => {
+    const at = await place();
     expect(at.tagName).toBe('BUTTON');
     expect(at.getAttribute('data-tip')).toBe(RASTER_DOWNLOAD_TIP);
+    expect(fetches.filter((f) => f.url.includes('/rasters/') && !/\/\d+\/\d+\/\d+\.png$/.test(f.url) && !f.url.endsWith('tilejson.json'))).toEqual([]);
+    expect(fetches.some((f) => f.url.includes('example.org'))).toBe(false);
+  });
+
+  it('opens Download file, which asks for the offer once it is open', async () => {
+    offer = DIRECT;
+    const at = await place();
     act(() => at.click());
     expect(useAppStore.getState().downloadDialogLayerId).toBe('L1');
-  });
-
-  it('names the whole file alone where there is no crop', async () => {
-    expect((await place(ROTATED)).getAttribute('data-tip')).toBe(RASTER_WHOLE_TIP);
-  });
-
-  it('keeps the page at the provider where nothing is offered (a copy under K3/K4)', async () => {
-    const at = await place(NOTHING);
-    expect(at.tagName).toBe('A');
-    expect(at.getAttribute('href')).toBe('https://data.example.org/page');
-    expect(at.getAttribute('data-tip')).toBe(PROVIDER_DOWNLOAD_TIP);
-  });
-
-  it('keeps the page at the provider where the offer does not come', async () => {
-    const at = await place(DIRECT, 503);
-    expect(at.tagName).toBe('A');
-    expect(at.getAttribute('href')).toBe('https://data.example.org/page');
+    act(() => root.render(<><LayerManager /><DownloadDialog /></>));
+    await flush();
+    expect(fetches.filter((f) => f.url.endsWith('/download.json')).map((f) => f.url)).toEqual(['/rasters/raster-a/download.json']);
+    expect(text()).toContain('From the publisher, unchanged');
   });
 });

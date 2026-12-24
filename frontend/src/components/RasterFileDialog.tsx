@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 
-import { providerPageOf, PROVIDER_DOWNLOAD_TIP, type MapLayer } from '../layers';
+import { NO_PROVIDER_PAGE_TIP, providerPageOf, PROVIDER_DOWNLOAD_TIP, type MapLayer } from '../layers';
 import {
   AOI_CROP,
   checkRasterSource,
@@ -14,6 +14,7 @@ import {
   fetchRasterCrop,
   firstWay,
   LICENCE_ORIGINAL_ONLY,
+  OFFER_FAILED,
   offersSomething,
   originLine,
   RASTER_DIALOG_TITLE,
@@ -74,7 +75,7 @@ export default function RasterFileDialog({ layer }: { layer: MapLayer }) {
 
   const ready = offersSomething(offer ?? null) ? (offer as RasterOffer) : null;
   const way: RasterWay = ready ? (picked === 'crop' && ready.crop && aoi ? 'crop' : picked === 'whole' && ready.whole ? 'whole' : firstWay(ready)) : 'whole';
-  const note = ready ? cropAbsentNote(ready) : null;
+  const note = offer ? cropAbsentNote(offer) : null;
   const provider = providerPageOf(layer);
   const attribution = layer.overlays.flatMap((o) => (o.kind === 'raster' && o.attribution ? [o.attribution] : []))[0];
   const styled = ready !== null && (way === 'crop' || ready.whole === 'copy');
@@ -121,16 +122,20 @@ export default function RasterFileDialog({ layer }: { layer: MapLayer }) {
             <strong>{layer.name}</strong>
           </p>
           {offer === undefined && <p className="hint">Loading…</p>}
-          {offer !== undefined && !ready && <p className="hint">This file can't be downloaded here</p>}
+          {offer === null && <p className="hint">{OFFER_FAILED}</p>}
           {ready && <Choice offer={ready} way={way} hasAoi={aoi !== null} disabled={busy} onChange={(next) => { setPicked(next); setFailure(null); }} />}
           {ready && <p className="hint raster-download-origin">{originLine(ready, way)}</p>}
           {ready && styled && <StyleFileChoice disabled={busy} />}
           {note && <p className="hint">{note}</p>}
-          {note === LICENCE_ORIGINAL_ONLY && provider && (
+          {offer !== undefined && (!ready || note === LICENCE_ORIGINAL_ONLY) && (
             <p>
-              <a href={provider} target="_blank" rel="noopener noreferrer">
-                {PROVIDER_DOWNLOAD_TIP}
-              </a>
+              {provider ? (
+                <a href={provider} target="_blank" rel="noopener noreferrer">
+                  {PROVIDER_DOWNLOAD_TIP}
+                </a>
+              ) : (
+                <span className="hint">{NO_PROVIDER_PAGE_TIP}</span>
+              )}
             </p>
           )}
           {attribution && <p className="dialog-attribution">{attribution}</p>}

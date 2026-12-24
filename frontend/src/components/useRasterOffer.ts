@@ -1,5 +1,5 @@
 // The offer of `download.json` of a raster layer of a listed entry (A27): `undefined` while it is asked, then the offer or `null` where the
-// route gave none. The row of the layer and the dialog ask the same, once per entry for a while (`rasterOfferOf`).
+// route gave none. Only "Download file" asks, once it is open (G1 = 2), once per entry for a while (`rasterOfferOf`).
 
 import { useEffect, useState } from 'react';
 
