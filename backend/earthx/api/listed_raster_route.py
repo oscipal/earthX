@@ -72,7 +72,7 @@ from earthx.readers.errors import AssetRejected
 from earthx.readers.limits import process_slots
 from earthx.readers.source_versions import SourceVersions
 
-__all__ = ["HOSTS_TTL_S", "ROUTE", "URL_REUSED_S", "ListedRasters", "open_listed_rasters", "router"]
+__all__ = ["HOSTS_TTL_S", "ROUTE", "URL_REUSED_S", "ListedRasters", "open_listed_rasters", "router", "servable_raster"]
 
 LOGGER = logging.getLogger("earthx.api.listed_raster_route")
 
@@ -188,7 +188,7 @@ def _service(request: Request) -> ListedRasters | None:
     return getattr(request.app.state, "earthx_listed_rasters", None)
 
 
-async def _servable(request: Request, dataset_id: str) -> tuple[ListedRasters, BlockAddress, RasterLook] | Response:
+async def servable_raster(request: Request, dataset_id: str) -> tuple[ListedRasters, BlockAddress, RasterLook] | Response:
     service = _service(request)
     if service is None or service.pool is None:
         return Response(status_code=503)
@@ -250,7 +250,7 @@ async def listed_raster_tile(
 ) -> Response:
     if not 0 <= z <= 24 or not 0 <= x < 2**z or not 0 <= y < 2**z:
         return Response(status_code=404)
-    found = await _servable(request, dataset_id)
+    found = await servable_raster(request, dataset_id)
     if isinstance(found, Response):
         return found
     service, block, look = found
@@ -290,7 +290,7 @@ async def listed_raster_tilejson(
     request: Request, dataset_id: str,
     bidx: str | None = Query(None), rescale: str | None = Query(None), colormap_name: str | None = Query(None),
 ) -> Response:
-    found = await _servable(request, dataset_id)
+    found = await servable_raster(request, dataset_id)
     if isinstance(found, Response):
         return found
     _, block, look = found

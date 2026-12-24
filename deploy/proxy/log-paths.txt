@@ -55,6 +55,9 @@
 /listed/fangwert-listed/style	/listed/{listedID}/style
 /rasters/fangwert-listed/12/1/2.png	/rasters/{listedID}/{z}/{x}/{y}.png
 /rasters/fangwert-listed/tilejson.json	/rasters/{listedID}/tilejson.json
+/rasters/fangwert-listed/download.json	/rasters/{listedID}/download.json
+/rasters/fangwert-listed/file	/rasters/{listedID}/file
+/rasters/fangwert-listed/download	/rasters/{listedID}/download
 /boundaries/de-district/2025-12-31/12/1/2.mvt	/boundaries/de-district/2025-12-31/{z}/{x}/{y}.mvt
 /datasets/ds-1	/datasets/ds-1
 /coverage/ds-1	/coverage/ds-1

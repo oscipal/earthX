@@ -94,6 +94,9 @@ class BlockAddress:
     info_endpoint: str | None = None
     info_layers: str | None = None
     info_format: str | None = None
+    #: Whether the licences of the entry allow a copy of the data from EarthX (``DisplayGrant.export``, K1 and K2): the
+    #: download of a raster block (A27). Worked out for each request from the licence, like the tier.
+    export: bool = False
 
 
 class TileRequest(Protocol):

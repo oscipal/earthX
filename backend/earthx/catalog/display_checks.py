@@ -650,7 +650,8 @@ def _servable(
         kind = DisplayKind(row[1])
         if kind is DisplayKind.MAP_WMS and not rules.show_wms:
             continue
-        tier = grant_of_ref(row[15], terms, rules).tier
+        grant = grant_of_ref(row[15], terms, rules)
+        tier = grant.tier
         host = _host(row[2])
         if tier is None or not tier.allows(kind) or host is None or host in blocked_hosts:
             continue
@@ -660,7 +661,8 @@ def _servable(
         asks = (row[19] == "offered" and tier is DisplayTier.DISPLAY and kind is DisplayKind.MAP_WMS
                 and row[16] is not None and _host(row[16]) == host)
         found[(row[0], kind.art)] = BlockAddress(kind, row[2], row[3], row[4], row[5], row[6], row[7], legend, _box(row[9:13]),
-                                     row[13], row[14], *(row[16:19] if asks else (None, None, None)))
+                                     row[13], row[14], *(row[16:19] if asks else (None, None, None)),
+                                     export=grant.export)
     return found
 
 

@@ -15,8 +15,17 @@ from rasterio.transform import from_origin
 
 from earthx.catalog.display import DisplayKind, DisplayRules
 from earthx.catalog.display_profiles import read_display_profiles
+from earthx.catalog.listed_raster import raster_file_version
 from earthx.discovery.display_fetch import Answer
-from earthx.discovery.display_probe import PROBES, Draft, Note, RasterDraft, head_raster_file, probe_raster_file
+from earthx.discovery.display_probe import (
+    PROBES,
+    Draft,
+    Note,
+    RasterDraft,
+    head_raster_file,
+    probe_raster_file,
+    vector_version,
+)
 
 PROFILE = read_display_profiles()["raster-file"]
 HREF = "https://data.example.org/files/dem.tif?id=7"
@@ -395,3 +404,14 @@ def test_the_head_changes_the_version_with_the_file() -> None:
     third, _ = head_only(ok(ETag='"a"', size=5_000_000))
     assert isinstance(first, Draft) and isinstance(second, Draft) and isinstance(third, Draft)
     assert len({first.address.version, second.address.version, third.address.version}) == 3
+
+
+def test_the_version_of_a_raster_file_is_the_formula_of_the_vector_files_with_its_size() -> None:
+    """A27: the check at a click computes the version in ``catalog.listed_raster``; it must be the probe's."""
+    href = "https://files.example.org/dem.tif"
+    headers = {"ETag": '"abc"', "Last-Modified": "Tue, 01 Dec 2026 10:00:00 GMT"}
+    expected = vector_version(href, {"etag": '"abc"', "last-modified": "Tue, 01 Dec 2026 10:00:00 GMT",
+                                     "content-length": "4096"})
+    assert raster_file_version(href, headers, 4096) == expected
+    assert raster_file_version(href, {}, None) == vector_version(href, {})
+    assert raster_file_version(href, headers, 4097) != expected

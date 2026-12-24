@@ -1137,6 +1137,11 @@ Frontend (Ebene „Raster“, Data catalogue, „Show on map“, „Source“, D
 auf gelisteten Rastern (Otto, 19.12.2026: Anzeige hat Vorrang). Zuschnitt und Download K1/K2 aus der Zeile A14b oben
 entfallen damit; der Download führt wie bei Vektoren zur Seite des Anbieters.
 
+**Nachtrag A27 (Otto, 20.12. und 23.12.2026):** Der Download zur Seite des Anbieters wird für Raster-Blöcke ersetzt:
+„Whole file“ (direkter COG beim Herausgeber, Kopie über EarthX bei K1/K2) und Zuschnitt auf die AOI bei K1/K2. Backend in
+[#611](https://github.com/oscipal/earthX/pull/611), Frontend in einem zweiten PR; siehe
+`docs/plans/anzeige/a27-download-gelisteter-raster.md`.
+
 **Umgesetzt in PR 1:**
 
 - Route im `tiler`: `GET /rasters/{dataset_id}/{z}/{x}/{y}.png` und `GET /rasters/{dataset_id}/tilejson.json`
