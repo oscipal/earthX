@@ -38,6 +38,8 @@ __all__ = [
     "display_lifecycle_ok",
     "extend_artifact",
     "put_file",
+    "raster_copy_chunks",
+    "raster_copy_size",
     "read_key_range",
     "read_range",
     "signed_raster_read",
@@ -161,6 +163,19 @@ def signed_raster_read(store: Store, dataset_id: str, version: str) -> str:
     """
     key = artifact_prefix(dataset_id, version) + "data.tif"
     return store.s3.presign_read(key, int(SIGNED_URL_TTL.total_seconds()))
+
+
+def raster_copy_size(store: Store, dataset_id: str, version: str) -> int:
+    """The size of the ``data.tif`` of a raster copy, for the download of the whole copy (A27)."""
+    return store.s3.head_size(artifact_prefix(dataset_id, version) + "data.tif")
+
+
+def raster_copy_chunks(store: Store, dataset_id: str, version: str, size: int, chunk: int = 8 * 1024 * 1024) -> Iterator[bytes]:
+    """The ``data.tif`` of a raster copy of ``size`` bytes in pieces of at most ``chunk``, one range read each (A27):
+    the download of the whole copy streams it without holding it."""
+    key = artifact_prefix(dataset_id, version) + "data.tif"
+    for offset in range(0, size, chunk):
+        yield read_key_range(store, key, offset, min(chunk, size - offset))
 
 
 def read_key_range(store: Store, key: str, offset: int, length: int) -> bytes:

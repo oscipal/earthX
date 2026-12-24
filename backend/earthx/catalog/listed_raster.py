@@ -8,10 +8,12 @@ the 2nd to the 98th percentile in physical values (``scale`` and ``offset`` appl
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["RasterLook", "raster_look"]
+__all__ = ["ListedFile", "RasterLook", "listed_file", "raster_file_size", "raster_file_version", "raster_look"]
 
 _LOOK = """
     SELECT mode, format, bands, data_type, nodata, value_scale, value_offset, unit, look, rescale_min, rescale_max,
@@ -68,3 +70,60 @@ async def raster_look(conn: Any, dataset_id: str, version: str) -> RasterLook | 
         unit=row[7], look=row[8], rescale=rescale, colormap=_colormap(row[11]),
         classes=None if row[12] is None else tuple(int(v) for v in row[12]),
     )
+
+
+def raster_file_version(href: str, headers: Mapping[str, str], size: int | None) -> str:
+    """The version of a raster file from the answer of its source: a short hash of its address, ``ETag``,
+    ``Last-Modified`` and the size of the whole file, 16 hex digits (A14a; the formula of the vector files, adr/0039
+    §5.2). The probe of the run and the check at a click (A27) both compute it here, so that they agree."""
+    lowered = {name.lower(): value for name, value in headers.items()}
+    parts = [href, str(lowered.get("etag", "")).strip(), str(lowered.get("last-modified", "")).strip(),
+             "" if size is None else str(size)]
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def raster_file_size(headers: Mapping[str, str], status: int) -> int | None:
+    """The size of the whole file from lower-case headers: ``Content-Range`` of a ``206``, ``Content-Length`` of a
+    ``200`` or a ``HEAD``; ``None`` where a server named none, ``0`` (a script that knows no size) or the size of an
+    encoded body. The probe and the check at a click (A27) both read it here."""
+    if headers.get("content-encoding", "identity").strip().lower() != "identity":
+        return None
+    if status == 206:
+        total = headers.get("content-range", "").rpartition("/")[2].strip()
+    else:
+        total = headers.get("content-length", "").strip()
+    return int(total) or None if total.isascii() and total.isdigit() else None
+
+
+_FILE = """
+    SELECT e.content ->> 'title', e.publisher, e.license_ref, e.content -> 'earthx:listing' ->> 'source_url',
+           c.source_bytes
+    FROM public.earthx_listed_entry e
+    LEFT JOIN public.earthx_display_convert c ON c.dataset_id = e.dataset_id AND c.version = %s
+    WHERE e.dataset_id = %s AND e.state = 'published'
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class ListedFile:
+    """What the download of a raster block names besides its pixels (A27): the title, the publisher and the licence of
+    the entry, the page of the link "Source" (never the address of the file) and the size of the source file."""
+
+    title: str
+    publisher: str | None
+    license_ref: str
+    source_url: str | None
+    source_bytes: int | None
+
+
+async def listed_file(conn: Any, dataset_id: str, version: str) -> ListedFile | None:
+    """The :class:`ListedFile` of ``dataset_id`` for its block in ``version``, on an async connection; ``None`` for an
+    entry that is not published or has no licence."""
+    async with conn.cursor() as cur:
+        await cur.execute(_FILE, (version, dataset_id))
+        row = await cur.fetchone()
+    if row is None or not row[2]:
+        return None
+    source = row[3] if isinstance(row[3], str) and row[3].startswith("https://") else None
+    return ListedFile(title=str(row[0] or dataset_id), publisher=row[1] or None, license_ref=row[2],
+                      source_url=source, source_bytes=None if row[4] is None else int(row[4]))

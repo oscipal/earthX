@@ -139,7 +139,7 @@ flowchart TB
 | `readers` | Formate: `cog.py`, `zarr_reader.py`, später virtuelle Stores | `gateway` |
 | `access` | Zugriffsauflösung (Asset → Reader und geprüfte Adresse, 6.1), Tiles, Quicklooks, Statistik, Download-Vermittlung | `readers`, `catalog` |
 | `processing` | Rezepte, Operator-Registry, Kostenmodell, Provenienz | `access`, `readers`, `catalog` |
-| `jobs` | Queue, Aufseher und Kindprozesse der Worker, Fortschritt, Abbruch, Ablauf, Ergebnisse | `processing`, `objectstore`; psycopg (Q4, `adr/0013`); `identity` nur für die Freigaben je Lauf (`adr/0034` F3, umgesetzt mit M5-48) |
+| `jobs` | Queue, Aufseher und Kindprozesse der Worker, Fortschritt, Abbruch, Ablauf, Ergebnisse | `processing`, `objectstore`; psycopg (Q4, `adr/0013`); kein `identity`: den Key eines Laufs öffnet `api` über einen Socket (Nachtrag Otto 23.12.2026) |
 | `discovery` | Harvester, Normalisierung, Verifikation, Review | `adapters`, `catalog`, `gateway` |
 | `identity` | Konten, API-Keys, Quotas, Audit; Keys der Nutzer für Quellen, an Konto und Gerät gebunden (`adr/0034`, `adr/0043` §7.2) | — |
 | `objectstore` | Zugang zum eigenen Objektspeicher: Upload, signierte URLs, Löschen, Prüfen der Ablaufregel; ein Endpunkt aus der Konfiguration (`adr/0015`) | nichts Fachliches |
@@ -204,6 +204,18 @@ für den internen Endpunkt signierte URL. Der Fall liegt in der Ausnahme vom
 Nachtrag 2026-10-05: die Adresse stammt aus `objectstore`, nicht aus einer
 Datenquelle, und passiert `gateway` nicht. Keine Importregel ändert sich
 (`api` darf `objectstore` schon).
+
+**Nachtrag Otto 23.12.2026 (M5-48, Plan `docs/plans/m5/m5-48-jobs-mit-key.md` §2.1, §2.2, §9a, J1 = 1, J2 = 1):**
+`jobs` importiert `identity` nicht; der Vertrag `jobs` in `.importlinter` verbietet es weiter, und der Worker hält das
+Instanzgeheimnis der Keys (S29) nicht. Den Key eines Laufs öffnet `api`: Die Hülle `jobs` fragt über einen Unix-Socket
+(`jobs/key_socket.py` → `api/key_socket.py`) mit einem Einmal-Ticket, das an Lauf, Versuch und Eigentümer gebunden ist
+und 30 s gilt; `api` öffnet nur für einen Lauf, den der Worker abgeholt hat und der läuft, und gibt die Werte zurück,
+die die Hülle über die Pipe an das Kind reicht. Es gibt **keine weitere Kante und keinen weiteren Socket**; der Socket
+liegt in einem eigenen Volume nur für `api` und `worker`, ohne Port im Netz. `processing` bleibt der Kern ohne
+Datenbank, Queue, Objektspeicher und interne API: Den Socket berührt nur die Hülle, der Kern bekommt den Nachweis als
+Argument. Originaltext der Zeile `jobs`, dritte Spalte: „`processing`, `objectstore`; psycopg (Q4, `adr/0013`);
+`identity` nur für die Freigaben je Lauf (`adr/0034` F3, umgesetzt mit M5-48)“. Siehe KLAERUNGEN B8, Nachtrag Otto
+23.12.2026.
 
 ### 3.2 Prozesstypen (ein Image, vier Startbefehle)
 
