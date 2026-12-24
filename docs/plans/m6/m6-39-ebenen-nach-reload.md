@@ -305,6 +305,32 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
   `components/StatusBar.test.tsx`, `uiRules.test.ts`: alle grün. `npm run lint`, `npx tsc -b --pretty false`: ohne Befund.
   Die volle Suite prüft die CI.
 
+### 10.3a Teil A, erster Lauf (Otto, 24.12.2026): rot
+
+- **Befund:** Es entstand nie `earthx.layers`, nach F5 waren keine Ebenen da. `GET /account` antwortete im Stack ohne
+  Konten mit `404`, und das mehrfach.
+- **Ursache [M, in der Sitzung nachgestellt]:** nicht das Konto. Bei `404`, `401`, `5xx` und Netzfehler ist der Store
+  des Kontos schon nach der ersten Antwort fertig, und die Seite speichert in `earthx.layers`.
+  - Verworfen wurden die Ebenen selbst: Bei einem Zuschnitt auf die AOI im Browser trägt die Kachel-Adresse die Form
+    `earthx-clip://<Schlüssel>/…`. Der Schlüssel lebt nur in der Seite, und die Prüfung lässt kein fremdes Schema zu.
+  - Damit fiel jede Ebene mit Zuschnitt weg, und ohne eine andere Ebene blieb der Schlüssel leer.
+  - Die Testebenen von PR 1 hatten keinen Zuschnitt.
+  - Gefunden mit einer Prüfung aller Ebenen, die die Tests des Stores mit echten Aktionen bauen. Danach scheitert keine
+    mehr; es scheitern nur noch Testebenen, die von Hand und unvollständig gebaut sind.
+- **Behoben:**
+  - Die Adresse wird ohne Zuschnitt gespeichert, dazu die Plätze der zugeschnittenen Kacheln (`clipped`).
+  - Beim Laden wird sie wieder auf die AOI der Ebene zugeschnitten. Eine zugeschnittene Ebene behält dafür ihre AOI.
+  - Beim „Sign in“ gelten zwei solche Ebenen als gleich, auch wenn ihr Schlüssel ein anderer ist.
+- **`/account` mehrfach:** In `npm run dev` läuft React im StrictMode, der jeden Effekt zweimal startet. Jetzt fragt
+  die Seite einmal je Laden; im Build war es schon einmal. Danach fragt sie nur bei einem Fokus des Fensters wieder,
+  und nur ohne Antwort (frühestens nach 60 s), nie bei `404`.
+- **`vite.config.ts`:** leitet `/account` an `api` weiter (seit M6-18). Die `404` kommen von `api` ohne Konten, wie
+  gewollt.
+- **Tests:** `404`, `401`, `503` und Netzfehler, je bis zum Schreiben in `earthx.layers`; dazu Rundreise, AOI, Ebene
+  ohne AOI und „Sign in“ für eine zugeschnittene Ebene.
+- **In der Sitzung im Browser:** Vite-Dev-Server mit StrictMode, `/account` mit `404`, `401` und `503`. Eine Ebene mit
+  Zuschnitt steht danach in `earthx.layers` und kommt nach F5 zurück; `/account` lief einmal je Laden.
+
 ### 10.4 Browser-Schritte für Otto
 
 Rückmeldung je Schritt: `R<n>: ok` oder `R<n>: FEHLER <Kurzfassung>`. Werte im `localStorage` liest und ändert man in
