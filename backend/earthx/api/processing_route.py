@@ -117,6 +117,7 @@ from earthx.api.intake import (
 )
 from earthx.api.item_source import ItemSource, fetch_item_or_refuse
 from earthx.api.job_events import TERMINAL, JobEvents, Subscription, TooManyFollowers
+from earthx.api.keyed_orders import KeyedOrderRefused, keyed_order
 from earthx.api.result_zip import FileFacts, Layout, Member, RangeNotSatisfiable, byte_range, reported_files
 from earthx.api.viewer import SESSION_CHALLENGE, TERMS_FIRST, SignInFirst, Viewer, viewer
 from earthx.catalog.registry import (
@@ -881,6 +882,15 @@ async def execute(request: Request, process_id: str, api: Api, who: Who) -> Resp
         check_scope(accepted.recipe)
     except UnsupportedRecipe as error:
         raise Problem(422, str(error), type_=f"{_ORDER_TYPE}scope") from None
+    keyed = None
+    if accepted.key_provider is not None:
+        # M5-48 §2.5: a job read with the account's key, checked at its provider now; the grant goes with the run.
+        try:
+            keyed = await keyed_order(
+                getattr(request.app.state, "earthx_accounts", None), who, accepted.key_provider
+            )
+        except KeyedOrderRefused as refused:
+            raise Problem(refused.status, refused.detail, type_=f"{_ORDER_TYPE}key", headers=refused.headers) from None
 
     def place(conn: psycopg.Connection, recipe: Recipe) -> str:
         with conn.transaction():
@@ -902,6 +912,7 @@ async def execute(request: Request, process_id: str, api: Api, who: Who) -> Resp
                 aoi_provenance=accepted.aoi_provenance,
                 owner=None if who is None else who.account_id,
                 counted=who is not None and who.counted,
+                keyed=keyed,
             )
 
     try:

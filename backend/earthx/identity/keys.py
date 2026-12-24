@@ -254,13 +254,33 @@ class Keys:
             return KeyStatus(spec.provider, spec.title, "none")
         return await self._recheck(account_id, spec, rows[0], due=True)
 
+    async def for_a_job(self, account_id: str, spec: KeySpec) -> tuple[KeyStatus, bool]:
+        """The status of the account's key when it places a job that reads with it (M5-48 plan §2.5): checked as
+        :meth:`recheck` does (G5: a check of the last ten minutes stands), and whether the provider could not be asked
+        now. Without a key the status is ``none``."""
+        async with self.pool.connection() as conn:
+            rows = [row for row in await store.key_rows(conn, account_id) if row.provider == spec.provider]
+        if not rows:
+            return KeyStatus(spec.provider, spec.title, "none"), False
+        seen: list[CheckOutcome] = []
+        status = await self._recheck(account_id, spec, rows[0], due=True, seen=seen)
+        return status, seen == [CheckOutcome.UNAVAILABLE]
+
     async def confirm(self, account_id: str, provider: str, stored_at: datetime) -> bool:
         """The first yes in use (a tile read with the key, M5-47 H22): an unconfirmed key, or one refused lately, is
         confirmed. False if the row was replaced or removed meanwhile."""
         async with self.pool.connection() as conn:
             return await store.mark_key_valid(conn, account_id, provider, stored_at) is not None
 
-    async def _recheck(self, account_id: str, spec: KeySpec, row: store.KeyRow, *, due: bool = False) -> KeyStatus:
+    async def _recheck(
+        self,
+        account_id: str,
+        spec: KeySpec,
+        row: store.KeyRow,
+        *,
+        due: bool = False,
+        seen: list[CheckOutcome] | None = None,
+    ) -> KeyStatus:
         """The status of ``row``, checked again if it is due (or the caller says so) and this caller claims the check
         (G5); what each outcome does is the module doc's. Anything not named there leaves the row as it was."""
         if self.check is None or _effective(row) == "expired" or row.kind != spec.kind or not (due or _due(row)):
@@ -273,6 +293,8 @@ class Keys:
             return _status(spec.title, row)
         confirmed = row.status == "valid"
         outcome = await self.check(spec.provider, spec.kind, values, strict=confirmed)
+        if seen is not None:
+            seen.append(outcome)
         if outcome is CheckOutcome.VALID:
             async with self.pool.connection() as conn:
                 accepted = await store.mark_key_valid(conn, account_id, row.provider, row.stored_at)

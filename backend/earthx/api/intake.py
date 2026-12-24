@@ -100,6 +100,7 @@ from earthx.access.resolve import (
 from earthx.adapters import RetiredCollection, UnknownCollection, dataset_config
 from earthx.api.citation import citation_bib
 from earthx.api.item_source import ItemSource, OrderRefused, fetch_item_or_refuse, malformed_item_detail
+from earthx.catalog.providers import KeyProvider
 from earthx.catalog.registry import (
     AcquisitionYearMissing,
     AcquisitionYears,
@@ -231,6 +232,8 @@ class AcceptedOrder:
     #: Where the area of a raster order came from, if the person said (M4-30). Like ``attachments`` for an
     #: export, it is kept with the job and named in the files of its ZIP; never in the recipe or its hash.
     aoi_provenance: Mapping[str, str] | None = None
+    #: The provider whose key of the account the job reads with (M5-48 §2.5), ``None`` for an entry without one.
+    key_provider: KeyProvider | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,9 +372,6 @@ async def _prepare(
         raise OrderRefused(
             403, f"the licence of {config.dataset_id!r} does not permit processing (KLAERUNGEN B11)", "license"
         )
-    if registry.key_provider(config) is not None:
-        # Jobs read with a user's key come with M5-48 (M5-47 plan §3.1, H13); until then no job reads a key host.
-        raise OrderRefused(409, f"processing {config.dataset_id!r} with your own key comes later", "dataset")
     if export and config.zarr is not None:
         raise OrderRefused(422, "export jobs read COG assets only for now; this dataset is a Zarr store", "applicable")
     _check_steps(request, config, operators)
@@ -416,7 +416,11 @@ async def _accept(
     style_format: str = DEFAULT_STYLE_FORMAT,
 ) -> AcceptedOrder:
     prepared = await _prepare(raw, registry, operators, item_source, aoi_provenance)
-    versions = await _gather(_version_of(target, gateway) for target in prepared.targets)
+    key_provider = registry.key_provider(prepared.config)
+    # No request without the key goes to a key host (adr/0034 §5.4): a keyed input has the version its item names.
+    versions = await _gather(
+        _version_of(target, gateway) if key_provider is None else _own_version(target) for target in prepared.targets
+    )
     recipe = _recipe_of(prepared, versions, secrets.token_urlsafe(16), registry, operators)
     try:
         estimate(recipe, operators)
@@ -441,6 +445,7 @@ async def _accept(
             acquired_years=prepared.years,
             scene_aoi=prepared.scene_aoi,
             aoi_provenance=dict(aoi_provenance) if aoi_provenance else None,
+            key_provider=key_provider,
         )
     kept = {item_id for group in prepared.groups for item_id in group}
     try:
@@ -463,7 +468,14 @@ async def _accept(
         # refusal of the order's size, never a 500.
         raise OrderRefused(413, "this export names more scenes than the notes of its ZIP can list; select fewer", "size") from None
     return AcceptedOrder(
-        recipe, False, prepared.skipped, attachments, acquired_on, prepared.years, scene_aoi=prepared.scene_aoi
+        recipe,
+        False,
+        prepared.skipped,
+        attachments,
+        acquired_on,
+        prepared.years,
+        scene_aoi=prepared.scene_aoi,
+        key_provider=key_provider,
     )
 
 
@@ -1450,6 +1462,11 @@ async def _version_of(target: _Target, gateway: Gateway) -> InputVersion | None:
         return None
     crc64nvme = _full_object_crc64nvme(response.headers) if checksum else None
     return _version(target.item, key, crc64nvme=crc64nvme, etag=_usable_etag(response.headers.get("etag")))
+
+
+async def _own_version(target: _Target) -> InputVersion | None:
+    """The version the item of an input names itself (``file:checksum``), asked of no source (M5-48 §2.9)."""
+    return _version(target.item, target.item_asset)
 
 
 def _warn_no_version(target: _Target, error: GatewayError) -> None:
