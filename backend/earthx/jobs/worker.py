@@ -752,7 +752,7 @@ class Supervisor:
                     # Size and CRC of the bytes about to go up: `api` builds the ZIP of the result
                     # from them (M4-11b-1). Read here, under the heartbeat, not by the child (B9).
                     facts[name] = file_facts(workdir / name)
-                upload_result(self.store, result_id, name, workdir / name)
+                upload_result(self.store, result_id, name, workdir / name, keyed=picked.key_provider)
 
         try:
             self._while_beating(conn, picked, upload)

@@ -62,8 +62,17 @@ from titiler.core.dependencies import BidxParams
 
 from earthx.access.radar import gcp_key
 from earthx.access.tiles import EarthxTilerFactory
+from earthx.api.key_lock import LOCKED_HEADER, NO_STORE
 from earthx.objectstore.errors import ObjectStoreError, ResultExpiring, ResultNotFound
-from earthx.objectstore.results import MIN_REMAINING, RESULT_TTL, Store, is_result_id, result_modified, signed_read
+from earthx.objectstore.results import (
+    MIN_REMAINING,
+    RESULT_TTL,
+    Store,
+    is_result_id,
+    result_modified,
+    result_written,
+    signed_read,
+)
 from earthx.readers.cog import AS_WRITTEN, AssetPath, CogReader
 
 LOGGER = logging.getLogger("earthx.api.result_tiles")
@@ -107,6 +116,16 @@ class _Entry:
     checked: float
     urls: tuple[str, str] | None = None
     signed: float = 0.0
+    #: The provider whose key the result was read with (M5-48 §2.10); such a result is not served here.
+    keyed: str | None = None
+
+
+class ResultKeyed(Exception):
+    """A result read with a user's key: its owner's alone, and the tiler knows no account (M5-48 §2.10, J7)."""
+
+    def __init__(self, provider: str) -> None:
+        super().__init__("a result read with a user's key")
+        self.provider = provider
 
 
 class ResultSources:
@@ -134,10 +153,13 @@ class ResultSources:
         with self._lock:
             entry = self._entries.get(result_id)
         if entry is None or self._clock() - entry.checked >= HEAD_KEPT.total_seconds():
-            modified = result_modified(self._store, result_id, RESULT_FILE)
+            modified, keyed = result_written(self._store, result_id, RESULT_FILE)
             result_modified(self._store, result_id, MASK_FILE)  # a result without its mask is not served
             # Asked again, the files are the same: the URLs signed for them stay good for their own 10 minutes.
-            entry = _Entry(modified, self._clock(), *(() if entry is None else (entry.urls, entry.signed)))
+            entry = _Entry(modified, self._clock(), *(() if entry is None else (entry.urls, entry.signed)), keyed=keyed)
+        if entry.keyed is not None:
+            self._remember(result_id, entry)
+            raise ResultKeyed(entry.keyed)
         end = entry.modified + RESULT_TTL
         if end - self._now() < MIN_REMAINING:
             raise ResultExpiring("the result expires in less than 60 seconds")
@@ -147,12 +169,15 @@ class ResultSources:
                 signed_read(self._store, result_id, MASK_FILE, not_after=end, now=self._now()),
             )
             entry.signed = self._clock()
+        self._remember(result_id, entry)
+        return entry.urls
+
+    def _remember(self, result_id: str, entry: _Entry) -> None:
         with self._lock:
             self._entries[result_id] = entry
             self._entries.move_to_end(result_id)
             while len(self._entries) > CACHE_SIZE:
                 self._entries.popitem(last=False)
-        return entry.urls
 
 
     def remaining(self, result_id: str) -> timedelta:
@@ -262,6 +287,13 @@ async def result_path(
         raise HTTPException(status_code=404, detail="there is no such result") from None
     except ResultExpiring:
         raise HTTPException(status_code=410, detail="the result has expired") from None
+    except ResultKeyed as keyed:
+        # Before any byte of it is read: the owner's tiles come from `api` with the session (M5-48 PR 2).
+        raise HTTPException(
+            status_code=403,
+            detail="this result was made with your own key and is shown only to you",
+            headers={LOCKED_HEADER: keyed.provider, "Cache-Control": NO_STORE},
+        ) from None
     except ObjectStoreError:
         LOGGER.warning("the result store could not be read")
         raise HTTPException(status_code=503, detail="the result store is not available; try again") from None

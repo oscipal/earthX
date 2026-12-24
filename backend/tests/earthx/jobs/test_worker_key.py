@@ -28,7 +28,7 @@ from earthx.jobs.config import WorkerConfig
 from earthx.jobs.entry import ChildTarget
 from earthx.jobs.submit import job_status, submit
 from earthx.jobs.worker import Supervisor
-from earthx.objectstore.results import Store
+from earthx.objectstore.results import Store, result_written
 from tests.earthx.jobs.support import make_recipe, run_row, wait_until
 from tests.earthx.jobs.test_key_socket import (  # noqa: F401
     ACCOUNT,
@@ -159,6 +159,9 @@ def test_the_child_gets_the_key_first_and_the_run_succeeds(db, api, supervisor, 
     assert status.status == "successful", status
     assert db.execute("SELECT event, provider FROM identity.audit").fetchall() == [("key_used", "example")]
     assert run_row(db, run_id, "key_ticket_sha", "key_ticket_until")[0] is None
+    assert status.keyed == "example"
+    for name in ("result.tif", "mask.tif"):
+        assert result_written(store, status.result_id, name)[1] == "example", "the tiler locks it before reading"
 
 
 def test_a_key_api_will_not_open_fails_the_run_before_a_child_starts(db, api, supervisor) -> None:

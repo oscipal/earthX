@@ -1018,7 +1018,10 @@ async def estimate_order_cost(request: Request, process_id: str, api: Api, who: 
 
 
 def _own(status: JobStatus | None, who: Viewer | None) -> JobStatus | None:
-    """``status``, or ``None`` for the job of another account: under ``accounts`` it is no job of this one (K8)."""
+    """``status``, or ``None`` for the job of another account: under ``accounts`` it is no job of this one (K8). A job
+    read with an account's key is that account's alone, also when accounts are off again (M5-48 J7)."""
+    if status is not None and who is None and status.keyed is not None:
+        return None
     return status if status is None or who is None or who.owns(status.owner) else None
 
 
@@ -1907,6 +1910,9 @@ async def create_bundle(request: Request, api: Api, who: Who) -> Response:
         raise Problem(422, "every job of the list is one of your own")
     if any(part.reason == _UNSUPPORTED for part in parts):
         raise Problem(422, "an export or a result without measured files cannot go into a bundle")
+    if any(part.status is not None and part.status.keyed for part in parts):
+        # A bundle is read by its identifier alone: a result made with the account's key stays with it (M5-48 J7).
+        raise Problem(409, "a result made with your own key can't go into a bundle", type_=NO_BUNDLE, title="Not shared")
     kept = [part for part in parts if part.reason is None]
     if not kept:
         if all(part.reason in (_EXPIRED, _UNAVAILABLE) for part in parts):

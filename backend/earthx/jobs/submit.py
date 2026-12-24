@@ -112,6 +112,8 @@ class JobStatus:
     owner: str | None = None
     #: Whether that account has limits, so the job's result links count against them (an operator's do not).
     counted: bool = False
+    #: The provider whose key the job's run read with (M5-48), ``None`` without one: such a result is its owner's alone.
+    keyed: str | None = None
 
 
 def _runtime_limit(recipe: Recipe, operators: OperatorRegistry) -> int:
@@ -310,7 +312,7 @@ _STATUS_SQL = """
 SELECT j.job_id, j.recipe_id, j.dismissed, j.created_at,
        r.status, r.progress, r.started_at, r.finished_at, r.expires_at, r.error_kind, r.result_id, r.result,
        j.acquired_on, j.scene_aoi, j.aoi_provenance, j.acquired_first_year, j.acquired_last_year, j.deleted_until,
-       j.owner, j.counted
+       j.owner, j.counted, r.key_provider
 FROM public.earthx_job j
 JOIN public.earthx_run r ON r.run_id = j.run_id
 WHERE j.job_id = %s
@@ -339,6 +341,7 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         deleted_until,
         owner,
         counted,
+        keyed,
     ) = row
     if dismissed or deleted_until is not None:
         status = "dismissed"
@@ -362,6 +365,7 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         deleted_until=deleted_until,
         owner=owner,
         counted=counted,
+        keyed=keyed,
     )
 
 
