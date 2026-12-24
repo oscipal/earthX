@@ -9,6 +9,7 @@ of a key live only in :class:`Secret`, which never shows them.
 
 from __future__ import annotations
 
+import hmac
 import os
 import re
 from collections.abc import Mapping
@@ -21,6 +22,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 CONTEXT = b"earthx/user-key/2"
+#: The context of the grant of a run (M5-48): another use of the instance key, another derived key.
+GRANT_CONTEXT = b"earthx/run-grant/1"
 NONCE_BYTES = 12
 SALT_BYTES = 32
 MAX_VERSIONS = 3
@@ -119,3 +122,27 @@ def unseal(keys: InstanceKeys, *, account_id: str, provider: str, kind: str, row
         return _data_key(instance, row.salt, binding).decrypt(row.nonce, row.sealed, binding)
     except InvalidTag:
         return None
+
+
+def _grant_key(instance: bytes) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=GRANT_CONTEXT).derive(instance)
+
+
+def _grant_message(account_id: str, provider: str, until: int) -> bytes:
+    return b"\x00".join((GRANT_CONTEXT, account_id.encode(), provider.encode(), str(until).encode()))
+
+
+def grant(keys: InstanceKeys, *, account_id: str, provider: str, until: int) -> bytes:
+    """What `api` signs when it accepts an order that reads with the key of ``account_id`` for ``provider``, valid until
+    ``until`` (seconds since the epoch, UTC): an HMAC-SHA256 under a key derived from the current instance key
+    (M5-48 plan §2.1). Only a holder of the instance key can make one; a row of the queue without it opens no key."""
+    return hmac.new(_grant_key(keys.keys[keys.current]), _grant_message(account_id, provider, until), "sha256").digest()
+
+
+def grant_holds(keys: InstanceKeys, *, account_id: str, provider: str, until: int, signed: bytes) -> bool:
+    """Whether ``signed`` is the grant of :func:`grant` for these values under one of the versions of the file."""
+    message = _grant_message(account_id, provider, until)
+    return any(
+        hmac.compare_digest(hmac.new(_grant_key(instance), message, "sha256").digest(), signed)
+        for instance in keys.keys.values()
+    )

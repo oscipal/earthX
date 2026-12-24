@@ -181,6 +181,15 @@ class Keys:
         values = _opened(self.instance, account_id, row)
         return None if values is None else OpenedKey(row.stored_at, _shown(row), values)
 
+    async def used_by_a_run(self, account_id: str, spec: KeySpec) -> OpenedKey | None:
+        """The key a run of the account reads with (M5-48 plan §2.1): :meth:`opened`, and the audit says ``key_used``
+        with the provider and nothing of the run (J15)."""
+        found = await self.opened(account_id, spec)
+        if found is not None:
+            async with self.pool.connection() as conn:
+                await store.audit(conn, account_id, "key_used", spec.provider)
+        return found
+
     async def _row(self, account_id: str, spec: KeySpec) -> store.KeyRow | None:
         async with self.pool.connection() as conn:
             rows = [row for row in await store.key_rows(conn, account_id) if row.provider == spec.provider]
