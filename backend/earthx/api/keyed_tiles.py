@@ -285,7 +285,7 @@ async def _keyed_read_failed(request: Request, error: KeyedReadFailed) -> JSONRe
     LOGGER.warning("a read with a key failed", extra={"keyed_kind": error.kind})
     if error.kind == "source_429":
         return JSONResponse({"detail": "the source is busy; ask again"}, status_code=503, headers={"Retry-After": "5"})
-    if error.kind != "credential_rejected" or found is None:
+    if error.kind not in ("credential_rejected", "credential_unknown") or found is None:
         return JSONResponse({"detail": "the asset could not be read from the source"}, status_code=502)
     account, provider, _ = found
     tiles = _tiles(request)

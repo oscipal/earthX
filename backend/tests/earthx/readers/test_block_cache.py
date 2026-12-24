@@ -234,11 +234,15 @@ def test_one_refusal_of_the_key_is_asked_again_over_a_connection_of_its_own(
     assert made == [KEY_HOST, KEY_HOST]
 
 
-def test_a_second_refusal_fails_the_read(s3: S3Fixture) -> None:
-    with gateway_on_loop(Refusing(s3, {1, 2})) as (gateway, loop):
+@pytest.mark.parametrize(
+    ("code", "kind"),
+    [("SignatureDoesNotMatch", "credential_rejected"), ("InvalidAccessKeyId", "credential_unknown")],
+)
+def test_a_second_refusal_fails_the_read(s3: S3Fixture, code: str, kind: str) -> None:
+    with gateway_on_loop(Refusing(s3, {1, 2}, code)) as (gateway, loop):
         with pytest.raises(KeyedReadFailed) as failed:
             _read(gateway, loop, None, None)
-    assert failed.value.kind == "credential_rejected"
+    assert failed.value.kind == kind
 
 
 def test_another_refusal_is_not_asked_again(s3: S3Fixture) -> None:
