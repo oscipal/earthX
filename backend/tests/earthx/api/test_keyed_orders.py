@@ -23,7 +23,7 @@ from earthx.identity.user_keys import grant_holds, parse_instance_keys
 from tests.catalog.entries import REGISTRY
 from tests.earthx.api.conftest import Rig
 from tests.earthx.api.test_intake import order
-from tests.earthx.api.test_processing_route import place
+from tests.earthx.api.test_processing_route import finish, place
 
 pytestmark = pytest.mark.anyio
 
@@ -161,3 +161,24 @@ async def test_without_accounts_it_is_locked(rig: Rig) -> None:
     assert response.status_code == 409 and response.headers[LOCKED_HEADER] == "cdse"
     assert response.json()["detail"] == f"Needs a key from {TITLE}"
     assert rig.db.execute("SELECT count(*) FROM public.earthx_job").fetchone() == (0,)
+
+
+async def test_a_permalink_of_the_order_holds_no_job_or_result_and_shows_another_only_the_order(
+    rig: Rig, keys: Keys
+) -> None:
+    """J19 = 1 (Otto, 25.12.2026): the link of an order read with a key keeps the order and the view, never a job or a result."""
+    job_id = (await place(rig, keyed_order())).json()["jobID"]
+    result_id = finish(rig.db, job_id)
+    view = {"center": [1.5, 1.5], "zoom": 9.0}
+    made = await rig.client.post("/processing/permalinks", json={"order": keyed_order(), "view": view})
+    assert made.status_code == 201, made.text
+    [(stored,)] = rig.db.execute("SELECT body FROM public.earthx_permalink").fetchall()
+    assert set(stored) == {"order", "view"}
+    rig.client.cookies.clear()
+    opened = await rig.client.get(f"/processing/permalinks/{made.json()['id']}")
+    assert opened.status_code == 200
+    assert set(opened.json()) == {"order", "view", "expires_at"}
+    assert opened.json()["order"] == keyed_order()
+    for text in (json.dumps(stored), opened.text):
+        for marker in (job_id, result_id, "jobID", "result", "href", STORE, "/keyed/"):
+            assert marker not in text, marker
