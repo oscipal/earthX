@@ -650,7 +650,7 @@ J18 und J19 unten.
   Sitzung, fremdes Konto, Ergebnis ohne Key, abgelaufen) antwortet gleich mit `404`, wie die Kacheln mit Key aus M5-47
   (K8). Das Ergebnisdokument verlinkt die Kacheln dort; der Proxy leitet `/keyed/*` schon an `api`.
 - **Dateien eines Ergebnisses mit Key:** `GET /processing/jobs/<id>/results/<datei>` öffnet sich nur der Sitzung des
-  Eigentümers, sonst `404` (§3 nannte `403`; gleich wie oben, damit der Status nichts über ein fremdes Ergebnis sagt).
+  Eigentümers, sonst `404` (§3 nannte `403`; gleich wie oben, damit der Status nichts über ein fremdes Ergebnis sagt; **angenommen, Otto 25.12.2026**).
   Für Jobs ohne Key bleibt der Link für jeden mit der ID, wie bisher.
 - **Fehlertexte am Job (§2.7):** mit dem Titel des Anbieters, genau die Texte aus §2.7; eine Fehlerart mit Key an
   einem Lauf ohne Key heißt „unknown“.
@@ -807,3 +807,29 @@ Auftrags bleibt (§2.10, §9b, §9c).
 1. So lassen (**Empfehlung**: der Permalink hält nur Auftrag und Ansicht, nie ein Ergebnis; wer ihn öffnet, braucht
    selbst einen Key)
 2. Auch den Permalink eines Auftrags auf Daten mit Key sperren
+
+### Antworten Otto 25.12.2026 (J18, J19)
+
+- **J18 = 1:** Der Schritt `results` prüft das Export-ZIP im Objektspeicher der Probe; kein neuer Port.
+- **J19 = 1 mit Bedingung:** Der Permalink eines Auftrags mit Key enthält keine ID eines Ergebnisses und führt für
+  andere nie zu Daten. Wer ihn öffnet, sieht nur den Auftrag (Datensatz, AOI, Einstellungen); die Ebene des Ergebnisses
+  kommt für Nicht-Eigentümer nicht (`404` wie die Kacheln); „Process“ zeigt den Hinweis auf den eigenen Key. Dazu ein
+  Test.
+  - **Schon so:** Ein Permalink hält nur `order` und `view`; Ergebnis, Job, Adresse und signierte URL nimmt er nicht an
+    (`test_permalink_route.py`, `TestWhatIsStored`). Kacheln und Dateien eines Ergebnisses mit Key sind für jeden außer
+    dem Eigentümer `404` (`test_keyed_results.py`,
+    `test_without_a_session_or_for_another_account_it_is_no_result_and_nothing_is_read`; Dateien in
+    `test_processing_owner.py`).
+  - **Neu nach der Antwort:** Ohne bestätigten Key öffnete der Permalink bisher gar nichts, nur den Fehler „Needs a key
+    from …“. Jetzt übernimmt er den Auftrag (Datensatz, Szenen, AOI, Schritte, Ausgabe, Ansicht), sagt den Grund als
+    Hinweis, und das Processing-Panel bleibt offen mit „Review“ und „Start job“ gesperrt, im Tooltip und unter den
+    Knöpfen derselbe Grund. Das gilt auch, wenn der Key während das Panel offen ist entfernt wird; bisher schloss es
+    sich (§9c, Oberfläche). Andere Wege ins Panel bleiben gesperrt („Process“ in der Leiste).
+  - **Tests:** `test_keyed_orders.py::test_a_permalink_of_the_order_holds_no_job_or_result_and_shows_another_only_the_order`
+    (die Zeile hält nur Auftrag und Ansicht, ein anderer ohne Sitzung liest nur Auftrag, Ansicht und Frist, keine ID
+    eines Jobs oder Ergebnisses, kein `href`, kein Key-Host, nichts unter `/keyed/`); `ProcessingShare.test.tsx`,
+    „opening a link of an order on data read with the own key (M5-48 J19 = 1)“ (ohne Key, unbestätigt, nicht
+    angenommen: Auftrag da, Knöpfe gesperrt mit dem Grund, keine Anfrage an Jobs, Ergebnisse, `/keyed/`, Schätzung
+    oder Ausführung; mit bestätigtem Key frei); `ProcessingPanel.test.tsx`, „data read with the own key (M5-48 J3 = 1)“.
+- **`404` statt `403` für fremde Ergebnisse:** angenommen.
+- **Gesamtprobe:** Otto startet J-K1 bis J-K8 am 25.12.2026 mit den Blöcken oben.
