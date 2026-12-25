@@ -3,14 +3,14 @@
 - **Aufgabe:** Plan A21f (Kürzel A21f-Plan, Auftrag von Otto vom 25.12.2026): Tabellen von Statistik Austria auf
   Gemeinden, Bezirken und Bundesländern (A21f-AT) und Tabellen von Eurostat auf NUTS-Regionen (A21f-EU) nach dem Weg
   von A21 (`docs/plans/anzeige/a21-statistik-auf-der-karte.md`, §0–§17).
-- **Autonomiestufe dieses Plans:** C für den Plan. Geändert sind nur dieser Plan, eine Zeile im Entscheidungslog
-  (Status „offen“) und das Werkzeug des Prüfblocks (`backend/earthx/discovery/statistics_probe.py` mit Tests). Kein
+- **Autonomiestufe dieses Plans:** C für den Plan. Geändert sind nur dieser Plan, zwei Zeilen im Entscheidungslog
+  und das Werkzeug des Prüfblocks (`backend/earthx/discovery/statistics_probe.py` mit Tests). Kein
   Produktivcode, keine Migration, keine Registry, kein `hosts.yaml`, kein `boundaries.yaml`, keine Quelle eingeschaltet.
   Die Bauaufgaben in §8 sind Stufe B.
-- **Status:** offen. Draft-PR [#619](https://github.com/oscipal/earthX/pull/619). Erster Lauf von `a21f-probe` am
-  25.12.2026 (160 s) mit Befunden B1–B5 in §10.1; Werkzeug danach geändert. Antworten Otto vom 25.12.2026: F2, F3, F5,
-  F7–F10, F12 = 1, F4 = 1 eingeschränkt (§6.3). Offen: F1 und F11 (nach dem neuen Lauf), F6 neu gefasst, F13–F16 neu
-  (§11).
+- **Status:** angenommen (Otto, 25.12.2026). Draft-PR [#619](https://github.com/oscipal/earthX/pull/619). Zwei Läufe
+  von `a21f-probe` (25.12.2026, 14:04 und 14:54) mit Befunden B1–B7 in §10.1. Alle Fragen F1–F16 beantwortet (§11);
+  offen bleibt nur die Längengrenze des Vermerks von EuroGeographics (F16 = 1 bis dahin). Gebaut wird in den Aufgaben
+  von §8 (Stufe B).
 - **Entschieden (Otto, 19.12.2026; Lizenz von Otto eingestuft, hier nicht neu bewertet):**
   1. **A21f-AT zuerst:** Grenzen (Gemeinden, Bezirke, Bundesländer) und Tabellen aus dem Open-Data-Portal von
      Statistik Austria (`data.statistik.gv.at`), CC BY 4.0, Stufe Anzeige. Kein Eurostat für Österreich.
@@ -25,8 +25,8 @@
   §17 A21c mit F29–F44 und B1–B4); Plan A28 (`a28-leserezepte.md`); `docs/ui/leitfaden.md`; Code auf `main` (46399ad).
 - **Keine Quelle aus der Sitzung abgerufen** (`adr/0002`). Die Websuche erreichte die Seiten der Anbieter nicht:
   `ec.europa.eu`, `data.statistik.gv.at` und `www.statistik.at` stehen nicht in der Netzliste dieser Sitzung. Alles über
-  die Anbieter ist daher **[S]**, außer den Texten zu Eurostat und GISCO, die Ottos Planungs-Chat an den offiziellen
-  Seiten gelesen hat (**[O]**, §6.3). Die Nutzungsbedingungen von Statistik Austria liest Otto selbst.
+  die Anbieter ist daher **[S]**, außer den Texten, die Otto und sein Planungs-Chat an den offiziellen Seiten gelesen
+  haben (**[O]**, §6.3), und den Zahlen der Läufe (**[L]**).
 
 Belegstufen wie in A21: **M** in dieser Sitzung gemessen; **P** im Repo gelesen, mit Pfad; **S** Suchtreffer oder
 Dokumentation, Wortlaut der Primärquelle nicht geprüft; **O** von Otto bzw. seinem Planungs-Chat an der offiziellen
@@ -36,11 +36,11 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
 
 ## 0. Kurzfassung
 
-1. **Tabellen AT (§2.1, F1 offen):** Der CKAN-Pfad der vorhandenen Quelle `data-gv-at` liefert kein JSON mehr (B1);
-   data.gv.at läuft auf piveau [S]. Zur Wahl stehen ein Adapter für die piveau-Suche von data.gv.at und ein fester
-   Adapter auf die Katalogseite des Portals von Statistik Austria. Der neue Lauf zählt beide nebeneinander; danach
-   entscheidet Otto. Warteschlange und Import von A21c bleiben in beiden Fällen.
-2. **Tabellen EU (§2.2, F2):** eine feste Liste regionaler Datensätze in Git (`backend/catalog/eurostat_tables.yaml`),
+1. **Tabellen AT (§2.1, F1 = piveau):** Der CKAN-Pfad der Quelle `data-gv-at` antwortet mit HTML (B1); die
+   piveau-Suche von data.gv.at kennt 505 von 510 Tabellen des Portals (99 %). Ein Adapter `piveau` repariert die ganze
+   Quelle `data-gv-at` und ist deshalb eine **eigene Aufgabe vor A21f-AT PR 2**, nicht Teil von A21f. A21f-AT PR 1
+   (Grenzen) hängt nicht daran. Warteschlange und Import von A21c bleiben.
+2. **Tabellen EU (§2.2, F2 = 1):** eine feste Liste regionaler Datensätze in Git (`backend/catalog/eurostat_tables.yaml`),
    jede Zeile eine Freigabe. Den ganzen Katalog zu ernten, brächte Tausende Datensätze ohne Regionen.
 3. **Grenzen (§3):** AT aus dem WFS von Statistik Austria (Gebietsstand 1.1., Schlüssel Gemeindekennziffer, normiert
    `AT-<GKZ>`), EU aus GISCO (NUTS 2021 und 2024, 1:1 Mio., Schlüssel `NUTS_ID`). Der Kern von A21a liest heute nur
@@ -51,11 +51,12 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
    zählt) und bleibt im Gratis-Tier; AT und DE sind nicht betroffen. Die Einschränkung greift an fünf Stellen:
    Lizenzeintrag, Lader, Prüfung des Blocks, Kachelroute und Vermerk in der Karte.
 5. **Zuordnung (§4):** wie A21, nach dem Grenzsatz mit der besten Übereinstimmung, nie umgerechnet. Neu sind der
-   Schlüssel mit Präfix der OGD-Codelisten, Wien (eine Gemeinde, 23 Gemeindebezirke), ältere Stände (Steiermark 2015)
-   und die NUTS-Fassung, die keine Tabelle nennt.
+   Schlüssel mit Präfix der OGD-Codelisten, Wien in zwei Varianten je Ebene (ganz oder in 23 Bezirken; ein Grenzsatz
+   enthält nie überlappende Flächen, B6), ältere Stände (Steiermark 2015) und die NUTS-Fassung je Zeitpunkt (F13 = 1).
 6. **Leser (§5):** JSON-stat liest Eurostat schon (Schema `EU`). Die CSV von Statistik Austria endet heute mit
-   `ValueError` (`table_keys.key_cell` kennt nur DE und CH). Nötig ist eine Leserregel „OGD-Form“ wie die GENESIS-Regel;
-   A28-Rezepte reichen nicht, weil ein Rezept nie Schlüssel liefert. Keine neue Bibliothek.
+   `ValueError` (`table_keys.key_cell` kennt nur DE und CH). Nötig ist eine Leserregel „OGD-Form“ wie die GENESIS-Regel
+   (F11 = 1; alle 12 Tabellen des Laufs haben diese Form); A28-Rezepte reichen nicht, weil ein Rezept nie Schlüssel
+   liefert. Gebiete sind Codes mit 1, 3 oder 5 Ziffern. Keine neue Bibliothek.
 7. **Schnitt (§8):** A21f-AT und A21f-EU als eigene Aufgaben mit je zwei PRs (Grenzen, dann Tabellen). Anzeigen kann
    die Karte erst mit A21d; ältere Stände kommen mit A21e. Beides wird genannt, nicht vorausgesetzt.
 
@@ -75,7 +76,7 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
 | `backend/earthx/processing/table_cube.py` | JSON-stat 2.0: NUTS-Code ist Schema `EU`, Aggregate `EU…`, `EA…`, `EZ…` fallen weg; Ziffern sind Schlüssel des Landes der Quelle | Eurostat liest; H6 offen: NUTS 0–3 nebeneinander (§4.3) |
 | `backend/catalog/table_recipes.yaml`, `catalog/table_recipes.py` | `recipes: []`, `RECIPES_APPLIED = False` bis A28 PR 2; Druck `v1` nur CSV und XLSX; `country` braucht einen Grenzsatz | Rezepte frühestens nach A28 PR 2 und nach den Grenzen AT (§5.3) |
 | `backend/earthx/catalog/table_scope.py` | Warteschlange nur mit Ebene im Titel (deutsche Wörter der Kreise und Gemeinden) und gebautem Satz im Land der Quelle | Wörter für Bezirk, Bundesland; bei Eurostat die Ebene aus der Liste statt aus dem Titel (§2) |
-| `backend/catalog/licenses/terms.yaml` | `cc-by-4.0` ist K2, Stufe `processing`; `cc-by-nc-4.0` ist K4 | AT passt; für GISCO gibt es keinen Eintrag (F3) |
+| `backend/catalog/licenses/terms.yaml` | `cc-by-4.0` ist K2, Stufe `processing`; `cc-by-nc-4.0` ist K4 | AT passt; für GISCO gibt es keinen Eintrag (F3 = 1: neuer K4-Eintrag) |
 | `backend/catalog/display_rules.yaml` | `paid_offer: false` | Schalter, an dem die Grenzen EU hängen (§3.4) |
 | Migrationen | bis `066_table_print.sql` | 067 ist frei; vor dem Merge gegen `main` prüfen (§7) |
 
@@ -83,7 +84,7 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
 
 ## 2. Woher die Tabellen kommen (Punkt 1)
 
-### 2.1 Österreich (F1, offen bis zum neuen Lauf)
+### 2.1 Österreich (F1 = piveau-Adapter, eigene Aufgabe)
 
 Statistik Austria veröffentlicht jede OGD-Tabelle als Dateisatz auf `data.statistik.gv.at` [S]:
 `/data/<ID>.csv` (Werte), `/data/<ID>_HEADER.csv` (Spalten mit Namen und Einheiten), `/data/<ID>_C-<Klassifikation>-0.csv`
@@ -103,11 +104,19 @@ CKAN-Adapter erntet data.gv.at deshalb nicht mehr; das betrifft die Quelle `data
 | 2 fester Adapter auf das Portal | neuer Adapter `statistik-austria-ogd`: Liste aus `/web/catalog.jsp`, je Tabelle `/ogd/json`; Ottos Vorgabe nennt genau dieses Portal | eigene Quelldatei; eine geänderte Katalogseite bricht den Adapter (ohne Schnittstelle) | zwei neue Zeilen in `hosts.yaml` (§6.4) |
 | 3 beide, das Portal als Liste, data.gv.at zum Abgleich | wie 2, dazu ein Zähler im Lauf | wie 2 | doppelte Last |
 
-**Regel für die Empfehlung nach dem neuen Lauf [A]:** Kennt die piveau-Suche mindestens 95 % der Tabellen der
-Katalogseite (`overlap` in `a21f-probe-1.json`) und liefert sie die Lizenz, dann Option 1, weil sie zugleich die Quelle
-`data-gv-at` für alles Übrige repariert. Sonst Option 2. In beiden Fällen nimmt die Warteschlange von A21c die Tabellen,
-sobald `statistics_publishers` den Namen des Herausgebers genau trägt (die Probe zählt die Schreibweise) und
-`table_scope.LEVELS` die Wörter „Bezirk“, „politischer Bezirk“, „Bundesland“ für AT kennt.
+**Entschieden (Otto, 25.12.2026, nach dem zweiten Lauf): Option 1.** Der alte CKAN-Pfad antwortet mit HTML; die
+piveau-Suche kennt 505 von 510 Tabellen der Katalogseite (99 %, [L]). Weil derselbe Adapter die ganze Quelle
+`data-gv-at` repariert, ist er eine **eigene Aufgabe** (Arbeitstitel „data-gv-at auf piveau“, §8), nicht Teil von A21f:
+
+- Inhalt: Adapter `piveau` in `adapters` (Suche, Facette, Seiten zu 100, Lizenz aus der Distribution), Umstellung von
+  `sources/data-gv-at.yaml` auf diese Art, Tests mit synthetischen Antworten; Einschalten der Quelle bleibt Ottos
+  Freigabe nach `adr/0033`.
+- Reihenfolge: vor A21f-AT PR 2 (Tabellen). A21f-AT PR 1 (Grenzen) hängt nicht daran.
+- Die 5 Tabellen, die nur das Portal kennt, bleiben vorerst außen vor; A21f-AT PR 2 zählt sie im Bericht.
+
+In A21f-AT PR 2 nimmt die Warteschlange von A21c die Tabellen, sobald `statistics_publishers` den Namen des Herausgebers
+genau trägt (die Probe zählte die Schreibweise) und `table_scope.LEVELS` die Wörter „Gemeinde“, „Bezirk“, „politischer
+Bezirk“, „Bundesland“ für AT kennt.
 
 ### 2.2 Europa (F2 = 1: feste Liste)
 
@@ -132,37 +141,45 @@ Die Liste nennt die Ebene selbst; die Warteschlange nimmt bei Eurostat die Ebene
 
 | | Gemeinden | Bezirke | Bundesländer |
 |---|---|---|---|
-| Quelle [S] | `OGDEXT_GEM_1` (Gemeindegrenzen, seit 2011 je 1.1.) | `OGDEXT_POLBEZ_1` (politische Bezirke, seit 2020) | keine eigene Familie im Lauf; abgeleitet aus den Gemeinden (F15) |
+| Quelle [S] | `OGDEXT_GEM_1` (Gemeindegrenzen, seit 2011 je 1.1.) | `OGDEXT_POLBEZ_1` (politische Bezirke, seit 2020) | abgeleitet aus den Gemeinden (F15 = 1) |
 | Abruf [S] | WFS `www.statistik.at/gs-open/GEODATA/ows`, Typen wie `STATISTIK_AUSTRIA_GEM_<JJJJMMTT>`; `SHAPE-ZIP`, GeoJSON | ebenso | — |
-| Lauf 25.12.2026 [L] | Stand 2026: 2 114 Flächen | 117 Flächen | — |
+| Lauf 25.12.2026 [L] | Stand 2026: 2 114 Flächen, Wien in 23 Gemeindebezirken | 117 Flächen, Wien ganz und in 23 Bezirken (überlappend) | — |
 | Bezugssystem [S] | EPSG:31287 (MGI / Austria Lambert) | ebenso | — |
 | Schlüssel | GKZ, 5 Ziffern: Stelle 1 Bundesland, 2–3 Bezirk, 4–5 Gemeinde | 3 Ziffern | 1 Ziffer |
 | Normalform (A21 §3.1) | `AT-<GKZ>`, etwa `AT-61213` | `AT-612` | `AT-6` |
-| Satz | `at-municipality` | `at-district` | `at-state` |
+| Sätze | `at-municipality`, `at-municipality_wien_whole` | `at-district`, `at-district_wien_split` | `at-state` |
 
-- **Wien in den gelieferten Sätzen (B3):** 2 114 Flächen passen zu den rund 2 090 Gemeinden außerhalb Wiens plus den
-  23 Gemeindebezirken; eine Seite, die die Grenzen von Statistik Austria zum 1.1.2026 auswertet, zählt ebenso 2 114
-  „Gemeinden und Wiener Gemeindebezirke“ [S]. Bei den Bezirken gäben 94 politische Bezirke mit Wien als einem 94, mit
-  den 23 Wiener Bezirken 116 [S, A]; die 117 erklärt das nicht. Belegt ist es erst mit dem neuen Lauf: Er zählt je
-  Satz die Flächen mit erster Ziffer 9 und ob `90001`, `900` oder `9` vorkommt (`vienna`), dazu die Verteilung der
-  ersten Ziffer (`first_digits`, 9 Bundesländer). F6 ist danach neu gefasst.
-- **Geliefert und abgeleitet [A]:** Geliefert wird, was der WFS hat, vermutlich Gemeinden mit den 23 Wiener
-  Gemeindebezirken (`90101`–`92301`). Abgeleitet werden im Grenzbau, vor `tippecanoe`, durch Vereinigung der Flächen
-  (`ST_Union` über die SQLite-Mundart von `ogr2ogr`, gruppiert nach dem Präfix der GKZ):
-  - Wien als eine Gemeinde `90001` aus den 23 Gemeindebezirken (F6);
-  - Wien als ein Bezirk `900`, falls der Bezirkssatz Wien geteilt liefert;
-  - die Bundesländer aus den Gemeinden nach der ersten Ziffer (F15).
-  Abgeleitet wird nur Geometrie; Werte werden nie umgerechnet (A21 F3). Jeder abgeleitete Satz trägt Stand, Lizenz und
-  Vermerk des gelieferten. In `boundaries.yaml` steht die Ableitung als eigener Satz mit `from: <satz>` und der Regel
-  (`dissolve_prefix: 1` für die Länder, `merge: {AT-90001: "^9[0-2][0-9]01$"}` für Wien); der Lader prüft, dass die
-  Quelle im selben Eintrag steht.
+- **Wien in den gelieferten Sätzen (B3, B6, [L]):** Die Gemeinden 2026 (2 114 Flächen) führen Wien in den 23
+  Gemeindebezirken `90101`–`92301`, ohne `90001`. Der Bezirkssatz 2026 (117 Flächen) enthält **Wien ganz (`900`) und
+  die 23 Wiener Bezirke zugleich**; die Flächen überlappen (94 Bezirke einschließlich `900` plus 23 = 117).
+- **Regel: Ein Grenzsatz enthält nie überlappende Flächen (B6, Otto 25.12.2026).** Der Grenzbau prüft das vor
+  `tippecanoe`: Die Summe der Einzelflächen weicht von der Fläche ihrer Vereinigung um höchstens 0,1 % ab, sonst bricht
+  der Bau mit `overlapping_areas` ab. Die vorhandene Prüfung der Gesamtfläche (±1 %) reicht dafür nicht: Wien hat
+  415 km² [S], das sind 0,49 % von Österreich, und fiele durch. Die Prüfung gilt für alle Sätze, auch DE, CH und NUTS.
+- **Zwei Varianten je Ebene für Wien (F6 = 1, B6) [A]:**
+
+  | Satz | Variante | Wien | woher |
+  |---|---|---|---|
+  | `at-municipality` | in Bezirken | `90101`–`92301` | geliefert |
+  | `at-municipality_wien_whole` | ganz | `90001` | abgeleitet: Vereinigung der 23 Gemeindebezirke |
+  | `at-district` | ganz | `900` | geliefert, ohne `901`–`923` |
+  | `at-district_wien_split` | in Bezirken | `901`–`923` | geliefert, ohne `900` |
+  | `at-state` | — | `9` | abgeleitet: Vereinigung der Gemeinden nach der ersten Ziffer (F15 = 1) |
+
+  Die Codes der Wiener Bezirke im Bezirkssatz (`901`–`923`) sind aus der Form der GKZ abgeleitet [A]; der Bau prüft
+  sie und bricht ab, wenn eine Auswahl nicht genau 23 Flächen trifft. Je Tabelle wählt die Zuordnung die Variante mit
+  den meisten Treffern (§4.1). Im Grenzbau, vor `tippecanoe`, mit der SQLite-Mundart von `ogr2ogr`: Auswahl nach
+  Schlüssel (`where`) für die Bezirke, `ST_Union` gruppiert nach dem Präfix der GKZ für die abgeleiteten Sätze.
+  Abgeleitet wird nur Geometrie; Werte werden nie umgerechnet (A21 F3). Jeder Satz trägt Stand, Lizenz und Vermerk des
+  gelieferten. In `boundaries.yaml` stehen die Varianten als eigene Sätze mit `from: <satz>` und einer Regel
+  (`select`, `merge` oder `dissolve_prefix`); der Lader prüft, dass die Quelle im selben Eintrag steht.
 - **Stand:** der Gebietsstand am 1.1. im Namen des Typs; nur der neueste (F7 = 1). Ältere Stände (2014 vor der Reform
   der Steiermark, 2016 vor dem Ende des Bezirks Wien-Umgebung) folgen mit A21e.
 - **Format für den Kern:** Der Kern liest heute GeoPackage. `ogr2ogr` liest ein `SHAPE-ZIP` über `/vsizip/` genauso;
   der Lader nimmt dann `.shp` als Mitglied. Alternativ GeoJSON des WFS. Die Probe zählt die Formate.
 - **Generalisierung (festgelegt) [A]:** Keine eigene Vorgeneralisierung der Quelle. Der Grenzbau rechnet die Fläche je
   Gebiet vor jeder Vereinfachung in EPSG:3035 (A21 §4.3), bildet die abgeleiteten Sätze aus den ungekürzten Flächen
-  (dann sind die gemeinsamen Kanten von Gemeinde, Bezirk und Land dieselben) und überlässt die Vereinfachung je Zoom
+  (dann sind die gemeinsamen Kanten von Gemeinde und Land dieselben) und überlässt die Vereinfachung je Zoom
   `tippecanoe` mit `--detect-shared-borders`, z0 bis z11, wie bei VG250 in A21a. Schranke: größte Kachel unter 500 KB.
   Liegt sie darüber, folgt als erstes `ST_CoverageSimplify` vor `tippecanoe` (der Rückfall aus A21 §4.3), nicht ein
   gröberer Zoom. Die Stützpunkte aus dem Lauf (§10) sind der erste Hinweis; gemessen wird im Probelauf des Grenzbaus.
@@ -221,7 +238,7 @@ Lizenz von EuroGeographics vorliegt. Österreich (Grenzen und Tabellen von Stati
 | `backend/earthx/catalog/boundaries.py` (Lader) | `DISPLAY_CLASSES = {"K1", "K2"}`; jeder andere Satz bricht `catalog-load` ab | K4 zulässig für Grenzen; bei `paid_offer: true` lädt der Satz, steht aber nicht zur Anzeige (Status, kein Abbruch) |
 | `backend/earthx/catalog/display.py` und Prüfung des Blocks | „Ein Block ist nur zulässig, wenn auch die Lizenz des Grenzsatzes die Anzeige erlaubt“ (A21 §7) | Klasse des Blocks = die restriktivere von Tabelle und Grenzsatz: eine Tabelle CC BY über NUTS ist K4 und bekommt bei `paid_offer` den Grund `licence_switch` |
 | Kachelroute der Grenzen (A21d) | noch nicht gebaut | liefert `reference/boundaries/eu-*` nur, solange `paid_offer` aus ist; kein Download der Grenzen, kein Export der Werte bei K4 (A21 §7) |
-| Oberfläche (A21d) | — | Vermerk in der Zuordnung der Karte, solange eine NUTS-Ebene sichtbar ist; Wörter verlinkt über `attribution_links`; Englisch (F5 = 1, Form F16) |
+| Oberfläche (A21d) | — | Vermerk in der Zuordnung der Karte, solange eine NUTS-Ebene sichtbar ist; Wörter verlinkt über `attribution_links`; Englisch (F5 = 1), voller Wortlaut (F16 = 1) |
 
 Eine Lizenz von EuroGeographics wäre ein eigener Eintrag in `terms.yaml` und Ottos Entscheidung.
 
@@ -235,18 +252,37 @@ besten Übereinstimmung, nie umgerechnet (A21 §3, F3; A21c F43).
 ### 4.1 Österreich
 
 - **Schlüsselspalte:** Die Spalte der Gebiete ist eine Klassifikation `C-…-0`; ihre Codes tragen ein Präfix vor der
-  GKZ, etwa `GRGEMAKT-61213` mit dem Namen „Gröbming <61213>“ in der Codeliste [S]. Die Leserregel (§5.2) erkennt die
-  Spalte an ihren Werten (Präfix, 1/3/5 Ziffern), nicht am Namen: Eine Spalte `C-GEMOKZ-0` kann Bezirksnummern
-  tragen [S].
+  GKZ, etwa `GRGEMAKT-61213` mit dem Namen „Gröbming <61213>“ in der Codeliste [S]. Alle 12 Tabellen des zweiten Laufs
+  haben diese Form [L]. Die Leserregel (§5.2) erkennt die Spalte an ihren Werten, nicht am Namen: Eine Spalte
+  `C-GEMOKZ-0` kann Bezirksnummern tragen [S].
+- **Welche Codelisten Gebiete sind (F11 = 1) [A]:** Eine Klassifikation ist eine Gebietsspalte, wenn mindestens 90 %
+  ihrer Codes nach dem Präfix genau 1, 3 oder 5 Ziffern tragen und die erste Ziffer 1–9 ist:
+
+  | Ziffern | Ebene | Normalform | Satz |
+  |---|---|---|---|
+  | 1 | Bundesland | `AT-6` | `at-state` |
+  | 3 | politischer Bezirk | `AT-612` | `at-district`, `at-district_wien_split` |
+  | 5 | Gemeinde | `AT-61213` | `at-municipality`, `at-municipality_wien_whole` |
+
+  - Mischt eine Spalte die Längen 1, 3 und 5 (Land, Bezirke und Gemeinden in einer Tabelle), trennt der Import die
+    Zeilen nach der Länge, je Ebene ein Block, wie die Ebenen von NUTS (§4.2).
+  - `0` (Österreich) und Codes mit Buchstaben statt Ziffern (Summen, „Unbekannt“) sind Aggregate und fallen weg wie bei
+    A21b.
+  - **4 und 6 Ziffern sind keine Gebiete.** Vier Ziffern sind in den OGD-Tabellen vermutlich Postleitzahlen oder Codes
+    anderer Systematiken, sechs und mehr etwa Ortschaften oder Zählsprengel [S, A]; für keine gibt es einen Grenzsatz.
+    Eine Spalte mit überwiegend solchen Codes ist keine Gebietsspalte; die Tabelle bekommt den Grund `no_area_column`
+    (oder `no_boundary_set`, wenn die Spalte im Namen auf Gebiete deutet) und wird nicht gezeigt. Einzelne Codes mit 4
+    oder 6 Ziffern in einer Gebietsspalte zählen als Nicht-Treffer, nie gekürzt oder aufgefüllt.
+  - Eine Tabelle mit zwei Gebietsspalten (etwa Wohn- und Arbeitsgemeinde) ist ein Fall für ein A28-Rezept (§5.3).
 - **Gebietsstand:** Der Name der Klassifikation nennt oft „aktuell“ oder ein Jahr; maßgeblich ist die Übereinstimmung
   mit den gebauten Ständen. Ohne gebauten älteren Stand bleibt eine Tabelle vor 2015 für die Steiermark mit
   Nicht-Treffern stehen und wird nicht gezeigt.
 - **Steiermark 2015:** 542 Gemeinden wurden zum 1.1.2015 zu 287 [S]. Weitere Änderungen 2020 und 2025 [S]; Bezirk
   Wien-Umgebung aufgelöst zum 1.1.2017 [S]. Eine maschinenlesbare Umschlüsselung fand die Suche nicht; sie wäre auch
   nicht nötig, weil nie umgerechnet wird. Ältere Stände: A21e (F7).
-- **Wien:** Gemeinde `90001`, Bezirk `900`, Bundesland `9`; viele Tabellen führen die 23 Gemeindebezirke
-  `90101`–`92301` [S]. Mit dem gelieferten und dem abgeleiteten Satz (§3.1) findet jede der beiden Formen ihren Satz;
-  die Zuordnung wählt wie immer nach der besten Übereinstimmung (F6).
+- **Wien (F6 = 1, B6):** Gemeinde `90001` oder Gemeindebezirke `90101`–`92301`, Bezirk `900` oder `901`–`923`,
+  Bundesland `9`. Je Ebene gibt es beide Varianten (§3.1); je Tabelle wählt die Zuordnung die mit den meisten Treffern,
+  bei Gleichstand die geteilte. Die Prüfung nach dem Grenzsatz bleibt unverändert.
 
 ### 4.2 Europa
 
@@ -254,9 +290,10 @@ besten Übereinstimmung, nie umgerechnet (A21 §3, F3; A21c F43).
   Aggregate fallen weg.
 - **NUTS-Fassung:** JSON-stat nennt keine Fassung [S]. **Befund B4 [L]:** Die Tabellen von Eurostat mischen Codes von
   2021 und 2024, auch in einer Tabelle. Eine Fassung je Tabelle ließe die Zeilen der anderen Fassung als Nicht-Treffer
-  liegen. Nach der Verordnung gilt NUTS 2024 für Bezugszeiträume ab 1.1.2024, NUTS 2021 für 2021 bis 2023 [S]; die
-  Wahl je Zeitpunkt folgt dem. Wie gewählt wird, fragt F13. Tabellen mit Codes von 2016 bleiben ohne Satz, bis A21e
-  ältere Fassungen baut (F8 = 1: 2021 und 2024).
+  liegen. **Entschieden (F13 = 1):** je Zeitpunkt nach der Verordnung, NUTS 2021 für Bezugszeiträume 2021 bis 2023,
+  NUTS 2024 ab 1.1.2024 [S]; mischt ein Zeitpunkt selbst, die Fassung mit den meisten Treffern für diesen Zeitpunkt.
+  Ein Block trägt damit je Zeitpunkt seinen Satz; die Prüfung nach dem Grenzsatz läuft je Zeitpunkt, unverändert.
+  Tabellen mit Codes von 2016 bleiben ohne Satz, bis A21e ältere Fassungen baut (F8 = 1: 2021 und 2024).
 - **NUTS 0–3 in einer Tabelle (H6 aus A21b):** Die Zeilen werden nach der Länge des Codes getrennt; je Ebene ein Block
   mit seinem Satz. Ohne Trennung fände eine Tabelle mit allen Ebenen nie genug Treffer in einem Satz.
 - **Warteschlange:** Ebene aus der Liste (§2.2), nicht aus dem Titel.
@@ -275,8 +312,9 @@ besten Übereinstimmung, nie umgerechnet (A21 §3, F3; A21c F43).
 
 ### 5.2 Was fehlt
 
-1. **Leserregel „OGD-Form“ (A21f-AT PR 2):** erkennt die Datei von Statistik Austria an den Spalten `C-…` und `F-…`
-   (wie die GENESIS-Regel an ihrem Kopf), nimmt als Gebiet die Klassifikation mit GKZ-Codes, als Messgrößen die
+1. **Leserregel „OGD-Form“ (A21f-AT PR 2, F11 = 1):** eine Regel für alle OGD-Tabellen; erkennt die Datei von
+   Statistik Austria an den Spalten `C-…` und `F-…` (wie die GENESIS-Regel an ihrem Kopf), nimmt als Gebiet die
+   Klassifikation mit GKZ-Codes nach §4.1 (1, 3 oder 5 Ziffern; 4 und 6 sind keine Gebiete), als Messgrößen die
    `F-…`-Spalten und als Zeit eine Klassifikation mit Jahreszahlen. Namen und Einheiten der Messgrößen stehen nur in
    `_HEADER.csv`: Der Import liest diese zweite kleine Datei mit (eine Anfrage mehr je Tabelle, gleicher Takt).
 2. **Schema AT in `table_keys`:** GKZ mit 1, 3 oder 5 Ziffern, mit oder ohne Präfix `<BUCHSTABEN>-`, normiert zu
@@ -284,8 +322,11 @@ besten Übereinstimmung, nie umgerechnet (A21 §3, F3; A21c F43).
 3. **Zeichen von Eurostat (F12 = 1):** Seit dem 27.1.2025 nutzt Eurostat geänderte Kennzeichen (etwa `z` → `m`,
    `s` → `i`, `c` → `C`, getrennt in `OBS_FLAG` und `CONF_STATUS`) [S]. Der Leser liest alte und neue Codes; `d`
    (Definition weicht ab), `b` (Bruch der Reihe) und `n` (nicht signifikant) bekommen ein Kennzeichen, statt wie heute
-   ohne zu bleiben [P, `table_jsonstat._FLAGS`]. Der Lauf zählte `p`, `e`, `u` und `d` in den Zellen (B5); wie sie im
-   Inspector und in der Legende erscheinen, fragt F14.
+   ohne zu bleiben [P, `table_jsonstat._FLAGS`]. Der Lauf zählte `p`, `e`, `u` und `d` in den Zellen (B5). Anzeige
+   (F14 = 1, mit A21d): Fläche normal eingefärbt; im Inspector das Kennzeichen als Wort hinter dem Wert
+   („provisional“, „estimated“, „low reliability“, „definition differs“), bei `p` mit dem Warndreieck (`Tip`, Ton
+   `warn`) wie in `adr/0038`; in der Legende keine Klasse, nur die Zeile „Some values are flagged“, solange eine
+   sichtbare Fläche ein Kennzeichen trägt.
 4. **Mehrere Ebenen in einem Würfel** (§4.2): Trennung nach Ebene im Import, nicht im Leser.
 
 ### 5.3 Wo A28-Rezepte reichen
@@ -350,13 +391,13 @@ Nutzungsbedingungen von Statistik Austria; diese Sitzung erreicht keine der Seit
 Die Karte zeigt immer `attribution_modified` (Klassen sind eine Bearbeitung). Der deutsche Pflichtwortlaut steht
 unverändert in einem Kommentar des Eintrags und in der Doku. Weil `terms.yaml` Lizenzen nach ihrem Text erkennt und
 Statistik Austria denselben Text wie alle anderen CC-BY-Quellen trägt, ordnet die Quelldatei von A21f-AT (`sources/…`,
-F1) ihren Einträgen diesen Eintrag fest zu, statt ihn über `matches` zu finden [A]; ein Test hält Klasse und Flags gleich
+nach F1 `data-gv-at`) ihren Einträgen diesen Eintrag fest zu, statt ihn über `matches` zu finden [A]; ein Test hält Klasse und Flags gleich
 denen von `cc-by-4.0`.
 
 **Folgen für den Bau:** Die Kennzeichnung von Änderungen gilt für jede Karte nach Eurostat: Die Karte zeigt Werte in
 Klassen, also bearbeitet. Der Vermerk der Tabellen lautet daher wie bei VG250 mit „(modified)“ (`attribution_modified`
-von `cc-by-4.0` in `terms.yaml`). Die Längengrenze für den Vermerk auf Webkarten entscheidet F16, sobald der Text der
-Lizenz von EuroGeographics gelesen ist. Diese Sitzung erreicht die Kopie bei der EEA nicht (`eea.europa.eu` steht nicht
+von `cc-by-4.0` in `terms.yaml`). Bis die Längengrenze für den Vermerk auf Webkarten in der Lizenz von EuroGeographics
+gelesen ist, gilt der volle englische Wortlaut (F16 = 1). Diese Sitzung erreicht die Kopie bei der EEA nicht (`eea.europa.eu` steht nicht
 in ihrer Netzliste).
 
 ### 6.4 Takt in `hosts.yaml` (mit den Bau-PRs, Werte nach der Probe) [A]
@@ -376,8 +417,11 @@ auf ihren Zug (B4). Kein Host wird umgangen; ein Verbot in robots.txt hält die 
 ## 7. Migrationen (Punkt 7)
 
 - **067 (A21f-AT PR 1):** `earthx_boundary_set.country` nimmt `AT`, `key_form` nimmt `gkz`, `member` nimmt `.shp`
-  (falls PR 1 `SHAPE-ZIP` liest), `earthx_boundary_key.key` nimmt `AT-[1-9]\d{0,4}`. Vor dem Merge gegen `main` prüfen,
-  ob 067 noch frei ist; sonst die nächste freie Nummer.
+  (falls PR 1 `SHAPE-ZIP` liest), `earthx_boundary_key.key` nimmt `AT-([1-9]|[1-9]\d{2}|[1-9]\d{4})` (1, 3 oder 5
+  Ziffern). Neu ist die Spalte `variant` (`NULL` oder `^[a-z_]{2,16}$`) für die Varianten von Wien (§3.1); die Regel
+  `set_id = lower(country) || '-' || level` aus 055 wird zu `… || coalesce('_' || variant, '')`, das Muster von
+  `set_id` passt schon (`^[a-z]{2}-[a-z_]{2,32}$`). Vor dem Merge gegen `main` prüfen, ob 067 noch frei ist; sonst die
+  nächste freie Nummer.
 - **Nächste freie Nummer (A21f-EU PR 1):** `country` nimmt `EU`, `key_form` nimmt `nuts`, `key` nimmt
   `[A-Z]{2}[0-9A-Z]{0,3}`; `set_id = lower(country) || '-' || level` passt schon (`eu-nuts3`).
 - Tabellen brauchen keine Migration, solange `earthx_table_import` (061) und `table_print` (066) die Länder nicht
@@ -387,12 +431,14 @@ auf ihren Zug (B4). Kein Host wird umgangen; ein Verbot in robots.txt hält die 
 
 ## 8. Schnitt in Aufgaben und PRs (Punkt 6)
 
-A21f-AT und A21f-EU sind eigene Aufgaben mit je höchstens zwei PRs.
+A21f-AT und A21f-EU sind eigene Aufgaben mit je höchstens zwei PRs. Davor steht als eigene Aufgabe „data-gv-at auf
+piveau“ (F1, §2.1) mit einem PR; sie ist Voraussetzung nur für A21f-AT PR 2.
 
 | Aufgabe | PR | Inhalt | Prüfblock |
 |---|---|---|---|
-| A21f-AT | 1 Grenzen | `boundaries.yaml` Eintrag von Statistik Austria (Stand 1.1. des neuesten Jahres) mit den gelieferten Sätzen und den abgeleiteten (Wien als `90001`, Länder; §3.1, F6, F15); `LEVELS["AT"]`, Schlüsselform `gkz`; Einlesen `SHAPE-ZIP` oder GeoJSON; Vereinigung im Grenzbau; Migration 067; `hosts.yaml` `www.statistik.at`; Vermerk | `a21f-grenzen-at` (Probelauf des Grenzbaus, Kachelgröße gemessen) |
-| A21f-AT | 2 Tabellen | Adapter nach F1 (piveau für `data-gv-at` oder Portal), Lizenzeintrag `cc-by-4.0-statistik-austria` (§6.3), `statistics_publishers`, Wörter der Ebenen AT, Leserregel OGD-Form, Schema AT, Kopfdatei im Import; `hosts.yaml` `data.statistik.gv.at` | `a21f-probe` erneut, dann Import |
+| data-gv-at auf piveau (eigene Aufgabe) | 1 | Adapter `piveau` in `adapters`, `sources/data-gv-at.yaml` umgestellt, Tests mit synthetischen Antworten; Einschalten nach `adr/0033` durch Otto | Harvest-Probe der Quelle (Zahl der Einträge, Formate, Lizenzen) |
+| A21f-AT | 1 Grenzen | `boundaries.yaml` Eintrag von Statistik Austria (Stand 1.1. des neuesten Jahres) mit fünf Sätzen: gelieferte, ausgewählte und abgeleitete (Wien in zwei Varianten je Ebene, Länder; §3.1, F6, F15); Prüfung gegen überlappende Flächen für alle Sätze (B6); `LEVELS["AT"]`, Schlüsselform `gkz`; Einlesen `SHAPE-ZIP` oder GeoJSON; Vereinigung im Grenzbau; Migration 067; `hosts.yaml` `www.statistik.at`; Vermerk | `a21f-grenzen-at` (Probelauf des Grenzbaus, Kachelgröße gemessen) |
+| A21f-AT | 2 Tabellen | nach „data-gv-at auf piveau“: Lizenzeintrag `cc-by-4.0-statistik-austria` (§6.3), `statistics_publishers`, Wörter der Ebenen AT, Leserregel OGD-Form mit Gebietscodes 1/3/5 (§4.1), Schema AT, Kopfdatei im Import; `hosts.yaml` `data.statistik.gv.at` | `a21f-probe` erneut, dann Import |
 | A21f-EU | 1 Grenzen | Lizenzeintrag K4 (F3 = 1), Lader mit K4 und `paid_offer`, Schlüsselform `nuts`, Sätze `eu-nuts0`–`eu-nuts3` für 2021 und 2024, Prüfung der Flächen über Ebene 0, Maßstabsfilter, Migration; `hosts.yaml` GISCO | `a21f-grenzen-eu` |
 | A21f-EU | 2 Tabellen | `eurostat_tables.yaml` und Adapter, Ebene aus der Liste, Trennung der Ebenen, Wahl der NUTS-Fassung (F13), alte und neue Zeichen (F12 = 1) mit ihrer Anzeige (F14, mit A21d); `hosts.yaml` `ec.europa.eu` | `a21f-probe` erneut, dann Import |
 
@@ -409,8 +455,11 @@ A21f-AT und A21f-EU sind eigene Aufgaben mit je höchstens zwei PRs.
 
 ## 9. Risiken
 
-- data.gv.at spiegelt nicht alle OGD-Tabellen oder trägt eine andere Organisation; dann F1 Option 2. Die Probe zählt
-  OGD-Tabellen und Herausgeber.
+- data.gv.at spiegelt das Portal mit Verzug oder verliert Tabellen (heute 5 von 510 nur im Portal, [L]); der Bericht
+  von A21f-AT PR 2 zählt die Lücke. Wächst sie, ist ein Adapter auf das Portal die Ausweichlösung (F1 Option 2), als
+  neue Frage an Otto.
+- Ein Grenzsatz eines anderen Landes enthält ebenfalls überlappende Flächen; die neue Prüfung (§3.1) bricht dann dessen
+  Bau ab. Für VG250 und swissBOUNDARIES3D erwartet keine, der Probelauf des Grenzbaus zeigt es.
 - Der WFS liefert die Gemeinden nicht generalisiert und zu groß für `MAX_BYTES` der Probe (128 MB); dann zeigt die Probe
   `too_large`, und PR 1 nimmt die Dateien der OGD-Datensätze statt des WFS.
 - Die Gemeinden AT (rund 2 100 [S]) sind weit weniger als in Deutschland; bei NUTS 3 mit 1:1 Mio. und
@@ -496,14 +545,12 @@ Get-Content (Join-Path $out 'dauer.txt')
 „Gewartet bei address_busy (s)“, „Ruhe und Verbote“, „Entwuerfe fuer Stufe 2“ (bis zu 12 AT und 6 EU); danach die
 Zeilen von `table_harvest_trial` je Tabelle und seine Summen. Dauer unter 20 min.
 
-**Was ich danach brauche:** `a21f-probe.txt`, `a21f-probe-1.json`, `a21f-probe-2.json`. Daraus folgen F1 (welcher
-Katalog die Tabellen kennt, Name des Herausgebers), F6 und F15 (Wien und Länder in den gelieferten Sätzen), F11 (Form
-der Codes und was die Leser heute mit den Tabellen AT machen), das Format für den Kern, die Größen je Satz gegen F9, die
-NUTS-Fassungen je Tabelle (F13), die Zeichen von Eurostat (F14) und die Zeilen von `hosts.yaml` mit robots.txt.
+**Verwendung:** Die Bau-PRs von §8 lassen den Block bei Bedarf erneut laufen, etwa vor `hosts.yaml` (robots.txt und
+Ruhe je Host) und für das Format, das der Kern einliest. Ausgaben gehen an Otto, nie ins Repo.
 
-### 10.1 Erster Lauf (Otto, 25.12.2026 14:04, 160 s) und was sich danach geändert hat
+### 10.1 Läufe bei Otto und was sich danach geändert hat
 
-Ausgabe sauber (nur Zahlen und Kategorien). Befunde [L] und Änderung:
+Erster Lauf 25.12.2026 14:04 (160 s), zweiter Lauf 14:54 (Stand `5e34161`). Befunde [L] und Änderung:
 
 | | Befund | Änderung |
 |---|---|---|
@@ -511,53 +558,39 @@ Ausgabe sauber (nur Zahlen und Kategorien). Befunde [L] und Änderung:
 | B2 | Zwei EU-Tabellen mit `address_busy` nicht gelesen | Die Probe wartet und fragt erneut, solange die Frist reicht (§10, Punkt 1); Frist 10 statt 8 min. Wartet Stufe 2 bei einem `host_busy` mit Grund `address`, gilt dort die Regel B4 von A21c (höchstens 45 s), unverändert. |
 | B3 | Gemeinden 2026: 2 114 Flächen, Bezirke: 117 | Die Probe zählt Wien und die erste Ziffer je Satz; §3.1 legt geliefert, abgeleitet und Generalisierung fest; F6 neu, F15 neu. |
 | B4 | Tabellen von Eurostat mischen Codes von 2021 und 2024 | §4.2; F13 neu. |
-| B5 | Kennzeichen `p`, `e`, `u`, `d` in den Zellen | §5.2 Punkt 3; F14 neu. |
+| B5 | Kennzeichen `p`, `e`, `u`, `d` in den Zellen | §5.2 Punkt 3; F14 = 1. |
+| zweiter Lauf | piveau-Suche kennt 505 von 510 Tabellen des Portals, CKAN-Pfad antwortet mit HTML; alle 12 Tabellen AT in der OGD-Form | F1 = piveau als eigene Aufgabe (§2.1, §8); F11 = 1 mit den Gebietscodes von §4.1. |
+| B6 | Der Bezirkssatz 2026 enthält Wien ganz (`900`) und die 23 Bezirke zugleich; die Flächen überlappen | Regel „nie überlappende Flächen“ mit Prüfung im Grenzbau, zwei Varianten je Ebene (§3.1); Spalte `variant` in 067 (§7). |
+| B7 | Ein Formatwert, der wie ein Hash aussieht, 125 Mal in der Ausgabe | Die Probe nennt ein Format, das wie ein Hash oder eine Kennung aussieht oder länger als 16 Zeichen ist, `unknown`; eine Format-URI der EU ergibt weiter ihren letzten Teil (`CSV`). Ebenso Feldnamen und Herausgeber. Test dazu. |
 
 ---
 
 ## 11. Fragen an Otto
 
-**Beantwortet (Otto, 25.12.2026):** F2 = 1 (feste Liste), F3 = 1 (NC-Eintrag mit `paid_offer`, §3.4), F4 = 1
-eingeschränkt (Eurostat und GISCO vom Planungs-Chat gelesen, Statistik Austria von Otto, §6.3), F5 = 1 (Englisch in der
-Karte; für AT „Data source: Statistik Austria — data.statistik.gv.at (data modified)“, Vorlage in `terms.yaml`, §6.3),
-F7 = 1, F8 = 1, F9 = 1, F10 = 1 (mit der Ausnahme von Eurostat, §3.2), F12 = 1.
+Alle beantwortet (Otto, 25.12.2026):
 
-**Nach dem neuen Lauf:** F1 (Quelle der Tabellen AT: piveau-Suche von data.gv.at oder Portal, Regel in §2.1) und F11
-(OGD-Form als Leserregel).
+| Frage | Antwort | im Plan |
+|---|---|---|
+| F1 Quelle der Tabellen AT | piveau-Adapter für `data-gv-at`, als eigene Aufgabe vor A21f-AT PR 2 | §2.1, §8 |
+| F2 Tabellen EU | 1: feste Liste in Git | §2.2 |
+| F3 Lizenz der Grenzen EU | 1: NC-Eintrag (K4) mit `paid_offer`; Choroplethen auf NUTS sind NC, Gratis-Tier; AT und DE nicht betroffen | §3.4 |
+| F4 Primärtexte | 1, eingeschränkt: Eurostat und GISCO vom Planungs-Chat, Statistik Austria von Otto gelesen | §6.3 |
+| F5 Sprache des Vermerks | 1: Englisch in der Karte, deutscher Wortlaut in der Doku; Vorlage AT in `terms.yaml` | §3.1, §6.3 |
+| F6 Wien | 1: geliefert und abgeleitet, je Tabelle die Variante mit den meisten Treffern; ergänzt um B6: zwei Varianten je Ebene, nie überlappende Flächen | §3.1, §4.1 |
+| F7 Stände AT | 1: nur der neueste, ältere mit A21e | §3.1 |
+| F8 NUTS-Fassungen | 1: 2021 und 2024 | §3.2 |
+| F9 Maßstab | 1: 1:1 Mio., `03M` nur bei einer Kachel über 500 KB | §3.2 |
+| F10 Länder | 1: alle Länder der Datei, mit der Ausnahme von Eurostat | §3.2 |
+| F11 OGD-Form | 1: eine Leserregel; Gebiete 1/3/5 Ziffern, 4 und 6 keine Gebiete | §4.1, §5.2 |
+| F12 Kennzeichen lesen | 1: alte und neue Codes | §5.2 |
+| F13 NUTS-Fassung je Tabelle | 1: je Zeitpunkt nach der Verordnung, bei Mischung die meisten Treffer | §4.2 |
+| F14 Kennzeichen anzeigen | 1: Wort im Inspector, Warndreieck bei `p`, eine Zeile in der Legende | §5.2 |
+| F15 Bundesländer | 1: abgeleitet aus den Gemeinden | §3.1 |
+| F16 Vermerk GISCO | 1: voller englischer Wortlaut „Administrative boundaries: © EuroGeographics, © FAO (UN), © TurkStat. Source: European Commission – Eurostat/GISCO“, solange die Lizenz von EuroGeographics nicht gelesen ist | §3.4, §6.3 |
 
-**F6 — Wien (neu gefasst nach B3)**
-1. Geliefert wird der Satz, wie ihn der WFS hat (vermutlich mit den 23 Gemeindebezirken); abgeleitet wird derselbe
-   Stand mit Wien als `90001`. Die Zuordnung wählt je Tabelle den Satz mit der besten Übereinstimmung
-   (**Empfehlung**, sobald der Lauf die Teilung zeigt).
-2. Nur der gelieferte Satz; Tabellen mit `90001` treffen Wien nicht.
-3. Nur der abgeleitete Satz; Tabellen mit Gemeindebezirken treffen Wien nicht.
-
-**F13 — NUTS-Fassung, wenn eine Tabelle 2021 und 2024 mischt (B4)**
-1. Je Zeitpunkt: NUTS 2021 für 2021 bis 2023, NUTS 2024 ab 2024, wie die Verordnung es vorsieht; für einen Zeitpunkt,
-   der selbst mischt, die Fassung mit den meisten Treffern (**Empfehlung**).
-2. Je Tabelle die Fassung mit den meisten Treffern; Zeilen der anderen bleiben Nicht-Treffer.
-3. Je Zeitpunkt allein nach den meisten Treffern, ohne die Regel der Verordnung.
-
-**F14 — Kennzeichen `p`, `e`, `u`, `d` (B5; Bezug `adr/0038`)**
-1. Die Fläche wird normal eingefärbt. Der Inspector zeigt hinter dem Wert das Kennzeichen als Wort („provisional“,
-   „estimated“, „low reliability“, „definition differs“), bei `p` mit dem Warndreieck (`Tip`, Ton `warn`) wie die
-   vorläufigen Werte in `adr/0038`; die Legende bekommt keine Klasse, nur eine Zeile „Some values are flagged“, wenn
-   eine sichtbare Fläche ein Kennzeichen trägt (**Empfehlung**).
-2. Wie 1, dazu eine Schraffur der gekennzeichneten Flächen auf der Karte.
-3. Nur im Inspector, Legende unverändert.
-
-**F15 — Bundesländer AT (B3)**
-1. Abgeleitet aus den Gemeinden nach der ersten Ziffer der GKZ, gleicher Stand, gleiche Kanten, Lizenz CC BY 4.0
-   (**Empfehlung**).
-2. Eine eigene Familie des WFS, falls der neue Lauf eine zeigt.
-3. NUTS 2 von GISCO (AT11–AT34 entsprechen den Ländern): dann wären die Länder NC, 1:1 Mio. und von anderem Stand.
-
-**F16 — Form des Vermerks GISCO in der Karte (F5 = 1, Längengrenze offen)**
-1. „Administrative boundaries: © EuroGeographics, © FAO (UN), © TurkStat. Source: European Commission – Eurostat/GISCO“,
-   die englische Fassung von Ottos Wortlaut (**Empfehlung**, solange die Lizenz von EuroGeographics nicht gelesen ist).
-2. Die Kurzform von GISCO „© EuroGeographics for the administrative boundaries“ [S], mit Link auf den vollen Vermerk.
-3. Eine Kurzform, die die Lizenz von EuroGeographics für Webkarten nennt; dafür muss jemand die Kopie bei der EEA lesen
-   (diese Sitzung erreicht sie nicht).
+**Bleibt offen, ohne den Plan anzuhalten:** die Längengrenze für den Vermerk auf Webkarten in der Lizenz von
+EuroGeographics (§6.3). Liest jemand die Kopie bei der EEA, kann F16 auf eine Kurzform wechseln; bis dahin gilt der volle
+Wortlaut.
 
 ---
 
