@@ -7,6 +7,7 @@ import type { ExportOffer } from '../download';
 import { estimateOrder, type EstimateDocument } from '../processing';
 import { jobTitle, titleDay } from '../processingBatch';
 import { resamplingParts } from '../resamplingWarning';
+import { keyedReadsLine } from '../keyedAccess';
 import { formatBytes } from '../numberFormat';
 import { aoiProvenanceOf, buildExportOrder, formatDuration } from '../processingOrder';
 import { orderStands, refusalMessage, useProcessingStore } from '../processingStore';
@@ -43,6 +44,12 @@ function titleOfExport({ request }: ExportOffer): string {
     dataset: dataset?.title ?? '',
     day: titleDay(known, dataset ? resultsGroupByOfOption(dataset) : null),
   });
+}
+
+// What the export reads at the provider with the user's key, for the crop of such data (M5-48 §2.5).
+function keyedReads(offer: ExportOffer, doc: EstimateDocument): string | null {
+  const collection = useAppStore.getState().datasets.find((d) => d.id === offer.request.datasetId)?.collection;
+  return offer.keyed ? keyedReadsLine(collection, doc.estimate.inputBytes) : null;
 }
 
 export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
@@ -97,7 +104,7 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
 
   return (
     <section className="dialog-export-job" aria-label="Export as job">
-      <h3>Too large for a direct download</h3>
+      <h3>{offer.keyed ? 'Export as job' : 'Too large for a direct download'}</h3>
       <p className="hint">{offer.message}</p>
       {estimate.state === 'estimating' && !runBlock && <p className="hint">Estimating the export…</p>}
       {estimate.state === 'ready' && (
@@ -105,6 +112,7 @@ export default function ExportJobOffer({ offer }: { offer: ExportOffer }) {
           About {formatBytes(estimate.doc.estimate.size)} · {formatDuration(estimate.doc.estimate.duration)}
         </p>
       )}
+      {estimate.state === 'ready' && keyedReads(offer, estimate.doc) && <p className="hint">{keyedReads(offer, estimate.doc)}</p>}
       {estimate.state === 'too-large' && <p className="hint warn">{TOO_LARGE_FOR_A_JOB}</p>}
       {estimate.state === 'error' && (
         <p className="error" role="alert">

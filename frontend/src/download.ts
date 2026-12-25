@@ -151,7 +151,12 @@ export interface ExportOffer {
   request: DownloadRequestInfo & { aoi: OrderAoi };
   message: string;
   exportJob: ExportJobHint;
+  // The crop of data read with the user's own key, which is always a job (M5-48 J8): offered at once, never asked of the tiler.
+  keyed?: boolean;
 }
+
+// What the dialog says where the crop of data read with the user's own key is offered as a job (M5-48 J8).
+export const KEYED_EXPORT_NOTE = 'Data that needs your own key is cut by a job on the platform, with your key.';
 
 // The scenes of one group of a download, as the dialog holds them: what a
 // merged mosaic job (M4-12b) is ordered for, next to the links to the files.

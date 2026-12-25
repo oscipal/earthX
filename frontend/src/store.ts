@@ -30,7 +30,7 @@ import {
   VIEWPORT_ROUND_LEVELS,
 } from './coverage';
 import type { DatasetOption } from './datasets';
-import { firstVisitDatasets, knownDatasets, notAddableReason, type CatalogueCategory } from './catalogue';
+import { firstVisitDatasets, knownDatasets, lockOf, notAddableReason, type CatalogueCategory } from './catalogue';
 import { prefilledDays, todayUtc } from './dateBounds';
 import { acquisitionNote, datasetsFrom, defaultRenderOf, preferredGeoreferencedAsset, quicklookPlan, standardAssetsOf } from './datasets';
 import { fallbackNotice, findFallback, fullDayRange, NO_FALLBACK_MESSAGE } from './dateFallback';
@@ -42,6 +42,7 @@ import {
   downloadRequestForSelection,
   DRAW_AOI_TO_CROP,
   hasOriginalFiles,
+  KEYED_EXPORT_NOTE,
   mixedBandsNote,
   noOriginalsReason,
   originalFileLinks,
@@ -3553,6 +3554,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const styleFormat = s.downloadStyleFormat;
     const req = { ...chosen, ...(style ? { style } : {}), ...(styleFormat !== DEFAULT_STYLE_FORMAT ? { styleFormat } : {}) };
     const send = async () => {
+      // M5-48 J8: the crop of data read with the user's own key is always an export job; the tiler would refuse it.
+      const ordered = s.datasets.find((d) => d.id === req.datasetId);
+      if (ordered && lockOf(ordered.collection) && isAoi(req.aoi)) {
+        set({
+          error: null,
+          downloadExportOffer: { id: ++exportOffers, request: { ...req, aoi: req.aoi }, message: KEYED_EXPORT_NOTE, exportJob: 'available', keyed: true },
+        });
+        return;
+      }
       set({ downloading: true, error: null, downloadExportOffer: null });
       try {
         const result = await api.downloadCrop({
