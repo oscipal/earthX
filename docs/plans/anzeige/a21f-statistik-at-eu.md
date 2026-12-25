@@ -622,7 +622,7 @@ Kürzel A21f-AT-1, Auftrag von Otto vom 25.12.2026, Stufe B. Nur die Grenzen, ke
 |---|---|
 | Land `AT` mit den Ebenen `state`, `district`, `municipality`, Schlüsselform `gkz`: GKZ mit 1, 3 oder 5 Ziffern, erste 1–9, auch als Zahl (`61213.0`), normiert `AT-<GKZ>`; 4 und 6 Ziffern und Präfixe der Codelisten sind kein Schlüssel | `catalog/boundaries.py` (`normal_key`, `is_normal_key`) |
 | Varianten: Name eines Satzes `<ebene>[_<variante>]`, `set_id` `at-district_wien_split`. Regeln: `select` mit `omit` (Bereiche, die wegfallen) und `expect` (Bereiche, die da sein müssen), je Bereich `first`, `last` und `count`; ein Satz `from:` einem Satz derselben Quelle mit `merge` (ein Bereich wird eine Fläche mit eigenem Schlüssel und Namen) oder `dissolve_prefix` (Vereinigung nach den ersten Ziffern, Namen je Präfix). `merge` und `dissolve_prefix` nur für `gkz`; was SQL wird, prüft der Lader und der Kern noch einmal | `catalog/boundaries.py`, `processing/boundary_import.py` (`_checked_selection`) |
-| Fünf Sätze aus zwei Dateien des WFS, Stand 2026-01-01, Hash `null` bis zum Lauf (F13/F18 wie A21a): `at-municipality` (geliefert, Wien in 23 Gemeindebezirken), `at-municipality_wien_whole` (`merge` 90101–92301, 23 Flächen, zu 90001 „Wien“), `at-state` (`dissolve_prefix` 1 Ziffer, neun Länder mit Namen), `at-district` (`omit` 901–923, 23 Flächen), `at-district_wien_split` (`omit` 900, `expect` 901–923, 23 Flächen); Fläche je Satz 83 879 km² ± 1 % | `backend/catalog/boundaries.yaml` |
+| Fünf Sätze aus zwei Dateien des WFS, Stand 2026-01-01, Hash `null` bis zum Lauf (F13/F18 wie A21a): `at-municipality` (geliefert, Wien in 23 Gemeindebezirken, `expect` 90101–92301), `at-municipality_wien_whole` (`merge` 90101–92301, 23 Flächen, zu 90001 „Wien“), `at-state` (`dissolve_prefix` 1 Ziffer, neun Länder mit Namen), `at-district` (`omit` 901–923, 23 Flächen, `expect` 900), `at-district_wien_split` (`omit` 900, `expect` 901–923, 23 Flächen); Fläche je Satz 83 879 km² ± 1 % | `backend/catalog/boundaries.yaml` |
 | Kern: GeoJSON des WFS wird ein GeoPackage mit dem Layer des ersten Satzes; eine Ausnahme des Dienstes (`ExceptionReport`) ist `service_error`, ein JSON ohne Features `format_unknown`. Auswahl und Vereinigung vor `tippecanoe` aus den ungekürzten Flächen (`ST_Union` in der SQLite-Mundart von `ogr2ogr`); trifft ein Bereich nicht genau `count` Flächen oder fehlt ein Präfix oder sein Name, endet der Satz als `selection_mismatch`. Bereiche vergleichen nur Schlüssel gleicher Länge (`AT-901`–`AT-923` nimmt nie `AT-90101`) | `processing/boundary_import.py` |
 | **Keine überlappenden Flächen (B6), für alle Sätze aller Länder:** Summe der Einzelflächen (EPSG:3035, bei abgeleiteten Sätzen vor der Vereinigung) gegen die Fläche ihrer Vereinigung; mehr als 0,1 % Abweichung beendet den Satz vor `tippecanoe` als `overlapping_areas`. Ergebnis und Ausgabe nennen Summe, Vereinigung und Abweichung in % | `processing/boundary_import.py` (`OVERLAP_TOLERANCE`, `_overlap`), `jobs/boundaries.py` (`_line`) |
 | `field_missing` nennt die Felder des Layers (nur Bezeichner, höchstens 30): Typ- und Feldnamen des WFS (`g_id`, `g_name`) stammen aus der Doku der OGD-Dateien [S] und sind ungeprüft | `processing/boundary_import.py`, `jobs/boundaries.py` |
@@ -648,7 +648,15 @@ https://data.statistik.gv.at. Der Pflichtwortlaut der Nutzungsbedingungen lautet
 - **Spalte `selection` in 069:** §7 nennt nur `variant`. Der Bau liest seine Sätze aus der Tabelle, nicht aus der Datei;
   ohne die Regel in der Zeile könnte er die Varianten nicht bauen.
 - **GeoJSON statt `SHAPE-ZIP`:** kein `.shp` als Mitglied, `member` bleibt `.gpkg`. Abgefragt im Bezugssystem des
-  Dienstes (EPSG:31287, ohne `srsName`), damit die Achsenfolge von EPSG:4326 in WFS 2.0 nicht hineinspielt.
+  Dienstes (EPSG:31287, ohne `srsName`). Auch dort kann die Achsenfolge kippen: EPSG:31287 ist amtlich Nord/Ost, GDAL
+  liest Koordinaten in GeoJSON als Ost/Nord. Vertauschte Achsen spiegeln die Flächen, ändern aber ihre Größe nicht, die
+  Prüfung der Fläche fiele also nicht auf. Deshalb nennt jede Zeile `built` die Ausdehnung in Grad (W, S, O, N); für
+  Österreich etwa W 9,5 S 46,4 O 17,2 N 49,0.
+- **Wien in jedem Satz verlangt:** `at-municipality` und `at-municipality_wien_whole` verlangen 901 01–923 01
+  (23 Flächen), `at-district` verlangt 900 (eine Fläche). Ohne Wien fehlten nur 415 km², 0,5 % der Fläche, und die
+  Prüfung der Fläche (± 1 %) ließe es durch.
+- **`ST_CoverageSimplify` nicht gebaut:** Der Rückfall kommt nur, wenn eine Kachel über 500 KB liegt; das zeigt erst der
+  Block. Bis dahin `tippecanoe` wie A21a.
 - **Lizenzeintrag schon in PR 1** (laut Auftrag), weil die Grenzsätze ihn brauchen; §8 hatte ihn in PR 2.
 - **Migration 069**, nicht 067 (Auftrag): 067 ist `067_keyed_runs.sql`, 068 `068_account_browser_tag.sql`; 069 ist frei
   auf `main` (53d6ea6) und in keinem offenen PR. Vor dem Merge erneut prüfen.
@@ -660,13 +668,14 @@ https://data.statistik.gv.at. Der Pflichtwortlaut der Nutzungsbedingungen lautet
 
 ### 13.3 Prüfblock `a21f-grenzen`
 
-Probelauf des Grenzbaus (`python -m earthx.jobs.boundaries --trial`, A21a §15.4) im Container des Workers, mit
-`--build`. **Schreibt nichts in Datenbank oder Objektspeicher** und braucht weder Postgres noch Migration 069; deshalb
+Probelauf des Grenzbaus (`python -m earthx.jobs.boundaries --trial`, A21a §15.4) im Container des Workers; das Image
+baut der Block einmal vorweg und verwirft die Ausgabe des Baus. **Schreibt nichts in Datenbank oder Objektspeicher** und braucht weder Postgres noch Migration 069; deshalb
 ohne `docker compose stop worker`/`start worker`. Er holt jede Datei des WFS **zweimal** über `gateway` (Takt aus
 `hosts.yaml`, robots.txt), um zu sehen, ob der Hash der Antwort stabil ist (F17), und die VG250-Datei einmal für die
 Überlappungsprüfung der Sätze DE. Ausgabe nur Zahlen und Codes: Flächen je Satz und Variante, Fläche, Vereinigung und
 Abweichung, Kacheln und größte Kachel, Dauer je Lauf, ob die Hashes gleich sind, und bei gleichen Hashes der Hash zum
-Eintragen. Die Zeilen von `gateway` filtert der Block; keine Adresse, keine Kennung, kein Rohlog.
+Eintragen (der Hash ist eine Prüfsumme der öffentlichen Datei, keine Kennung; er gehört nach `boundaries.yaml`). Die
+Zeilen von `gateway` filtert der Block; keine Adresse, keine Kennung, kein Rohlog.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a21f-grenzen
@@ -690,11 +699,14 @@ $runs = @(
 )
 $failed = @()
 $all = Get-Date
+docker compose build worker 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Bau des Images worker gescheitert; von Hand: docker compose build worker' }
+Note ("Image worker gebaut: {0:N0} s" -f ((Get-Date) - $all).TotalSeconds)
 foreach ($run in $runs) {
     $source = $run[0]; $stand = $run[1]; $name = $run[2]
     Note "== $name"
     $start = Get-Date
-    docker compose run --rm --no-deps -T --build -v "${out}:/run" worker python -m earthx.jobs.boundaries --trial $stand --source $source --out /run 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object { Note "$_" }
+    docker compose run --rm --no-deps -T -v "${out}:/run" worker python -m earthx.jobs.boundaries --trial $stand --source $source --out /run 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object { Note "$_" }
     $code = $LASTEXITCODE
     Note ("Dauer {0}: {1:N0} s, Exit-Code {2}" -f $name, ((Get-Date) - $start).TotalSeconds, $code)
     foreach ($file in @('boundaries.json', 'boundary-pins.json')) {
@@ -727,6 +739,8 @@ if ($failed.Count -gt 0) { throw ('Probelauf nicht bestanden: ' + ($failed -join
 - Exit-Code 0, je Lauf eine Zeile `Datei` und je Satz eine Zeile `built`.
 - `AT municipality`: 2 114 Gebiete; `AT municipality_wien_whole`: 2 092 (2 114 − 23 + 1); `AT state`: 9;
   `AT district`: 94; `AT district_wien_split`: 116 (117 − 1). `Teile` bei den abgeleiteten Sätzen gleich `Gebiete`.
+- `Ausdehnung` jedes Satzes AT etwa W 9,5 S 46,4 O 17,2 N 49,0; Werte um W 46 S 9 heißen vertauschte Achsen
+  (Ergebnis zurück an mich, nichts eintragen).
 - Fläche je Satz zwischen 83 040 und 84 718 km² (83 879 ± 1 %), sonst `area_mismatch`. `Abweichung Summe/Vereinigung`
   bei jedem Satz AT und DE zwischen −0,1 % und +0,1 %; DE erwartet nahe 0 (A21 §9: keine Überlappung erwartet).
 - Größte Kachel unter 500 KB; DE wie am 17.12.2026 (Gemeinden 438 KB).
@@ -735,7 +749,7 @@ if ($failed.Count -gt 0) { throw ('Probelauf nicht bestanden: ' + ($failed -join
   `field_missing` mit `Felder der Quelle: …` (Feldnamen in `boundaries.yaml` anpassen), `selection_mismatch` (ein
   Bereich trifft nicht genau 23 Flächen, etwa weil Wien im Bezirkssatz andere Codes trägt als 901–923, oder ein
   Präfix ohne Land), `overlapping_areas` mit Summe und Vereinigung, `key_invalid` (GKZ nicht mit 1, 3 oder 5 Ziffern),
-  `too_large`, `robots`, `crawl_delay`, `disk_space` wie in A21a §15.5.
+  `geometry_invalid`, `too_large`, `time_limit`, `robots`, `crawl_delay`, `disk_space` wie in A21a §15.5.
 
 Was ich danach brauche: `grenzen.txt` und `dauer.txt`, ohne Änderung. Die JSON-Dateien in `$out` bleiben bei dir.
 
