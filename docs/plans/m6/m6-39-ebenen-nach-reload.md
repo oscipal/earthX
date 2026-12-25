@@ -482,7 +482,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 ```
 <!-- /local-check -->
 
-## 11. Stand PR 2 (26.12.2026)
+## 11. Stand PR 2 (26.12.2026, [#621](https://github.com/oscipal/earthX/pull/621))
 
 ### 11.1 Gebaut
 
@@ -553,7 +553,7 @@ Mailpit `http://127.0.0.1:18026`). Zwei Wegwerf-Adressen: `konto@probe.invalid` 
 Start:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR2 -Name m6-39b-probe-start
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 621 -Name m6-39b-probe-start
 ```
 
 <!-- local-check:m6-39b-probe-start -->
@@ -577,7 +577,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 Ende (auch nach einem Fehler beim Start):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PR2 -Name m6-39b-probe-end
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 621 -Name m6-39b-probe-end
 ```
 
 <!-- local-check:m6-39b-probe-end -->
