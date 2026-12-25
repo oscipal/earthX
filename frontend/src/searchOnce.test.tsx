@@ -199,10 +199,10 @@ describe('opening the app', () => {
     // the same both times and the second answer only replaces it; it is no search and no page of one.
     expect(gets('/stac/collections?entry=full&limit=1000')).toHaveLength(2);
     expect(useAppStore.getState().datasets.map((d) => d.id)).toEqual([DATASET]);
-    // Besides the collections, only the categories of the Data catalogue (M5-40 H4), the switch of WMS (A20) and the account with the
-    // stage of the platform (M6-18), once per run of the effect.
+    // Besides the collections, only the categories of the Data catalogue (M5-40 H4) and the switch of WMS (A20), once per run of the
+    // effect, and the account with the stage of the platform (M6-18) once per load, also under StrictMode (M6-39 §10.3a).
     expect(seen.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
-      'GET /account', 'GET /account',
+      'GET /account',
       'GET /catalogue/categories', 'GET /catalogue/categories',
       'GET /catalogue/display', 'GET /catalogue/display',
       'GET /stac/collections?entry=full&limit=1000', 'GET /stac/collections?entry=full&limit=1000',

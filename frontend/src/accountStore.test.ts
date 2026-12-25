@@ -9,6 +9,7 @@ import { PASSKEYS_KEY, profileOf } from './account';
 import { navigation, useAccountStore } from './accountStore';
 import { jsonOrThrow } from './api';
 import { accountDocument, keyDocument, LOGIN } from './fixtures/account';
+import { ACCOUNT_LAYERS_KEY, LAYERS_KEY } from './layerStore';
 import { useAppStore } from './store';
 
 const INITIAL = useAccountStore.getState();
@@ -125,6 +126,26 @@ describe('signing out (§2.2)', () => {
     expect(useAccountStore.getState().state).toBe('signedOut');
   });
 
+  it('takes the layers of the account out of this browser, and leaves those without an account (M6-39 J5)', async () => {
+    window.localStorage.setItem(ACCOUNT_LAYERS_KEY, '{"v":1}');
+    window.localStorage.setItem(LAYERS_KEY, '{"v":1}');
+    useAccountStore.setState({ state: 'signedIn' });
+    fetcher.mockResolvedValue(answer(204));
+    await useAccountStore.getState().signOut();
+    expect(window.localStorage.getItem(ACCOUNT_LAYERS_KEY)).toBeNull();
+    expect(window.localStorage.getItem(LAYERS_KEY)).toBe('{"v":1}');
+    window.localStorage.clear();
+  });
+
+  it('keeps the layers of the account when signing out fails', async () => {
+    window.localStorage.setItem(ACCOUNT_LAYERS_KEY, '{"v":1}');
+    useAccountStore.setState({ state: 'signedIn' });
+    fetcher.mockResolvedValue(answer(503));
+    await useAccountStore.getState().signOut();
+    expect(window.localStorage.getItem(ACCOUNT_LAYERS_KEY)).toBe('{"v":1}');
+    window.localStorage.clear();
+  });
+
   it('stays signed in and says so when the server fails', async () => {
     useAccountStore.setState({ state: 'signedIn' });
     fetcher.mockResolvedValue(answer(503));
@@ -146,6 +167,13 @@ describe('deleting the account (§2.3)', () => {
     const [url, init] = fetcher.mock.calls[0] as [string, RequestInit];
     expect([url, init.method, (init.headers as Record<string, string>)['Content-Type']]).toEqual(['/account', 'DELETE', 'application/json']);
     expect(useAccountStore.getState()).toMatchObject({ state: 'signedOut', deleteStep: 'closed', line: { text: 'Account deleted.', error: false } });
+  });
+
+  it('takes the layers of the account out of this browser (M6-39 J5)', async () => {
+    window.localStorage.setItem(ACCOUNT_LAYERS_KEY, '{"v":1}');
+    fetcher.mockResolvedValue(answer(204));
+    await useAccountStore.getState().confirmDelete();
+    expect(window.localStorage.getItem(ACCOUNT_LAYERS_KEY)).toBeNull();
   });
 
   it('asks for a fresh sign-in after a 401 with reauth, without ending the session', async () => {

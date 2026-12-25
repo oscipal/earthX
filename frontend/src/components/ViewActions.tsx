@@ -41,11 +41,12 @@ export default function ViewActions() {
   const datasetId = useAppStore((s) => s.datasetId);
   const items = useAppStore((s) => s.items);
   const groups = useAppStore((s) => s.groups);
+  const layerScenes = useAppStore((s) => s.layerScenes);
   const datasets = useAppStore((s) => s.datasets);
   const shownKey = useAppStore((s) => s.shownImage);
   const viewPins = useAppStore((s) => s.viewPins);
   const layers = useAppStore((s) => s.layers);
-  const viewSections = useMemo(() => sectionsForView({ sections, openSectionId, datasetId, items, groups }), [sections, openSectionId, datasetId, items, groups]);
+  const viewSections = useMemo(() => sectionsForView({ sections, openSectionId, datasetId, items, groups, layerScenes }), [sections, openSectionId, datasetId, items, groups, layerScenes]);
   const images = useMemo(() => imagesOf(downloaded, viewSections, datasets), [downloaded, viewSections, datasets]);
   const shown = shownImageOf(images, shownKey);
   const shownDataset = shown ? datasets.find((d) => d.id === shown.datasetId) : undefined;

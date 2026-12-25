@@ -28,17 +28,37 @@ export type ViewSection = Pick<ResultSection, 'datasetId' | 'items' | 'groups'>;
 // The sections the view looks scenes up in: those of the last search, with the open one as the list shows it
 // (`items` and `groups` mirror it). Where no section stands for the open dataset (a result put together by hand), the
 // list's own scenes are a section of their own.
+//
+// `layerScenes` are the scenes the page fetched for a layer whose search is gone, after a reload for one (M6-39 J9): each joins the
+// section of its dataset where no section holds it, in no group, so that the view of the layer knows its bands.
 export function sectionsForView(s: {
   sections: readonly ViewSection[];
   openSectionId: string | null;
   datasetId: string | null;
   items: StacItem[];
   groups: ViewSection['groups'];
+  layerScenes?: readonly StacItem[];
 }): ViewSection[] {
   const open = s.openSectionId ?? s.datasetId;
-  if (open === null) return [...s.sections];
-  const here: ViewSection = { datasetId: open, items: s.items, groups: s.groups };
-  return s.sections.some((x) => x.datasetId === open) ? s.sections.map((x) => (x.datasetId === open ? here : x)) : [here, ...s.sections];
+  const here: ViewSection | null = open === null ? null : { datasetId: open, items: s.items, groups: s.groups };
+  const found = here === null ? [...s.sections] : s.sections.some((x) => x.datasetId === open) ? s.sections.map((x) => (x.datasetId === open ? here : x)) : [here, ...s.sections];
+  return withLayerScenes(found, s.layerScenes ?? []);
+}
+
+function withLayerScenes(sections: ViewSection[], scenes: readonly StacItem[]): ViewSection[] {
+  if (scenes.length === 0) return sections;
+  const known = new Set(sections.flatMap((section) => section.items.map((item) => `${section.datasetId}${KEY_SEPARATOR}${item.id}`)));
+  const added = new Map<string, StacItem[]>();
+  for (const scene of scenes) {
+    const datasetId = scene.collection;
+    if (!datasetId || known.has(`${datasetId}${KEY_SEPARATOR}${scene.id}`)) continue;
+    known.add(`${datasetId}${KEY_SEPARATOR}${scene.id}`);
+    added.set(datasetId, [...(added.get(datasetId) ?? []), scene]);
+  }
+  if (added.size === 0) return sections;
+  const joined = sections.map((section) => (added.has(section.datasetId) ? { ...section, items: [...section.items, ...added.get(section.datasetId)!] } : section));
+  const fresh = [...added].filter(([datasetId]) => !sections.some((section) => section.datasetId === datasetId)).map(([datasetId, items]) => ({ datasetId, items, groups: [] }));
+  return [...joined, ...fresh];
 }
 
 const KEY_SEPARATOR = '\u0000';

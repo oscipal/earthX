@@ -503,6 +503,10 @@ const NO_ANSWER_FILTERS: SectionSearchAnswer & { ignoredFilters: string[]; incom
   incompleteCollections: [],
 };
 
+// The scenes asked for the views of layers (`loadLayerScenes`), once each while the page lives; at most so many for one layer.
+const askedScenes = new Set<string>();
+const LAYER_SCENES_MAX = 100;
+
 // What leaving the full-resolution view resets — the same set `exitFocus` clears. The view of a
 // result goes with it: both stand in the place of the search results.
 const LEAVE_FOCUS = {
@@ -1998,6 +2002,10 @@ export interface AppState {
   // the view still shows exactly what it pinned (`viewLayer.ts::viewLayerOf`), that
   // layer draws the picture, at its place in the list and with its eye.
   viewLayerId: string | null;
+  // The scenes the page fetched for the view of a layer whose search is gone (M6-39 J9: after a reload no search holds them); the view
+  // looks them up as well (`sectionsForView`). Not shown in the results.
+  layerScenes: StacItem[];
+  loadLayerScenes: (id: string) => Promise<void>;
   // The view was opened from a layer of the layer manager, not made by the search: the index of such a layer is the one it was added
   // with and is not chosen again there (NM4-14b, Otto 1.11.2026).
   viewOfLayer: boolean;
@@ -2286,6 +2294,11 @@ export interface AppState {
   // The settings are closed: a look that was applied and not saved goes, the layer is drawn as saved again.
   revertResultLayer: (id: string) => void;
   closeResultView: () => void;
+  // The layers kept across a reload (M6-39), below those already on the page; a vector layer without its style and a listed raster without
+  // its legend ask for them again, as when they were added.
+  restoreKeptLayers: (layers: MapLayer[]) => void;
+  // "Sign out" (M6-39 J5): every layer leaves the page with the account.
+  clearLayers: () => void;
   removeLayer: (id: string) => void;
   // A new name for a layer, in the settings bar and the layer manager alike (UI-03d); an empty one is refused (`false`).
   renameLayer: (id: string, name: string) => boolean;
@@ -2467,6 +2480,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   imageHit: null,
   imageAsk: null,
   viewLayerId: null,
+  layerScenes: [],
   viewOfLayer: false,
   resultViewLayerId: null,
   downloadDialogLayerId: null,
@@ -3091,6 +3105,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   closeResultView: () => set({ resultViewLayerId: null }),
   // The same from the layer manager and from the settings bar (UI-03d): a result's settings close, the view of a pinned layer stays
   // as a temporary picture.
+  restoreKeptLayers: (kept) => {
+    const s = get();
+    const ids = new Set(s.layers.map((l) => l.id));
+    const fresh = kept.filter((l) => !ids.has(l.id));
+    if (fresh.length === 0) return;
+    set({ layers: [...s.layers, ...fresh] });
+    for (const layer of fresh) {
+      if (layer.vector && layer.overlays.some((o) => o.kind === 'vector' && o.style === null)) void loadVectorStyle(set, get, layer.id, layer.vector.entryId);
+      if (layer.listedRaster && layer.listedRaster.legend === null) void loadRasterLegend(set, get, layer.id, layer.listedRaster.entryId);
+    }
+  },
+  clearLayers: () => {
+    for (const layer of get().layers) get().removeLayer(layer.id);
+  },
   removeLayer: (id) =>
     set((s) => ({
       layers: s.layers.filter((l) => l.id !== id),
@@ -3238,6 +3266,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       focusLoading: true,
     });
     void get().loadMosaics().finally(() => set({ focusLoading: false }));
+    void get().loadLayerScenes(id);
+  },
+  // The scenes of the layer that neither the search nor an earlier fetch holds, each from `api` (`/stac/collections/…/items/…`), as the
+  // search would have them; a scene the catalog does not have any more, or that fails, stays out, and the view does without it.
+  loadLayerScenes: async (id) => {
+    const l = get().layers.find((x) => x.id === id);
+    const datasetId = l?.restore.datasetId;
+    if (!l || !datasetId || !get().datasets.some((d) => d.id === datasetId)) return;
+    const known = new Set(sectionsForView(get()).flatMap((section) => section.items.map((item) => item.id)));
+    const ids = [...new Set([...l.restore.itemIds, ...Object.keys(l.restore.downloaded).filter((key) => l.restore.downloaded[key].tileUrl.includes(`/items/${encodeURIComponent(key)}/`))])];
+    const missing = ids.filter((itemId) => !known.has(itemId) && !askedScenes.has(`${datasetId}/${itemId}`)).slice(0, LAYER_SCENES_MAX);
+    if (missing.length === 0) return;
+    for (const itemId of missing) askedScenes.add(`${datasetId}/${itemId}`);
+    const answers = await Promise.allSettled(missing.map((itemId) => api.fetchItem(datasetId, itemId)));
+    const fetched = answers.flatMap((answer) => (answer.status === 'fulfilled' && answer.value ? [{ ...answer.value, collection: answer.value.collection ?? datasetId }] : []));
+    answers.forEach((answer, i) => {
+      if (answer.status === 'rejected') askedScenes.delete(`${datasetId}/${missing[i]}`);
+    });
+    if (fetched.length === 0) return;
+    set((st) => ({ layerScenes: [...st.layerScenes.filter((scene) => !fetched.some((f) => f.id === scene.id && f.collection === scene.collection)), ...fetched] }));
   },
 
   // Open the dialog for a pinned layer (M2-07d). The crop and disabled
