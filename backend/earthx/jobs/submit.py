@@ -51,6 +51,7 @@ __all__ = [
     "job_recipe",
     "job_run",
     "job_status",
+    "owns_keyed_result",
     "restore",
     "run_jobs",
     "submit",
@@ -379,6 +380,27 @@ def job_status(conn: psycopg.Connection, job_id: str) -> JobStatus | None:
         return None
     row = conn.execute(_STATUS_SQL, (job_id,)).fetchone()
     return None if row is None else _status(row)
+
+
+_OWNS_KEYED_RESULT_SQL = """
+SELECT 1
+FROM public.earthx_job j
+JOIN public.earthx_run r ON r.run_id = j.run_id
+WHERE j.owner = %s AND r.result_id = %s AND r.key_provider IS NOT NULL AND r.status = 'successful'
+  AND NOT j.dismissed AND j.deleted_until IS NULL AND r.expires_at > now()
+LIMIT 1
+"""
+
+
+def owns_keyed_result(conn: psycopg.Connection, owner: str, result_id: str) -> bool:
+    """Whether ``owner`` has a live job on the result ``result_id`` of a run read with a key (M5-48 §2.10).
+
+    Such a result is its owner's alone: a job dismissed or deleted, or one of another account, does not count. Reads
+    only; the jobs of the owner come by their index, so a made-up ``result_id`` costs no scan of the runs.
+    """
+    if not isinstance(owner, str) or not owner or not isinstance(result_id, str) or not _ID.match(result_id):
+        return False
+    return conn.execute(_OWNS_KEYED_RESULT_SQL, (owner, result_id)).fetchone() is not None
 
 
 def job_recipe(conn: psycopg.Connection, job_id: str) -> dict[str, Any] | None:
