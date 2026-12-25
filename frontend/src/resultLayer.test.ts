@@ -28,6 +28,7 @@ import {
   resultLayerName,
   resultRender,
   resultStats,
+  resultPathOfTileUrl,
   resultTileTemplate,
   startPlaceOf,
   tilesHref,
@@ -65,6 +66,18 @@ describe('the link to the tiles of a result', () => {
     ['a file of the job API', { tiles: { href: '/processing/jobs/AbCdEfGhIjKlMnOpQrSt_-/results/result.tif' } }],
   ])('is none for %s', (_, doc) => {
     expect(tilesHref(doc as never)).toBeNull();
+  });
+
+  it('takes the tiles of a result read with a key from /keyed/ of the api, for its owner (M5-48 §2.10)', () => {
+    const keyed = `/keyed${HREF}`;
+    expect(tilesHref({ tiles: { href: keyed } })).toBe(keyed);
+    expect(tilesHref({ tiles: { href: `https://earthx.example.org${keyed}` } })).toBe(keyed);
+    expect(resultTileTemplate(keyed)).toBe(`/keyed/results/${ID}/tiles/WebMercatorQuad/{z}/{x}/{y}?tilesize=256`);
+    expect(resultPathOfTileUrl(resultTileTemplate(keyed))).toBe(`/keyed/results/${ID}`);
+    expect(resultPathOfTileUrl(resultTileTemplate(HREF))).toBe(`/results/${ID}`);
+    for (const other of [`/keyed/keyed${HREF}`, `/other${HREF}`, `/keyed/collections/x/results/${ID}/WebMercatorQuad/tilejson.json`]) {
+      expect(tilesHref({ tiles: { href: other } })).toBeNull();
+    }
   });
 
   it('gives a tile template for 256-pixel tiles, and refuses any other address', () => {

@@ -23,8 +23,9 @@ import type { AppliedRender, Bbox, Collection } from './types';
 // tiler serves — nothing else is ever fetched or used for a layer. The results document
 // links it absolute since NM4-03 (`EARTHX_TILER_URL`); only the path is kept, so the tiles
 // are read through this host's own proxy and never from a host the document names.
-// `secrets.token_urlsafe(16)`: 22 characters of the URL-safe alphabet.
-const TILES_HREF = /^\/results\/[A-Za-z0-9_-]{22}\/WebMercatorQuad\/tilejson\.json$/;
+// `secrets.token_urlsafe(16)`: 22 characters of the URL-safe alphabet. A result read with the user's own key is drawn by `api` under
+// `/keyed/`, for its owner alone (M5-48 §2.10): the same path with that prefix.
+const TILES_HREF = /^(?:\/keyed)?\/results\/[A-Za-z0-9_-]{22}\/WebMercatorQuad\/tilejson\.json$/;
 
 // The one archive a raster result has (`api/result_zip.py`): the panel and the layer link the same file.
 export const RESULT_ZIP = 'result.zip';
@@ -389,8 +390,9 @@ export function bandLayerOf(layer: MapLayer, id: string): MapLayer | null {
   };
 }
 
-// The path of a result on the tile side (`/results/{result_id}`), out of the tile URL of its layer; `null` for anything else.
-const RESULT_PATH = /(\/results\/[A-Za-z0-9_-]{22})\/tiles\//u;
+// The path of a result on the tile side (`/results/{result_id}`, or `/keyed/results/{result_id}`), out of the tile URL of its layer; `null`
+// for anything else.
+const RESULT_PATH = /((?:\/keyed)?\/results\/[A-Za-z0-9_-]{22})\/tiles\//u;
 export function resultPathOfTileUrl(tileUrl: string): string | null {
   return RESULT_PATH.exec(tileUrl)?.[1] ?? null;
 }

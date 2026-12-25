@@ -1361,6 +1361,17 @@ describe('a batch', () => {
       expect(bodies).toEqual([]);
     });
 
+    it('is locked for results read with the user\'s own key, and sends nothing (M5-48 J7)', () => {
+      const keyed = { href: `/keyed/results/${'K'.repeat(22)}/WebMercatorQuad/tilejson.json`, width: null, gsd: null };
+      withBatch([part(1), part(2, { tiles: keyed })]);
+      mount();
+      const lock = all()!;
+      expect(lock.getAttribute('aria-disabled')).toBe('true');
+      expect(lock.getAttribute('data-tip')).toBe("Results from data that needs your own key can't be shared yet");
+      click(lock);
+      expect(bodies).toEqual([]);
+    });
+
     it('opens once a part has finished', () => {
       withBatch([jobEntry(1, { batchId: BATCH, part: 'S1' })]);
       mount();
