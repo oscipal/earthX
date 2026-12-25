@@ -19,6 +19,7 @@ from earthx.catalog.licences import load_licences
 from earthx.catalog.sources import read_sources
 
 HASH = "a" * 64
+_RANGE = {"first": "099990000001", "last": "099990000001", "count": 1}
 DISTRICT = BoundaryLevel("district", "vg250_krs", "ARS", "GEN", {"GF": 4}, 357588.0)
 STATE = BoundaryLevel("state", "vg250_lan", "ARS", "GEN", {"GF": 4}, 357588.0)
 SOURCE = BoundarySource(
@@ -115,6 +116,7 @@ def test_the_pinned_hash_written_into_git_keeps_the_build(clean: psycopg.Connect
         {"levels": (dataclasses.replace(DISTRICT, where={"GF": 2}), STATE)},
         {"levels": (dataclasses.replace(DISTRICT, layer="vg250_rbz"), STATE)},
         {"levels": (dataclasses.replace(DISTRICT, area_km2=357000.0), STATE)},
+        {"levels": (dataclasses.replace(DISTRICT, selection={"omit": [_RANGE]}), STATE)},
     ],
 )
 def test_a_changed_file_or_cut_is_built_again_without_its_old_keys(clean: psycopg.Connection, change: dict) -> None:
@@ -141,5 +143,23 @@ def test_the_shipped_file_makes_rows_the_table_accepts(clean: psycopg.Connection
     sources = load_boundaries(load_licences(read_sources()).terms)
     written = write_boundary_sets(clean, sources)
     assert written.inserted == len(boundary_rows(sources)) > 0
+    austria = {row[0] for row in clean.execute("SELECT set_id FROM public.earthx_boundary_set WHERE country = 'AT'")}
+    assert austria == {"at-municipality", "at-municipality_wien_whole", "at-state", "at-district",
+                       "at-district_wien_split"}
     stands = {row[1] for row in _rows(clean)}
     assert all(date.fromisoformat(stand) for stand in stands)
+
+
+def test_a_variant_and_its_selection_are_a_row_of_their_own(clean: psycopg.Connection) -> None:
+    """A21f: Vienna whole and split side by side, the selection copied for the build; a new selection builds again."""
+    split = dataclasses.replace(DISTRICT, variant="wien_split", selection={"omit": [_RANGE]})
+    write_boundary_sets(clean, [dataclasses.replace(SOURCE, levels=(DISTRICT, split))])
+    found = {row[0]: row[1:] for row in clean.execute(
+        "SELECT set_id, level, variant, selection FROM public.earthx_boundary_set WHERE stand = '1950-12-31'")}
+    assert found == {"de-district": ("district", None, {}),
+                     "de-district_wien_split": ("district", "wien_split", {"omit": [_RANGE]})}
+    _build(clean, "de-district_wien_split", "1950-12-31", "b" * 64)
+    other = dataclasses.replace(split, selection={"omit": [{**_RANGE, "count": 2}]})
+    written = write_boundary_sets(clean, [dataclasses.replace(SOURCE, levels=(DISTRICT, other))])
+    # The variant at both stands, the level beside it unchanged.
+    assert written == BoundaryWrite(rebuilt=2) and _keys(clean) == 0

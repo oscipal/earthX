@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from earthx.catalog.boundaries import BoundaryLevel, BoundarySource, BoundaryStand
 from earthx.catalog.boundary_store import write_boundary_sets
@@ -121,6 +122,15 @@ def test_one_file_is_fetched_for_all_its_sets_and_the_skipped_rows_stay(rows: ps
     assert file.sets[0] == {"set": "de-district", "layer": "vg250_krs", "key_field": "ARS", "name_field": "GEN",
                             "key_form": "ars", "where": {"GF": 4}, "area_km2": 201.0}
     assert set(file.generations) == {"de-district", "de-state"}
+
+
+def test_the_selection_of_a_row_goes_to_the_core(rows: psycopg.Connection) -> None:
+    """A21f: a set with a selection hands it on as ``select``; one without names none."""
+    selection = {"omit": [{"first": "099990000001", "last": "099990000002", "count": 2}]}
+    rows.execute("UPDATE public.earthx_boundary_set SET selection = %s WHERE set_id = 'de-state'", (Jsonb(selection),))
+    [file] = boundaries.pending_files(rows)
+    by_set = {spec["set"]: spec for spec in file.sets}
+    assert by_set["de-state"]["select"] == selection and "select" not in by_set["de-district"]
 
 
 def test_a_passed_set_goes_up_with_its_keys_and_is_built(rows: psycopg.Connection, store: Store,

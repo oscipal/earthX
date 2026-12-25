@@ -185,6 +185,30 @@
     attribution_unmodified: "© {publisher}"
     terms: null
   approved_on: 2026-11-25
+# Statistik Austria (A21f, docs/plans/anzeige/a21f-statistik-at-eu.md §6.3, F5 = 1, Otto 25.12.2026): CC BY 4.0 with the
+# wording of the attribution of its terms of use (https://data.statistik.gv.at/web/?page=terms, read by Otto). The
+# mandatory German wording, unchanged: "Datenquelle: Statistik Austria — data.statistik.gv.at". The map shows the
+# English wording with the hint that the data are changed. Class and flags as cc-by-4.0, no grading of its own (a test
+# holds them equal). The sources of Statistik Austria name this entry by its ref (boundaries.yaml), since the statements
+# of its datasets are those of every other source under CC BY; the one statement here is the address of the terms.
+- license_ref: cc-by-4.0-statistik-austria
+  licence_class: K2
+  matches:
+    - "https://data.statistik.gv.at/web/?page=terms"
+  license:
+    spdx_id: CC-BY-4.0
+    name: "Creative Commons Attribution 4.0 International"
+    url: "https://creativecommons.org/licenses/by/4.0/"
+    commercial_use: true
+    distribution: true
+    derivatives: true
+    share_alike: false
+    attribution_required: true
+    tier: processing
+    attribution_modified: "Data source: Statistik Austria — data.statistik.gv.at (data modified)"
+    attribution_unmodified: "Data source: Statistik Austria — data.statistik.gv.at"
+    terms: null
+  approved_on: 2026-12-25
 - license_ref: cc-by
   licence_class: K2
   matches:

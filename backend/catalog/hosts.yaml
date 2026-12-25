@@ -88,6 +88,10 @@ hosts:
     # Keyset pages took 4-14 s on 19.11.2026, some over the default of 15 s (Otto).
     timeout_s: 60
     reason: opendata.swiss, CKAN catalogue read by the harvest page by page; its robots.txt asks Crawl-delay 10, which the gateway keeps as the larger value (M5-19 F6, Otto 18.11.2026)
+  www.statistik.at:
+    connections: 1
+    interval_s: 2.0
+    reason: WFS of Statistik Austria, the Austrian boundary sets (A21f §6.4); no published limit, few large answers, one at a time
   www.data.gv.at:
     connections: 2
     interval_s: 1.0

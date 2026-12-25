@@ -33,7 +33,8 @@ from earthx.processing.boundary_import import (
 from earthx.processing.vector_import import ImportFailed
 from earthx.readers.pmtiles import PMTilesReader, file_reader
 
-FIXTURE = Path(__file__).parents[2] / "fixtures" / "display" / "boundaries" / "municipalities.geojson"
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "display" / "boundaries"
+FIXTURE = FIXTURES / "municipalities.geojson"
 TOOLS = shutil.which("ogr2ogr") and shutil.which("ogrinfo") and shutil.which("tippecanoe")
 needs_tools = pytest.mark.skipif(not TOOLS, reason="ogr2ogr and tippecanoe live in the stage `worker` (A4 F1)")
 URL = "https://data.example.org/boundaries.zip"
@@ -125,6 +126,11 @@ def test_a_file_whose_hash_differs_from_git_is_never_read(tmp_path: Path) -> Non
     assert not (workdir / "source.bin").exists() and not (workdir / "source.gpkg").exists()
 
 
+_AT_SET = {"set": "at-municipality", "layer": "gemeinden", "key_field": "g_id", "name_field": "g_name",
+           "key_form": "gkz", "where": {}, "area_km2": 500.0}
+_AT_RANGE = {"first": "AT-90101", "last": "AT-90301", "count": 3}
+
+
 def _without(key: str) -> dict:
     return {name: value for name, value in SET.items() if name != key}
 
@@ -161,6 +167,27 @@ def _without(key: str) -> dict:
         ({}, [{**SET, "where": [4]}]),
         ({}, [{**SET, "set": "../outside"}]),
         ({}, [{**SET, "key_form": "plz"}]),
+        ({}, [{**SET, "select": []}]),
+        ({}, [{**SET, "select": {"keep": []}}]),
+        ({}, [{**SET, "select": {"omit": [7]}}]),
+        ({}, [{**SET, "select": {"omit": ["099990000001"]}}]),
+        ({}, [{**SET, "select": {"omit": {"first": "099990000001", "last": "099990000002", "count": 1}}}]),
+        ({}, [{**SET, "select": {"omit": [{"first": "099990000001", "last": "09999", "count": 1}]}}]),
+        ({}, [{**SET, "select": {"omit": [{"first": "0999900000' OR 1", "last": "099990000002", "count": 1}]}}]),
+        ({}, [{**SET, "select": {"omit": [{"first": "099990000002", "last": "099990000001", "count": 1}]}}]),
+        ({}, [{**SET, "select": {"omit": [{"first": "099990000001", "last": "099990000002", "count": 0}]}}]),
+        ({}, [{**SET, "select": {"omit": [{"first": "099990000001", "last": "099990000002", "count": True}]}}]),
+        ({}, [{**SET, "select": {"merge": {"first": "099990000001", "last": "099990000002", "count": 2,
+                                           "key": "099990000000", "name": "X"}}}]),
+        ({}, [{**SET, "select": {"dissolve": {"digits": 1, "names": {"09": "X"}}}}]),
+        ({}, [{**_AT_SET, "select": {"merge": {**_AT_RANGE, "key": "AT-9", "name": "X'; --"}}}]),
+        ({}, [{**_AT_SET, "select": {"merge": {**_AT_RANGE, "key": "9", "name": "X"}}}]),
+        ({}, [{**_AT_SET, "select": {"merge": {**_AT_RANGE, "key": "AT-9", "name": "X"},
+                                     "dissolve": {"digits": 1, "names": {"AT-9": "X"}}}}]),
+        ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 2, "names": {"AT-90": "X"}}}}]),
+        ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1, "names": {"AT-901": "X"}}}}]),
+        ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1, "names": {}}}}]),
+        ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1, "names": {"AT-9": "Name 9"}}}}]),
     ],
 )
 def test_a_job_that_is_not_valid_ends_before_the_fetch(tmp_path: Path, job: dict, sets: object) -> None:
@@ -185,6 +212,8 @@ def test_a_job_file_that_is_no_job_ends_before_the_fetch(tmp_path: Path, content
     ("content", "code"),
     [
         (b"<!doctype html><html><body>Download</body></html>", "format_unknown"),
+        (b'<?xml version="1.0"?><ows:ExceptionReport version="2.0.0"><ows:Exception exceptionCode="x"/>'
+         b"</ows:ExceptionReport>", "service_error"),
         (b"", "format_unknown"),
         (b"PK\x03\x04 broken", "zip_invalid"),
     ],
@@ -334,7 +363,9 @@ def test_a_field_the_layer_does_not_have_fails_the_set(tmp_path: Path, change: d
     """SQLite would read a quoted name it does not know as a text, so the fields are checked against the layer first."""
     content = _geopackage(tmp_path)
     result = run_boundary_import(_job(tmp_path / "w", sets=[{**SET, **change}]), fetch=_fetching(content))
-    assert _outcome(result, "de-municipality") == {"outcome": "failed", "check_reason": "field_missing"}
+    # The fields the layer has, so that a wrong name shows in one run (A21f: names of the WFS not checked before).
+    assert _outcome(result, "de-municipality") == {"outcome": "failed", "check_reason": "field_missing",
+                                                   "fields": ["ars", "fid", "gen", "gf"]}
 
 
 @needs_tools
@@ -409,3 +440,165 @@ def test_a_stand_the_registry_does_not_name_is_refused(source_id: str, stand: st
     with pytest.raises(KeyError):
         registry_job(source_id, stand, [_SOURCE])
 
+
+
+# --- Austria: GeoJSON of the WFS, variants and derived sets (A21f-AT PR 1) ------------------------------------------
+
+_SPLIT_CITY = {"omit": [{"first": "AT-900", "last": "AT-900", "count": 1}],
+               "expect": [{"first": "AT-901", "last": "AT-903", "count": 3}]}
+
+
+def _at(name: str, sets: list[dict], tmp_path: Path, *, edit=None) -> tuple[dict, Path]:
+    """The import of a fixture of the WFS as it comes (GeoJSON), with the given sets."""
+    data = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    if edit is not None:
+        edit(data["features"])
+    workdir = _job(tmp_path / "w", sets=sets)
+    return run_boundary_import(workdir, fetch=_fetching(b"\xef\xbb\xbf\n" + json.dumps(data).encode())), workdir
+
+
+def _keys_of(workdir: Path, set_id: str) -> list[tuple[str, str, float]]:
+    keys = json.loads((workdir / set_id / KEYS_NAME).read_text(encoding="utf-8"))
+    return [(entry["key"], entry["name"], round(entry["area_km2"])) for entry in keys]
+
+
+@needs_tools
+def test_the_municipalities_give_vienna_split_whole_and_the_states(tmp_path: Path) -> None:
+    """§3.1: delivered with the Gemeindebezirke; merged into one area; united by the first digit (F15)."""
+    sets = [_AT_SET,
+            {**_AT_SET, "set": "at-municipality_wien_whole",
+             "select": {"merge": {**_AT_RANGE, "key": "AT-90001", "name": "Stadt"}}},
+            {**_AT_SET, "set": "at-state",
+             "select": {"dissolve": {"digits": 1, "names": {"AT-1": "Land", "AT-9": "Stadt"}}}}]
+    result, workdir = _at("at_municipalities.geojson", sets, tmp_path)
+    assert {set_id: outcome["outcome"] for set_id, outcome in result["sets"].items()} == dict.fromkeys(
+        ("at-municipality", "at-municipality_wien_whole", "at-state"), "passed")
+    assert [key for key, _, _ in _keys_of(workdir, "at-municipality")] == [
+        "AT-10101", "AT-10102", "AT-90101", "AT-90201", "AT-90301"]
+    assert _keys_of(workdir, "at-municipality_wien_whole") == [
+        ("AT-10101", "Alpha", 100), ("AT-10102", "Beta", 100), ("AT-90001", "Stadt", 300)]
+    assert _keys_of(workdir, "at-state") == [("AT-1", "Land", 200), ("AT-9", "Stadt", 300)]
+    for outcome in result["sets"].values():
+        # The same land in every set; the union equals the sum: no area overlaps another.
+        assert outcome["area_km2"] == pytest.approx(500.0, rel=0.005)
+        assert outcome["union_km2"] == pytest.approx(outcome["area_km2"], rel=0.0001)
+        assert abs(outcome["overlap_pct"]) < 0.01
+    # The derived areas are one geometry each, not the parts with their inner borders.
+    assert result["sets"]["at-state"]["parts"] == 2
+
+
+@needs_tools
+def test_the_districts_give_vienna_whole_or_split_never_both(tmp_path: Path) -> None:
+    """B6: the layer holds the city whole and in districts at once; each variant leaves out the other."""
+    base = {**_AT_SET, "layer": "bezirke"}
+    sets = [{**base, "set": "at-district", "select": {"omit": [{"first": "AT-901", "last": "AT-903", "count": 3}]}},
+            {**base, "set": "at-district_wien_split", "select": _SPLIT_CITY},
+            {**base, "set": "at-district_all"}]
+    result, workdir = _at("at_districts.geojson", sets, tmp_path)
+    assert [key for key, _, _ in _keys_of(workdir, "at-district")] == ["AT-101", "AT-900"]
+    assert [key for key, _, _ in _keys_of(workdir, "at-district_wien_split")] == ["AT-101", "AT-901", "AT-902",
+                                                                                   "AT-903"]
+    # Taken as it comes, the layer overlaps: 800 km² of areas on 500 km² of land, and the set fails before the tiles.
+    overlapping = _outcome(result, "at-district_all")
+    assert overlapping["check_reason"] == "overlapping_areas" and overlapping["outcome"] == "failed"
+    assert overlapping["area_km2"] == pytest.approx(800.0, rel=0.005)
+    assert overlapping["union_km2"] == pytest.approx(500.0, rel=0.005)
+    assert overlapping["overlap_pct"] == pytest.approx(60.0, rel=0.01)
+    assert not (workdir / "at-district_all" / TILES_NAME).exists()
+
+
+@needs_tools
+def test_an_overlap_within_the_tolerance_passes_and_beyond_it_fails(tmp_path: Path) -> None:
+    """0.1 % of the sum (§3.1): a sliver of 0.05 % passes, one of 0.5 % fails."""
+    def widen(metres: int):
+        def edit(features: list[dict]) -> None:
+            ring = features[0]["geometry"]["coordinates"][0]
+            for point in ring:
+                if point[0] == 610000:
+                    point[0] += metres
+        return edit
+
+    for metres, outcome in ((25, "passed"), (250, "failed")):
+        result, _ = _at("at_municipalities.geojson", [_AT_SET], tmp_path / str(metres), edit=widen(metres))
+        assert result["sets"]["at-municipality"]["outcome"] == outcome
+    assert result["sets"]["at-municipality"]["check_reason"] == "overlapping_areas"
+
+
+@pytest.mark.parametrize(
+    "select",
+    [
+        {"omit": [{"first": "AT-901", "last": "AT-923", "count": 23}]},
+        {"omit": [{"first": "AT-900", "last": "AT-900", "count": 1}],
+         "expect": [{"first": "AT-901", "last": "AT-903", "count": 4}]},
+        {"merge": {"first": "AT-901", "last": "AT-903", "count": 2, "key": "AT-900", "name": "Stadt"}},
+        {"omit": [{"first": "AT-900", "last": "AT-900", "count": 1}],
+         "merge": {"first": "AT-900", "last": "AT-903", "count": 4, "key": "AT-900", "name": "Stadt"}},
+        {"omit": [{"first": "AT-901", "last": "AT-903", "count": 3}],
+         "dissolve": {"digits": 1, "names": {"AT-1": "Land"}}},
+        {"omit": [{"first": "AT-901", "last": "AT-903", "count": 3}],
+         "dissolve": {"digits": 1, "names": {"AT-1": "Land", "AT-8": "Anders", "AT-9": "Stadt"}}},
+    ],
+)
+@needs_tools
+def test_a_selection_that_does_not_hit_its_areas_fails_the_set(tmp_path: Path, select: dict) -> None:
+    """The build stops where a range does not hit exactly the areas it names, or a prefix has no name or no area."""
+    result, workdir = _at("at_districts.geojson", [{**_AT_SET, "layer": "bezirke", "select": select}], tmp_path)
+    assert _outcome(result, "at-municipality") == {"outcome": "failed", "check_reason": "selection_mismatch"}
+    assert not (workdir / "at-municipality" / "base.fgb").exists()
+
+
+@needs_tools
+def test_a_range_compares_keys_of_its_own_length_only(tmp_path: Path) -> None:
+    """AT-901 to AT-903 never takes AT-90101: the municipalities have keys of five digits."""
+    sets = [{**_AT_SET, "select": {"omit": [{"first": "AT-901", "last": "AT-903", "count": 1}]}}]
+    result, _ = _at("at_municipalities.geojson", sets, tmp_path)
+    assert result["sets"]["at-municipality"]["check_reason"] == "selection_mismatch"
+
+
+@needs_tools
+def test_a_gkz_given_as_a_number_is_a_key_and_four_digits_are_none(tmp_path: Path) -> None:
+    def numbers(features: list[dict]) -> None:
+        for feature in features:
+            feature["properties"]["g_id"] = int(feature["properties"]["g_id"])
+
+    result, workdir = _at("at_municipalities.geojson", [_AT_SET], tmp_path, edit=numbers)
+    assert result["sets"]["at-municipality"]["outcome"] == "passed"
+    assert _keys_of(workdir, "at-municipality")[0][0] == "AT-10101"
+
+    result, _ = _at("at_municipalities.geojson", [_AT_SET], tmp_path / "four", edit=_set_gkz(0, "1010"))
+    assert result["sets"]["at-municipality"]["check_reason"] == "key_invalid"
+    result, _ = _at("at_municipalities.geojson", [{**_AT_SET, "select": _SPLIT_CITY}], tmp_path / "prefix",
+                    edit=_set_gkz(0, "GRGEMAKT-10101"))
+    assert result["sets"]["at-municipality"]["check_reason"] == "key_invalid"
+
+
+def _set_gkz(index: int, value: str):
+    def edit(features: list[dict]) -> None:
+        features[index]["properties"]["g_id"] = value
+
+    return edit
+
+
+@needs_tools
+def test_a_geojson_gets_the_layer_of_the_first_set(tmp_path: Path) -> None:
+    sets = [_AT_SET, {**_AT_SET, "set": "at-district", "layer": "bezirke"}]
+    result, _ = _at("at_municipalities.geojson", sets, tmp_path)
+    assert result["sets"]["at-municipality"]["outcome"] == "passed"
+    assert _outcome(result, "at-district") == {"outcome": "failed", "check_reason": "layer_missing"}
+
+
+@needs_tools
+@pytest.mark.parametrize("content", [b'{"type": "Feature", "broken": ', b'{"rows": [1, 2]}'])
+def test_a_json_that_is_no_geojson_is_of_unknown_format(tmp_path: Path, content: bytes) -> None:
+    with pytest.raises(ImportFailed) as failed:
+        run_boundary_import(_job(tmp_path / "w", sets=[_AT_SET]), fetch=_fetching(content))
+    assert failed.value.code == "format_unknown"
+
+
+def test_the_job_of_a_derived_set_carries_its_selection() -> None:
+    job, host = registry_job("at-gemeinden", "2026-01-01")
+    assert host == "www.statistik.at" and job["sha256"] is None
+    by_set = {spec["set"]: spec for spec in job["sets"]}
+    assert "select" not in by_set["at-municipality"]
+    assert by_set["at-municipality_wien_whole"]["select"]["merge"]["key"] == "AT-90001"
+    assert by_set["at-state"]["key_form"] == "gkz" and by_set["at-state"]["layer"] == "gemeinden"

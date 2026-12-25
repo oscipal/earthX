@@ -38,6 +38,11 @@ Koordinaten liegen nur deshalb im Bereich von EPSG:25832, damit die Umrechnung n
   Gemeinden, von denen zwei eine gemeinsame Kante haben; „Alpha“ mit einem Loch, das „Gamma“ füllt; „Beta“ mit einer
   Exklave, also ein Schlüssel zweimal; zu „Gamma“ ein Wasserteil mit `GF` 2, den der Filter weglässt. Die Fläche an
   Land ist 201 km². Die Tests schreiben daraus ein GeoPackage, auch im ZIP, und ändern einzelne Werte für die Fehlerfälle.
+- `boundaries/at_municipalities.geojson`, `boundaries/at_districts.geojson` (A21f): GeoJSON in EPSG:31287 in der Form
+  einer WFS-Antwort (`g_id`, `g_name`, `timeStamp`, benanntes CRS), fünf Quadrate zu 100 km² in einer Reihe. Gemeinden:
+  zwei eines Landes `1`, drei Gemeindebezirke einer Stadt `9` (`90101`–`90301`). Bezirke: `101` über die ersten beiden,
+  die Stadt ganz (`900`) und zugleich in drei Bezirken (`901`–`903`), also überlappend wie der Bezirkssatz von Statistik
+  Austria (B6). Namen und Lage sind erfunden.
 
 # Tabellen für die Statistik-Karte (A21b)
 

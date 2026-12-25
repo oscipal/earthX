@@ -147,3 +147,35 @@ def test_a_trial_needs_its_folder_and_builds_nothing(child: _Child, argv: list[s
         boundaries.main(argv)
     assert stopped.value.code == 2
     assert child.jobs == []
+
+
+def test_a_trial_of_austria_names_the_overlap_check_of_every_set(child: _Child, tmp_path: Path,
+                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    """A21f-AT: the districts with Vienna whole and split, the sum against the union; a failed check with its numbers,
+    a missing field with the fields of the layer, never an address or a hash."""
+    child.sets = {
+        "at-district": {**NUMBERS, "areas": 94, "parts": 94, "area_km2": 83882.4, "union_km2": 83882.1,
+                        "overlap_pct": 0.0004},
+        "at-district_wien_split": {"outcome": "failed", "check_reason": "overlapping_areas", "area_km2": 84297.0,
+                                   "union_km2": 83882.0, "overlap_pct": 0.4947},
+    }
+    assert boundaries.main(["--trial", "2026-01-01", "--source", "at-bezirke", "--out", str(tmp_path)]) == 1
+    [job] = child.jobs
+    assert [spec["set"] for spec in job["sets"]] == ["at-district", "at-district_wien_split"]
+    assert job["sets"][1]["select"]["expect"] == [{"first": "AT-901", "last": "AT-923", "count": 23}]
+    out = capsys.readouterr().out
+    assert ("  AT district 2026-01-01: built, 94 Gebiete (94 Teile), Fläche 83882 km², Vereinigung 83882 km², "
+            "Abweichung Summe/Vereinigung +0.000 %, 900 Kacheln") in out
+    assert ("  AT district_wien_split 2026-01-01: failed overlapping_areas, Fläche 84297 km², Vereinigung 83882 km², "
+            "Abweichung Summe/Vereinigung +0.495 %") in out
+    assert "Hash der Datei in boundary-pins.json geschrieben" in out
+    assert DIGEST not in out and "https" not in out and "statistik" not in out and "STATISTIK" not in out
+
+
+def test_a_missing_field_names_the_fields_of_the_layer(child: _Child, tmp_path: Path,
+                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    child.sets = {"at-municipality": {"outcome": "failed", "check_reason": "field_missing", "fields": ["gkz", "name"]}}
+    assert boundaries.main(["--trial", "2026-01-01", "--source", "at-gemeinden", "--out", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "  AT municipality 2026-01-01: failed field_missing, Felder der Quelle: gkz name" in out
+    assert "  AT state 2026-01-01: failed missing" in out
