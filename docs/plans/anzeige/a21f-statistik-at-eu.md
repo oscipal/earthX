@@ -628,8 +628,9 @@ Kürzel A21f-AT-1, Auftrag von Otto vom 25.12.2026, Stufe B. Nur die Grenzen, ke
 | `field_missing` nennt die Felder des Layers (nur Bezeichner, höchstens 30): Typ- und Feldnamen des WFS (`g_id`, `g_name`) stammen aus der Doku der OGD-Dateien [S] und sind ungeprüft | `processing/boundary_import.py`, `jobs/boundaries.py` |
 | Migration 069: `country` nimmt `AT`, `key_form` `gkz`; neue Spalten `variant` (`^[a-z_]{2,16}$`) und `selection` (jsonb, Objekt, leer für jeden Satz vor 069); `set_id = lower(country) \|\| '-' \|\| level \|\| coalesce('_' \|\| variant, '')`; `earthx_boundary_key.key` nimmt `AT-` mit 1, 3 oder 5 Ziffern. Rückweg `down/069_boundary_austria.sql` (löscht die Sätze AT und alle Varianten) | `catalog/migrations/069_boundary_austria.sql` |
 | `catalog-load` schreibt `variant` und `selection`; eine geänderte Auswahl baut den Satz neu. Der Bau gibt `selection` als `select` an den Kern | `catalog/boundary_store.py`, `jobs/boundaries.py` (`pending_files`) |
-| Lizenzeintrag `cc-by-4.0-statistik-austria`, K2, Flags wie `cc-by-4.0` (Test), `attribution_modified` „Data source: Statistik Austria — data.statistik.gv.at (data modified)“; die Sätze `at-*` nennen ihn in `boundaries.yaml` fest (F5), sein einziger Wortlaut in `matches` ist die Adresse der Nutzungsbedingungen. Ohne `spdx_id` (Name und Adresse von CC BY 4.0): eine zweite Lizenz mit `CC-BY-4.0` ließe Schreibweisen wie „CC BY 4.0“ ohne Vorschlag. In `grant-to-all.yaml` nach der Regel vom 20.11.2026 (K1–K5 für alle) | `backend/catalog/licenses/terms.yaml`, `grant-to-all.yaml` |
+| Lizenzeintrag `cc-by-4.0-statistik-austria`, K2, Flags wie `cc-by-4.0` (Test), `attribution_modified` „Data source: Statistik Austria — data.statistik.gv.at (data modified)“; die Sätze `at-*` nennen ihn in `boundaries.yaml` fest (F5), `spdx_id` `CC-BY-4.0` wie `cc-by-4.0`. `match: none` (R1): kein Wortlaut in `matches`, nie eine Schreibweise; „CC BY 4.0“ und `CC-BY-4.0` meinen weiter nur `cc-by-4.0` (Test). In `grant-to-all.yaml` nach der Regel vom 20.11.2026 (K1–K5 für alle) | `backend/catalog/licenses/terms.yaml`, `grant-to-all.yaml`, `catalog/licences.py` (`match`) |
 | Host `www.statistik.at`: 1 Verbindung, 2 s Abstand (§6.4); robots.txt prüft `gateway` | `backend/catalog/hosts.yaml` |
+| **Hash über den Inhalt (F17 = 1)** für jedes GeoJSON: Geometrie und Attribute (`properties`) je Fläche als kanonisches JSON (Schlüssel sortiert, Koordinaten als Gleitzahl, ohne `bbox`), die Hashes der Flächen sortiert, dazu `crs`. Ohne `timeStamp`, `numberMatched`, `totalFeatures`, Links, `id` der Fläche und Reihenfolge. Die Flächen werden einzeln gelesen (93 MB: 5 s, 340 MB Speicher). Ergebnis und Probelauf sagen `Hash des Inhalts`; GeoPackage und ZIP behalten den Hash der Datei | `processing/boundary_import.py` (`content_sha256`) |
 | Synthetische Fixtures in der Form einer WFS-Antwort (EPSG:31287, `timeStamp`, Stadt ganz und geteilt im Bezirkssatz) | `backend/tests/fixtures/display/boundaries/at_*.geojson` |
 
 **Vermerk:** In der Karte steht für jeden Satz `at-*` „Data source: Statistik Austria — data.statistik.gv.at (data
@@ -674,8 +675,9 @@ ohne `docker compose stop worker`/`start worker`. Er holt jede Datei des WFS **z
 `hosts.yaml`, robots.txt), um zu sehen, ob der Hash der Antwort stabil ist (F17), und die VG250-Datei einmal für die
 Überlappungsprüfung der Sätze DE. Ausgabe nur Zahlen und Codes: Flächen je Satz und Variante, Fläche, Vereinigung und
 Abweichung, Kacheln und größte Kachel, Dauer je Lauf, ob die Hashes gleich sind, und bei gleichen Hashes der Hash zum
-Eintragen (der Hash ist eine Prüfsumme der öffentlichen Datei, keine Kennung; er gehört nach `boundaries.yaml`). Die
-Zeilen von `gateway` filtert der Block; keine Adresse, keine Kennung, kein Rohlog.
+Eintragen (der Hash ist eine Prüfsumme des öffentlichen Inhalts, keine Kennung; er gehört nach `boundaries.yaml`). Die
+Zeilen von `gateway`, die Meldungen von `docker compose` zum Container und Logzeilen in JSON filtert der Block; keine
+Adresse, keine Kennung, kein Rohlog.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 624 -Name a21f-grenzen
@@ -706,7 +708,7 @@ foreach ($run in $runs) {
     $source = $run[0]; $stand = $run[1]; $name = $run[2]
     Note "== $name"
     $start = Get-Date
-    docker compose run --rm --no-deps -T -v "${out}:/run" worker python -m earthx.jobs.boundaries --trial $stand --source $source --out /run 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway' } | ForEach-Object { Note "$_" }
+    docker compose run --rm --no-deps -T -v "${out}:/run" worker python -m earthx.jobs.boundaries --trial $stand --source $source --out /run 2>&1 | Where-Object { "$_" -notmatch 'earthx\.gateway|^\s*Container |^\s*\{' } | ForEach-Object { Note "$_" }
     $code = $LASTEXITCODE
     Note ("Dauer {0}: {1:N0} s, Exit-Code {2}" -f $name, ((Get-Date) - $start).TotalSeconds, $code)
     foreach ($file in @('boundaries.json', 'boundary-pins.json')) {
@@ -726,7 +728,7 @@ foreach ($source in @('at-gemeinden', 'at-bezirke')) {
     }
     if ($hashes[0] -eq '' -or $hashes[1] -eq '') { Note "Hash ${source}: fehlt in einem Lauf" }
     elseif ($hashes[0] -eq $hashes[1]) { Note "Hash ${source}: in beiden Laeufen gleich, zum Eintragen $($hashes[0])" }
-    else { Note "Hash ${source}: in beiden Laeufen verschieden, nichts einzutragen (F17)" }
+    else { Note "Hash ${source}: in beiden Laeufen verschieden, nichts einzutragen (Hash des Inhalts, F17)" }
 }
 "Dauer gesamt: {0:N0} s" -f ((Get-Date) - $all).TotalSeconds | Out-File -Encoding utf8 (Join-Path $out 'dauer.txt')
 Note (Get-Content (Join-Path $out 'dauer.txt'))
@@ -744,7 +746,9 @@ if ($failed.Count -gt 0) { throw ('Probelauf nicht bestanden: ' + ($failed -join
 - Fläche je Satz zwischen 83 040 und 84 718 km² (83 879 ± 1 %), sonst `area_mismatch`. `Abweichung Summe/Vereinigung`
   bei jedem Satz AT und DE zwischen −0,1 % und +0,1 %; DE erwartet nahe 0 (A21 §9: keine Überlappung erwartet).
 - Größte Kachel unter 500 KB; DE wie am 17.12.2026 (Gemeinden 438 KB).
-- Hash: gleich in beiden Läufen → zum Eintragen in `boundaries.yaml`; verschieden → F17.
+- `Hash des Inhalts in boundary-pins.json geschrieben` je Lauf AT; gleich in beiden Läufen → zum Eintragen in
+  `boundaries.yaml`. Verschieden heißt: der Dienst lieferte andere Flächen oder Attribute, oder der Hash des Inhalts
+  übersieht etwas; nichts eintragen, Ergebnis an mich.
 - Mögliche Codes: `service_error` (Typname des WFS falsch oder Abfrage abgelehnt), `format_unknown` (keine GeoJSON),
   `field_missing` mit `Felder der Quelle: …` (Feldnamen in `boundaries.yaml` anpassen), `selection_mismatch` (ein
   Bereich trifft nicht genau 23 Flächen, etwa weil Wien im Bezirkssatz andere Codes trägt als 901–923, oder ein
@@ -753,18 +757,19 @@ if ($failed.Count -gt 0) { throw ('Probelauf nicht bestanden: ' + ($failed -join
 
 Was ich danach brauche: `grenzen.txt` und `dauer.txt`, ohne Änderung. Die JSON-Dateien in `$out` bleiben bei dir.
 
-### 13.4 Offene Fragen
+### 13.4 Antworten von Otto (25.12.2026)
 
-- **F17 Hash einer WFS-Antwort:** Ein WFS erzeugt seine Antwort bei jeder Anfrage neu; GeoServer schreibt in GeoJSON
-  oft einen Zeitstempel (`timeStamp`) [S]. Dann hat jede Antwort einen anderen SHA-256, und ein Hash in Git endet beim
-  nächsten Bau als `hash_mismatch`. Der Block zeigt es (zwei Läufe je Datei).
-  1. Bei verschiedenen Hashes: ein Hash über den Inhalt statt über die Datei (Schlüssel, Name und Geometrie je Fläche,
-     sortiert), nur für GeoJSON; er prüft weiter, dass die Grenzen dieselben sind. **Empfehlung**, wenn die Hashes
-     verschieden sind.
-  2. Statt des WFS die festen ZIP-Dateien der OGD-Datensätze von `data.statistik.gv.at` (Shapefile, Hash der Datei wie
-     A21a; neuer Host in `hosts.yaml`, `.shp` als Mitglied).
-  3. Kein Hash für AT, jeder Bau mit `--pin`.
-  Sind die Hashes gleich, entfällt die Frage: der Hash kommt mit einem Nachtrag in diesen PR.
-- **F18 Überlappung für CH:** Die Schweiz hat keinen Stand in `boundaries.yaml`.
-  1. Prüfung läuft mit dem ersten Bau von CH in A21e (**Empfehlung**).
-  2. Ein Stand von swissBOUNDARIES3D jetzt nur für diese Prüfung (Adresse und Hash von dir).
+- **F17 = 1:** Hash über den Inhalt (Geometrie und Attribute in fester Reihenfolge, normalisiert), nicht über die Datei;
+  zwei Läufe ergeben denselben Hash, der Block prüft es. Umsetzung §13.1.
+- **F18 = 1:** Die Überlappungsprüfung für CH läuft mit dem ersten Bau in A21e.
+- **R1:** `cc-by-4.0-statistik-austria` mit `spdx_id` `CC-BY-4.0`; ein fest zugeordneter Eintrag nimmt am Erkennen
+  über den Lizenztext nicht teil (`match: none`), mit Test, dass „CC BY 4.0“ weiter nur auf `cc-by-4.0` passt.
+- Migration 069 direkt vor dem Merge gegen `main` prüfen.
+
+### 13.5 Erster Lauf des Blocks (25.12.2026, Otto)
+
+Exit-Code 0 in allen fünf Läufen, 714 s. Flächen 2 114 / 2 092 / 9 / 94 / 116, wie erwartet. Fläche jedes Satzes AT
+83 926 km² (+0,06 % gegen 83 879), Abweichung Summe/Vereinigung 0,000 % in allen Sätzen AT und DE. Ausdehnung
+W 9,5 S 46,4 O 17,2 N 49,0, also keine vertauschten Achsen. Größte Kachel 179 KB (Gemeinden), DE 438 KB wie am
+17.12.2026. Der Hash der Datei unterschied sich in beiden Läufen bei beiden Dateien; daraus F17 = 1. Der nächste Lauf
+mit dem Hash des Inhalts liefert den Hash zum Eintragen.
