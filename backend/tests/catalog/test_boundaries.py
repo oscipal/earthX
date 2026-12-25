@@ -328,10 +328,13 @@ def test_the_sets_of_austria_in_the_registry_are_those_of_the_plan() -> None:
             for source in (by_id[source_id],) for level in source.levels}
     assert set(sets) == {"at-municipality", "at-municipality_wien_whole", "at-district", "at-district_wien_split",
                          "at-state"}
-    assert sets["at-municipality"].selection == {}
+    split = {"first": "AT-90101", "last": "AT-92301", "count": 23}
+    # Each set names the Vienna it must hold: 415 km² are 0.5 % of the land, its absence passes the check of the area.
+    assert sets["at-municipality"].selection == {"expect": [split]}
     assert sets["at-municipality_wien_whole"].selection == {
-        "merge": {"first": "AT-90101", "last": "AT-92301", "count": 23, "key": "AT-90001", "name": "Wien"}}
-    assert sets["at-district"].selection == {"omit": [{"first": "AT-901", "last": "AT-923", "count": 23}]}
+        "expect": [split], "merge": {**split, "key": "AT-90001", "name": "Wien"}}
+    assert sets["at-district"].selection == {"omit": [{"first": "AT-901", "last": "AT-923", "count": 23}],
+                                             "expect": [{"first": "AT-900", "last": "AT-900", "count": 1}]}
     assert sets["at-district_wien_split"].selection == {
         "omit": [{"first": "AT-900", "last": "AT-900", "count": 1}],
         "expect": [{"first": "AT-901", "last": "AT-923", "count": 23}]}
@@ -385,6 +388,8 @@ def test_a_derived_set_takes_layer_fields_and_selection_of_its_set(tmp_path: Pat
         ((*_AT, "state", "area_km2"), _DELETE, "one rule"),
         ((*_AT, "state", "dissolve_prefix"), {"digits": 2, "names": {"12": "X"}}, "digits"),
         ((*_AT, "state", "dissolve_prefix"), {"digits": True, "names": {"1": "X"}}, "digits"),
+        ((*_AT, "state", "dissolve_prefix"), {"digits": 1.0, "names": {"1": "X"}}, "digits"),
+        ((*_AT, "state", "dissolve_prefix"), {"digits": 1, "names": {"1": "Wien\n"}}, "names.1"),
         ((*_AT, "state", "dissolve_prefix"), {"digits": 1, "names": {}}, "names"),
         ((*_AT, "state", "dissolve_prefix"), {"digits": 1, "names": {"12": "X"}}, "with 1 digits"),
         ((*_AT, "state", "dissolve_prefix"), {"digits": 1, "names": {"0": "X"}}, "names"),

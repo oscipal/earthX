@@ -252,7 +252,7 @@ def _merge(where: str, value: object, form: str) -> dict[str, Any]:
     if merged["count"] < 2:
         raise _fail(f"{where}.count", "at least two areas to merge")
     name = value["name"]
-    if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.match(name):
+    if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.fullmatch(name):
         raise _fail(f"{where}.name", "the name of the area: letters, blanks, '.' and '-'")
     return {**merged, "key": _key(f"{where}.key", value["key"], form), "name": name}
 
@@ -264,13 +264,13 @@ def _dissolve(where: str, value: object, form: str) -> dict[str, Any]:
     if not isinstance(value, dict) or set(value) != {"digits", "names"}:
         raise _fail(where, "the keys digits and names")
     digits, names = value["digits"], value["names"]
-    if digits not in (1, 3) or isinstance(digits, bool):
+    if type(digits) is not int or digits not in (1, 3):
         raise _fail(f"{where}.digits", "1 (state) or 3 (district)")
     if not isinstance(names, dict) or not names:
         raise _fail(f"{where}.names", "a mapping of prefix to the name of its area")
     out: dict[str, str] = {}
     for prefix, name in names.items():
-        if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.match(name):
+        if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.fullmatch(name):
             raise _fail(f"{where}.names.{prefix}", "the name of the area: letters, blanks, '.' and '-'")
         out[_key(f"{where}.names", prefix, form, digits)] = name
     return {"digits": digits, "names": dict(sorted(out.items()))}

@@ -312,8 +312,11 @@ def _derive(runner: _Runner, tools: Tools, workdir: Path, base: Path, parts: Pat
                f"ST_Union(GEOMETRY) AS geometry FROM {LAYER} WHERE {kept} AND {inside}")
     else:
         sql = f"SELECT key, name, raw, GEOMETRY AS geometry FROM {LAYER} WHERE {kept}"
-    taken = _rows(runner, tools, workdir, source, "SELECT sum(ST_Area(ST_Transform(GEOMETRY, 3035))) AS area_m2 "
-                  f"FROM {LAYER} WHERE {kept}")
+    taken = _rows(runner, tools, workdir, source, "SELECT sum(ST_Area(ST_Transform(GEOMETRY, 3035))) AS area_m2, "
+                  f"count(*) - count(ST_Area(ST_Transform(GEOMETRY, 3035))) AS broken FROM {LAYER} WHERE {kept}")
+    if not taken or int(taken[0]["broken"] or 0):
+        # An area without a measurable geometry would lower the sum and read as an overlap.
+        raise _SetFailed("geometry_invalid")
     runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", str(parts.relative_to(workdir)), source, "-dialect", "SQLite",
                 "-sql", sql, "-nln", LAYER, "-nlt", "MULTIPOLYGON"], cwd=workdir, step="convert")
     return _number(taken[0]["area_m2"] if taken else None) / 1e6
@@ -558,7 +561,7 @@ def _checked_range(spec: object, form: str) -> None:
 
 
 def _checked_name(name: object) -> None:
-    if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.match(name):
+    if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.fullmatch(name):
         raise ImportFailed("config_invalid")
 
 
@@ -588,7 +591,7 @@ def _checked_selection(selection: object, form: str) -> None:
         if form != "gkz" or not isinstance(dissolve, dict) or set(dissolve) != {"digits", "names"}:
             raise ImportFailed("config_invalid")
         digits, names = dissolve["digits"], dissolve["names"]
-        if digits not in (1, 3) or isinstance(digits, bool) or not isinstance(names, dict) or not names:
+        if type(digits) is not int or digits not in (1, 3) or not isinstance(names, dict) or not names:
             raise ImportFailed("config_invalid")
         for key, name in names.items():
             if not is_normal_key(form, key) or len(key) != 3 + digits:

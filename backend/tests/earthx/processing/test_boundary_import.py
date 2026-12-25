@@ -187,6 +187,8 @@ def _without(key: str) -> dict:
         ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 2, "names": {"AT-90": "X"}}}}]),
         ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1, "names": {"AT-901": "X"}}}}]),
         ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1, "names": {}}}}]),
+        ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1.0, "names": {"AT-9": "X"}}}}]),
+        ({}, [{**_AT_SET, "select": {"merge": {**_AT_RANGE, "key": "AT-9", "name": "X\n"}}}]),
         ({}, [{**_AT_SET, "select": {"dissolve": {"digits": 1, "names": {"AT-9": "Name 9"}}}}]),
     ],
 )
@@ -599,6 +601,6 @@ def test_the_job_of_a_derived_set_carries_its_selection() -> None:
     job, host = registry_job("at-gemeinden", "2026-01-01")
     assert host == "www.statistik.at" and job["sha256"] is None
     by_set = {spec["set"]: spec for spec in job["sets"]}
-    assert "select" not in by_set["at-municipality"]
+    assert by_set["at-municipality"]["select"] == {"expect": [{"first": "AT-90101", "last": "AT-92301", "count": 23}]}
     assert by_set["at-municipality_wien_whole"]["select"]["merge"]["key"] == "AT-90001"
     assert by_set["at-state"]["key_form"] == "gkz" and by_set["at-state"]["layer"] == "gemeinden"
