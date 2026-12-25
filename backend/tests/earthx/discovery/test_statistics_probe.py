@@ -12,7 +12,7 @@ import pytest
 from defusedxml.common import DefusedXmlException
 
 from earthx.discovery import statistics_probe as probe
-from earthx.gateway import GatewayResponse, HostResting, RobotsDisallowed
+from earthx.gateway import AddressBusy, GatewayResponse, HostResting, RobotsDisallowed
 
 CODE_LIST = "code;name\nGRGEMAKT-61213;Gröbming <61213>\nGRGEMAKT-61214;Haus <61214>\nGRGEMAKT-6;Steiermark\n"
 HEAD = "code;name\nC-A10-0;Jahr\nC-GRGEMAKT-0;Gemeinde\nF-ISIS-1;Einwohner\nC-bad column;x\n"
@@ -73,11 +73,44 @@ def test_ogd_tables_count_formats_hosts_and_the_tables_of_the_portal() -> None:
         {"resources": None},
     ]
     counts, tables = probe.ogd_tables(entries)
-    assert tables == ["OGD_f0743_VZ_HIS_GEM_3", "OGD_f0743_VZ_HIS_GEM_3_HEADER"]
-    assert counts["entries"] == 3 and counts["resources"] == 4 and counts["ogd_tables"] == 2
+    assert tables == ["OGD_f0743_VZ_HIS_GEM_3"]  # the head file is no table of its own
+    assert counts["entries"] == 3 and counts["resources"] == 4 and counts["ogd_tables"] == 1
     assert counts["formats"] == {"CSV": 2, "PDF": 1, "none": 1}
     assert counts["hosts"] == {"data.statistik.gv.at": 3, "other": 1}
     assert counts["publishers"] == {"none": 2, "Statistik Austria script": 1}
+
+
+def test_ogd_tables_read_the_distributions_of_piveau() -> None:
+    entries = [{"publisher": {"type": "Organization", "name": "Statistik Austria"},
+                "distributions": [{"format": {"id": "CSV", "label": "CSV"},
+                                   "access_url": ["https://data.statistik.gv.at/data/OGD_a_GEM_1.csv"],
+                                   "download_url": ["https://data.statistik.gv.at/data/OGD_a_GEM_1.csv"]},
+                                  {"format": {"label": "PDF"}, "access_url": "https://www.statistik.at/x.pdf"}]}]
+    counts, tables = probe.ogd_tables(entries)
+    assert tables == ["OGD_a_GEM_1"]
+    assert counts["formats"] == {"CSV": 1, "PDF": 1} and counts["publishers"] == {"Statistik Austria": 1}
+    assert counts["hosts"] == {"data.statistik.gv.at": 1, "www.statistik.at": 1}
+
+
+def test_hub_facets_find_statistik_austria_by_title_or_id_in_the_order_of_the_facets() -> None:
+    document = {"result": {"count": 9000, "facets": [
+        {"id": "catalog", "items": [{"id": "statistik-austria", "title": {"de": "Katalog"}}]},
+        {"id": "publisher", "items": [{"id": "p1", "title": "Statistik Austria"}, {"id": "p2", "title": "Stadt Wien"}]},
+        {"id": "format", "items": [{"id": "statistik austria", "title": "CSV"}]}, "not a facet"]}}
+    counts, matches = probe.hub_facets(document)
+    assert counts == {"count": 9000, "facets": ["catalog", "format", "publisher"], "matches": 2}
+    assert matches == [("publisher", "p1"), ("catalog", "statistik-austria")]
+    with pytest.raises(KeyError):
+        probe.hub_facets({"success": False})
+
+
+def test_portal_tables_and_answer_shape() -> None:
+    page = ('<a href="meta.jsp?dataset=OGD_b_GEM_2">x</a><a href="meta.jsp?dataset=OGD_b_GEM_2">x</a>'
+            '<a href="meta.jsp?dataset=OGDEXT_GEM_1">y</a><a href="meta.jsp?dataset=OGD_b_GEM_2_HEADER">z</a>')
+    assert probe.portal_tables(page) == ({"tables": 1, "geodata": 1}, ["OGD_b_GEM_2"])
+    assert probe.portal_tables("<html></html>") == ({"tables": 0, "geodata": 0}, [])
+    assert [probe.answer_shape(b) for b in (b' {"a": 1}', b"<!DOCTYPE html><html>", b"<?xml?><x/>", b"a;b", b"  ")] \
+        == ["json", "html", "xml", "text", "empty"]
 
 
 def test_wfs_layers_group_feature_types_by_family_and_stand() -> None:
@@ -150,12 +183,17 @@ def test_query_encodes_everything_but_plain_characters() -> None:
     assert probe._query({"x": "a b&c=ä"}) == "x=a%20b%26c%3D%C3%A4"
 
 
-def _answers() -> dict[str, GatewayResponse | Exception]:
-    ckan = {"result": {"count": 1, "results": [{"resources": [
-        {"format": "CSV", "url": "https://data.statistik.gv.at/data/OGD_secret_GEM_1.csv"}]}]}}
+def _answers() -> dict[str, object]:
+    hub = {"result": {"count": 2, "results": [{"publisher": {"name": "Statistik Austria"}, "distributions": [
+        {"format": {"id": "CSV"}, "access_url": ["https://data.statistik.gv.at/data/OGD_hub_GEM_2.csv"]}]}],
+        "facets": [{"id": "publisher", "items": [{"id": "pub-secret-id", "title": "Statistik Austria"}]}]}}
+    portal = b'<html><a href="meta.jsp?dataset=OGD_secret_GEM_1">Secret</a><a href="meta.jsp?dataset=OGDEXT_GEM_1">G</a>'
     json_type = {"content-type": "application/json"}
-    answers: dict[str, GatewayResponse | Exception] = {
-        "package_search": GatewayResponse(200, json_type, json.dumps(ckan).encode()),
+    answers: dict[str, object] = {
+        # B1: the CKAN of data.gv.at answers with a page.
+        "package_search": GatewayResponse(200, {"content-type": "text/html"}, b"<!DOCTYPE html><html></html>"),
+        "api/hub/search": GatewayResponse(200, json_type, json.dumps(hub).encode()),
+        "catalog.jsp": GatewayResponse(200, {"content-type": "text/html"}, portal),
         "ogd/json": GatewayResponse(200, json_type, b'{"title": "Secret title", "resources": []}'),
         "OGD_secret_GEM_1_HEADER.csv": GatewayResponse(200, {}, HEAD.encode()),
         "OGD_secret_GEM_1_C-A10-0.csv": GatewayResponse(200, {}, b"A10-2024;2024\n"),
@@ -163,7 +201,7 @@ def _answers() -> dict[str, GatewayResponse | Exception]:
         "GetCapabilities": GatewayResponse(200, {}, CAPABILITIES),
         "GEM_20260101": GatewayResponse(200, json_type, _collection([
             {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": SQUARE},
-             "properties": {"g_id": "61213", "g_name": "Gröbming"}}])),
+             "properties": {"g_id": key, "g_name": "Gröbming"}} for key in ("61213", "90101", "90201")])),
         "POLBEZ_20260101": HostResting("robots.txt answered 503", host="www.statistik.at"),
         "BL_20260101": GatewayResponse(500, {}, b""),
         "nuts-2021-files.json": GatewayResponse(200, json_type, b'["NUTS_RG_01M_2021_4326_LEVL_3.geojson"]'),
@@ -174,11 +212,13 @@ def _answers() -> dict[str, GatewayResponse | Exception]:
         for level in probe.NUTS_LEVELS:
             answers[f"NUTS_RG_01M_{year}_4326_LEVL_{level}.geojson"] = GatewayResponse(
                 200, json_type, _nuts(["AT", "AT13", extra][: level + 1] if level < 3 else ["AT130"], level))
-    answers[probe.EU_DATASETS[0]] = GatewayResponse(200, json_type, _cube(["EU27_2020", "AT13", "FRY10"]))
+    # B2: the address is busy once, then the table comes.
+    answers[probe.EU_DATASETS[0]] = [AddressBusy(host="ec.europa.eu"),
+                                     GatewayResponse(200, json_type, _cube(["EU27_2020", "AT13", "FRY10"]))]
     return answers
 
 
-def _open(answers: dict[str, GatewayResponse | Exception], seen: list) -> object:
+def _open(answers: dict[str, object], seen: list) -> object:
     @asynccontextmanager
     async def open_gateway(policy):  # noqa: ANN001, ANN202
         seen.append(policy)
@@ -191,6 +231,8 @@ def _open(answers: dict[str, GatewayResponse | Exception], seen: list) -> object
                 seen.append(url)
                 for part, answer in answers.items():
                     if part in url:
+                        if isinstance(answer, list):
+                            answer = answer.pop(0) if len(answer) > 1 else answer[0]
                         if isinstance(answer, Exception):
                             raise answer
                         return answer
@@ -208,6 +250,7 @@ def test_main_prints_and_writes_counts_only_and_keeps_addresses_in_the_drafts(
     tmp_path, monkeypatch, capsys,  # noqa: ANN001
 ) -> None:
     monkeypatch.delenv("EARTHX_USER_AGENT", raising=False)
+    monkeypatch.setattr(probe, "ADDRESS_WAITS", (0.0,))
     seen: list = []
     drafts, counts = tmp_path / "drafts.json", tmp_path / "counts.json"
     assert probe.main(["--drafts", str(drafts), "--json", str(counts)], open_gateway=_open(_answers(), seen)) == 0
@@ -216,23 +259,49 @@ def test_main_prints_and_writes_counts_only_and_keeps_addresses_in_the_drafts(
     assert policy.max_response_bytes == probe.MAX_BYTES and not policy.log_paths
     output = capsys.readouterr().out + counts.read_text(encoding="utf-8")
     for leak in ("http", "statistik.gv.at/data", "OGD_", "secret", "Secret", "Gröbming", "61213", "AT13", "FRY10",
-                 "GEODATA", "demo_r", "Region"):
+                 "GEODATA", "demo_r", "Region", "90101", "pub-secret", "OGDEXT"):
         assert leak not in output, leak
     document = json.loads(counts.read_text(encoding="utf-8"))
-    sample = document["at"]["tables"]["sample"]
-    assert [c["kind"] for c in sample[0]["code_lists"]] == ["digits_4", "mixed"]
-    assert document["at"]["boundaries"]["sets"]["municipality"]["numbers"] == {"g_id": {"5": 1}}
+    tables = document["at"]["tables"]
+    assert tables["ckan"]["entries"] == 0 and document["requests"]["at_ckan"] == {"ok": 1, "unreadable": 1}
+    assert document["shapes"]["at_ckan"] == {"html": 1} and document["shapes"]["at_portal"] == {"html": 1}
+    assert tables["hub"]["way"] == "facet_publisher" and tables["hub"]["ogd_tables"] == 1
+    assert tables["portal"] == {"tables": 1, "geodata": 1}
+    assert tables["overlap"] == {"both": 0, "catalogue_only": 1, "portal_only": 1}
+    assert sorted([c["kind"] for c in item.get("code_lists", ())] for item in tables["sample"]) == \
+        [[], ["digits_4", "mixed"]]
+    municipality = document["at"]["boundaries"]["sets"]["municipality"]
+    assert municipality["numbers"] == {"g_id": {"5": 3}} and municipality["first_digits"] == {"g_id": {"6": 1, "9": 2}}
+    assert municipality["vienna"] == {"g_id": {"areas": 2, "whole": False}}
+    assert document["requests"]["eu_jsonstat"]["address_busy_wait"] == 1
     assert document["requests"]["at_features"] == {"host_resting": 1, "ok": 1, "status_500": 1}
     assert document["requests"]["eu_gisco_list"] == {"ok": 2, "unreadable": 1}
     assert document["eu"]["tables"][0]["nuts_years"] == {"2021": 1, "2021+2024": 1}
     assert document["eu"]["tables"][1] == {"number": 2}
-    assert document["rest"] == {"ec.europa.eu disallow rule:prefix depth:2": 1,
+    assert document["rest"] == {"ec.europa.eu address_busy": 1, "ec.europa.eu disallow rule:prefix depth:2": 1,
                                 "www.statistik.at robots-503": 1}
     saved = json.loads(drafts.read_text(encoding="utf-8"))
     assert stat.S_IMODE(drafts.stat().st_mode) == 0o600
-    assert [(d["stratum"], d["country"], d["spacing"]) for d in saved["drafts"]] == [("at_ogd", "AT", 5.0),
-                                                                                   ("eu_jsonstat", "EU", 1.0)]
-    assert saved["drafts"][0]["href"] == "https://data.statistik.gv.at/data/OGD_secret_GEM_1.csv"
+    assert [(d["stratum"], d["country"], d["spacing"]) for d in saved["drafts"]] == [
+        ("at_ogd", "AT", 5.0), ("at_ogd", "AT", 5.0), ("eu_jsonstat", "EU", 1.0)]
+    assert {d["href"] for d in saved["drafts"][:2]} == {"https://data.statistik.gv.at/data/OGD_secret_GEM_1.csv",
+                                                        "https://data.statistik.gv.at/data/OGD_hub_GEM_2.csv"}
+
+
+def test_address_busy_waits_while_the_deadline_allows_and_then_gives_up() -> None:
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    answers = _answers()
+    answers[probe.EU_DATASETS[0]] = [AddressBusy(host="ec.europa.eu")]  # busy for good
+    document, _ = asyncio.run(probe.probe(_open(answers, []), {}, deadline=100.0, clock=lambda: sum(slept),
+                                               sleep=sleep))
+    assert slept == [15.0, 30.0]  # the third wait (60 s) would pass the deadline
+    assert document["requests"]["eu_jsonstat"]["address_busy"] == 1
+    assert document["requests"]["eu_jsonstat"]["address_busy_wait"] == 2
+    assert document["waited_s"] == {"eu_jsonstat": 45}
 
 
 def test_probe_stops_asking_at_the_deadline() -> None:

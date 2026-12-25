@@ -7,17 +7,21 @@ tables of the drafts with the readers of A21b. It asks through ``gateway``, on t
 connection per host, at least 1 s apart and the spacing of ``hosts.yaml``, ``robots.txt`` obeyed, a ``429`` not tried
 again):
 
-* **AT tables:** the entries of Statistik Austria in the CKAN of data.gv.at (formats, hosts of the resources) and, of
-  a sample of its OGD tables, the metadata, the head file and the code lists of the classifications: how many columns
-  classify and how many hold values, how the codes are formed (digits of the number behind the prefix);
+* **AT tables:** the entries of Statistik Austria in three catalogues, with the form of each answer: the CKAN of
+  data.gv.at, its piveau search, and the catalogue page of the OGD portal (formats, hosts of the resources,
+  publishers, which tables each lists); of a sample of all OGD tables the metadata, the head file and the code lists
+  of the classifications: how many columns classify and how many hold values, how the codes are formed (digits of the
+  number behind the prefix);
 * **AT boundaries:** the feature types of the WFS of Statistik Austria by family and stand, and the newest stand of each
-  family of municipalities, districts and states as GeoJSON: features, fields, digits of the key, bytes, vertices;
+  family of municipalities, districts and states as GeoJSON: features, fields, digits and first digit of each field of
+  numbers, whether Vienna is one area or its Gemeindebezirke, bytes, vertices;
 * **EU boundaries:** the file lists of GISCO for NUTS 2021 and 2024 by kind, scale, level and format, and the regions
   at 1:1 million per level (features, countries, fields, bytes, vertices);
 * **EU tables:** the catalogue of Eurostat by type, and a fixed list of regional datasets as JSON-stat: dimensions,
   cells, status signs, the codes of ``geo`` by length and whether NUTS 2021 or 2024 knows them.
 
-It writes the drafts of the tables for stage 2, readable by its owner only (they hold addresses), and prints numbers
+A request the gateway leaves unsent because the address of its host is busy waits and is asked again
+(:data:`ADDRESS_WAITS`) while the deadline allows. It writes the drafts of the tables for stage 2, readable by its owner only (they hold addresses), and prints numbers
 and categories only: no address, dataset code, key, area name or hash. It writes nothing to the database or the object
 store.
 """
@@ -49,16 +53,35 @@ from earthx.catalog.registry import ConfigError
 from earthx.discovery.display_fetch import Unanswered, labelled
 from earthx.discovery.display_run import OpenGateway, display_policy, gateway_fetch
 from earthx.discovery.table_trial_probe import disallow_code, resting_code
-from earthx.gateway import Gateway, GatewayError, HostResting, RobotsDisallowed, host_of, user_agent_from_env
+from earthx.gateway import (
+    AddressBusy,
+    Gateway,
+    GatewayError,
+    HostResting,
+    RobotsDisallowed,
+    host_of,
+    user_agent_from_env,
+)
 from earthx.logging import configure_logging
 
-__all__ = ["EU_DATASETS", "HOSTS", "code_forms", "geojson_counts", "gisco_file_counts", "header_columns",
-           "jsonstat_counts", "main", "ogd_tables", "probe", "toc_counts", "wfs_layers"]
+__all__ = ["EU_DATASETS", "HOSTS", "answer_shape", "code_forms", "geojson_counts", "gisco_file_counts",
+           "header_columns", "hub_facets", "jsonstat_counts", "main", "ogd_tables", "portal_tables", "probe",
+           "toc_counts", "wfs_layers"]
 
+#: The CKAN of data.gv.at as ``sources/data-gv-at.yaml`` names it; the first run (25.12.2026) read no JSON there, the
+#: probe keeps one request to tell the form of the answer.
 CKAN = "https://www.data.gv.at/katalog/api/3/action/package_search"
-#: The organisation of Statistik Austria in the CKAN of data.gv.at [S]; a run without entries says so.
+#: The organisation of Statistik Austria in that CKAN [S].
 ORGANISATION = "statistik-austria"
+#: The search of the piveau hub that data.gv.at runs now [S]: the facets name the publisher or catalogue of Statistik
+#: Austria, which then filters the pages.
+HUB = "https://www.data.gv.at/api/hub/search/search"
+HUB_LIMIT, HUB_PAGES = 100, 20
+#: The facets of the hub in the order the probe takes a match of Statistik Austria from.
+HUB_FACETS = ("publisher", "catalog", "catalogue")
 OGD = "https://data.statistik.gv.at"
+#: The catalogue page of the OGD portal, which lists every dataset by its id [S].
+PORTAL = f"{OGD}/web/catalog.jsp"
 WFS = "https://www.statistik.at/gs-open/GEODATA/ows"
 GISCO = "https://gisco-services.ec.europa.eu/distribution/v2/nuts"
 EUROSTAT = "https://ec.europa.eu/eurostat/api/dissemination"
@@ -71,7 +94,10 @@ SCALE = "01M"
 #: Regional datasets of Eurostat at NUTS 2 and 3 (plan §4.2); the output names them by their number in this list.
 EU_DATASETS = ("demo_r_pjanaggr3", "demo_r_d3dens", "nama_10r_3gdp", "demo_r_gind3", "lfst_r_lfu3rt", "demo_r_mlifexp")
 AT_SAMPLE = 12
-CKAN_ROWS, CKAN_PAGES = 1000, 3
+CKAN_ROWS = 1000
+#: How long a request waits when the gateway finds the address of its host busy (``address_busy``), one after the
+#: other, while the deadline allows: the request was not sent, the turn of the address comes later (Otto 25.12.2026, B2).
+ADDRESS_WAITS = (15.0, 30.0, 60.0, 60.0)
 CODE_LISTS_PER_TABLE = 4
 #: What one answer may hold: the regions of NUTS 3 at 1:1 million and the municipalities of Austria lie below [S].
 MAX_BYTES = 128 * 1024**2
@@ -79,7 +105,11 @@ MAX_BYTES = 128 * 1024**2
 AT_FAMILIES = (("POLBEZ", "district"), ("BEZ", "district"), ("GEM", "municipality"), ("BUNDESL", "state"),
                ("BL", "state"), ("NUTS", "nuts"))
 
-_OGD_CSV = re.compile(r"^https://data\.statistik\.gv\.at/data/(OGD_[A-Za-z0-9_]{1,80})\.csv$")
+_OGD_CSV = re.compile(r"^https?://data\.statistik\.gv\.at/data/(OGD_[A-Za-z0-9_]{1,80})\.csv$")
+_PORTAL_ID = re.compile(r"dataset=(OGD(?:EXT)?_[A-Za-z0-9_]{1,80})")
+_STATISTIK_AUSTRIA = re.compile(r"statisti(?:k|cs)\W*austria", re.IGNORECASE)
+#: The keys of Vienna as one area: municipality, district, state.
+_VIENNA_WHOLE = frozenset({"90001", "900", "9"})
 _COLUMN = re.compile(r"^C-[A-Za-z0-9_-]{1,40}$")
 _CODE_NUMBER = re.compile(r"(?:^|[-_])(\d+)$")
 _LAYER = re.compile(r"^[A-Za-z0-9_:.-]{1,80}$")
@@ -118,8 +148,35 @@ def _first_fields(text: str) -> Iterable[str]:
             yield line.split(";", 1)[0].strip().strip('"')
 
 
+def _label(value: object) -> str | None:
+    """The text of a label of CKAN or piveau: a string, or the first of title, label, name, ``de``, ``en``, id."""
+    if isinstance(value, Mapping):
+        for key in ("title", "label", "name", "de", "en", "id"):
+            if key in value:
+                return _label(value[key])
+        return None
+    return str(value) if isinstance(value, (str, int)) and str(value).strip() else None
+
+
+def _strings(value: object) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value.strip()
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _table_id(url: str) -> str | None:
+    found = _OGD_CSV.match(url)
+    return found.group(1) if found and not found.group(1).endswith("_HEADER") else None
+
+
 def ogd_tables(results: Iterable[Mapping[str, Any]]) -> tuple[dict[str, Any], list[str]]:
-    """The counts of the CKAN entries (formats, hosts of the resources) and the OGD tables among them, sorted."""
+    """The counts of catalogue entries of CKAN (``resources``) or piveau (``distributions``): formats, hosts of the
+    resources, publishers as spelt; and the OGD tables among them (without the head files), sorted."""
     formats: Counter[str] = Counter()
     hosts: Counter[str] = Counter()
     publishers: Counter[str] = Counter()
@@ -127,25 +184,61 @@ def ogd_tables(results: Iterable[Mapping[str, Any]]) -> tuple[dict[str, Any], li
     entries = resources = 0
     for entry in results:
         entries += 1
-        organisation = entry.get("organization")
-        title = organisation.get("title") if isinstance(organisation, Mapping) else None
-        publishers[_PUBLISHER.sub("", str(title))[:60] if title else "none"] += 1
-        for resource in entry.get("resources") or ():
+        title = _label(entry.get("organization") or entry.get("publisher"))
+        publishers[_PUBLISHER.sub("", title)[:60] if title else "none"] += 1
+        for resource in entry.get("resources") or entry.get("distributions") or ():
             if not isinstance(resource, Mapping):
                 continue
             resources += 1
-            formats[format_token(resource.get("format")) or "none"] += 1
-            url = str(resource.get("url") or "").strip()
+            formats[format_token(_label(resource.get("format"))) or "none"] += 1
+            urls = [u for u in _strings(resource) if u.startswith(("https://", "http://", "ftp://"))]
             try:
-                host = host_of(url) if url else ""
+                host = host_of(urls[0]) if urls else ""
             except (ValueError, GatewayError):
                 host = ""
             hosts[host if host in HOSTS else "other"] += 1
-            if found := _OGD_CSV.match(url):
-                tables.add(found.group(1))
+            tables.update(t for u in urls if (t := _table_id(u)))
     return ({"entries": entries, "resources": resources, "formats": dict(formats.most_common(12)),
              "hosts": dict(sorted(hosts.items())), "publishers": dict(publishers.most_common(5)),
              "ogd_tables": len(tables)}, sorted(tables))
+
+
+def hub_facets(document: Mapping[str, Any]) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+    """Of a first page of the piveau search: the datasets in all, the facets by name, and the items of
+    :data:`HUB_FACETS` whose title or id names Statistik Austria (facet and item; they stay in this process)."""
+    result = document["result"]
+    facets = [f for f in result.get("facets") or () if isinstance(f, Mapping)]
+    matches: list[tuple[str, str]] = []
+    for facet in sorted(facets, key=lambda f: HUB_FACETS.index(f.get("id")) if f.get("id") in HUB_FACETS else 99):
+        if facet.get("id") not in HUB_FACETS:
+            continue
+        for item in facet.get("items") or ():
+            if isinstance(item, Mapping) and any(_STATISTIK_AUSTRIA.search(text)
+                                                 for text in (_label(item.get("title")) or "", str(item.get("id")))):
+                matches.append((str(facet["id"]), str(item.get("id"))))
+    return ({"count": int(result.get("count") or 0), "facets": sorted(_name(f.get("id")) for f in facets)[:20],
+             "matches": len(matches)}, matches)
+
+
+def portal_tables(text: str) -> tuple[dict[str, int], list[str]]:
+    """Of the catalogue page of the OGD portal: how many tables (``OGD_``) and geodata (``OGDEXT_``) it lists, and the
+    tables, sorted."""
+    found = set(_PORTAL_ID.findall(text))
+    tables = sorted(i for i in found if i.startswith("OGD_") and not i.endswith("_HEADER"))
+    return {"tables": len(tables), "geodata": sum(1 for i in found if i.startswith("OGDEXT_"))}, tables
+
+
+def answer_shape(body: bytes) -> str:
+    """What an answer of status 200 looks like: ``json``, ``html``, ``xml``, ``text`` or ``empty`` (B1: a page in
+    place of JSON)."""
+    head = body.lstrip()[:256].lower()
+    if not head:
+        return "empty"
+    if head.startswith((b"{", b"[")):
+        return "json"
+    if b"<!doctype html" in head or b"<html" in head:
+        return "html"
+    return "xml" if head.startswith(b"<") else "text"
 
 
 def header_columns(text: str) -> tuple[dict[str, int], list[str]]:
@@ -270,10 +363,17 @@ def geojson_counts(body: bytes) -> tuple[dict[str, Any], set[str]]:
         for key, value in (feature.get("properties") or {}).items():
             values.setdefault(str(key), []).append(value)
     numeric = {_name(key): digits for key, found in values.items() if (digits := _digits_of(found)) is not None}
+    numbers = {key: found for key, found in values.items() if _name(key) in numeric}
+    # The first digit of a Gemeindekennziffer is the state; Vienna (9) as one area or in its 23 Gemeindebezirke.
+    first = {_name(key): dict(sorted(Counter(str(v).strip()[:1] for v in found).items())) for key, found in numbers.items()}
+    vienna = {_name(key): {"areas": sum(1 for v in found if str(v).strip().startswith("9")),
+                           "whole": any(str(v).strip() in _VIENNA_WHOLE for v in found)}
+              for key, found in numbers.items() if any(str(v).strip().startswith("9") for v in found)}
     codes = {str(v) for v in values.get("NUTS_ID", ()) if isinstance(v, str) and _NUTS.match(v)}
     counts: dict[str, Any] = {
         "bytes": len(body), "features": len(features), "geometry": dict(geometry),
         "fields": sorted(_name(key) for key in values)[:20], "numbers": dict(sorted(numeric.items())[:6]),
+        "first_digits": dict(sorted(first.items())[:6]), "vienna": dict(sorted(vienna.items())[:6]),
         "vertices": sum(vertices), "vertices_max": max(vertices, default=0),
     }
     if "LEVL_CODE" in values:
@@ -378,7 +478,10 @@ class _Asker:
     deadline: float
     clock: Callable[[], float]
     codes: dict[str, Counter[str]] = field(default_factory=dict)
+    shapes: dict[str, Counter[str]] = field(default_factory=dict)
     rest: Counter[str] = field(default_factory=Counter)
+    waited: Counter[str] = field(default_factory=Counter)
+    sleep: Callable[[float], Any] = asyncio.sleep
 
     def __post_init__(self) -> None:
         self._fetch = labelled("file", gateway_fetch(self, "file"))  # type: ignore[arg-type]
@@ -386,6 +489,9 @@ class _Asker:
     async def get(self, url: str, **kwargs: Any) -> Any:
         try:
             return await self.gateway.get(url, **kwargs)
+        except AddressBusy:
+            self.rest[f"{_host(url)} address_busy"] += 1
+            raise
         except HostResting as error:
             self.rest[f"{_host(url)} {resting_code(error)}"] += 1
             raise
@@ -402,16 +508,28 @@ class _Asker:
         if self.clock() >= self.deadline:
             codes["deadline"] += 1
             return None
-        try:
-            answer = await self._fetch(url)
-        except Unanswered as error:
-            codes[error.reason] += 1
-            return None
-        except Exception:  # one broken answer must not end the probe; only a code is kept
-            codes["probe_error"] += 1
-            return None
+        waits = iter(ADDRESS_WAITS)
+        while True:
+            try:
+                answer = await self._fetch(url)
+            except Unanswered as error:
+                wait = next(waits, None) if error.reason == "address_busy" else None
+                if wait is not None and self.clock() + wait < self.deadline:
+                    codes["address_busy_wait"] += 1
+                    self.waited[part] += wait
+                    await self.sleep(wait)
+                    continue
+                codes[error.reason] += 1
+                return None
+            except Exception:  # one broken answer must not end the probe; only a code is kept
+                codes["probe_error"] += 1
+                return None
+            break
         codes["ok" if answer.status == 200 else f"status_{answer.status}"] += 1
-        return answer.body if answer.status == 200 else None
+        if answer.status != 200:
+            return None
+        self.shapes.setdefault(part, Counter())[answer_shape(answer.body)] += 1
+        return answer.body
 
     def unreadable(self, part: str) -> None:
         self.codes.setdefault(part, Counter())["unreadable"] += 1
@@ -428,25 +546,69 @@ def _spacing(asker: _Asker, host: str, hosts: Mapping[str, HostLimit]) -> float:
     return max(1.0, harvest_interval(hosts.get(host)), asker.crawl_delay(host) or 0.0)
 
 
-async def _at_tables(asker: _Asker, seed: str, sample: int) -> tuple[dict[str, Any], list[str]]:
+async def _pages(asker: _Asker, part: str, url: str, base: Mapping[str, object], pages: int,
+                 ) -> tuple[list[Mapping[str, Any]], int]:
+    """The results of up to ``pages`` pages of a CKAN (``start``) or piveau (``page``) search, and the count it gives."""
     results: list[Mapping[str, Any]] = []
     total = 0
-    for page in range(CKAN_PAGES):
-        query = _query({"fq": f"organization:{ORGANISATION}", "rows": CKAN_ROWS, "start": page * CKAN_ROWS})
-        body = await asker.body("at_ckan", f"{CKAN}?{query}")
+    for page in range(pages):
+        paging = {"start": page * CKAN_ROWS} if part == "at_ckan" else {"page": page}
+        body = await asker.body(part, f"{url}?{_query({**base, **paging})}")
         if body is None:
             break
         try:
             result = json.loads(body)["result"]
             total = int(result.get("count") or 0)
-            results.extend(r for r in result.get("results") or () if isinstance(r, Mapping))
+            got = [r for r in result.get("results") or () if isinstance(r, Mapping)]
         except (ValueError, KeyError, TypeError, AttributeError):
-            asker.unreadable("at_ckan")
+            asker.unreadable(part)
             break
-        if len(results) >= total:
+        results.extend(got)
+        if not got or len(results) >= total:
             break
+    return results, total
+
+
+async def _hub(asker: _Asker) -> tuple[dict[str, Any], list[str]]:
+    """The datasets of Statistik Austria in the piveau search of data.gv.at: by its facet where one names it, else by
+    a text search whose results are kept only where the publisher is Statistik Austria."""
+    body = await asker.body("at_hub", f"{HUB}?{_query({'filter': 'dataset', 'limit': 1, 'page': 0})}")
+    if body is None:
+        return {}, []
+    try:
+        facets, matches = hub_facets(json.loads(body))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        asker.unreadable("at_hub")
+        return {}, []
+    if matches:
+        facet, item = matches[0]
+        base: dict[str, object] = {"filter": "dataset", "limit": HUB_LIMIT,
+                                   "facets": json.dumps({facet: [item]}, separators=(",", ":"))}
+        way = f"facet_{_name(facet)}"
+    else:
+        base, way = {"filter": "dataset", "limit": HUB_LIMIT, "q": "Statistik Austria"}, "query"
+    results, total = await _pages(asker, "at_hub", HUB, base, HUB_PAGES)
+    if way == "query":
+        results = [r for r in results if _STATISTIK_AUSTRIA.search(_label(r.get("publisher")) or "")]
     counts, tables = ogd_tables(results)
-    counts["count"] = total
+    return {**facets, "way": way, "selected": total, **counts}, tables
+
+
+async def _at_tables(asker: _Asker, seed: str, sample: int) -> tuple[dict[str, Any], list[str]]:
+    """Three catalogues side by side (F1): the CKAN of ``data-gv-at``, the piveau search of data.gv.at and the
+    catalogue page of the portal; the sample comes from all tables they list."""
+    results, total = await _pages(asker, "at_ckan", CKAN, {"fq": f"organization:{ORGANISATION}", "rows": CKAN_ROWS}, 1)
+    ckan, ckan_tables = ogd_tables(results)
+    hub, hub_tables = await _hub(asker)
+    body = await asker.body("at_portal", PORTAL)
+    portal, portal_tables_ = portal_tables(_text(body)) if body is not None else ({}, [])
+    listed, on_portal = set(ckan_tables) | set(hub_tables), set(portal_tables_)
+    tables = sorted(listed | on_portal)
+    counts: dict[str, Any] = {
+        "ckan": {**ckan, "count": total}, "hub": hub, "portal": portal,
+        "overlap": {"both": len(listed & on_portal), "catalogue_only": len(listed - on_portal),
+                    "portal_only": len(on_portal - listed)},
+    }
     picked = random.Random(f"a21f:{seed}").sample(tables, min(sample, len(tables)))
     found: list[dict[str, Any]] = []
     for number, table in enumerate(picked, 1):
@@ -545,11 +707,12 @@ async def _eu(asker: _Asker) -> tuple[dict[str, Any], list[str]]:
 
 async def probe(open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float, *, seed: str = "a21f",
                 sample: int = AT_SAMPLE, clock: Callable[[], float] = time.monotonic,
+                sleep: Callable[[float], Any] = asyncio.sleep,
                 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The counts of the module doc and the drafts of stage 2; the three parts run side by side (other hosts)."""
     policy = replace(display_policy(HOSTS, hosts, probe=True, max_bytes=MAX_BYTES), log_paths=False)
     async with open_gateway(policy) as gateway:
-        asker = _Asker(gateway, deadline, clock)
+        asker = _Asker(gateway, deadline, clock, sleep=sleep)
         (at_tables, picked), at_boundaries, (eu, hrefs) = await asyncio.gather(
             _at_tables(asker, seed, sample), _at_boundaries(asker), _eu(asker))
         drafts = [{"number": n, "stratum": "at_ogd", "host": "data.statistik.gv.at", "country": "AT",
@@ -561,6 +724,8 @@ async def probe(open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadl
                     "level": None, "queue": False, "dataset_id": f"eurostat:{n}"} for n, href in enumerate(hrefs, 1)]
         document = {"at": {"tables": at_tables, "boundaries": at_boundaries}, "eu": eu,
                     "requests": {part: dict(sorted(c.items())) for part, c in sorted(asker.codes.items())},
+                    "shapes": {part: dict(sorted(c.items())) for part, c in sorted(asker.shapes.items())},
+                    "waited_s": {part: round(n) for part, n in sorted(asker.waited.items())},
                     "rest": dict(sorted(asker.rest.items())), "drafts": len(drafts)}
     return document, drafts
 
@@ -570,9 +735,13 @@ def _print(document: Mapping[str, Any]) -> None:
         print(text, flush=True)
 
     tables = document["at"]["tables"]
-    line(f"AT CKAN: {tables.get('count', 0)} Eintraege, {tables['resources']} Ressourcen, OGD-Tabellen "
-         f"{tables['ogd_tables']}; Formate {tables['formats']}; Hosts {tables['hosts']}; Herausgeber "
-         f"{tables['publishers']}")
+    for name, found in (("CKAN", tables["ckan"]), ("Hub", tables["hub"])):
+        way = f" ({found['way']}, Facetten {found['facets']}, Treffer {found['matches']}, gewaehlt {found['selected']})" \
+            if "way" in found else ""
+        line(f"AT {name}{way}: {found.get('entries', 0)} Eintraege, {found.get('resources', 0)} Ressourcen, "
+             f"OGD-Tabellen {found.get('ogd_tables', 0)}; Formate {found.get('formats', {})}; Hosts "
+             f"{found.get('hosts', {})}; Herausgeber {found.get('publishers', {})}")
+    line(f"AT Portal: {tables['portal'] or 'nicht gelesen'}; Ueberschneidung {tables['overlap']}")
     for item in tables.get("sample", ()):
         lists = "; ".join(f"{c['kind']} ({c['codes']} Codes, Praefix {c['prefixed']}, Stellen {c['digits']})"
                           for c in item.get("code_lists", ())) or "keine"
@@ -583,8 +752,8 @@ def _print(document: Mapping[str, Any]) -> None:
          f"Familien {boundaries.get('families', {})}")
     for family, found in boundaries.get("sets", {}).items():
         line(f"  AT {family} {found['stand']}: {found['features']} Flaechen, {found['bytes'] // 1024} KB, Felder "
-             f"{found['fields']}, Zahlenfelder {found['numbers']}, Stuetzpunkte {found['vertices']} "
-             f"(groesste {found['vertices_max']})")
+             f"{found['fields']}, Zahlenfelder {found['numbers']}, erste Ziffer {found['first_digits']}, Wien "
+             f"{found['vienna']}, Stuetzpunkte {found['vertices']} (groesste {found['vertices_max']})")
     eu = document["eu"]
     for year, found in eu["file_lists"].items():
         line(f"EU GISCO-Liste {year}: {found}")
@@ -603,6 +772,8 @@ def _print(document: Mapping[str, Any]) -> None:
              f"{item['status']}, geo {item['geo_codes']}, NUTS-Jahre {item['nuts_years']}, Erweiterung "
              f"{item['extension']}")
     line(f"Anfragen je Teil: {document['requests']}")
+    line(f"Form der Antworten je Teil: {document['shapes']}")
+    line(f"Gewartet bei address_busy (s): {document['waited_s'] or '-'}")
     line(f"Ruhe und Verbote: {document['rest'] or '-'}")
     line(f"Entwuerfe fuer Stufe 2: {document['drafts']}")
 
