@@ -101,6 +101,7 @@ export default function ViewerControls() {
   const datasetId = useAppStore((s) => s.datasetId);
   const items = useAppStore((s) => s.items);
   const groups = useAppStore((s) => s.groups);
+  const layerScenes = useAppStore((s) => s.layerScenes);
   const datasets = useAppStore((s) => s.datasets);
   const shownKey = useAppStore((s) => s.shownImage);
   const stepImage = useAppStore((s) => s.stepImage);
@@ -136,8 +137,8 @@ export default function ViewerControls() {
   const mosaics = useAppStore((s) => s.mosaics);
   const mapZoom = useAppStore((s) => s.mapZoom);
   const images = useMemo(
-    () => imagesOf(downloaded, sectionsForView({ sections, openSectionId, datasetId, items, groups }), datasets),
-    [downloaded, sections, openSectionId, datasetId, items, groups, datasets],
+    () => imagesOf(downloaded, sectionsForView({ sections, openSectionId, datasetId, items, groups, layerScenes }), datasets),
+    [downloaded, sections, openSectionId, datasetId, items, groups, layerScenes, datasets],
   );
   const shown = shownImageOf(images, shownKey);
   const datasetTitleOf = (id: string) => datasets.find((d) => d.id === id)?.title ?? id;
@@ -166,7 +167,7 @@ export default function ViewerControls() {
   // single bands of the data; the indices are in "Quick processing" (UI-03d, Otto, 2.11.2026). The index drawn stands in it, not to
   // be picked, so that the field says what the map shows; a band picked puts it away.
   // The first scene of the image shown: with `first_present` its band is the standard picture (DS-04c).
-  const shownItem = shown ? sectionsForView({ sections, openSectionId, datasetId, items, groups }).flatMap((section) => section.items).find((it) => it.id === shown.ids[0]) : undefined;
+  const shownItem = shown ? sectionsForView({ sections, openSectionId, datasetId, items, groups, layerScenes }).flatMap((section) => section.items).find((it) => it.id === shown.ids[0]) : undefined;
   const standardAsset = shownDataset ? (defaultRenderOf(shownDataset.collection, shownItem)?.assets[0] ?? null) : null;
   const bandAssets = shownDataset && shown ? bandAssetsOf(shownItem, shownDataset.collection) : [];
   // What "Quick processing" offers for the dataset the image shows (NM4-14b, M5-14): its indices, composites and steps, those of them
@@ -240,7 +241,7 @@ export default function ViewerControls() {
       ? indexBlockOf({
           datasetId: shown.datasetId,
           entries: shown.ids.flatMap((id) => (downloaded[id] ? [[id, downloaded[id]] as [string, (typeof downloaded)[string]]] : [])),
-          groups: sectionsForView({ sections, openSectionId, datasetId, items, groups }).flatMap((section) => section.groups),
+          groups: sectionsForView({ sections, openSectionId, datasetId, items, groups, layerScenes }).flatMap((section) => section.groups),
           mosaics,
           preset: index,
           mapZoom,
