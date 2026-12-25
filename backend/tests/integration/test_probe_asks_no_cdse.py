@@ -4,8 +4,9 @@ The probe runs api with the catalogue of the image plus the synthetic provider `
 so ``cdse`` and ``sentinel-1-grd-cdse`` are in it as they are in ``backend/catalog``. Only a key the user types in the
 browser may lead to CDSE. Here api starts with the real registry, every outbound request of the process is recorded, and
 the start, the catalogue, a search without collections and the keys of an account without one ask none of the two hosts
-of CDSE. That the probe has no tiler, no harvest and no worker, and no way out of its network, says
-``tests/compose/test_probe_keyed.py``. Real Postgres, no network (adr/0002).
+of CDSE. That the probe has no tiler and no harvest, that the worker of its overlay keys (M5-48) asks by itself
+only for pyramids, which no entry with a key has, and that it has no way out of its network, says
+``tests/test_deploy_probe.py``. Real Postgres, no network (adr/0002).
 """
 
 from __future__ import annotations

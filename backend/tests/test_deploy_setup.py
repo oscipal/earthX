@@ -124,6 +124,8 @@ PUBLIC_HOSTS = {
     "www.probe.invalid",
     "catalogue.probe.invalid",
     "data.probe.invalid",
+    # Its object store since M5-48 (docs/plans/m5/m5-48-jobs-mit-key.md §3): a second Silo in the network of the probe.
+    "store.probe.invalid",
 }
 # Data of others, checked by its hash (backend/tests/test_deploy_auth.py): the list of common passwords (M6-17a K7).
 NOT_OURS = {DEPLOY / "auth" / "blacklist" / name for name in ("10k-most-common.txt", "xato-net-1000000-min12.txt")}

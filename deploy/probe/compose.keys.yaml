@@ -22,6 +22,15 @@
 #   of M5-47.
 # - `check-keys` runs at the end, before `down -v`: it searches the logs and the database of the probe for the canaries
 #   of the browser steps and counts the key checks of api (keys/check.py); it prints counts only.
+# - Since M5-48 (docs/plans/m5/m5-48-jobs-mit-key.md §3, J12) the jobs: `worker` of the branch (image
+#   earthx-stack-probe-worker:local, keys/steps.psd1 `images`) runs the orders of the browser steps and reads the scene
+#   with the user's key, which api opens over the socket in the volume `key-socket` (KLAERUNGEN B8, Nachtrag Otto
+#   23.12.2026): api and worker alone mount it, no port. `store` is a second Silo, the same image by digest, as the object
+#   store of api and worker under store.probe.invalid, in the network of the probe alone; its root user and password are
+#   the throwaway S3 values the base already hands api. Its lifecycle rules are not set (S3_LIFECYCLE_CHECK=off, a probe
+#   lives an hour); its signed links point to the address of the base, which the browser never reaches (no new port).
+#   `setup-store` makes its bucket, `store-results` checks the results of the browser steps (keys/store.py), and the
+#   start checks the socket in api, in worker and as a stranger with the volume (keys/socket_check.py).
 # The steps carry the profile `setup`, so `up` never starts them; the script runs them by name.
 services:
   secrets-init:
@@ -132,17 +141,124 @@ services:
       - keyed-scene:/scene:ro
     networks: [probe]
 
+  store:
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    command: ["server", "/data", "--address", ":9000"]
+    environment:
+      MC_CONFIG_DIR: /tmp/.mc
+    volumes:
+      - store-data:/data
+    secrets: &store-root
+      - source: s3-access-key
+        target: /run/secrets/access_key
+      - source: s3-secret-key
+        target: /run/secrets/secret_key
+    networks:
+      probe:
+        aliases: [store.probe.invalid]
+
+  setup-store:
+    profiles: ["setup"]
+    image: pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    entrypoint: ["bash", "/probe/keys/s3.sh"]
+    command: ["store"]
+    environment: *mc
+    volumes:
+      - ./keys:/probe/keys:ro
+    secrets: *store-root
+    networks: [probe]
+
   api:
     environment:
       EARTHX_USER_KEYS_FILE: /run/pgpass/user_keys
       EARTHX_GATEWAY_PROBE_HOSTS: data.probe.invalid
       EARTHX_GATEWAY_PROBE_CA_FILE: /run/probe-s3/public.crt
+      S3_ENDPOINT: &store-endpoint http://store.probe.invalid:9000
+      EARTHX_KEY_SOCKET_DIR: /run/earthx/keys
     volumes:
       - ../../catalog-keys:/app/catalog:ro
       - s3-trust:/run/probe-s3:ro
+      - key-socket:/run/earthx/keys
+      - ./keys:/probe/keys:ro
     depends_on:
       s3:
         condition: service_started
+      store:
+        condition: service_started
+
+  # As worker in docker-compose.yml, with the store and the switches of the probe api has; it reads the catalogue api
+  # reads. Its own work reaches no source of a key: only entries with a pyramid ask anything by themselves, and no entry
+  # with a key has one (backend/tests/test_deploy_probe.py).
+  worker:
+    image: earthx-stack-probe-worker:local
+    command: ["uvicorn", "earthx.jobs.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    init: true
+    stop_grace_period: 30s
+    environment:
+      <<: *pg
+      EARTHX_PROFILE: cloud
+      EARTHX_PUBLIC_NAME: Probe.Name
+      EARTHX_GATEWAY_PROBE_HOSTS: data.probe.invalid
+      EARTHX_GATEWAY_PROBE_CA_FILE: /run/probe-s3/public.crt
+      S3_ENDPOINT: *store-endpoint
+      S3_PUBLIC_ENDPOINT: https://objectstore.probe.invalid
+      S3_REGION: probe
+      S3_BUCKET: earthx-probe
+      S3_ACCESS_KEY_FILE: /run/secrets/objectstore/access_key
+      S3_SECRET_KEY_FILE: /run/secrets/objectstore/secret_key
+      S3_LIFECYCLE_CHECK: "off"
+      EARTHX_KEY_SOCKET_DIR: /run/earthx/keys
+    volumes:
+      - pgpass:/run/pgpass:ro
+      - ../../catalog-keys:/app/catalog:ro
+      - s3-trust:/run/probe-s3:ro
+      - key-socket:/run/earthx/keys
+      - ./keys:/probe/keys:ro
+    secrets:
+      - source: s3-access-key
+        target: /run/secrets/objectstore/access_key
+      - source: s3-secret-key
+        target: /run/secrets/objectstore/secret_key
+    networks: [probe]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    depends_on:
+      api:
+        condition: service_healthy
+      store:
+        condition: service_started
+    deploy:
+      resources:
+        limits: {memory: 4g, cpus: "2"}
+
+  # The socket seen by a stranger (M5-48 PR 2, Otto 24.12.2026): the volume mounted, as a user neither api nor worker
+  # is, no network. It may neither list the folder nor reach the socket.
+  socket-stranger:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "/probe/keys/socket_check.py", "stranger"]
+    user: "65534:65534"
+    volumes:
+      - key-socket:/run/earthx/keys:ro
+      - ./keys:/probe/keys:ro
+    network_mode: none
+
+  store-results:
+    profiles: ["setup"]
+    image: earthx-stack-probe-search:local
+    command: ["python", "/probe/keys/store.py", "results"]
+    volumes:
+      - ./keys:/probe/keys:ro
+    secrets: &store-read
+      - source: s3-access-key
+        target: /run/secrets/store/access_key
+      - source: s3-secret-key
+        target: /run/secrets/store/secret_key
+    networks: [probe]
 
   check-keys:
     profiles: ["setup"]
@@ -150,6 +266,7 @@ services:
     command: ["python", "/probe/keys/check.py", "/probe-logs/logs.txt"]
     environment: *pg
     volumes: *pg-volumes
+    secrets: *store-read
     networks: [probe]
 
 volumes:
@@ -157,6 +274,8 @@ volumes:
   s3-trust: {}
   s3-data: {}
   keyed-scene: {}
+  store-data: {}
+  key-socket: {}
 
 secrets:
   s3-root-user:
