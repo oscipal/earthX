@@ -45,7 +45,7 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
 3. **Grenzen (§3):** AT aus dem WFS von Statistik Austria (Gebietsstand 1.1., Schlüssel Gemeindekennziffer, normiert
    `AT-<GKZ>`), EU aus GISCO (NUTS 2021 und 2024, 1:1 Mio., Schlüssel `NUTS_ID`). Der Kern von A21a liest heute nur
    GeoPackage mit den Schlüsselformen `ars` und `bfs`, die Datenbank nimmt nur `DE` und `CH`: Beides wächst mit
-   Migration 067 (AT) und der nächsten freien Nummer (EU). Kachelgrößen misst der Probelauf des Grenzbaus wie in A21a.
+   Migration 069 (AT) und der nächsten freien Nummer (EU). Kachelgrößen misst der Probelauf des Grenzbaus wie in A21a.
 4. **Lizenz der Grenzen EU (§3.4, F3 = 1):** GISCO-NUTS wird ein Lizenzeintrag „nicht kommerziell“ (K4) mit
    `paid_offer` über die vorhandene Logik. Jede Choroplethenkarte auf NUTS gilt damit als NC (die restriktivste Lizenz
    zählt) und bleibt im Gratis-Tier; AT und DE sind nicht betroffen. Die Einschränkung greift an fünf Stellen:
@@ -70,7 +70,7 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
 | `backend/catalog/hosts.yaml` | `www.data.gv.at` (2 Verbindungen, 1 s), `data.bev.gv.at`; keine Zeile für `data.statistik.gv.at`, `www.statistik.at`, `ec.europa.eu`, `gisco-services.ec.europa.eu` | Zeilen kommen mit den Bau-PRs (§6.4) |
 | `backend/earthx/catalog/boundaries.py` | `LEVELS` nur DE, CH (Kommentar: „Austria … rest (A21f)“); `KEY_FORMS = {"DE": "ars", "CH": "bfs"}`; `DISPLAY_CLASSES = {"K1", "K2"}`; Mitglied eines ZIP nur `.gpkg` | AT: neue Ebenen und Schlüsselform; EU: Klasse K4 (§3.4) |
 | `backend/earthx/processing/boundary_import.py` | nur GeoPackage; `_key_sql` und `normal_key` nur `ars`, `bfs`; `tippecanoe -Z0 -z11 --detect-shared-borders -y key -y name`; Flächenprüfung ±1 % gegen `area_km2` | Shapefile/GeoJSON lesen, zwei Schlüsselformen, Flächenprüfung für EU (§3.3) |
-| `backend/earthx/catalog/migrations/055_boundary.sql` | `country IN ('DE','CH')`, `key_form IN ('ars','bfs')`, Schlüssel `^(\d{12}\|CH-[1-9]\d{0,3})$`, `set_id = lower(country) \|\| '-' \|\| level` | Migration 067 (AT), danach eine für EU (§7) |
+| `backend/earthx/catalog/migrations/055_boundary.sql` | `country IN ('DE','CH')`, `key_form IN ('ars','bfs')`, Schlüssel `^(\d{12}\|CH-[1-9]\d{0,3})$`, `set_id = lower(country) \|\| '-' \|\| level` | Migration 069 (AT), danach eine für EU (§7) |
 | `backend/earthx/processing/table_keys.py` | `key_cell` wirft `ValueError("unknown country")` für jedes Land außer DE und CH | Eine Tabelle AT endet in der Probe als `crashed_ValueError` (§5) |
 | `backend/earthx/processing/table_jsonstat.py` | `_FLAGS`: `u` → `limited`, `p` → `provisional`, `r` → `revised`, `e`/`s`/`f` → `estimated`; `c`, `z` ohne Wert; andere Zeichen (`d`, `b`, `n`, die neuen Codes) bleiben ohne Kennzeichen | Neue Codes (F12 = 1) und Anzeige der Kennzeichen (F14) |
 | `backend/earthx/processing/table_cube.py` | JSON-stat 2.0: NUTS-Code ist Schema `EU`, Aggregate `EU…`, `EA…`, `EZ…` fallen weg; Ziffern sind Schlüssel des Landes der Quelle | Eurostat liest; H6 offen: NUTS 0–3 nebeneinander (§4.3) |
@@ -78,7 +78,7 @@ Seite gelesen (25.12.2026); **L** im Lauf von `a21f-probe` bei Otto gezählt; **
 | `backend/earthx/catalog/table_scope.py` | Warteschlange nur mit Ebene im Titel (deutsche Wörter der Kreise und Gemeinden) und gebautem Satz im Land der Quelle | Wörter für Bezirk, Bundesland; bei Eurostat die Ebene aus der Liste statt aus dem Titel (§2) |
 | `backend/catalog/licenses/terms.yaml` | `cc-by-4.0` ist K2, Stufe `processing`; `cc-by-nc-4.0` ist K4 | AT passt; für GISCO gibt es keinen Eintrag (F3 = 1: neuer K4-Eintrag) |
 | `backend/catalog/display_rules.yaml` | `paid_offer: false` | Schalter, an dem die Grenzen EU hängen (§3.4) |
-| Migrationen | bis `066_table_print.sql` | 067 ist frei; vor dem Merge gegen `main` prüfen (§7) |
+| Migrationen | bis `068_account_browser_tag.sql` (Stand `main` am 25.12.2026; 067 und 068 kamen nach dem ersten Entwurf dieses Plans) | 069 ist frei; vor dem Merge gegen `main` erneut prüfen (§7) |
 
 ---
 
@@ -416,11 +416,11 @@ auf ihren Zug (B4). Kein Host wird umgangen; ein Verbot in robots.txt hält die 
 
 ## 7. Migrationen (Punkt 7)
 
-- **067 (A21f-AT PR 1):** `earthx_boundary_set.country` nimmt `AT`, `key_form` nimmt `gkz`, `member` nimmt `.shp`
+- **069 (A21f-AT PR 1):** `earthx_boundary_set.country` nimmt `AT`, `key_form` nimmt `gkz`, `member` nimmt `.shp`
   (falls PR 1 `SHAPE-ZIP` liest), `earthx_boundary_key.key` nimmt `AT-([1-9]|[1-9]\d{2}|[1-9]\d{4})` (1, 3 oder 5
   Ziffern). Neu ist die Spalte `variant` (`NULL` oder `^[a-z_]{2,16}$`) für die Varianten von Wien (§3.1); die Regel
   `set_id = lower(country) || '-' || level` aus 055 wird zu `… || coalesce('_' || variant, '')`, das Muster von
-  `set_id` passt schon (`^[a-z]{2}-[a-z_]{2,32}$`). Vor dem Merge gegen `main` prüfen, ob 067 noch frei ist; sonst die
+  `set_id` passt schon (`^[a-z]{2}-[a-z_]{2,32}$`). Vor dem Merge gegen `main` prüfen, ob 069 noch frei ist; sonst die
   nächste freie Nummer.
 - **Nächste freie Nummer (A21f-EU PR 1):** `country` nimmt `EU`, `key_form` nimmt `nuts`, `key` nimmt
   `[A-Z]{2}[0-9A-Z]{0,3}`; `set_id = lower(country) || '-' || level` passt schon (`eu-nuts3`).
@@ -437,7 +437,7 @@ piveau“ (F1, §2.1) mit einem PR; sie ist Voraussetzung nur für A21f-AT PR 2.
 | Aufgabe | PR | Inhalt | Prüfblock |
 |---|---|---|---|
 | data-gv-at auf piveau (eigene Aufgabe) | 1 | Adapter `piveau` in `adapters`, `sources/data-gv-at.yaml` umgestellt, Tests mit synthetischen Antworten; Einschalten nach `adr/0033` durch Otto | Harvest-Probe der Quelle (Zahl der Einträge, Formate, Lizenzen) |
-| A21f-AT | 1 Grenzen | `boundaries.yaml` Eintrag von Statistik Austria (Stand 1.1. des neuesten Jahres) mit fünf Sätzen: gelieferte, ausgewählte und abgeleitete (Wien in zwei Varianten je Ebene, Länder; §3.1, F6, F15); Prüfung gegen überlappende Flächen für alle Sätze (B6); `LEVELS["AT"]`, Schlüsselform `gkz`; Einlesen `SHAPE-ZIP` oder GeoJSON; Vereinigung im Grenzbau; Migration 067; `hosts.yaml` `www.statistik.at`; Vermerk | `a21f-grenzen-at` (Probelauf des Grenzbaus, Kachelgröße gemessen) |
+| A21f-AT | 1 Grenzen | `boundaries.yaml` Eintrag von Statistik Austria (Stand 1.1. des neuesten Jahres) mit fünf Sätzen: gelieferte, ausgewählte und abgeleitete (Wien in zwei Varianten je Ebene, Länder; §3.1, F6, F15); Prüfung gegen überlappende Flächen für alle Sätze (B6); `LEVELS["AT"]`, Schlüsselform `gkz`; Einlesen `SHAPE-ZIP` oder GeoJSON; Vereinigung im Grenzbau; Migration 069; `hosts.yaml` `www.statistik.at`; Vermerk | `a21f-grenzen-at` (Probelauf des Grenzbaus, Kachelgröße gemessen) |
 | A21f-AT | 2 Tabellen | nach „data-gv-at auf piveau“: Lizenzeintrag `cc-by-4.0-statistik-austria` (§6.3), `statistics_publishers`, Wörter der Ebenen AT, Leserregel OGD-Form mit Gebietscodes 1/3/5 (§4.1), Schema AT, Kopfdatei im Import; `hosts.yaml` `data.statistik.gv.at` | `a21f-probe` erneut, dann Import |
 | A21f-EU | 1 Grenzen | Lizenzeintrag K4 (F3 = 1), Lader mit K4 und `paid_offer`, Schlüsselform `nuts`, Sätze `eu-nuts0`–`eu-nuts3` für 2021 und 2024, Prüfung der Flächen über Ebene 0, Maßstabsfilter, Migration; `hosts.yaml` GISCO | `a21f-grenzen-eu` |
 | A21f-EU | 2 Tabellen | `eurostat_tables.yaml` und Adapter, Ebene aus der Liste, Trennung der Ebenen, Wahl der NUTS-Fassung (F13), alte und neue Zeichen (F12 = 1) mit ihrer Anzeige (F14, mit A21d); `hosts.yaml` `ec.europa.eu` | `a21f-probe` erneut, dann Import |
@@ -560,7 +560,7 @@ Erster Lauf 25.12.2026 14:04 (160 s), zweiter Lauf 14:54 (Stand `5e34161`). Befu
 | B4 | Tabellen von Eurostat mischen Codes von 2021 und 2024 | §4.2; F13 neu. |
 | B5 | Kennzeichen `p`, `e`, `u`, `d` in den Zellen | §5.2 Punkt 3; F14 = 1. |
 | zweiter Lauf | piveau-Suche kennt 505 von 510 Tabellen des Portals, CKAN-Pfad antwortet mit HTML; alle 12 Tabellen AT in der OGD-Form | F1 = piveau als eigene Aufgabe (§2.1, §8); F11 = 1 mit den Gebietscodes von §4.1. |
-| B6 | Der Bezirkssatz 2026 enthält Wien ganz (`900`) und die 23 Bezirke zugleich; die Flächen überlappen | Regel „nie überlappende Flächen“ mit Prüfung im Grenzbau, zwei Varianten je Ebene (§3.1); Spalte `variant` in 067 (§7). |
+| B6 | Der Bezirkssatz 2026 enthält Wien ganz (`900`) und die 23 Bezirke zugleich; die Flächen überlappen | Regel „nie überlappende Flächen“ mit Prüfung im Grenzbau, zwei Varianten je Ebene (§3.1); Spalte `variant` in 069 (§7). |
 | B7 | Ein Formatwert, der wie ein Hash aussieht, 125 Mal in der Ausgabe | Die Probe nennt ein Format, das wie ein Hash oder eine Kennung aussieht oder länger als 16 Zeichen ist, `unknown`; eine Format-URI der EU ergibt weiter ihren letzten Teil (`CSV`). Ebenso Feldnamen und Herausgeber. Test dazu. |
 
 ---
