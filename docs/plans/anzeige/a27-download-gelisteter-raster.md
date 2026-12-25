@@ -408,6 +408,33 @@ Damit keine Doppelarbeit entsteht, ändert A27 nur Inhalt und Zweige, kein Layou
 Kommt die UI-Runde zuerst und ändert den Dialog, baut PR 2 auf ihrem Stand. Kommt A27 zuerst, übernimmt die Runde den
 Zweig unverändert.
 
+### 6.3 Was der Bau von PR 2 anders macht (24.12.2026)
+
+- **Abgleich mit M6 (Otto 24.12.2026):** UI-14 berührt `DownloadDialog.tsx`, `LayerDownload.tsx` und `download.ts`
+  nicht. M5-48 PR 2 ändert später `DownloadDialog.tsx` und Leitfaden §2 (Daten mit Key) und baut auf diesem Stand auf.
+  Darum steht der Raster-Zweig in einer eigenen Komponente `RasterFileDialog.tsx`, mit eigenem Zustand und der Logik in
+  `rasterDownload.ts`. `DownloadDialog.tsx` bekommt nur eine Zeile, die zu ihm verzweigt; der Store bleibt unverändert.
+  Der ⚠ von M5-47 sitzt links neben dem Stift, der Platz des Downloads bleibt, wo er ist.
+- **`download.ts`** bleibt unverändert. Eine Raster-Ebene öffnet mit dem Knopf der Zeile immer „Download file“
+  (Tooltip „Download this file“). Erst der offene Dialog fragt `download.json`, je Eintrag höchstens einmal in 10 min
+  (Browser). Bietet es nichts an oder antwortet es nicht, zeigt der Dialog den Link „Download at the provider“.
+- **G1 = 2 (Otto 24.12.2026):** Otto wollte G1 = 1 (Angebot schon in der Zeile) nur, wenn `download.json` die Quelle
+  nie selbst fragt. Geprüft: Heute fragt es bei einem direkten COG mit Export robots.txt (Crawl-delay), den `HEAD` der
+  Fassung und den Kopf der Datei (Drehung, E2). Gespeichert sind weder die Drehung eines direkten COG noch der genaue
+  Crawl-delay; der Lauf verwirft nur Hosts über `max_crawl_delay`. Beides zu speichern hieße Migration, Änderung der
+  Probe in `discovery` und ein neuer Lauf. Das ist der große Umbau, darum gilt G1 = 2: Das Zeigen einer Ebene fragt
+  weder den Server noch die Quelle (Test), die Fragen an die Quelle entstehen erst nach dem Klick.
+- **„Whole file“ beim Herausgeber:** Der Browser fragt die Route zuerst ohne der Weiterleitung zu folgen. Erst wenn sie
+  weiterleitet, öffnet er sie in einem neuen Tab; die Adresse sieht nur der Browser. So erscheint `409` „The file at the
+  source has changed since it was checked“ im Dialog statt als Seite. Die Kopie lädt der Browser direkt als ZIP.
+- **Ohne „AOI crop“** steht an seiner Stelle der Grund (Leitfaden §2): „This file can't be cropped to an AOI“ (Gitter),
+  „The publisher's server asks to be read slowly, so this file can't be cropped“ (Crawl-delay), „The licence allows the
+  original file only“ mit dem Link „Download at the provider“ (K3/K4).
+- **Tests:** `rasterDownload.test.ts` (Angebot, Herkunftszeile, Gründe, Antworten der Routen, Merken) und
+  `components/RasterFileDialog.test.tsx` (direkt, Kopie, gedreht, K3/K4, leeres und fehlendes Angebot, Knopf der Ebene
+  ohne Anfrage). Der Browser-Check
+  `raster-layer.cjs` öffnet den Dialog in hell und dunkel bei 1280×800, 1280×360 und 360×740.
+
 ---
 
 ## 7. Tests

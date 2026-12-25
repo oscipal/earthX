@@ -1,4 +1,5 @@
-// The download of a layer: the ZIP of a result, or the dialog of the AOI crop and the original files for a layer of scenes. One block for the
+// The download of a layer: the ZIP of a result, the dialog of the AOI crop and the original files for a layer of scenes, or "Download file"
+// for the raster of a listed entry. One block for the
 // row of the layer manager and for the settings bar, so that they look and answer alike (UI-03a, Otto, 2.11.2026).
 
 import { resultLayerStyle, styleQuery } from '../exportStyle';
@@ -8,6 +9,7 @@ import { canDownloadLayer, decideDownloadOutcomeForLayer, layerDownloadKind } fr
 import { downloadsIndexOnly, indexDownloadBlock, indexOfferedFor } from '../indexDownload';
 import { LOCKED_LAYER_TIP, NO_PROVIDER_PAGE_TIP, PROVIDER_DOWNLOAD_TIP, providerPageOf, type MapLayer } from '../layers';
 import { keyedLaterReason } from '../keyedAccess';
+import { RASTER_DOWNLOAD_TIP } from '../rasterDownload';
 import { isJobId, resultUrl } from '../processing';
 import { ZIP_LABEL } from '../processingStore';
 import { RESULT_ZIP } from '../resultLayer';
@@ -45,6 +47,15 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
       <a className={className} data-col={col} href={resultUrl(layer.result.jobID, RESULT_ZIP) + styleQuery(resultLayerStyle(layer), styleFormat)} download rel="noopener noreferrer" data-tip-level="advanced" data-tip={ZIP_LABEL} aria-label={ZIP_LABEL}>
         {text}
       </a>
+    );
+  }
+  // A raster layer of a listed entry opens "Download file", which asks what it offers only once it is open (A27 G1 = 2, Otto 24.12.2026): showing
+  // the layer asks nothing of the server or the source. Where nothing is offered, the dialog links the page at the provider.
+  if (layer.derived === 'listed_raster') {
+    return (
+      <button type="button" className={className} data-col={col} data-tip-level="advanced" data-tip={RASTER_DOWNLOAD_TIP} aria-label={label ? undefined : 'Download'} onClick={() => void openDownload(layer.id)}>
+        {text}
+      </button>
     );
   }
   const provider = providerPageOf(layer);
