@@ -312,6 +312,39 @@ class TestKeyedResult:
         assert urlsplit(keyed).path == f"/keyed{tail}"
 
 
+    @pytest.mark.parametrize(
+        ("kind", "code", "text"),
+        [
+            ("credential_missing", 409,
+             "No key for {p} when the job started. Add one in the Data catalogue and run again."),
+            ("credential_removed", 409, "Stopped: the key for {p} was removed."),
+            ("credential_rejected", 409,
+             "{p} rejected the key during the job. Update it in the Data catalogue and run again."),
+            ("credential_unknown", 503, "{p} doesn't accept this key right now. Try again later."),
+            ("key_unreachable", 503, "The job could not start. Try again later."),
+        ],
+    )
+    async def test_a_keyed_failure_names_its_provider(
+        self, rig: Rig, accounts: Accounts, kind: str, code: int, text: str
+    ) -> None:
+        """M5-48 §2.7: the text at the job, the same in its status and in the answer of its results."""
+        job_id = await placed(rig, ALICE)
+        finish(rig.db, job_id, status="failed", kind=kind)
+        keyed_run(rig, job_id)
+        expected = text.format(p=rig.app.state.earthx_job_api.registry.providers["cdse"].title)
+        as_(rig, ALICE)
+        assert (await rig.client.get(f"{JOBS}/{job_id}")).json()["message"] == expected
+        body = problem(await rig.client.get(f"{JOBS}/{job_id}/results"), code)
+        assert (body["type"], body["title"]) == (f"urn:earthx:job-failed:{kind}", expected)
+
+    async def test_a_keyed_kind_on_a_run_without_a_key_is_unknown(self, rig: Rig, accounts: Accounts) -> None:
+        job_id = await placed(rig, ALICE)
+        finish(rig.db, job_id, status="failed", kind="credential_removed")
+        as_(rig, ALICE)
+        assert (await rig.client.get(f"{JOBS}/{job_id}")).json()["message"] == "The job failed"
+        assert problem(await rig.client.get(f"{JOBS}/{job_id}/results"), 500)["type"].endswith(":unknown")
+
+
 class TestList:
     async def test_the_list_holds_the_account_s_own_jobs_newest_first(self, rig: Rig, accounts: Accounts) -> None:
         first = await placed(rig, ALICE, scaled(2.0))
