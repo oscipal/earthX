@@ -71,7 +71,7 @@ export default function App() {
   useEffect(() => {
     if (!datasetsLoaded || !accountKnown || layersKept.current) return;
     layersKept.current = true;
-    keepLayersOfPage(keepsAccountLayers(accountState));
+    void keepLayersOfPage(keepsAccountLayers(accountState), useAccountStore.getState().profile?.browser_tag ?? null);
   }, [datasetsLoaded, accountKnown, accountState]);
 
   // "System" in the settings: the theme follows the system's colour scheme, also while the page is open.
