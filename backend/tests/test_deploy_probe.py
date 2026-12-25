@@ -9,6 +9,7 @@ written, client secrets never on a command line, and the order of the script (po
 
 from __future__ import annotations
 
+import _socket
 import datetime
 import hashlib
 import importlib.util
@@ -1289,6 +1290,8 @@ def test_the_socket_check_of_a_stranger_wants_to_be_refused(tmp_path: Path, monk
         monkeypatch.setattr(check.os, "geteuid", lambda: 65534)
         monkeypatch.setattr(check.os, "getegid", lambda: 65534)
     else:
+        # The kernel refuses here: a socket path is not the network the guard of the tests keeps out (tests/conftest.py).
+        monkeypatch.setattr(check.socket.socket, "connect", _socket.socket.connect)
         os.chmod(folder, 0o000)
     try:
         lines = check.stranger(folder)
