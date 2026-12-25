@@ -1,4 +1,4 @@
-"""The check ``a29-probe`` (A29 plan §8): the counts of synthetic answers of a piveau search, and an output without
+"""The check ``a29-probe`` (A29 plan §9): the counts of synthetic answers of a piveau search, and an output without
 address, id, identifier or licence statement."""
 
 from __future__ import annotations

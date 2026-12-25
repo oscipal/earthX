@@ -1,4 +1,4 @@
-"""The check ``a29-probe`` (A29, plan ``docs/plans/m5/a29-data-gv-at-piveau.md`` §8): what the piveau search of
+"""The check ``a29-probe`` (A29, plan ``docs/plans/m5/a29-data-gv-at-piveau.md`` §9): what the piveau search of
 data.gv.at offers the harvest of ``data-gv-at``, counted, and how many finds of the source in the local database it
 would keep.
 
@@ -174,7 +174,7 @@ class Listing:
 
 
 def dataset_counts(listing: Listing, dataset: Mapping[str, Any]) -> None:
-    """Count one dataset of the search into ``listing`` (plan §8, the fields of §1)."""
+    """Count one dataset of the search into ``listing`` (plan §9, the fields of §3)."""
     number = listing.datasets
     listing.datasets += 1
     for key in dataset:

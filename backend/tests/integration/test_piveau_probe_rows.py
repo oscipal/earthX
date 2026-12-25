@@ -1,4 +1,4 @@
-"""T-C: the rows the check ``a29-probe`` reads (A29 plan §8): runs, finds and listed entries of ``data-gv-at``, and
+"""T-C: the rows the check ``a29-probe`` reads (A29 plan §9): runs, finds and listed entries of ``data-gv-at``, and
 how many finds one dataset of the listing names. Invented rows on the rolled-back connection of the test."""
 
 from __future__ import annotations
