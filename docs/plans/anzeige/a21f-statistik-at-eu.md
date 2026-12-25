@@ -678,7 +678,7 @@ Eintragen (der Hash ist eine Prüfsumme der öffentlichen Datei, keine Kennung; 
 Zeilen von `gateway` filtert der Block; keine Adresse, keine Kennung, kein Rohlog.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a21f-grenzen
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 624 -Name a21f-grenzen
 ```
 
 <!-- local-check:a21f-grenzen -->
