@@ -222,7 +222,7 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 | PR | Branch | Inhalt | Umfang [A] |
 |---|---|---|---|
 | **PR 1** | `claude/m6-39-layers-reload-1`, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections` und der ersten Antwort zum Konto; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts`; Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a); AOI gerundet und Frist (J13); Meldungen der Statuszeile; Nachträge M6-14 P37 und Leitfaden §6 | gebaut (§10) |
-| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9 aus dem Item neu bauen statt weglassen); Bindung von `earthx.layers.account` an eine zufällige Kennung des Kontos aus `GET /account` (Spalte in `identity`, Migration; §9a, Nachtrag 24.12.2026), mit Test und Browser-Schritt; Nachträge M6-18 Z. 86, Backlog 46 | Code ~250, Tests ~350 |
+| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9 aus dem Item neu bauen statt weglassen); Bindung von `earthx.layers.account` an eine zufällige Kennung des Kontos aus `GET /account` (Spalte in `identity`, Migration; §9a, Nachtrag 24.12.2026), mit Test und Browser-Schritt; AOI und Parameter der letzten Suche speichern, Suche beim Laden neu (§9a, Nachtrag 25.12.2026), mit Tests und Browser-Schritt; Nachträge M6-18 Z. 86, Backlog 46 | Code ~400, Tests ~500 (über dem Richtwert; Teilung in PR 2a/2b erst nach Rückfrage) |
 
 ## 8. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
 
@@ -265,6 +265,24 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
   - Passt sie beim Laden nicht zum angemeldeten Konto, wird die Liste **verworfen und nicht gezeigt**. Es kommt keine
     Meldung, die etwas über den Inhalt sagt.
   - Dazu ein Test und ein Browser-Schritt in PR 2.
+
+**Nachtrag (Otto, 25.12.2026), Änderung zu J2 und J13, Bau in PR 2:**
+
+- Zusätzlich zu den Ebenen werden gespeichert:
+  - die **AOI** („Search area“);
+  - die **Parameter der letzten Suche**: Datensatz, Zeitraum, Filter.
+- Beim Laden **läuft die Suche neu**. Die Treffer selbst werden nicht gespeichert.
+- Die AOI wird damit **immer** gespeichert, nicht nur bei Ebenen mit Zuschnitt:
+  - gerundet wie bei den Ebenen (J13), Frist 30 Tage wie J13;
+  - unter Konten im Konto-Schlüssel und an die Kennung des Kontos gebunden wie die Ebenen (Nachtrag 24.12.2026).
+- Gilt ab PR 2. In PR 1 bleibt es bei J13: AOI nur bei Ebenen mit Zuschnitt.
+
+**Nachtrag (Otto, 25.12.2026, zu PR 1 #615, Teil A, zweiter Lauf):**
+
+- Eine wiederhergestellte Ebene muss **ohne Suche voll bearbeitbar** sein (Band, Colormap, „Process“).
+  - Die Seite holt dafür die Angaben des Items selbst nach, über `api`; nichts Signiertes wird gespeichert (J9).
+  - Gebaut in PR 1, mit Test und Browser-Schritt (§10.3b, R2a).
+- Ohne Konten (`/account` mit `404`) muss Processing wie bisher gehen.
 
 ## 9. Nicht in M6-39
 
@@ -331,6 +349,27 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 - **In der Sitzung im Browser:** Vite-Dev-Server mit StrictMode, `/account` mit `404`, `401` und `503`. Eine Ebene mit
   Zuschnitt steht danach in `earthx.layers` und kommt nach F5 zurück; `/account` lief einmal je Laden.
 
+### 10.3b Teil A, zweiter Lauf (Otto, 25.12.2026): zwei Befunde
+
+- **Befund 2, Band und Colormap erst nach einer Suche [M, in der Sitzung nachgestellt]:**
+  - Die Ansicht einer Ebene liest Bänder und Standardbild aus den Items, und die kennt die Seite nur aus der Suche.
+    Nach F5 gibt es keine Suche; „Band“ hatte einen einzigen, gesperrten Eintrag.
+  - Behoben: Wählt man eine Ebene, holt die Seite die Items, die keine Suche hält, einzeln über `api`
+    (`/stac/collections/<Datensatz>/items/<Item>`). Sie liegen in `layerScenes` getrennt von den Suchergebnissen; die
+    Liste der Treffer bleibt leer.
+  - Jedes Item wird höchstens einmal je Laden geholt, nach einem Netzfehler noch einmal. Ein Item, das der Katalog nicht
+    mehr hat, fehlt, ohne Meldung.
+  - Gespeichert wird davon nichts.
+  - Das hilft auch in der laufenden Sitzung bei einer Ebene aus einer früheren Suche.
+- **Befund 1, „Process“ gesperrt [M, nicht nachgestellt]:**
+  - In der Nachstellung mit `/account` = `404` (Stufe locked), Sentinel-2 und der Beschreibung der Operatoren aus den
+    Fixtures sind „Process“ der Ebene und der Ansicht frei, und das Panel öffnet.
+  - Bei `404` gilt kein Konto; `accountBlock` sperrt nur bei `signedOut` (`401`) und bei angemeldeten Konten.
+  - Gesperrt ist im offenen Panel nur „Start job“ mit „Choose at least one band for the output.“, bis ein Band gewählt
+    ist, wie vor M6-39.
+  - Test: `off` und `unknown` sperren „Process“ einer wiederhergestellten Ebene nicht.
+  - Offen: Ottos Tooltip-Text. Steht dort etwas anderes, ist das ein eigener Befund.
+
 ### 10.4 Browser-Schritte für Otto
 
 Rückmeldung je Schritt: `R<n>: ok` oder `R<n>: FEHLER <Kurzfassung>`. Werte im `localStorage` liest und ändert man in
@@ -342,6 +381,7 @@ den Entwicklerwerkzeugen (F12) unter „Application“ → „Local Storage“ �
 |---|---|---|
 | R1 | Sentinel-2 suchen; eine Szene als Quicklook „Add to layers“; eine Szene „Crop to AOI“ und „Add to layers“; einen Mosaik-Zeitschritt „Add to layers“; einen kleinen Job starten und sein Ergebnis in die Ebenen; einen WMS oder Vektor-Eintrag aus dem Data catalogue „Add“; eine Ebene umbenennen, eine ausblenden (Auge), bei einer die Deckkraft auf 50 %, bei einer ein anderes Band mit „Apply“ und „Save“, bei einer zweiten nur „Apply“ (Einstellungen offen lassen); die Processing-Vorschau einschalten | Ebenen wie gewohnt |
 | R2 | F5 | nach dem Laden der Datensätze dieselben Ebenen in derselben Reihenfolge, Namen, Auge, 50 %, gespeichertes Band; die nur mit „Apply“ geänderte Ebene im gespeicherten Look; die Zuschnitt-Ebene weiter zugeschnitten; keine Vorschau-Ebene; keine Meldung |
+| R2a | ohne Suche (Search-Panel nicht anfassen): die Zuschnitt-Ebene im Layer-Manager anklicken; „Band“ öffnen, ein anderes Band, „Apply“; Colormap ändern, „Apply“; dann „Process“ in den Aktionen der Ansicht unten | „Band“ bietet die Bänder der Szene, die Karte zeigt das neue Band und die Colormap; „Process“ ist frei und öffnet das Panel mit der Szene; die Liste der Suchergebnisse bleibt leer |
 | R3 | in `earthx.layers` beim Ergebnis `"expires"` auf gestern setzen (Datum im selben Format), F5 | die Ergebnis-Ebene mit ⚠ links neben dem Stift, Tooltip „Expired: start the job again“; Download und ＋ fehlen |
 | R4 | `earthx.layers` auf `{oops` setzen, F5; dann eine Ebene hinzufügen und noch einmal F5 | nach dem ersten F5 keine Ebenen, Statuszeile „Some layers could not be restored.“; nach dem zweiten die neue Ebene, keine Meldung |
 | R5 | in der Konsole (F12 → „Console“) `for (let i = 0; ; i++) { try { localStorage.setItem('fill' + i, 'x'.repeat(500000)); } catch { break; } }`; eine Ebene hinzufügen | Statuszeile „This browser does not keep your layers.“; die Ebene ist in der Liste |
