@@ -102,8 +102,8 @@ from earthx.access.radar import (
     radar_profiles,
     scene_lines,
 )
-from earthx.access.resolve import open_asset_ref
 from earthx.processing.errors import AoiOutsideInputs, ProcessingError, UnsupportedRecipe
+from earthx.processing.keyed import open_ref, provider_in_use, reader_for
 from earthx.processing.methods import DatasetFacts, methods_of, recipe_with_methods
 from earthx.processing.operators import REGISTRY
 from earthx.processing.plan import estimate
@@ -462,12 +462,12 @@ class _Export:
         return self._open(entry, stack, hosts).raw
 
     def _open(self, entry: ResolvedInput, stack: ExitStack, hosts: set[str] | None) -> CogReader:
-        target = open_asset_ref(entry.asset.to_asset(), self.access.policy, self.access.resolve)
+        target = open_ref(entry.asset.to_asset(), self.access)
         assert isinstance(target, AssetPath)  # `check_export`: COG only
         host = source_host(target)
         if hosts is not None and host is not None:
             hosts.add(host)
-        return stack.enter_context(CogReader(target))
+        return stack.enter_context(reader_for(target))
 
     def plan_radar(self, bands: tuple[BandMeta, ...]) -> tuple[list[_RadarOutput], list[list[str]], list[str]]:
         """Every file of an export in radar geometry, the items of each of its groups, and the lines of its notice.
@@ -889,6 +889,7 @@ def export(recipe: Recipe, *, workdir: Path, progress: Progress, attachments: At
                     started=started,
                     finished=finished,
                     notices=attachments.notices,
+                    keyed=provider_in_use(),
                 ),
                 dataset=attachments.dataset,
                 acquired_on=attachments.acquired_on,

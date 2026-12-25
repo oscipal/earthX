@@ -52,6 +52,8 @@ PROVIDER = {
     "check_object": "probe-keyed/check.bin",
     "key_hosts": [KEY_HOST],
     "connections_per_key": 2,
+    # One for the runs of the worker, one for the tiles of api (M5-48 J6).
+    "job_connections_per_key": 1,
     "create_key_url": "https://www.probe.invalid/keys",
     "terms_url": "https://www.probe.invalid/terms",
     "results_shareable": False,

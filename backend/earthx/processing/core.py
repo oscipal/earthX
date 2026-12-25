@@ -78,10 +78,10 @@ from rio_tiler.models import ImageData
 from earthx.access.band_export import PALETTE_TYPES, class_colour_table
 from earthx.access.crop_rules import LATTICE_SLACK, AoiOutsideItems
 from earthx.access.radar import RadarGrid, copy_to_cog
-from earthx.access.resolve import open_asset_ref
 from earthx.catalog.registry import ClassRow, class_key
 from earthx.processing.errors import AoiOutsideInputs, UnsupportedRecipe
 from earthx.processing.export import Attachments, ExportResult, check_export, export
+from earthx.processing.keyed import RunKey, open_ref, reading_with
 from earthx.processing.mosaic import open_mosaic
 from earthx.processing.nodata import avoid_nodata, output_nodata
 from earthx.processing.operators import REGISTRY, BandMeta, OperatorRegistry, RasterMeta
@@ -234,9 +234,7 @@ def _open_sources(recipe: Recipe, stack: ExitStack) -> list[Source]:
     access = read_access_for(recipe.hrefs())
     sources = []
     for entry in recipe.inputs[0].resolved:
-        target = open_asset_ref(
-            entry.asset.to_asset(), access.policy, access.resolve, decode_cf=entry.scaling == "store-cf"
-        )
+        target = open_ref(entry.asset.to_asset(), access, decode_cf=entry.scaling == "store-cf")
         sources.append(Source.open(entry, target, stack))
     return sources
 
@@ -736,12 +734,28 @@ def run(
     progress: Progress,
     operators: OperatorRegistry = REGISTRY,
     attachments: Attachments | None = None,
+    key: RunKey | None = None,
 ) -> RunResult | ExportResult:
     """Compute ``recipe`` into ``workdir`` and describe the result; a pure function of its inputs.
 
     The output ``crop`` is the export (:func:`~earthx.processing.export.export`): its groups
     and items one after the other into ``export.zip``, with the ``attachments`` `api` built.
+
+    ``key`` is the user's key the files on a key host are read with (M5-48 §2.3), handed in by the child of the run and
+    kept nowhere; a run on such files without it fails before its first read.
     """
+    with reading_with(key):
+        return _run(recipe, workdir=workdir, progress=progress, operators=operators, attachments=attachments)
+
+
+def _run(
+    recipe: Recipe,
+    *,
+    workdir: Path,
+    progress: Progress,
+    operators: OperatorRegistry,
+    attachments: Attachments | None,
+) -> RunResult | ExportResult:
     output = check_scope(recipe)
     if isinstance(output, CropOutput):
         if attachments is None:

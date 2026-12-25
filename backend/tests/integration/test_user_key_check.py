@@ -21,7 +21,7 @@ import httpx
 import pytest
 
 from earthx.identity import store
-from earthx.identity.keys import CheckOutcome
+from earthx.identity.keys import CheckOutcome, KeySpec
 from earthx.identity.user_keys import Secret, parse_instance_keys, seal
 from earthx.logging import JsonFormatter, configure_logging
 from earthx.readers import key_check
@@ -688,3 +688,25 @@ async def test_a_confirmed_key_refused_at_a_tile_stays(idp, s3, require_postgres
         found = await accounts.user_keys.recheck(account, _spec())
         assert found.status == "unavailable"
         assert await sql(accounts, "SELECT 1 FROM identity.user_key") == [(1,)]
+
+
+# --- At the order of a job (M5-48 plan §2.5) ------------------------------------------------------------------------
+async def test_the_order_of_a_job_checks_the_key_as_a_refused_tile_does(idp, s3, require_postgres_env) -> None:
+    """G5 holds: a check of the last ten minutes stands; after it, the key is asked again, and a provider that cannot
+    be asked says so, while the key stays."""
+    spec = KeySpec("example", EXAMPLE.title, "s3", EXAMPLE.fields)
+    async with signed_in(idp, s3) as (accounts, client):
+        [(account_id,)] = await sql(accounts, "SELECT account_id FROM identity.account")
+        status, unreachable = await accounts.user_keys.for_a_job(account_id, spec)
+        assert (status.status, unreachable) == ("none", False) and checks(s3) == 0
+        await put(client)
+        status, unreachable = await accounts.user_keys.for_a_job(account_id, spec)
+        assert (status.status, unreachable, checks(s3)) == ("valid", False, 1)
+        await age(accounts, "11 minutes")
+        s3.hosts[EXAMPLE_CHECK[0]] = (503, {}, b"")
+        status, unreachable = await accounts.user_keys.for_a_job(account_id, spec)
+        assert (status.status, unreachable) == ("valid", True)
+        assert await sql(accounts, "SELECT count(*) FROM identity.user_key") == [(1,)]
+        before = checks(s3)
+        status, unreachable = await accounts.user_keys.for_a_job(account_id, spec)
+        assert (status.status, unreachable, checks(s3)) == ("valid", False, before)

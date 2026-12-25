@@ -14,6 +14,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[3]
 SERVICES = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
 
+SOCKET_MOUNT = "key-socket:/run/earthx/keys"
 KEY_VOLUMES = {"api": "objectstore-key-api", "worker": "objectstore-key-jobs", "tiler": "objectstore-key-tiler"}
 
 
@@ -35,7 +36,9 @@ def test_api_tiler_and_worker_get_the_store_and_their_own_key_only(service: str)
     assert env["S3_SECRET_KEY_FILE"].startswith("/run/secrets/objectstore/")
     assert "S3_ACCESS_KEY" not in env and "S3_SECRET_KEY" not in env
     assert [v for v in _volumes(service) if v.startswith("objectstore-")] == [KEY_VOLUMES[service]]
-    assert all(entry.endswith(":ro") for entry in SERVICES[service]["volumes"])
+    # The one volume that is written: the socket of the keys of runs, which api binds and the worker connects to (M5-48).
+    assert all(entry.endswith(":ro") or entry == SOCKET_MOUNT for entry in SERVICES[service]["volumes"])
+    assert (SOCKET_MOUNT in SERVICES[service]["volumes"]) is (service != "tiler")
 
 
 def test_the_harvester_gets_no_store() -> None:

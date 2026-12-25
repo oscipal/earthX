@@ -58,7 +58,7 @@ tiles.</li>
 services of the datasets we fully integrate: whether they still answer, and their current list of items.</li>
 <li data-no-robots="earthx.api.dependencies:policy_from_registry">Tiles and search results from those data services,
 when a visitor views a dataset on the map.</li>
-<li data-no-robots="earthx.api.intake:_prepare earthx.api.intake:_check_hosts_of earthx.api.intake:describe_bands earthx.api.intake:crop_recipe_json earthx.readers.access:process_gdal_options earthx.readers.access:check_hrefs earthx.readers.access:read_access_for">Data
+<li data-no-robots="earthx.api.intake:_prepare earthx.api.intake:_check_hosts_of earthx.api.intake:describe_bands earthx.api.intake:crop_recipe_json earthx.readers.access:process_gdal_options earthx.readers.access:check_hrefs earthx.readers.access:read_access_for earthx.readers.keyed:child_via">Data
 files of those datasets, to build overview images for the map, and when a visitor orders a cut-out or a
 computation.</li>
 <li data-no-robots="earthx.api.dependencies:build_geocoder">Place names a visitor types into the search, at a

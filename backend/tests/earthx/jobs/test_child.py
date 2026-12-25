@@ -46,6 +46,11 @@ def _start(context: str, target: Callable[..., None], *args: Any) -> tuple[multi
     return process, parent
 
 
+def _no_key_hosts() -> list[str]:
+    """The addresses of a stub recipe: a host without a key, so the child waits for none (M5-48)."""
+    return ["https://plain.example.invalid/a.tif"]
+
+
 def _messages(process: multiprocessing.process.BaseProcess, parent: Any, timeout: float = 90) -> list[tuple]:
     """Everything the child sends until it closes its end; then the child is joined."""
     received = []
@@ -184,7 +189,7 @@ class TestTheReportOfADoneRun:
             )
             sent: list[Any] = []
             conn = SimpleNamespace(send=sent.append, poll=lambda: False, close=lambda: None)
-            monkeypatch.setattr(child, "recipe_of_any_version", lambda raw, registry: SimpleNamespace(output=None))
+            monkeypatch.setattr(child, "recipe_of_any_version", lambda raw, registry: SimpleNamespace(output=None, hrefs=_no_key_hosts))
             monkeypatch.setattr(child, "run", lambda recipe, _result=result, **_: _result)
             monkeypatch.setattr(child, "worker_environment", nullcontext)
             child._run(tmp_path, conn)
@@ -474,7 +479,7 @@ class TestTheTurnsOfItsReads:
         from earthx.readers import limits
 
         (tmp_path / "recipe.json").write_text("{}")
-        monkeypatch.setattr(child, "recipe_of_any_version", lambda raw, registry: SimpleNamespace(output=None))
+        monkeypatch.setattr(child, "recipe_of_any_version", lambda raw, registry: SimpleNamespace(output=None, hrefs=_no_key_hosts))
         monkeypatch.setattr(child, "worker_environment", nullcontext)
 
         def failing(recipe: Any, **_: Any) -> None:

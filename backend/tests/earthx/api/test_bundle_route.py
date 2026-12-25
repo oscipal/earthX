@@ -178,6 +178,20 @@ class TestWhatIsRefused:
         response = await rig.client.post(PATH, json={"jobs": [one, export]})
         assert response.status_code == 422 and rows(rig) == 0
 
+    async def test_a_result_made_with_a_key_cannot_go_into_a_bundle(self, mocked: Store, rig: Rig) -> None:
+        """M5-48 J7: a bundle is read by its identifier alone, so it takes no result of an account's own key."""
+        one, two = await part(rig, 1), await part(rig, 2)
+        rig.db.execute(
+            "UPDATE public.earthx_run SET key_provider = 'cdse' WHERE run_id = "
+            "(SELECT run_id FROM public.earthx_job WHERE job_id = %s)",
+            (two,),
+        )
+        response = await rig.client.post(PATH, json={"jobs": [one, two]})
+        assert problem(response, 409)["detail"] == "a result made with your own key can't go into a bundle"
+        assert rows(rig) == 0
+        assert (await rig.client.get(f"/processing/jobs/{two}")).status_code == 404, "without accounts it is nobody's"
+        assert (await rig.client.get(f"/processing/jobs/{one}")).status_code == 200
+
     async def test_a_result_without_measured_files_cannot_go_into_a_bundle(self, mocked: Store, rig: Rig) -> None:
         old, _, _ = await zipped(rig, meta=False, document=scaled(7.0))
         assert (await rig.client.post(PATH, json={"jobs": [old]})).status_code == 422

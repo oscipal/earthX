@@ -17,7 +17,12 @@ opens, threads or users (G1), and nothing else outlives the ``with`` of :func:`k
 **A key not known on one connection.** Behind the load balancer of CDSE a key is for a while known on some connections
 and not on others (M5-47 plan §9.2). A range the provider answers with ``InvalidAccessKeyId`` or
 ``SignatureDoesNotMatch`` is asked once more over a connection of its own, in the same place of the key (H24 = 1);
-only a second refusal fails the read as ``credential_rejected``.
+only a second refusal fails the read: as ``credential_rejected`` for ``SignatureDoesNotMatch``, as
+``credential_unknown`` for ``InvalidAccessKeyId`` (a run tries that once more, M5-48 §2.6).
+
+**In the child of a run** (M5-48 §2.3) :func:`child_via` builds the way of the reads: a gateway of its own with the hosts
+of the recipe, on a loop in a thread of its own, the head cache and the run's share of the key's connections; no block
+cache, a run reads each block once.
 
 **How many at once.** Every request waits for a place of its user's key (``place``, from
 :class:`~earthx.readers.key_limits.KeyLimits`), on the gateway's loop (M5-47 H7).
@@ -40,7 +45,8 @@ import asyncio
 import contextlib
 import io
 import re
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -51,10 +57,19 @@ from rasterio.abc import MultiByteRangeResourceContainer
 from rasterio.errors import RasterioError
 from rasterio.io import DatasetReader
 
-from earthx.gateway import Gateway, GatewayError, GatewayResponse, UpstreamError, on_a_new_connection
+from earthx.gateway import (
+    Gateway,
+    GatewayError,
+    GatewayResponse,
+    Policy,
+    Resolver,
+    UpstreamError,
+    on_a_new_connection,
+    resolve_host,
+)
 from earthx.gateway.sigv4 import S3Signing
 from earthx.readers.block_cache import BlockCache, Scope
-from earthx.readers.credential import Credential, in_use, s3_signing
+from earthx.readers.credential import KINDS, Credential, in_use, s3_signing
 from earthx.readers.failures import source_failure_kind
 from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
 from earthx.readers.key_limits import KeyLimits
@@ -67,6 +82,9 @@ __all__ = [
     "KEYED_KINDS",
     "KeyedReadFailed",
     "KeyedVia",
+    "child_via",
+    "credential_of",
+    "hidden_in_logs",
     "keyed_dataset",
 ]
 
@@ -89,7 +107,11 @@ KEYED_GDAL_OPTIONS: dict[str, str] = {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
 }
 #: The kinds of :class:`KeyedReadFailed`, besides those of ``readers.failures.SOURCE_KINDS``.
-KEYED_KINDS = frozenset({"changed", "credential_rejected", "range_ignored", "redirected", "unreadable"})
+KEYED_KINDS = frozenset(
+    {"changed", "credential_rejected", "credential_unknown", "range_ignored", "redirected", "unreadable"}
+)
+#: The S3 code of a key the provider does not know (yet), as against one whose signature it rejects.
+UNKNOWN_KEY_CODE = "InvalidAccessKeyId"
 #: A place of the user's key for one request (``KeyLimits.place`` bound to an account and a provider).
 Place = Callable[[], AbstractAsyncContextManager[None]]
 _SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,5}")
@@ -122,7 +144,7 @@ def failure_kind(error: BaseException) -> str:
     if isinstance(error, KeyedReadFailed):
         return error.kind
     if isinstance(error, UpstreamError) and error.code in INVALID_KEY_CODES:
-        return "credential_rejected"
+        return "credential_unknown" if error.code == UNKNOWN_KEY_CODE else "credential_rejected"
     if isinstance(error, (asyncio.TimeoutError, TimeoutError)):
         return "source_timeout"
     return source_failure_kind(error) or "unreadable"
@@ -493,3 +515,53 @@ def keyed_dataset(
                 heads.drop(url, head.etag)
     if kind is not None:
         raise KeyedReadFailed(kind)
+
+
+def credential_of(provider: str, kind: str, values: Mapping[str, str]) -> Credential:
+    """The :class:`Credential` of a run from the values `api` opened (M5-48 §2.3): just the fields of ``kind``, nothing
+    else of what came; :class:`ValueError` (naming no value) if they are not those of the kind."""
+    names = KINDS.get(kind)
+    if names is None or not isinstance(values, Mapping) or not all(name in values for name in names):
+        raise ValueError("the values are not those of a key of this kind")
+    return Credential(provider, kind, {name: values[name] for name in names})
+
+
+@contextmanager
+def hidden_in_logs(credential: Credential) -> Iterator[None]:
+    """Every log record of the block with the values of ``credential`` hidden, also the core's own (§2.13)."""
+    with in_use(credential):
+        yield
+
+
+@contextmanager
+def child_via(
+    hosts: Iterable[str],
+    key_hosts: Mapping[str, str],
+    shares: Mapping[str, int],
+    *,
+    transport: Any = None,
+    resolve: Resolver = resolve_host,
+) -> Iterator[tuple[KeyedVia, Policy]]:
+    """The way of the reads with a key in the child of a run (module doc), and the policy its assets are cleared with:
+    ``hosts`` allowed, ``key_hosts`` the hosts the key may go to and their provider, ``shares`` the run's places per
+    provider (``job_connections_per_key``). The gateway closes and the loop ends with the block.
+    """
+    policy = Policy(allowed_hosts=frozenset(hosts), key_hosts=dict(key_hosts), kind="read")
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, name="keyed-reads", daemon=True)
+    thread.start()
+
+    async def build() -> Gateway:
+        return Gateway(policy, transport=transport, resolve=resolve)
+
+    try:
+        gateway = asyncio.run_coroutine_threadsafe(build(), loop).result(timeout=REQUEST_TIMEOUT_S)
+        try:
+            yield KeyedVia(gateway, loop, HeadCache(), KeyLimits(shares)), policy
+        finally:
+            with contextlib.suppress(Exception):
+                asyncio.run_coroutine_threadsafe(gateway.aclose(), loop).result(timeout=REQUEST_TIMEOUT_S)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=REQUEST_TIMEOUT_S)
+        loop.close()

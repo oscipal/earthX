@@ -18,6 +18,7 @@ from earthx.api.tiler import build_app as build_tiler_app
 from tests.catalog.entries import REGISTRY
 from tests.earthx.api.conftest import Rig
 from tests.earthx.api.test_intake import order
+from tests.earthx.api.test_keyed_orders import ITEM
 from tests.earthx.api.test_processing_route import place
 
 KEYED = "sentinel-1-grd-cdse"
@@ -87,9 +88,11 @@ def test_an_unknown_dataset_stays_a_404_without_the_lock(client: TestClient) -> 
 
 
 @pytest.mark.anyio
-async def test_a_job_on_it_is_a_409_and_creates_no_job(rig: Rig) -> None:
-    response = await place(rig, order(KEYED, assets=("vv",)))
+async def test_a_job_on_it_without_an_account_is_a_409_and_creates_no_job(rig: Rig) -> None:
+    """Jobs with the account's key in test_keyed_orders.py (M5-48); without accounts there is no key to read with."""
+    rig.source.items[(KEYED, ITEM["id"])] = ITEM
+    response = await place(rig, order(KEYED, ((ITEM["id"],),), assets=("vv",)))
     assert response.status_code == 409, response.text
-    assert "with your own key comes later" in response.text
+    assert response.headers[LOCKED_HEADER] == "cdse"
     row = rig.db.execute("SELECT count(*) FROM public.earthx_job").fetchone()
     assert row is not None and row[0] == 0

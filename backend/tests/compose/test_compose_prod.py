@@ -282,13 +282,48 @@ def test_the_store_is_the_providers_with_a_key_file_per_process(name: str) -> No
     assert env["S3_REGION"] == "fsn1"
     assert re.fullmatch(r"\$\{S3_BUCKET:\?[^}]+\}", env["S3_BUCKET"])
     assert "S3_ACCESS_KEY" not in env and "S3_SECRET_KEY" not in env
-    assert isinstance(PROD[name]["volumes"], Reset) and not PROD[name]["volumes"].value
+    assert [str(volume) for volume in _plain(PROD[name]["volumes"]) or []] == KEY_SOCKET_MOUNTS.get(name, [])
+    assert isinstance(PROD[name]["volumes"], Override if name in KEY_SOCKET_MOUNTS else Reset)
     own = S3_SERVICES[name]
     targets = {source: target for source, target in _secret_targets(name).items() if source.startswith("s3-")}
     assert targets == {
         f"{own}-access-key": env["S3_ACCESS_KEY_FILE"],
         f"{own}-secret-key": env["S3_SECRET_KEY_FILE"],
     }
+
+
+# M5-48 (KLAERUNGEN B8, Nachtrag Otto 23.12.2026): the one volume of the socket of api that opens the key of a run.
+KEY_SOCKET_DIR = "/run/earthx/keys"
+KEY_SOCKET_MOUNTS = {"api": [f"key-socket:{KEY_SOCKET_DIR}"], "worker": [f"key-socket:{KEY_SOCKET_DIR}"]}
+
+
+def _mounts(name: str) -> list[str]:
+    return [str(volume) for volume in _effective(name, "volumes", []) or []]
+
+
+def test_the_socket_of_the_keys_is_mounted_by_api_and_worker_alone_on_the_server() -> None:
+    holders = sorted(name for name in KEPT if any("key-socket" in mount for mount in _mounts(name)))
+    assert holders == ["api", "worker"]
+    for name in KEPT:
+        directory = _environment(name).get("EARTHX_KEY_SOCKET_DIR")
+        assert directory == (KEY_SOCKET_DIR if name in KEY_SOCKET_MOUNTS else None), name
+    assert "key-socket" not in (PROD_FILE.get("volumes") or {}), "the base names the volume, the overlay keeps it"
+
+
+def test_the_socket_of_the_keys_is_mounted_by_api_and_worker_alone_locally() -> None:
+    holders = sorted(name for name in BASE if any("key-socket" in str(m) for m in BASE[name].get("volumes") or []))
+    assert holders == ["api", "worker"]
+    for name in holders:
+        assert f"key-socket:{KEY_SOCKET_DIR}" in BASE[name]["volumes"]
+        assert BASE[name]["environment"]["EARTHX_KEY_SOCKET_DIR"] == KEY_SOCKET_DIR
+    assert "key-socket" in yaml.safe_load(BASE_TEXT)["volumes"]
+
+
+def test_the_image_makes_the_mount_point_of_the_socket_open_to_owner_and_group_alone() -> None:
+    """A new volume takes the owner and mode of its mount point in the image: 0770 from the first start on (§2.1)."""
+    dockerfile = (REPO / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    app = dockerfile[dockerfile.index(" AS app") : dockerfile.index(" AS model-files")]
+    assert f"RUN mkdir -p -m 0770 {KEY_SOCKET_DIR}\n" in app
 
 
 def test_no_other_service_gets_a_store_key() -> None:

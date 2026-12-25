@@ -111,6 +111,17 @@ def test_a_large_file_goes_up_in_parts(store: Store, tmp_path: Path) -> None:
     assert _open_uploads(store) == []
 
 
+@pytest.mark.parametrize("size", [64, results.MULTIPART_THRESHOLD + 1], ids=["whole", "in parts"])
+def test_a_result_read_with_a_key_says_so_and_names_only_the_provider(store: Store, tmp_path: Path, size: int) -> None:
+    """M5-48 §2.10: the `tiler` knows no job; the file itself says it was read with a key, and with whose provider."""
+    result_id, plain = new_result_id(), new_result_id()
+    upload_result(store, result_id, "result.tif", _file(tmp_path, size), keyed="cdse")
+    upload_result(store, plain, "result.tif", _file(tmp_path, 64))
+    assert _head(store, f"results/{result_id}/result.tif")["Metadata"] == {"keyed": "cdse"}
+    assert results.result_written(store, result_id, "result.tif")[1] == "cdse"
+    assert results.result_written(store, plain, "result.tif")[1] is None
+
+
 def test_a_failed_part_aborts_the_upload_and_keeps_the_error(
     store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

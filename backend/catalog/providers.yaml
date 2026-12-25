@@ -11,9 +11,11 @@
 #   check_object          <bucket>/<key> of the object the check reads, on the first key host, path style
 #   key_hosts             the hosts the key may go to; each has a line with `credential: <provider>` in hosts.yaml
 #   connections_per_key   requests at once per key, the provider's quota per account (adr/0034 §7.3)
+#   job_connections_per_key  the part of them the runs of the worker have (M5-48 J6); the tiles of api have the rest
 #   create_key_url        https page where a user creates a key
 #   terms_url             https page with the provider's terms
-#   results_shareable     true or false, set by Otto: a shared result link works without a key (adr/0034 F6)
+#   results_shareable     true or false, set by Otto (adr/0034 F6): true, a shared result link works without a key;
+#                         false, a result read with the key is the owner's alone and cannot be shared (M5-48 J7)
 #   path_checked_at       the day the way with a key last passed against the fixture server, or null; required as a day
 #                         once a dataset of the provider with W3 is above the tier catalog (adr/0034 §8.1, M5-44 R4)
 
@@ -33,10 +35,12 @@ providers:
     key_hosts: [eodata.dataspace.copernicus.eu]
     # CDSE quotas: 4 connections per account (adr/0034 §7.3).
     connections_per_key: 4
+    # M5-48 J6 (Otto 23.12.2026): a fixed split, 2 for the runs of the worker and 2 for the tiles of api.
+    job_connections_per_key: 2
     create_key_url: https://eodata-s3keysmanager.dataspace.copernicus.eu/
     terms_url: https://dataspace.copernicus.eu/terms-and-conditions
-    # M5-47 H5 (Otto 20.12.2026): until the legal check; the lawyer confirms before public operation (go-live V12).
-    results_shareable: true
+    # M5-48 J7 (Otto 23.12.2026, replaces M5-47 H5): private until the lawyer answers (M6-12 R28, go-live V12).
+    results_shareable: false
     # Search, key check and a tile through the opener with TPS passed against the S3 fixture server
     # (tests/catalog/test_keyed_entry_chain.py, M5-47 PR 1).
     path_checked_at: 2026-12-20

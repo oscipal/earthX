@@ -6,7 +6,7 @@ statistics and point of a scene, the mosaic of a pass with its selection and ord
 in an application of their own, mounted at :data:`KEYED_PREFIX`, with the read errors of the `tiler` and these steps, in
 this order, before any cache:
 
-1. The entry reads with a key (``W3``), else ``404``; an ``op`` waits for M5-48 (``409``, H13).
+1. The entry reads with a key (``W3``), else ``404``. Since M5-48 (J9) a tile with an ``op`` reads with the key too.
 2. A session from the cookie, else ``403`` with ``X-EarthX-Locked``.
 3. The account's key for the entry's provider, stored and not expired; opened with S29 and kept at most
    :data:`OPENED_FOR_S` in this process (H12). Without one, ``403`` with ``X-EarthX-Locked``.
@@ -59,6 +59,7 @@ from earthx.catalog.registry import DatasetRegistry, RetiredDatasetError, Unknow
 from earthx.gateway import Gateway
 from earthx.identity.keys import USABLE, Keys, KeySpec
 from earthx.identity.sessions import SESSION_COOKIE
+from earthx.processing.keyed import RunKey, set_for_request
 from earthx.readers.block_cache import BlockCache
 from earthx.readers.credential import Credential
 from earthx.readers.head_cache import HeadCache
@@ -137,7 +138,10 @@ class KeyedTiles:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.providers = providers
-        shares = share_per_process({pid: spec.connections_per_key for pid, spec in providers.items()}, instances)
+        # The tiles have what the runs of the worker leave of the key's connections (M5-48 J6).
+        shares = share_per_process(
+            {pid: spec.connections_per_key - spec.job_connections_per_key for pid, spec in providers.items()}, instances
+        )
         self.blocks = BlockCache()
         self.via = KeyedVia(gateway, loop, HeadCache(), KeyLimits(shares), self.blocks)
         self.statistics = StatisticsInMemory()
@@ -207,8 +211,6 @@ async def keyed_access(request: Request) -> None:
     provider = registry.key_provider(config)
     if provider is None:
         raise HTTPException(status_code=404, detail=f"no dataset {dataset!r} read with a key")
-    if "op" in request.query_params:
-        raise HTTPException(status_code=409, detail="steps on data read with your own key come with a later version")
     # Without accounts or the instance key (``earthx_keyed`` unset) nobody has a key here: locked, like no key.
     tiles = getattr(request.app.state, "earthx_keyed", None)
     accounts = getattr(request.app.state, "earthx_accounts", None)
@@ -218,6 +220,8 @@ async def keyed_access(request: Request) -> None:
         raise locked(provider.provider_id, provider.title, config.dataset_id)
     account = session.account_id
     KEYED_READ.set(KeyedRead(provider.provider_id, provider.s3_region, account, opened.credential, tiles.via))
+    # The steps of an operator tile open their sources in `processing` (M5-48 J9): with the same key and way.
+    set_for_request(RunKey(provider.provider_id, provider.s3_region, account, opened.credential, tiles.via))
     request.state.earthx_keyed_key = (account, provider, opened)
     if opened.shown != "valid":
         request.scope.setdefault("state", {})[_CONFIRM] = lambda: tiles.confirm(account, provider.provider_id, opened.stored_at)
@@ -282,7 +286,7 @@ async def _keyed_read_failed(request: Request, error: KeyedReadFailed) -> JSONRe
     LOGGER.warning("a read with a key failed", extra={"keyed_kind": error.kind})
     if error.kind == "source_429":
         return JSONResponse({"detail": "the source is busy; ask again"}, status_code=503, headers={"Retry-After": "5"})
-    if error.kind != "credential_rejected" or found is None:
+    if error.kind not in ("credential_rejected", "credential_unknown") or found is None:
         return JSONResponse({"detail": "the asset could not be read from the source"}, status_code=502)
     account, provider, _ = found
     tiles = _tiles(request)

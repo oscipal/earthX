@@ -20,7 +20,8 @@ supervisor in `worker.py` calls them; nothing here starts a process.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import secrets
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
@@ -33,7 +34,11 @@ __all__ = [
     "CACHE_MIN_REMAINING",
     "CLAIM_LOCK_KEY",
     "CLEANUP_LOCK_KEY",
+    "KEY_TICKET_SECONDS",
+    "OPEN_TICKET_SQL",
     "PROGRESS_CHANNEL",
+    "REPORT_TICKET_SQL",
+    "KEYED_RETRYABLE",
     "RETRYABLE",
     "WAKE_CHANNEL",
     "Claim",
@@ -45,6 +50,7 @@ __all__ = [
     "notify_progress",
     "release",
     "requeue_expired",
+    "withdraw_keys",
     "write_progress",
 ]
 
@@ -61,7 +67,49 @@ CACHE_MIN_REMAINING = timedelta(hours=24)
 
 #: The only reasons a second attempt can help (adr/0013 §5.6, Auflage F8). Everything
 #: else, an unknown error included, fails at once.
-RETRYABLE = frozenset({"source_timeout", "source_5xx", "lease_lost"})
+RETRYABLE = frozenset({"source_timeout", "source_5xx", "lease_lost", "key_unreachable", "credential_unknown"})
+#: The ones of them only a run read with a user's key can fail with (M5-48 plan §2.7).
+KEYED_RETRYABLE = frozenset({"key_unreachable", "credential_unknown"})
+#: Tried again once only: a key the provider does not know yet on every node (M5-48 plan §2.6, H22).
+ONCE_AGAIN = frozenset({"credential_unknown"})
+
+#: How long the ticket of an attempt opens the key of its run (Auflage Otto zu J1, plan §2.1, §9a).
+KEY_TICKET_SECONDS = 30
+
+# A ticket is bound to run, attempt and account: the hash takes them in (plan §2.1). The same expression here, in the
+# pick-up (with the attempt it is about to get) and in the two statements of `api` below.
+_TICKET_HASH = "sha256(convert_to({ticket} || ':' || {run} || ':' || {attempt} || ':' || {owner}, 'UTF8'))"
+
+#: What `api` runs to use up the ticket that opens the key of a run (``api.key_socket``): once, for the attempt that
+#: holds the run under a lease that holds, within :data:`KEY_TICKET_SECONDS` and the grant's term. Returns the account,
+#: the provider and the grant; the grant is checked by `api`, which alone holds the instance key.
+OPEN_TICKET_SQL = (
+    """
+UPDATE public.earthx_run
+SET key_ticket_sha = NULL, key_ticket_until = NULL
+WHERE run_id = %(run)s AND attempt = %(attempt)s AND status = 'running'
+  AND lease_until > clock_timestamp() AND key_ticket_until > clock_timestamp()
+  AND key_owner IS NOT NULL AND key_grant_until > clock_timestamp()
+  AND key_ticket_sha = """
+    + _TICKET_HASH.format(ticket="%(ticket)s", run="run_id", attempt="attempt", owner="key_owner")
+    + """
+RETURNING key_owner, key_provider, key_grant, extract(epoch FROM key_grant_until)::bigint
+"""
+)
+
+#: The same for the ticket that reports a refusal of the source: valid while the attempt holds the run.
+REPORT_TICKET_SQL = (
+    """
+UPDATE public.earthx_run
+SET report_ticket_sha = NULL
+WHERE run_id = %(run)s AND attempt = %(attempt)s AND status = 'running'
+  AND lease_until > clock_timestamp() AND key_owner IS NOT NULL
+  AND report_ticket_sha = """
+    + _TICKET_HASH.format(ticket="%(ticket)s", run="run_id", attempt="attempt", owner="key_owner")
+    + """
+RETURNING key_owner, key_provider, key_grant, extract(epoch FROM key_grant_until)::bigint
+"""
+)
 
 # The wall clock of the attempt that ends, added to the run's slot seconds (M6-17b §4.3): at every end of an attempt,
 # whether it succeeded, failed, goes back to the queue or was cancelled. At most `max_seconds`: the limit is kept on the
@@ -81,7 +129,7 @@ CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(%(key)s)"
 
 CLAIM_SQL = """
 WITH running AS (
-    SELECT hosts, owner FROM public.earthx_run WHERE status = 'running'
+    SELECT hosts, owner, key_owner, key_provider FROM public.earthx_run WHERE status = 'running'
 ),
 next AS (
     SELECT r.run_id
@@ -98,6 +146,10 @@ next AS (
       -- M6-17b §4.3: an account runs as many runs at once as its limit allows; the rest of its runs wait.
       AND (r.owner IS NULL OR (SELECT count(*) FROM running x WHERE x.owner = r.owner)
                               < (SELECT running FROM public.earthx_account_limits))
+      -- M5-48 §2.8: one run at a time reads with the key of an account at a provider, over every worker.
+      AND (r.key_owner IS NULL OR NOT EXISTS (
+          SELECT 1 FROM running x WHERE x.key_owner = r.key_owner AND x.key_provider = r.key_provider
+      ))
     ORDER BY r.priority DESC, r.created_at
     FOR UPDATE SKIP LOCKED
     LIMIT 1
@@ -109,12 +161,21 @@ SET status = 'running',
     started_at = clock_timestamp(),
     lease_until = clock_timestamp() + make_interval(secs => %(lease)s),
     progress = 0,
-    error_kind = NULL
+    error_kind = NULL,
+    -- M5-48 §2.1: the two tickets of this attempt, for a run with a grant; the old ones go with the attempt.
+    key_ticket_sha = CASE WHEN r.key_grant IS NOT NULL THEN """ + _TICKET_HASH.format(
+    ticket="%(open)s", run="r.run_id", attempt="(r.attempt + 1)", owner="r.key_owner"
+) + """ END,
+    key_ticket_until = CASE WHEN r.key_grant IS NOT NULL
+                       THEN clock_timestamp() + make_interval(secs => %(ticket_seconds)s) END,
+    report_ticket_sha = CASE WHEN r.key_grant IS NOT NULL THEN """ + _TICKET_HASH.format(
+    ticket="%(report)s", run="r.run_id", attempt="(r.attempt + 1)", owner="r.key_owner"
+) + """ END
 FROM next
 WHERE r.run_id = next.run_id
 RETURNING r.run_id, r.attempt, r.max_seconds,
           (SELECT body FROM public.earthx_recipe WHERE recipe_id = r.recipe_id),
-          r.attachments, r.disk_bytes
+          r.attachments, r.disk_bytes, r.key_provider, r.key_grant IS NOT NULL
 """
 
 
@@ -130,6 +191,11 @@ class Claim:
     attachments: dict[str, Any] | None = None
     #: What the run needs in its work directory (``processing.plan.disk_needed``), 0 if not known.
     disk_bytes: int = 0
+    #: The provider whose key of the account the run reads with (M5-48), ``None`` for a run without a key.
+    key_provider: str | None = None
+    #: The tickets of this attempt to open the key and to report a refusal, only for a keyed run; never logged.
+    key_ticket: str | None = field(default=None, repr=False)
+    report_ticket: str | None = field(default=None, repr=False)
 
 
 def notify_progress(conn: psycopg.Connection, run_id: int, progress: int, status: str) -> None:
@@ -154,11 +220,21 @@ def claim(
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         conn.execute(CLAIM_LOCK_SQL, {"key": CLAIM_LOCK_KEY})
-        row = conn.execute(CLAIM_SQL, {"pools": list(pools), "worker": worker, "lease": lease_seconds}).fetchone()
+        tickets = {"open": secrets.token_urlsafe(16), "report": secrets.token_urlsafe(16)}
+        row = conn.execute(
+            CLAIM_SQL,
+            {"pools": list(pools), "worker": worker, "lease": lease_seconds, "ticket_seconds": KEY_TICKET_SECONDS,
+             **tickets},
+        ).fetchone()
         if row is None:
             return None
         notify_progress(conn, row[0], 0, "running")
-        return Claim(run_id=row[0], attempt=row[1], max_seconds=row[2], recipe=row[3], attachments=row[4], disk_bytes=row[5])
+        keyed = row[6] is not None and row[7]
+        return Claim(
+            run_id=row[0], attempt=row[1], max_seconds=row[2], recipe=row[3], attachments=row[4], disk_bytes=row[5],
+            key_provider=row[6], key_ticket=tickets["open"] if keyed else None,
+            report_ticket=tickets["report"] if keyed else None,
+        )
 
 
 def heartbeat(conn: psycopg.Connection, run_id: int, attempt: int, lease_seconds: float) -> bool | None:
@@ -332,7 +408,7 @@ def finish_failed(
         row = conn.execute(
             _END_ATTEMPT_SQL,
             {
-                "retry": kind in RETRYABLE,
+                "retry": kind in RETRYABLE and not (kind in ONCE_AGAIN and attempt > 1),
                 "run": run_id,
                 "attempt": attempt,
                 "kind": kind,
@@ -363,6 +439,12 @@ def finish_cancelled(conn: psycopg.Connection, run_id: int, attempt: int) -> str
         if state is None:
             return None
         _, live = state
+        withdrawn = conn.execute(
+            "SELECT key_provider IS NOT NULL AND key_grant IS NULL FROM public.earthx_run WHERE run_id = %s", (run_id,)
+        ).fetchone()
+        if withdrawn is not None and withdrawn[0]:
+            # The key was removed while the run read with it (M5-48 J4): it fails, with no second attempt.
+            return _end_withdrawn(conn, run_id, attempt)
         if not live:
             return _dismiss_locked(conn, run_id)
         conn.execute(
@@ -401,3 +483,57 @@ def requeue_expired(conn: psycopg.Connection, *, backoff_seconds: float = 30.0) 
         ):
             handled += 1
     return handled
+
+
+def _end_withdrawn(conn: psycopg.Connection, run_id: int, attempt: int) -> str:
+    row = conn.execute(
+        _END_ATTEMPT_SQL,
+        {"retry": False, "run": run_id, "attempt": attempt, "kind": "credential_removed", "base": 0.0,
+         "ttl": RESULT_TTL},
+    ).fetchone()
+    assert row is not None
+    notify_progress(conn, run_id, row[1], row[0])
+    return row[0]
+
+
+def withdraw_keys(conn: psycopg.Connection, owner: str, provider: str | None = None) -> int:
+    """The key of ``owner`` for ``provider`` (``None``: every provider) is gone: its runs read with it no more (M5-48 J4,
+    plan §2.6, §2.14). Returns how many runs it touched.
+
+    The grant of every such run goes, so no ticket opens the key again. A waiting run fails at once as
+    ``credential_removed``; a running one is asked to stop, and its attempt then ends the same way
+    (:func:`finish_cancelled`). A run that has ended keeps its result and loses only its grant.
+    """
+    touched = 0
+    with conn.transaction():
+        rows = conn.execute(
+            """
+            SELECT run_id, status FROM public.earthx_run
+            WHERE key_owner = %s AND (%s::text IS NULL OR key_provider = %s) AND key_grant IS NOT NULL
+            ORDER BY run_id FOR UPDATE
+            """,
+            (owner, provider, provider),
+        ).fetchall()
+        for run_id, status in rows:
+            touched += 1
+            conn.execute(
+                "UPDATE public.earthx_run SET key_grant = NULL, key_grant_until = NULL, key_ticket_sha = NULL,"
+                " key_ticket_until = NULL, report_ticket_sha = NULL WHERE run_id = %s",
+                (run_id,),
+            )
+            if status == "accepted":
+                ended = conn.execute(
+                    """
+                    UPDATE public.earthx_run
+                    SET status = 'failed', error_kind = 'credential_removed', finished_at = clock_timestamp(),
+                        expires_at = clock_timestamp() + %s
+                    WHERE run_id = %s RETURNING progress
+                    """,
+                    (RESULT_TTL, run_id),
+                ).fetchone()
+                assert ended is not None
+                notify_progress(conn, run_id, ended[0], "failed")
+            elif status == "running":
+                conn.execute("UPDATE public.earthx_run SET cancel_requested = true WHERE run_id = %s", (run_id,))
+                _wake(conn)
+    return touched
