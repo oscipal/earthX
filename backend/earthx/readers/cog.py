@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable, Mapping
-from contextlib import ExitStack
+from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -57,7 +57,7 @@ from earthx.gateway.gdal import vsicurl_path
 from earthx.readers.credential import Credential
 from earthx.readers.errors import AssetRejected, GeoreferenceMismatch
 from earthx.readers.keyed import KeyedVia, keyed_dataset
-from earthx.readers.limits import read_slot, read_turn
+from earthx.readers.limits import read_slot, read_turn, read_turn_async
 from earthx.readers.radar_slices import slice_document, slices_of
 
 __all__ = [
@@ -176,7 +176,7 @@ class KeyedAsset(AssetPath):
     through :func:`earthx.readers.keyed.keyed_dataset`. ``url`` is the address ``check_url`` cleared.
     """
 
-    __slots__ = ("provider", "region", "url", "via")
+    __slots__ = ("host", "provider", "region", "url", "via")
 
     def __new__(
         cls,
@@ -189,6 +189,7 @@ class KeyedAsset(AssetPath):
         provider: str,
         region: str,
         via: KeyedVia,
+        host: str = "",
     ) -> KeyedAsset:
         self = super().__new__(
             cls,
@@ -202,6 +203,8 @@ class KeyedAsset(AssetPath):
         self.provider = provider
         self.region = region
         self.via = via
+        #: The key host, for the turns of a run (M6-26): its reads take them like every other read of a source.
+        self.host = host
         return self
 
 
@@ -236,7 +239,19 @@ def keyed_asset(
         provider=provider,
         region=region,
         via=via,
+        host=checked.host,
     )
+
+
+def _keyed_place(via: KeyedVia, account: str, provider: str, host: str) -> AbstractAsyncContextManager[None]:
+    """A place of the user's key, then the host's turn where the process keeps turns (the child of a run, M5-48 §2.4)."""
+
+    @asynccontextmanager
+    async def place():  # type: ignore[no-untyped-def]
+        async with via.limits.place(account, provider), read_turn_async(host or None):
+            yield
+
+    return place()
 
 
 def asset_host(path: AssetPath) -> str | None:
@@ -435,7 +450,7 @@ class CogReader(Reader):
                     region=self.input.region,
                     gateway=via.gateway,
                     loop=via.loop,
-                    place=lambda: via.limits.place(self.account, self.input.provider),
+                    place=lambda: _keyed_place(via, self.account, self.input.provider, self.input.host),
                     heads=via.heads,
                     blocks=via.blocks,
                     scope=(self.account, self.input.provider),

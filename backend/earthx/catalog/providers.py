@@ -34,6 +34,7 @@ _FIELDS = {
     "check_object",
     "key_hosts",
     "connections_per_key",
+    "job_connections_per_key",
     "create_key_url",
     "terms_url",
     "results_shareable",
@@ -77,8 +78,10 @@ class KeyProvider:
 
     ``fields`` are the names of the form's fields in the file's order; ``check`` names the way a key is checked:
     ``s3_range`` reads one byte of ``check_object`` (``<bucket>/<key>``) at ``check_host``, the first of the key hosts
-    as the file lists them, signed for ``s3_region`` (M5-46 plan §4, G3). ``results_shareable``: a shared result link works without a key (adr/0034 F6), set by Otto per
-    provider like a licence tier. ``path_checked_at``: the day the way with the key last passed against the fixture
+    as the file lists them, signed for ``s3_region`` (M5-46 plan §4, G3). ``job_connections_per_key``: the part of
+    ``connections_per_key`` the runs of the worker have, the tiles of `api` the rest (M5-48 J6).
+    ``results_shareable``: a shared result link works without a key (adr/0034 F6), set by Otto per provider like a
+    licence tier; ``false``, a result read with the key is its owner's alone (M5-48 J7). ``path_checked_at``: the day the way with the key last passed against the fixture
     server (adr/0034 §8.1), ``None`` until then.
     """
 
@@ -92,6 +95,7 @@ class KeyProvider:
     check_host: str
     key_hosts: frozenset[str]
     connections_per_key: int
+    job_connections_per_key: int
     create_key_url: str
     terms_url: str
     results_shareable: bool
@@ -156,6 +160,11 @@ def _provider(name: str, provider_id: object, value: object) -> KeyProvider:
         or not 1 <= connections <= MAX_CONNECTIONS_PER_HOST
     ):
         raise EntryFileError(f"{where}: connections_per_key is a whole number from 1 to {MAX_CONNECTIONS_PER_HOST}")
+    jobs = value["job_connections_per_key"]
+    if isinstance(jobs, bool) or not isinstance(jobs, int) or not 1 <= jobs < connections:
+        raise EntryFileError(
+            f"{where}: job_connections_per_key is a whole number from 1 to less than connections_per_key"
+        )
     shareable = value["results_shareable"]
     if not isinstance(shareable, bool):
         raise EntryFileError(f"{where}: results_shareable is true or false, set by Otto (adr/0034 F6)")
@@ -170,6 +179,7 @@ def _provider(name: str, provider_id: object, value: object) -> KeyProvider:
         check_host=hosts[0],
         key_hosts=key_hosts,
         connections_per_key=connections,
+        job_connections_per_key=jobs,
         create_key_url=_page(where, "create_key_url", value["create_key_url"]),
         terms_url=_page(where, "terms_url", value["terms_url"]),
         results_shareable=shareable,

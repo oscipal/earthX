@@ -31,6 +31,7 @@ from rio_cogeo.profiles import cog_profiles
 from rio_tiler.constants import WEB_MERCATOR_TMS
 
 from earthx.api import result_tiles
+from earthx.api.key_lock import LOCKED_HEADER, NO_STORE
 from earthx.api.result_tiles import HEAD_KEPT, URL_REUSED, ResultSources
 from earthx.api.tiler import build_app
 from earthx.logging import JsonFormatter
@@ -199,6 +200,13 @@ def rig(
         return original(self, key)
 
     monkeypatch.setattr(S3, "head_modified", counted)
+    written = S3.head_written
+
+    def counted_written(self: S3, key: str) -> tuple[datetime, dict[str, str]]:
+        heads.append(key)
+        return written(self, key)
+
+    monkeypatch.setattr(S3, "head_written", counted_written)
     signed: list[int] = []
     sign = S3.presign_read
 
@@ -524,6 +532,33 @@ def test_the_memory_is_bounded(rig: Rig, store: Store, result_file: Path, mask_f
     assert len(sources_._entries) == result_tiles.CACHE_SIZE
 
 
+# --- a result read with a user's key (M5-48 §2.10, J7) -------------------------------------------
+
+
+@pytest.fixture
+def keyed(store: Store, result_file: Path, mask_files: dict[str, Path]) -> str:  # noqa: F811
+    result_id = new_result_id()
+    upload_result(store, result_id, "result.tif", result_file, keyed="cdse")
+    upload_result(store, result_id, "mask.tif", mask_files["all"], keyed="cdse")
+    return result_id
+
+
+@pytest.mark.parametrize("route", ["tile", "tilejson", "statistics"])
+def test_a_result_read_with_a_key_is_locked_before_a_byte_is_read(rig: Rig, keyed: str, route: str) -> None:
+    url = {
+        "tile": rig.tile_url(keyed),
+        "tilejson": f"/results/{keyed}/WebMercatorQuad/tilejson.json",
+        "statistics": f"/results/{keyed}/statistics",
+    }[route]
+    for _ in range(2):
+        response = rig.client.get(url)
+        assert response.status_code == 403, response.text
+        assert response.headers[LOCKED_HEADER] == "cdse" and response.headers["cache-control"] == NO_STORE
+        assert keyed not in response.text
+    assert rig.opened == []
+    assert rig.heads == [f"results/{keyed}/result.tif", f"results/{keyed}/mask.tif"], "the answer is kept 60 s"
+
+
 # --- when the store is not there -----------------------------------------------------------------
 
 
@@ -534,6 +569,7 @@ def test_a_store_that_cannot_be_reached_is_a_503_that_names_nothing(
         raise StoreUnavailable("object store HeadObject failed (SlowDown, HTTP 503)")
 
     monkeypatch.setattr(S3, "head_modified", broken)
+    monkeypatch.setattr(S3, "head_written", broken)
     with caplog.at_level(logging.DEBUG):
         response = rig.client.get(rig.tile_url(uploaded))
     assert response.status_code == 503

@@ -14,7 +14,11 @@ What goes over the pipe, child to supervisor:
 * ``("failed", kind, {"error": name})``, ``kind`` a short name from :func:`~earthx.processing.failure_kind` and
   ``name`` the class of the error (never its text), which the supervisor writes to its log (M6-36).
 
-And supervisor to child: ``"cancel"``, read between blocks. The callback then raises
+And supervisor to child: ``("key", values)`` first, for a run whose files lie on a key host (M5-48 §2.3): the values
+of the user's key, which the supervisor had from `api` over the socket and keeps nothing of. The child decides itself
+from the hosts of its recipe whether it needs one, waits :data:`~earthx.processing.keyed.KEY_WAIT_S` for it and
+otherwise fails as ``credential_missing``; it writes the key nowhere and dumps no core. Then ``"cancel"``, read between
+blocks. The callback then raises
 :class:`~earthx.processing.RunCancelled`, the core removes its files, and the child
 reports ``("failed", "cancelled")``.
 
@@ -29,20 +33,24 @@ A ``"cancel"`` while it waits for its turn ends the run as between blocks (:clas
 
 from __future__ import annotations
 
+import resource
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from earthx.logging import configure_logging
 from earthx.processing import RunCancelled, failure_kind, run, run_failure_kind, worker_environment
+from earthx.processing.errors import CredentialMissing
 from earthx.processing.export import ExportResult, read_attachments
+from earthx.processing.keyed import KEY_WAIT_S, key_provider_of, run_key_for
 from earthx.processing.operators import REGISTRY
 from earthx.processing.recipe import CropOutput
 from earthx.processing.source_turns import host_line, pace_reads
 from earthx.processing.upgrade import recipe_of_any_version
 
-__all__ = ["RunTurns", "error_class", "guard", "high_water_mb", "run_child"]
+__all__ = ["RunTurns", "error_class", "guard", "high_water_mb", "run_child", "wait_for_key"]
 
 RECIPE_NAME = "recipe.json"
 #: How often a read waiting for its turn looks whether the run ended meanwhile (seconds).
@@ -143,10 +151,46 @@ class RunTurns:
             self._ended.set()
 
 
-def _run(workdir: Path, conn: Any) -> None:
+def wait_for_key(conn: Any, timeout_s: float | None = None) -> dict[str, str]:
+    """The values of the key, the first message of the supervisor; :class:`CredentialMissing` if none comes within
+    ``timeout_s`` (:data:`KEY_WAIT_S`), :class:`RunCancelled` for a cancel instead."""
+    deadline = time.monotonic() + (KEY_WAIT_S if timeout_s is None else timeout_s)
+    while (left := deadline - time.monotonic()) > 0:
+        if not conn.poll(min(left, _ANSWER_POLL_S)):
+            continue
+        message = conn.recv()
+        if message == "cancel":
+            raise RunCancelled()
+        if (
+            isinstance(message, tuple)
+            and len(message) == 2
+            and message[0] == "key"
+            and isinstance(message[1], dict)
+        ):
+            return message[1]
+        raise CredentialMissing("the supervisor sent something else before the key")
+    raise CredentialMissing("no key came for a run that reads with one")
+
+
+def _no_core() -> None:
+    """A child that holds a key writes no core file of its memory (M5-48 §2.3)."""
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def _run(workdir: Path, conn: Any, transport: Any = None, resolve: Any = None) -> None:
     # A recipe the queue still holds from before version 2 is rewritten here, and gives the same values (adr/0020 §11).
     recipe = recipe_of_any_version((workdir / RECIPE_NAME).read_bytes(), REGISTRY)
+    provider = key_provider_of(recipe.hrefs())
+    if provider is None:
+        _compute(workdir, conn, recipe, None)
+        return
+    _no_core()
+    values = wait_for_key(conn)
+    with run_key_for(provider, values, recipe.hrefs(), transport=transport, resolve=resolve) as key:
+        _compute(workdir, conn, recipe, key)
 
+
+def _compute(workdir: Path, conn: Any, recipe: Any, key: Any) -> None:
     def progress(done: int, total: int) -> None:
         conn.send(("progress", done, total, high_water_mb()))
         if conn.poll() and conn.recv() == "cancel":
@@ -157,7 +201,7 @@ def _run(workdir: Path, conn: Any) -> None:
     pace_reads(turns)
     try:
         with worker_environment():
-            result = run(recipe, workdir=workdir, progress=progress, attachments=attachments)
+            result = run(recipe, workdir=workdir, progress=progress, attachments=attachments, key=key)
     finally:
         # Ended, not taken away: a read Zarr still has under way must not go to the source without a turn.
         turns.end()

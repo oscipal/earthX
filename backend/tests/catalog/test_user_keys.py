@@ -45,6 +45,7 @@ PROVIDER = {
     "check_object": "probe-bucket/check/one-byte.bin",
     "key_hosts": [ASSETS],
     "connections_per_key": 4,
+    "job_connections_per_key": 2,
     "create_key_url": "https://www.example.org/keys",
     "terms_url": "https://www.example.org/terms",
     "results_shareable": True,
@@ -70,6 +71,7 @@ def _provider(**changes: object) -> KeyProvider:
         check_host=ASSETS,
         key_hosts=frozenset({ASSETS}),
         connections_per_key=4,
+        job_connections_per_key=2,
         create_key_url="https://www.example.org/keys",
         terms_url="https://www.example.org/terms",
         results_shareable=True,
@@ -109,8 +111,9 @@ class TestTheProvidersFile:
         assert (cdse.s3_region, cdse.connections_per_key, cdse.check) == ("default", 4, "s3_range")
         assert cdse.check_object.startswith("eodata/Sentinel-1/SAR/IW_GRDH_1S-COG/2014/")
         assert cdse.check_object.endswith("_COG.SAFE/manifest.safe")
-        # H5 (Otto 20.12.2026): until the legal check, go-live V12.
-        assert cdse.results_shareable is True
+        # M5-48 J6 and J7 (Otto 23.12.2026): 2 of the 4 for the runs; private until the legal check, go-live V12.
+        assert cdse.job_connections_per_key == 2
+        assert cdse.results_shareable is False
         assert cdse.path_checked_at is not None
 
     def test_a_provider_as_adr_0034_writes_it(self, tmp_path: Path) -> None:
@@ -196,6 +199,11 @@ class TestTheProvidersFile:
             ({"connections_per_key": 100_000}, "connections_per_key is a whole number"),
             ({"connections_per_key": True}, "connections_per_key is a whole number"),
             ({"connections_per_key": 2.5}, "connections_per_key is a whole number"),
+            ({"job_connections_per_key": 0}, "job_connections_per_key is a whole number"),
+            ({"job_connections_per_key": 4}, "less than connections_per_key"),
+            ({"job_connections_per_key": 5}, "less than connections_per_key"),
+            ({"job_connections_per_key": True}, "job_connections_per_key is a whole number"),
+            ({"job_connections_per_key": "2"}, "job_connections_per_key is a whole number"),
             ({"create_key_url": "http://www.example.org/keys"}, "create_key_url is an https address"),
             ({"create_key_url": "https://www.example.org/keys?user=me"}, "create_key_url is an https address"),
             ({"create_key_url": "https://me@www.example.org/keys"}, "create_key_url is an https address"),
@@ -216,7 +224,7 @@ class TestTheProvidersFile:
         with pytest.raises(EntryFileError, match=message):
             load_providers(_providers_file(tmp_path, {"example": PROVIDER | changes}))
 
-    @pytest.mark.parametrize("field", ["results_shareable", "path_checked_at", "terms_url"])
+    @pytest.mark.parametrize("field", ["results_shareable", "path_checked_at", "terms_url", "job_connections_per_key"])
     def test_a_field_left_out(self, tmp_path: Path, field: str) -> None:
         # results_shareable has no default (adr/0034 §8.2): Otto sets it per provider.
         entry = {key: value for key, value in PROVIDER.items() if key != field}

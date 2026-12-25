@@ -104,6 +104,13 @@ def rig(store: Store, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
         return original(self, key)
 
     monkeypatch.setattr(type(store.s3), "head_modified", counted)
+    written = type(store.s3).head_written
+
+    def counted_written(self, key: str) -> tuple[datetime, dict[str, str]]:
+        heads.append(key)
+        return written(self, key)
+
+    monkeypatch.setattr(type(store.s3), "head_written", counted_written)
 
     @asynccontextmanager
     async def lifespan(app):

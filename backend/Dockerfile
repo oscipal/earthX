@@ -56,6 +56,11 @@ RUN pip install --no-cache-dir --require-hashes \
 # client gets its keys only from S3_* (earthx/objectstore/config.py).
 ENV AWS_EC2_METADATA_DISABLED=true
 
+# M5-48 (docs/plans/m5/m5-48-jobs-mit-key.md §2.1): the mount point of the volume `key-socket`, open to its owner and
+# group alone. Docker gives a new volume the owner and mode of this directory, so the socket `api` binds there is
+# never open to anyone else from the first start on.
+RUN mkdir -p -m 0770 /run/earthx/keys
+
 COPY earthx ./earthx
 
 # License texts the wheels of the lock file do not carry themselves, though they bundle the library (M5-11, Otto

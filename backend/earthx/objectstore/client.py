@@ -187,11 +187,12 @@ class S3:
         finally:
             stream.close()
 
-    def create_multipart_upload(self, key: str, content_type: str) -> str:
+    def create_multipart_upload(self, key: str, content_type: str, *, metadata: Mapping[str, str] | None = None) -> str:
+        extra: dict[str, Any] = {"Metadata": dict(metadata)} if metadata else {}
         response = self._call(
             "CreateMultipartUpload",
             lambda: self._internal.create_multipart_upload(
-                Bucket=self._config.bucket, Key=key, ContentType=content_type
+                Bucket=self._config.bucket, Key=key, ContentType=content_type, **extra
             ),
         )
         return response["UploadId"]
@@ -262,6 +263,11 @@ class S3:
         """Size in bytes of one object; :class:`ResultNotFound` if there is none."""
         response = self._call("HeadObject", lambda: self._internal.head_object(Bucket=self._config.bucket, Key=key))
         return int(response["ContentLength"])
+
+    def head_written(self, key: str) -> tuple[datetime, dict[str, str]]:
+        """When the object was written and its own metadata, in one ``HEAD``; :class:`ResultNotFound` if there is none."""
+        response = self._call("HeadObject", lambda: self._internal.head_object(Bucket=self._config.bucket, Key=key))
+        return response["LastModified"], dict(response.get("Metadata") or {})
 
     def head_modified(self, key: str) -> datetime:
         """When the object was written (``Last-Modified``, timezone-aware); :class:`ResultNotFound` if there is none."""

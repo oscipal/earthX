@@ -69,7 +69,7 @@ from typing import Any
 
 import psycopg
 
-from earthx.jobs import overview_upkeep, overviews, queue
+from earthx.jobs import key_socket, overview_upkeep, overviews, queue
 from earthx.jobs.cleanup import cleanup
 from earthx.jobs.config import WorkerConfig
 from earthx.jobs.display_convert import WORKDIR as CONVERT_WORKDIR
@@ -112,6 +112,8 @@ RUN_MAX_REQUESTS = 100_000
 
 _RUN_DIRECTORY = re.compile(r"^\d+-\d+$")
 _CLASS_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+#: The kinds of a keyed run's failure that `api` hears of, with the S3 code it checks the key for (M5-48 §2.6, H23).
+_REFUSAL_CODES = {"credential_rejected": "SignatureDoesNotMatch", "credential_unknown": "InvalidAccessKeyId"}
 _SPAWN = multiprocessing.get_context("spawn")
 
 
@@ -186,9 +188,12 @@ class Supervisor:
         raster_target: Callable[[str, Any], None] | None = None,
         tables: bool = False,
         table_target: Callable[[str, Any], None] | None = None,
+        key_socket: Path | None = None,
     ) -> None:
         self.config = config
         self.store = store
+        #: The directory of `api`'s sockets that open the key of a keyed run (M5-48 §2.1); ``None``: no such runs here.
+        self.key_socket = key_socket
         #: The datasets with an overview pyramid (``viewer.overview: pyramid``) and the hosts each one is read from
         #: (M5-30b part 8b). Plain data from the caller: the supervisor imports no registry and no `processing`.
         self.pyramids = {dataset_id: tuple(hosts) for dataset_id, hosts in (pyramids or {}).items()}
@@ -324,7 +329,8 @@ class Supervisor:
         if not self._started or self._stopping.is_set():
             return False
         recent = time.monotonic() - self._last_database_ok <= self.config.health_seconds
-        return recent and all(thread.is_alive() for thread in self._threads)
+        socket_ready = self.key_socket is None or key_socket.socket_dir_ready(self.key_socket)
+        return recent and socket_ready and all(thread.is_alive() for thread in self._threads)
 
     # --- database ---------------------------------------------------------------------
 
@@ -480,7 +486,15 @@ class Supervisor:
             (workdir / "recipe.json").write_text(json.dumps(picked.recipe), encoding="utf-8")
             if picked.attachments is not None:
                 (workdir / "attachments.json").write_text(json.dumps(picked.attachments), encoding="utf-8")
+            values = self._open_key(conn, picked) if picked.key_provider is not None else None
+            if picked.key_provider is not None and values is None:
+                return
             process, pipe = self._start_child(workdir)
+            if values is not None:
+                # The first message, before the child reads anything; the supervisor keeps nothing of it (§2.3).
+                with contextlib.suppress(OSError):
+                    pipe.send(("key", values))
+                values = None
             try:
                 watched = self._watch(conn, picked, process, pipe, started)
             finally:
@@ -508,6 +522,37 @@ class Supervisor:
                 extra={"run": run_id, "attempt": attempt, "host": host, "turns": int(turns), "requests": int(requests),
                        "waited_s": round(waited)},
             )
+
+    def _open_key(self, conn: psycopg.Connection, picked: queue.Claim) -> dict[str, str] | None:
+        """The values of the key of a keyed run from `api` (M5-48 §2.1), or ``None`` with the attempt ended: as
+        ``credential_missing`` where `api` refuses, as ``key_unreachable`` (tried again) where no socket answers."""
+        run_id, attempt = picked.run_id, picked.attempt
+        kind: str | None = None
+        if self.key_socket is None or picked.key_ticket is None:
+            kind = "credential_missing"
+        else:
+            try:
+                values = key_socket.open_key(self.key_socket, run_id, attempt, picked.key_ticket)
+            except key_socket.KeyUnreachable:
+                kind = "key_unreachable"
+            else:
+                if values is not None:
+                    return values
+                kind = "credential_missing"
+        queue.finish_failed(conn, run_id, attempt, kind, backoff_seconds=self.config.backoff_seconds)
+        LOGGER.warning("the key of the run was not opened", extra={"run": run_id, "attempt": attempt, "kind": kind})
+        return None
+
+    def _report_refusal(self, picked: queue.Claim, kind: str) -> None:
+        """A refusal of the source goes to `api`, which checks the key (H23); the worker locks and deletes nothing."""
+        code = _REFUSAL_CODES.get(kind)
+        if kind in queue.ONCE_AGAIN and picked.attempt <= 1:
+            return  # tried once more first: behind the provider's balancer a new key is not known everywhere yet
+        if code is None or picked.key_provider is None or self.key_socket is None or picked.report_ticket is None:
+            return
+        if not key_socket.report_refusal(self.key_socket, picked.run_id, picked.attempt, picked.report_ticket, code):
+            LOGGER.warning("the refusal of the key was not reported", extra={"run": picked.run_id,
+                                                                            "attempt": picked.attempt})
 
     def _start_child(self, workdir: Path) -> tuple[multiprocessing.process.BaseProcess, Any]:
         parent, child = self._context.Pipe(duplex=True)
@@ -677,6 +722,7 @@ class Supervisor:
             return "cancelled"
         if watched.final is not None:
             kind = watched.final[1]
+            self._report_refusal(picked, kind)
         else:
             kind = "child_crashed"
             signal = -watched.exitcode if watched.exitcode is not None and watched.exitcode < 0 else None
@@ -706,7 +752,7 @@ class Supervisor:
                     # Size and CRC of the bytes about to go up: `api` builds the ZIP of the result
                     # from them (M4-11b-1). Read here, under the heartbeat, not by the child (B9).
                     facts[name] = file_facts(workdir / name)
-                upload_result(self.store, result_id, name, workdir / name)
+                upload_result(self.store, result_id, name, workdir / name, keyed=picked.key_provider)
 
         try:
             self._while_beating(conn, picked, upload)

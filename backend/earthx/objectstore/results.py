@@ -54,6 +54,8 @@ RESULT_NAMES: Mapping[str, str] = {
 #: Key in a raster run's result document under which the supervisor reports, for each file it
 #: uploaded, its size and CRC-32 (M4-11b-1): the facts `api` builds the ZIP of a result from.
 FILES_META = "files_meta"
+#: The metadata of a result file read with a user's key (M5-48 §2.10): the provider, nothing of the key or the account.
+KEYED_META = "keyed"
 _CRC_BLOCK = 1024 * 1024
 
 # The shape of `secrets.token_urlsafe(16)`: 128 bits, 22 characters.
@@ -85,15 +87,17 @@ def new_result_id() -> str:
     return secrets.token_urlsafe(16)
 
 
-def upload_result(store: Store, result_id: str, name: str, path: Path) -> None:
-    """Upload one file; multipart above the threshold, aborted again on any error."""
+def upload_result(store: Store, result_id: str, name: str, path: Path, *, keyed: str | None = None) -> None:
+    """Upload one file; multipart above the threshold, aborted again on any error. ``keyed`` names the provider whose
+    key the result was read with: it goes into the file's metadata, for the `tiler`, which knows no job (M5-48 §2.10)."""
     key = _key(result_id, name)
     content_type = RESULT_NAMES[name]
+    metadata = None if keyed is None else {KEYED_META: keyed}
     with path.open("rb") as body:
         if path.stat().st_size <= MULTIPART_THRESHOLD:
-            store.s3.put_object(key, body, content_type)
+            store.s3.put_object(key, body, content_type, metadata=metadata)
             return
-        upload_id = store.s3.create_multipart_upload(key, content_type)
+        upload_id = store.s3.create_multipart_upload(key, content_type, metadata=metadata)
         try:
             etags = []
             while chunk := body.read(PART_SIZE):
@@ -130,6 +134,12 @@ def result_modified(store: Store, result_id: str, name: str) -> datetime:
     store itself drops the file — what a process without a database can know of a result's life.
     """
     return store.s3.head_modified(_key(result_id, name))
+
+
+def result_written(store: Store, result_id: str, name: str) -> tuple[datetime, str | None]:
+    """:func:`result_modified`, and the provider whose key the result was read with (``None``: none), in one ``HEAD``."""
+    modified, metadata = store.s3.head_written(_key(result_id, name))
+    return modified, metadata.get(KEYED_META) or None
 
 
 def open_result_range(store: Store, result_id: str, name: str, start: int, end: int) -> ObjectRange:

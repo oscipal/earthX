@@ -166,7 +166,8 @@ def test_t7_two_threads_two_keys(fixture: S3Fixture, cog: bytes, caplog: pytest.
 
     for name in ("a", "b"):
         error = outcome[name]
-        assert isinstance(error, KeyedReadFailed) and error.kind == "credential_rejected", (name, error)
+        # A key the fixture does not know: InvalidAccessKeyId, named apart since M5-48.
+        assert isinstance(error, KeyedReadFailed) and error.kind == "credential_unknown", (name, error)
         assert not _leaks(error)
     by_path = {
         path: {seen.key_id for seen in fixture.seen if seen.path == path and seen.status == 206}
@@ -228,7 +229,8 @@ def test_t8_an_s3_endpoint_redirect_leaves_nothing_behind(fixture: S3Fixture, co
 @pytest.mark.parametrize(
     ("answer", "kind"),
     [
-        ((403, {}, b"<Error><Code>InvalidAccessKeyId</Code></Error>"), "credential_rejected"),
+        # M5-48 §2.6: a key the provider does not know (yet) is named apart, a run tries it once more.
+        ((403, {}, b"<Error><Code>InvalidAccessKeyId</Code></Error>"), "credential_unknown"),
         ((403, {}, b"<Error><Code>SignatureDoesNotMatch</Code></Error>"), "credential_rejected"),
         ((403, {}, b"<Error><Code>AccessDenied</Code></Error>"), "source_4xx"),
         ((404, {}, b"<Error><Code>NoSuchKey</Code></Error>"), "source_4xx"),
