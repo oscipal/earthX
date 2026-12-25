@@ -92,6 +92,19 @@ def test_ogd_tables_read_the_distributions_of_piveau() -> None:
     assert counts["hosts"] == {"data.statistik.gv.at": 1, "www.statistik.at": 1}
 
 
+def test_formats_and_names_that_look_like_hashes_become_unknown() -> None:
+    entries = [{"publisher": {"name": "3f2a9c1e7b4d4e0f9a1b"}, "distributions": [
+        {"format": {"id": "B0CC79E1F2A34D5C8E9F"}, "access_url": "https://data.statistik.gv.at/data/OGD_a_GEM_1.csv"},
+        {"format": "b0cc79e1-f2a3-4d5c-8e9f-0123456789ab"},
+        {"format": {"id": "http://publications.europa.eu/resource/authority/file-type/CSV"}},
+        {"format": "JSON-stat"}, {"format": None}]}]
+    counts, _ = probe.ogd_tables(entries)
+    assert counts["formats"] == {"unknown": 2, "CSV": 1, "JSONSTAT": 1, "none": 1}
+    assert counts["publishers"] == {"unknown": 1}
+    assert probe._name("a1b2c3d4e5f6a7b8") == "unknown" and probe._name("NUTS_ID") == "NUTS_ID"
+    assert probe._name("LEVL_CODE") == "LEVL_CODE" and probe._name("g_id") == "g_id"
+
+
 def test_hub_facets_find_statistik_austria_by_title_or_id_in_the_order_of_the_facets() -> None:
     document = {"result": {"count": 9000, "facets": [
         {"id": "catalog", "items": [{"id": "statistik-austria", "title": {"de": "Katalog"}}]},

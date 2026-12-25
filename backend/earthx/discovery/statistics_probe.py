@@ -118,13 +118,32 @@ _NUTS = re.compile(r"^[A-Z]{2}(?:[A-Z]|[0-9A-Z]{0,2}[0-9][0-9A-Z]{0,2})?$")
 _AGGREGATE = re.compile(r"^(?:EU|EA|EZ|EFTA)\d|^(?:EU|EA|EZ)_")
 _GISCO_FILE = re.compile(r"NUTS_(RG|BN|LB)_(?:(\d{2}M)_)?(\d{4})_(\d{4})(?:_LEVL_(\d))?\.([a-z0-9.]{2,12})")
 _NAME = re.compile(r"[^A-Za-z0-9_.-]")
+_HEX = re.compile(r"[0-9A-Fa-f]{12,}")
 #: The name of a publisher, for the exact names of ``statistics_publishers``: letters, spaces and ``-.&``.
 _PUBLISHER = re.compile(r"[^\w .&-]")
 
 
+def _hashlike(text: str) -> bool:
+    """A value that looks like a hash or an id rather than a word (B7: a format given as a hash): 12 or more hexadecimal
+    digits, or more than 10 characters of which at least three are digits."""
+    plain = text.replace("-", "").replace("_", "")
+    return bool(_HEX.fullmatch(plain)) or (len(plain) > 10 and sum(c.isdigit() for c in plain) >= 3)
+
+
 def _name(value: object) -> str:
-    """A field or key name of a source as a category: letters, digits, ``_.-``, at most 30 characters."""
-    return _NAME.sub("", str(value))[:30] or "-"
+    """A field or key name of a source as a category: letters, digits, ``_.-``, at most 30 characters; ``unknown`` for
+    a value that looks like a hash."""
+    name = _NAME.sub("", str(value))[:30] or "-"
+    return "unknown" if _hashlike(name) else name
+
+
+def _format(value: object) -> str:
+    """The format of a resource as a category: its token (a URI of the EU file types gives its last part, ``CSV``),
+    ``none`` without one, ``unknown`` for a token that looks like a hash or is longer than 16 characters (B7)."""
+    token = format_token(_label(value))
+    if not token:
+        return "none"
+    return "unknown" if len(token) > 16 or _hashlike(token) else token
 
 
 def _query(params: Mapping[str, object]) -> str:
@@ -185,12 +204,13 @@ def ogd_tables(results: Iterable[Mapping[str, Any]]) -> tuple[dict[str, Any], li
     for entry in results:
         entries += 1
         title = _label(entry.get("organization") or entry.get("publisher"))
-        publishers[_PUBLISHER.sub("", title)[:60] if title else "none"] += 1
+        publisher = _PUBLISHER.sub("", title)[:60] if title else "none"
+        publishers["unknown" if _hashlike(publisher.replace(" ", "")) else publisher] += 1
         for resource in entry.get("resources") or entry.get("distributions") or ():
             if not isinstance(resource, Mapping):
                 continue
             resources += 1
-            formats[format_token(_label(resource.get("format"))) or "none"] += 1
+            formats[_format(resource.get("format"))] += 1
             urls = [u for u in _strings(resource) if u.startswith(("https://", "http://", "ftp://"))]
             try:
                 host = host_of(urls[0]) if urls else ""
