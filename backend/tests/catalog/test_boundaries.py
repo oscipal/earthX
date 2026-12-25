@@ -418,11 +418,13 @@ def test_merge_and_dissolve_are_only_for_the_gkz(tmp_path: Path, rule: dict) -> 
 
 
 def test_the_licence_of_statistik_austria_is_cc_by_4_with_its_own_wording() -> None:
-    """F5 for AT: class and flags as cc-by-4.0, no grading of its own; only the attribution differs."""
+    """F5 for AT: class and flags as cc-by-4.0, no grading of its own; only the attribution differs, and the SPDX id
+    stays with cc-by-4.0 so that a spelling of CC BY 4.0 keeps meaning one licence."""
     own, cc_by = TERMS["cc-by-4.0-statistik-austria"], TERMS["cc-by-4.0"]
     assert own.licence_class == cc_by.licence_class == "K2"
     differ = {name for name in own.license.__dataclass_fields__ if getattr(own.license, name) != getattr(cc_by.license, name)}
-    assert differ == {"attribution_modified", "attribution_unmodified"}
+    assert differ == {"spdx_id", "name", "attribution_modified", "attribution_unmodified"}
+    assert own.license.spdx_id is None and own.license.url == cc_by.license.url
     assert own.license.attribution_modified == "Data source: Statistik Austria — data.statistik.gv.at (data modified)"
     assert own.license.attribution_unmodified == "Data source: Statistik Austria — data.statistik.gv.at"
     # Found by its ref in boundaries.yaml, never by a statement of CC BY that other sources share.
