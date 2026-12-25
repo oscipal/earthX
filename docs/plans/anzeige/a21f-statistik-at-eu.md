@@ -7,7 +7,7 @@
   (Status „offen“) und das Werkzeug des Prüfblocks (`backend/earthx/discovery/statistics_probe.py` mit Tests). Kein
   Produktivcode, keine Migration, keine Registry, kein `hosts.yaml`, kein `boundaries.yaml`, keine Quelle eingeschaltet.
   Die Bauaufgaben in §8 sind Stufe B.
-- **Status:** offen. Fragen F1–F12 in §11, Prüfblock `a21f-probe` in §10.
+- **Status:** offen. Fragen F1–F12 in §11, Prüfblock `a21f-probe` in §10. Draft-PR [#619](https://github.com/oscipal/earthX/pull/619).
 - **Entschieden (Otto, 19.12.2026; Lizenz von Otto eingestuft, hier nicht neu bewertet):**
   1. **A21f-AT zuerst:** Grenzen (Gemeinden, Bezirke, Bundesländer) und Tabellen aus dem Open-Data-Portal von
      Statistik Austria (`data.statistik.gv.at`), CC BY 4.0, Stufe Anzeige. Kein Eurostat für Österreich.
@@ -378,10 +378,10 @@ Bild ist). **Kein Import:** Stufe 2 liest Tabellen mit den Lesern und schreibt n
 Ausgegeben werden nur Zahlen und Kategorien: keine Adresse, kein Datensatzcode, keine ID, kein Schlüssel, kein
 Gebietsname, kein Hash, keine signierte URL, kein Rohlog von curl; die Zeilen des `gateway` filtert der Block. Die
 Entwürfe mit Adressen bleiben in `/tmp` des Containers (nur für den Besitzer lesbar) und löscht Stufe 2 nach dem Lesen.
-Die Ausgaben gehen an Otto, nie ins Repo. Aufruf (Nummer des Draft-PR):
+Die Ausgaben gehen an Otto, nie ins Repo. Aufruf:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <PR> -Name a21f-probe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 619 -Name a21f-probe
 ```
 
 <!-- local-check:a21f-probe -->
