@@ -38,6 +38,7 @@ __all__ = [
     "OPEN_TICKET_SQL",
     "PROGRESS_CHANNEL",
     "REPORT_TICKET_SQL",
+    "KEYED_RETRYABLE",
     "RETRYABLE",
     "WAKE_CHANNEL",
     "Claim",
@@ -67,6 +68,8 @@ CACHE_MIN_REMAINING = timedelta(hours=24)
 #: The only reasons a second attempt can help (adr/0013 §5.6, Auflage F8). Everything
 #: else, an unknown error included, fails at once.
 RETRYABLE = frozenset({"source_timeout", "source_5xx", "lease_lost", "key_unreachable", "credential_unknown"})
+#: The ones of them only a run read with a user's key can fail with (M5-48 plan §2.7).
+KEYED_RETRYABLE = frozenset({"key_unreachable", "credential_unknown"})
 #: Tried again once only: a key the provider does not know yet on every node (M5-48 plan §2.6, H22).
 ONCE_AGAIN = frozenset({"credential_unknown"})
 

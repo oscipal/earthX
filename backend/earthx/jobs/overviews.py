@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
-from earthx.jobs.queue import RETRYABLE
+from earthx.jobs.queue import KEYED_RETRYABLE, RETRYABLE
 from earthx.objectstore.overviews import (
     EXTEND_WINDOW,
     OVERVIEW_TTL,
@@ -90,8 +90,9 @@ EXPIRED = "expired"
 
 #: The failures after which a *pyramid build* is tried again: those of the recipe jobs (`queue.RETRYABLE`, which this module
 #: does not change) and a source that could not be reached at all (`source_unreachable`: a connection that broke or a
-#: host that did not answer), which the next hour may well fix. A recipe job does not retry it.
-RETRYABLE_BUILD = RETRYABLE | {"source_unreachable"}
+#: host that did not answer), which the next hour may well fix. A recipe job does not retry it. A pyramid never reads
+#: with a user's key, so the reasons of a keyed run are not among them (M5-48).
+RETRYABLE_BUILD = (RETRYABLE - KEYED_RETRYABLE) | {"source_unreachable"}
 
 #: A build is tried this many times in all (the first included).
 MAX_ATTEMPTS = 3
