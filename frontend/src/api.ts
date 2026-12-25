@@ -176,6 +176,18 @@ export async function fetchCollections(): Promise<Collection[]> {
   throw new Error(`more than ${MAX_FULL_PAGES} pages of full entries`);
 }
 
+// Whether the catalog still has an entry, for a layer kept across a reload (M6-39 §5): `gone` only for `404` and `410`; any other answer
+// and a failed request say nothing, and the layer stays.
+export async function entryState(id: string): Promise<'there' | 'gone' | 'unknown'> {
+  try {
+    const res = await fetch(`${BASE}/stac/collections/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } });
+    if (res.ok) return 'there';
+    return res.status === 404 || res.status === 410 ? 'gone' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export interface CatalogueRegion {
   code: string;
   name: string;

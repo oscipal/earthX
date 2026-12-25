@@ -357,6 +357,7 @@ Alle übrigen Punkte sind erledigt, aufgegangen oder entfallen (je Punkt vermerk
    - **Otto, 23.12.2026 (M5-47 H32 = 2), ändert den Punkt davor für Ebenen:** Ebenen sollen einen Reload überleben, für
      jeden Datensatz. Eigene Aufgabe M6-39 nach dem Merge von #608 (`docs/plans/m5/m5-47-kacheln-mit-key.md` §9a).
    - **Plan M6-39:** `m6/m6-39-ebenen-nach-reload.md` (J1–J16 = 1, Otto 23.12.2026, J5 mit Übernahme beim „Sign in“; §9a).
+   - **Gebaut:** PR 1 [#615](https://github.com/oscipal/earthX/pull/615) (Ebenen in `earthx.layers` bzw. `earthx.layers.account`), PR 2 (Prüfungen beim Laden, Bindung an die Kennung des Kontos, AOI und letzte Suche, ⚠ für nicht gespeicherte Ebenen; Plan §11). Die Entscheidung vom 28.10.2026 gilt damit nur noch für Ansicht, Auswahl, Werkzeuge und Panels.
 47. **Item-IDs in Logs** (aus NM4-19, #218, 28.10.2026). Abgelehnte Annahmen und der Item-Abruf loggen die Item-ID; die Regel verbietet AOI, Job-/Bündel-/Permalink-Kennungen, Hashes, `href` und signierte URLs, aber keine Item-IDs. Eine Item-ID verrät grob den Ort des Interesses (MGRS-Kachel, rund 110 km).
    - **Aufgabe:** Mit der Datenschutzprüfung von M6 entscheiden (alle Routen einheitlich: behalten, kürzen oder entfernen). Bis dahin unverändert.
 48. **Datennähe: eine Hauptquelle, Rechnen und Rendern dort, wo die Daten liegen** (Otto, 28.10.2026).
