@@ -2232,7 +2232,7 @@ export interface AppState {
   // What the last "Search" was asked with, until its results go (M6-39, Otto 25.12.2026): kept across a reload, where it runs again.
   lastSearch: KeptSearchParams | null;
   // The AOI and the last search kept from before the reload: the AOI comes back where the page has none, the search runs again.
-  restoreKeptSearch: (kept: KeptSearch) => void;
+  restoreKeptSearch: (kept: KeptSearch) => Promise<void>;
 
   // --- scene lookup by name (M2-17) ---
   sceneNameQuery: string;
@@ -2645,7 +2645,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // that cannot be shown is never ticked. Whatever the last search found no
   // longer matches the new selection, so the results go; pinned layers stay (they
   // carry their own dataset).
-  restoreKeptSearch: (kept) => {
+  restoreKeptSearch: async (kept) => {
     if (kept.aoi && !get().aoi) get().setAoi(kept.aoi);
     const last = kept.last;
     const s = get();
@@ -2662,7 +2662,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       searchWithin: { ...st.searchWithin, ...Object.fromEntries(ids.flatMap((id) => (id in last.within ? [[id, last.within[id]]] : []))) },
       searchEvaluate: last.evaluate,
     }));
-    void get().runSearch();
+    await get().runSearch();
   },
   toggleDatasetSelected: (id) => {
     const s = get();

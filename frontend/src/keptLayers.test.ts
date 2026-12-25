@@ -333,6 +333,27 @@ describe('the AOI and the last search', () => {
     expect(searches()).toEqual([]);
   });
 
+  // Teil A of PR 2 (Otto, 26.12.2026, S3 and S4): the search run again said its own message over the one of the layers.
+  it.each([
+    ['a dataset the catalog no longer lists', { ...vectorLayer, id: 'S2', derived: undefined, vector: undefined, overlays: [], restore: { ...restore, focusMode: true, itemIds: ['a'], datasetId: 'retired' } }],
+    ['a result of a job the list does not know', { ...vectorLayer, id: 'R2', derived: 'result', vector: undefined, result: { jobID: 'job-unknown', expires: '2099-01-01T00:00:00Z' } }],
+    ['a layer that does not read', { id: 'X' }],
+  ])('says once that layers went, after the search runs again: %s', async (_what, gone) => {
+    const notices: (string | null)[] = [];
+    const stop = useAppStore.subscribe((st, prev) => {
+      if (st.notice !== prev.notice) notices.push(st.notice);
+    });
+    window.localStorage.setItem(LAYERS_KEY, JSON.stringify({
+      v: 1, saved: new Date().toISOString(), layers: [{ layer: vectorLayer }, { layer: gone }, { layer: { id: 'Y' } }], search: { aoi: AOI, last: LAST },
+    }));
+    await keepLayersOfPage(false);
+    stop();
+    expect(useAppStore.getState().layers.map((l) => l.id)).toEqual(['V1']);
+    expect(searches()).toHaveLength(1);
+    expect(useAppStore.getState().notice).toBe('Some layers could not be restored.');
+    expect(notices.filter((n) => n === 'Some layers could not be restored.')).toHaveLength(1);
+  });
+
   it('"Sign out" takes the AOI of the account off the page as well', async () => {
     window.localStorage.setItem(ACCOUNT_LAYERS_KEY, JSON.stringify({ v: 1, saved: new Date().toISOString(), layers: [], search: { aoi: AOI, last: null } }));
     await keepLayersOfPage(true);

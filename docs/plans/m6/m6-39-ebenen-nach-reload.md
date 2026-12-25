@@ -547,6 +547,17 @@ Rückmeldung je Schritt: `S<n>: ok` oder `S<n>: FEHLER <Kurzfassung>`.
 | S6 | R6 aus §10.4 | ⚠ weg; nach F5 alle Ebenen |
 | S7 | in einer zweiten Ebene ein abgelaufenes Ergebnis wie R3 erzeugen; dann R5 und an dieser Ebene die Deckkraft ändern; Maus auf ⚠; danach R6 | Tooltip in zwei Zeilen: „Expired: start the job again“, darunter „Not kept after a reload – this browser's storage is full“ |
 
+**Teil A, erster Lauf (Otto, 26.12.2026):** S1, S2, S5–S7 ok. Zwei Befunde:
+
+1. **S3, S4:** Die Ebene fehlte richtig, die Meldung „Some layers could not be restored.“ aber nicht. Ursache: Die
+   gespeicherte Suche aus S1 lief beim Laden neu und setzte ihre eigene Meldung („… scenes in … time steps.“) über die
+   der Ebenen. Behoben: Die Meldung kommt nach der neu gestarteten Suche, genau einmal, für jede Ebene, die beim Lesen
+   oder in den Prüfungen aus §5 wegfällt. Test mit gespeicherter Suche für fehlenden Datensatz, unbekannten Job und
+   unlesbare Ebene.
+2. **„Searching STAC catalog…“ mit „Stop“:** nicht neu mit #621. Der Text steht bei jeder Suche in der Statuszeile
+   (UI-12); „Stop“ kommt bei jeder Suche, die die Wolken in der AOI Seite für Seite prüft (DS-03b, „Within AOI“ mit
+   Filter), wie in S1. Geht nach Otto in die UI-Runde UI-14; in M6-39 unverändert.
+
 **Teil B: Gesamtprobe mit Konten** (wie §10.4 Teil B: App `https://earthx.localhost`, Basic Auth `probe` / `probe`,
 Mailpit `http://127.0.0.1:18026`). Zwei Wegwerf-Adressen: `konto@probe.invalid` und `zweites@probe.invalid`.
 

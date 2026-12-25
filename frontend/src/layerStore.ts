@@ -450,7 +450,8 @@ export interface LayerKeeperHost {
   mark: (notKept: Readonly<Record<string, NotKept>>) => void;
   // The AOI and the last search of the page, and their way back after a reload (Otto, 25.12.2026); without them only layers are kept.
   search?: () => KeptSearch | null;
-  restoreSearch?: (search: KeptSearch) => void;
+  // Its promise ends with the search it runs again, whose own message would otherwise stand over the one of the layers.
+  restoreSearch?: (search: KeptSearch) => Promise<void> | void;
   // The checks of §5 before anything comes back: what the catalog and the list of jobs still know, the quicklooks built again (J9).
   // Gives the entries that stay and how many went. Without it every entry that reads comes back.
   check?: (entries: StoredEntry[]) => Promise<{ entries: StoredEntry[]; dropped: number }>;
@@ -589,12 +590,13 @@ export async function startKeepingLayers(
   };
   for (const entry of entries) for (const s of entry.selections ?? []) adoptSelectionList(s.id, s);
   if (entries.length > 0) host.restore(entries.map((e) => e.layer));
-  if (search) host.restoreSearch?.(search);
-  if (dropped > 0) host.notify(NOT_RESTORED_NOTICE);
   keeper.unsubscribe = host.subscribe(scheduleWrite);
   globalThis.addEventListener?.('pagehide', flush);
   // The browser's layers are in the account's key now (§9a); where that write fails, they stay where they were.
   if (writeNow(now) && browserTaken) removeKey(storage, LAYERS_KEY);
+  // Every layer that went, when read or in the checks of §5, is said once, after the search the page runs again (Otto, 26.12.2026).
+  if (search) await host.restoreSearch?.(search);
+  if (dropped > 0 && start === starts) host.notify(NOT_RESTORED_NOTICE);
 }
 
 // "Sign out" and "Delete account": the account's layers go from the browser and from the page; what comes after is kept without an
