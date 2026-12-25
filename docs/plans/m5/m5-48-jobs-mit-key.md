@@ -626,3 +626,15 @@ eines Nutzers, auf seinen Auftrag, bei dessen Anbieter.
    only when that visitor asks for them.“ (**Empfehlung**)
 2. Nichts ändern
 3. Eigener Abschnitt mit den Anbietern aus `providers.yaml`
+
+### Antworten (Otto, 24.12.2026)
+
+- **J16 = 1:** Die signierte Freigabe reicht für M5-48. Eine eigene Datenbankrolle für den Worker nimmt Otto als
+  Folgeaufgabe auf; sie gehört nicht zu M5-48.
+- **J17 = 1:** Der Satz zu Keys auf der Crawler-Seite kommt mit PR 2.
+- **J1.3:** Die Auslegung gilt: `jobs/key_socket.py` verbindet sich, `api/key_socket.py` bindet; beide gehören zur
+  selben Ausnahme (`KLAERUNGEN` B8, Nachtrag Otto 23.12.2026).
+- **Rechte des Socket-Volumes:** Im echten Container prüft sie `compose-topology` in der CI. Dazu bekommt die
+  Gesamtprobe von PR 2 (§3) einen Schritt, der im laufenden Container Ordner und Socket prüft: Rechte (0770 und 0660),
+  Eigentümer und kein Zugriff aus einem anderen Dienst als `api` und `worker`.
+- **PR 2** baut auf dem Stand von A27 PR 2 auf, falls der zuerst gemergt ist (`DownloadDialog.tsx`, Leitfaden §2).
