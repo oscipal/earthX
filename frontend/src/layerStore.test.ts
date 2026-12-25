@@ -21,6 +21,7 @@ import {
   stopKeepingLayers,
   WRITE_GAP_MS,
   type LayerKeeperHost,
+  type NotKept,
 } from './layerStore';
 import { clipTileUrl, parseClipUrl } from './aoiClip';
 import { adoptSelectionList, resetSelections, selectionListOf } from './mosaicSelection';
@@ -104,6 +105,7 @@ function host(initial: MapLayer[] = []) {
   let layers = [...initial];
   const listeners = new Set<() => void>();
   const notices: string[] = [];
+  const marks: Record<string, NotKept>[] = [];
   const set = (next: MapLayer[]) => {
     layers = next;
     for (const l of listeners) l();
@@ -117,8 +119,9 @@ function host(initial: MapLayer[] = []) {
       return () => listeners.delete(listener);
     },
     notify: (text) => notices.push(text),
+    mark: (notKept) => marks.push({ ...notKept }),
   };
-  return { h, set, notices, get: () => layers };
+  return { h, set, notices, marks, notKept: () => marks.at(-1) ?? {}, get: () => layers };
 }
 
 const stored = (storage: MemoryStorage, key = LAYERS_KEY) => JSON.parse(storage.getItem(key) ?? 'null') as { v: number; layers: { layer: MapLayer }[] } | null;
@@ -351,6 +354,54 @@ describe('the page', () => {
     expect(page.get()).toHaveLength(2);
   });
 
+  it('marks the layers a full storage does not keep, and only those (Otto, 26.12.2026)', () => {
+    const page = host([scenes('A')]);
+    startKeepingLayers(page.h, false, NOW, storage);
+    expect(page.notKept()).toEqual({});
+    storage.failWrites = true;
+    page.set([scenes('A'), scenes('B'), scenes('C', { name: 'renamed' })]);
+    flushKeptLayers();
+    expect(page.notKept()).toEqual({ B: 'full', C: 'full' });
+    page.set([scenes('A', { name: 'changed' }), scenes('B'), scenes('C', { name: 'renamed' })]);
+    flushKeptLayers();
+    expect(page.notKept()).toEqual({ A: 'full', B: 'full', C: 'full' });
+    // Room again: the next write keeps every layer, and the ⚠ goes.
+    storage.failWrites = false;
+    page.set([scenes('A', { name: 'changed' }), scenes('B')]);
+    flushKeptLayers();
+    expect(page.notKept()).toEqual({});
+    expect(stored(storage)?.layers.map((e) => e.layer.id)).toEqual(['A', 'B']);
+  });
+
+  it('marks every layer where the storage keeps nothing', () => {
+    const page = host([scenes('A'), scenes('B')]);
+    startKeepingLayers(page.h, false, NOW, null);
+    expect(page.notKept()).toEqual({ A: 'off', B: 'off' });
+    const locked = new MemoryStorage();
+    locked.setItem = () => {
+      throw new DOMException('denied', 'SecurityError');
+    };
+    const other = host([scenes('C')]);
+    startKeepingLayers(other.h, false, NOW, locked);
+    expect(other.notKept()).toEqual({ C: 'off' });
+  });
+
+  it('tells the marks only when they change', () => {
+    storage.failWrites = true;
+    const page = host([scenes('A')]);
+    startKeepingLayers(page.h, false, NOW, storage);
+    flushKeptLayers();
+    flushKeptLayers();
+    expect(page.marks).toEqual([{ A: 'full' }]);
+  });
+
+  it('marks no preview: it is never kept', () => {
+    storage.failWrites = true;
+    const page = host([scenes('P', { derived: 'preview' })]);
+    startKeepingLayers(page.h, false, NOW, storage);
+    expect(page.marks).toEqual([]);
+  });
+
   it('says once that a storage which cannot be reached keeps nothing', () => {
     const page = host([scenes('A')]);
     startKeepingLayers(page.h, false, NOW, null);
@@ -368,6 +419,8 @@ describe('the page', () => {
     expect(kept).toEqual(layers.slice(0, kept.length).map((l) => l.id));
     expect(kept.length).toBeLessThan(layers.length);
     expect(page.notices).toEqual([notKeptNotice(layers.length - kept.length)]);
+    expect(Object.keys(page.notKept())).toEqual(layers.slice(kept.length).map((l) => l.id));
+    expect(new Set(Object.values(page.notKept()))).toEqual(new Set(['full']));
     expect(page.get()).toHaveLength(14);
     flushKeptLayers();
     expect(page.notices).toHaveLength(1);

@@ -27,6 +27,12 @@ export const NOT_KEPT_NOTICE = 'This browser does not keep your layers.';
 export const NOT_RESTORED_NOTICE = 'Some layers could not be restored.';
 export const notKeptNotice = (count: number): string =>
   `${counted(count, 'layer')} ${count === 1 ? 'is' : 'are'} not kept after a reload.`;
+// The ⚠ of a layer that is not kept (Otto, 26.12.2026): the storage is full (or the 256 KiB are), or the browser keeps nothing.
+export type NotKept = 'full' | 'off';
+export const NOT_KEPT_TIP: Record<NotKept, string> = {
+  full: "Not kept after a reload – this browser's storage is full",
+  off: 'Not kept after a reload – this browser does not keep layers',
+};
 
 const DERIVED = new Set(['result', 'map_image', 'vector', 'listed_raster']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -339,6 +345,8 @@ export interface LayerKeeperHost {
   clear: () => void;
   subscribe: (listener: () => void) => () => void;
   notify: (text: string) => void;
+  // The layers the last write could not keep, by id; empty when every layer is kept.
+  mark: (notKept: Readonly<Record<string, NotKept>>) => void;
 }
 
 interface Keeper {
@@ -350,6 +358,20 @@ interface Keeper {
   saidFull: boolean;
   saidLeft: boolean;
   unsubscribe: (() => void) | null;
+  // What the storage holds of each layer since the last write that went through, by id.
+  written: Map<string, string>;
+  marked: string;
+}
+
+// A write refused for want of room (`QuotaExceededError`, in older engines code 22 or 1014), else a storage that keeps nothing.
+const isFull = (error: unknown): boolean =>
+  error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' || error.code === 22 || error.code === 1014);
+
+function mark(k: Keeper, notKept: Record<string, NotKept>): void {
+  const text = JSON.stringify(Object.entries(notKept).sort(([a], [b]) => a.localeCompare(b)));
+  if (text === k.marked) return;
+  k.marked = text;
+  k.host.mark(notKept);
 }
 
 let keeper: Keeper | null = null;
@@ -364,15 +386,21 @@ function writeNow(now: number = Date.now()): void {
   }
   const entries = k.host.layers().map((l) => entryOf(l)).filter((e): e is StoredEntry => e !== null);
   const { text, left } = fitted(entries, now);
+  const lowest = entries.slice(entries.length - left);
   try {
     if (!storage) throw new Error('no storage');
     if (text === null) storage.removeItem(k.key);
     else storage.setItem(k.key, text);
-  } catch {
+  } catch (error) {
     if (!k.saidFull) k.host.notify(NOT_KEPT_NOTICE);
     k.saidFull = true;
+    // What the storage still holds from before stays kept; every other layer is not.
+    const why: NotKept = storage && isFull(error) ? 'full' : 'off';
+    mark(k, Object.fromEntries(entries.filter((e) => k.written.get(e.layer.id) !== JSON.stringify(e)).map((e) => [e.layer.id, why])));
     return;
   }
+  k.written = new Map(entries.slice(0, entries.length - left).map((e) => [e.layer.id, JSON.stringify(e)]));
+  mark(k, Object.fromEntries(lowest.map((e) => [e.layer.id, 'full' as const])));
   if (left > 0 && !k.saidLeft) {
     k.saidLeft = true;
     k.host.notify(notKeptNotice(left));
@@ -407,7 +435,7 @@ export function startKeepingLayers(host: LayerKeeperHost, signedIn: boolean, now
       }
     }
   }
-  keeper = { host, storage, key, foreign: own.foreign, timer: null, saidFull: false, saidLeft: false, unsubscribe: null };
+  keeper = { host, storage, key, foreign: own.foreign, timer: null, saidFull: false, saidLeft: false, unsubscribe: null, written: new Map(own.entries.map((e) => [e.layer.id, JSON.stringify(e)])), marked: '[]' };
   for (const entry of entries) for (const s of entry.selections ?? []) adoptSelectionList(s.id, s);
   if (entries.length > 0) host.restore(entries.map((e) => e.layer));
   if (dropped > 0) host.notify(NOT_RESTORED_NOTICE);
@@ -431,6 +459,7 @@ export function forgetAccountLayers(storage: KeptStorage | null = storageOf()): 
   k.key = null;
   k.host.clear();
   k.key = LAYERS_KEY;
+  k.written = new Map();
   k.foreign = readLayers(LAYERS_KEY, Date.now(), storage).foreign;
 }
 

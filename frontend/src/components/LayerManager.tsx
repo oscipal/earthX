@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { lockOf } from '../catalogue';
 import { useAccountStore } from '../accountStore';
 import { keyLayerNote } from '../keyedAccess';
+import { NOT_KEPT_TIP } from '../layerStore';
 import { flipIdOf } from '../layerFlip';
 import { layerShownName } from '../layerName';
 import { layerBox } from '../layerExtent';
@@ -164,6 +165,9 @@ function LayerRow({
   const warnings = [l.result?.expired && !locked ? EXPIRED_LAYER_TEXT : null, keyNote].filter(
     (note): note is string => note !== null,
   );
+  // A layer the browser does not keep (M6-39 J10, Otto 26.12.2026): its own ⚠, or the second line of another one.
+  const notKept = useAppStore((s) => s.notKeptLayers[l.id]);
+  const warning = [warnings.join(' '), notKept ? NOT_KEPT_TIP[notKept] : ''].filter(Boolean).join('\n');
   // A layer that shows nothing at this zoom says why, in either step of the tooltips: nothing over the map does (Otto, 10.11.2026).
   const zoomReason = shown ? zoomReasonOf(l.overlays, mapZoom) : null;
   const zoomBox = layerBox(l);
@@ -215,11 +219,11 @@ function LayerRow({
           {l.derived === 'listed_raster' && l.listedRaster && <Badge>{l.listedRaster.mark}</Badge>}
         </button>
       )}
-      {/* The place of a warning, left of the pencil (Otto, 23.12.2026): an expired result, or a key that cannot show the layer; empty
-          without one. */}
-      {warnings.length > 0 ? (
+      {/* The place of a warning, left of the pencil (Otto, 23.12.2026): an expired result, a key that cannot show the layer, or a layer
+          the browser does not keep (second line beside another); empty without one. */}
+      {warning ? (
         <span className="lm-note" data-col="warn">
-          <Tip text={warnings.join(' ')} tone="warn" />
+          <Tip text={warning} tone="warn" />
         </span>
       ) : (
         <Slot col="warn" />

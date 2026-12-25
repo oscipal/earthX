@@ -119,6 +119,7 @@ import { downloadIndexCrop, downloadsIndexOnly, estimateIndexDownload, indexOffe
 import { indexBlockOf, indexNote, indexStatisticsUrl, viewIndexOf } from './viewIndex';
 import { canonicalJson } from './processing';
 import { areaQuestionOf, measureView, scaledAssetsOf, scalingOfAsset, type ViewMeasure } from './viewMeasure';
+import type { NotKept } from './layerStore';
 import type { AppliedRender, Bbox, Collection, DownloadedInfo, StacItem, TimeStepGroup, ToolMode } from './types';
 import { counted } from './plural';
 import { fieldNumber } from './numberFormat';
@@ -2005,6 +2006,8 @@ export interface AppState {
   // looks them up as well (`sectionsForView`). Not shown in the results.
   layerScenes: StacItem[];
   loadLayerScenes: (id: string) => Promise<void>;
+  // The layers the browser does not keep across a reload (M6-39 J10, Otto 26.12.2026): ⚠ beside their pencil.
+  notKeptLayers: Readonly<Record<string, NotKept>>;
   // The view was opened from a layer of the layer manager, not made by the search: the index of such a layer is the one it was added
   // with and is not chosen again there (NM4-14b, Otto 1.11.2026).
   viewOfLayer: boolean;
@@ -2480,6 +2483,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   imageAsk: null,
   viewLayerId: null,
   layerScenes: [],
+  notKeptLayers: {},
   viewOfLayer: false,
   resultViewLayerId: null,
   downloadDialogLayerId: null,

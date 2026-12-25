@@ -18,6 +18,7 @@ export function keepLayersOfPage(signedIn: boolean): void {
         if (s.layers !== prev.layers) listener();
       }),
       notify: (text) => useAppStore.setState({ notice: text }),
+      mark: (notKept) => useAppStore.setState({ notKeptLayers: notKept }),
     },
     signedIn,
   );
