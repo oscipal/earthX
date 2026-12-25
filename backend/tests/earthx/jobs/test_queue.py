@@ -181,6 +181,10 @@ def _blocked_on_the_lock() -> str:
     return "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
 
 
+#: The tickets of a keyed run's attempt; the runs here read with no key, so none is written.
+NO_TICKETS = {"open": "o" * 22, "report": "r" * 22, "ticket_seconds": 30}
+
+
 def _one_statement_variant() -> str:
     """The pick-up with the lock inside the statement that counts: what adr/0013 §5.2 warns against."""
     variant = CLAIM_SQL.replace(
@@ -211,7 +215,7 @@ class TestTheCapHoldsWhenWorkersPickUpAtTheSameTime:
             with holder.transaction():
                 holder.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 holder.execute("SELECT pg_advisory_xact_lock(%(key)s)", {"key": CLAIM_LOCK_KEY})
-                row = holder.execute(CLAIM_SQL, {"pools": ["default"], "worker": "holder", "lease": 60.0}).fetchone()
+                row = holder.execute(CLAIM_SQL, {"pools": ["default"], "worker": "holder", "lease": 60.0, **NO_TICKETS}).fetchone()
                 assert row is not None
                 thread.start()
                 wait_until(lambda: db.execute(_blocked_on_the_lock()).fetchone() == (1,))
@@ -251,7 +255,7 @@ class TestTheCapHoldsWhenWorkersPickUpAtTheSameTime:
             with conn.transaction():
                 return conn.execute(
                     _one_statement_variant(),
-                    {"key": CLAIM_LOCK_KEY, "pools": ["default"], "worker": "late", "lease": 60.0},
+                    {"key": CLAIM_LOCK_KEY, "pools": ["default"], "worker": "late", "lease": 60.0, **NO_TICKETS},
                 ).fetchone()
 
         assert self._hold_a_pickup_open_and_start(db, one_statement) is not None
@@ -371,7 +375,9 @@ class TestAttemptsAndShielding:
 
 def test_a_recipe_job_does_not_retry_an_unreachable_source() -> None:
     """Only a pyramid build retries `source_unreachable` (`overviews.RETRYABLE_BUILD`); the recipe jobs are as they were."""
-    assert "source_unreachable" not in RETRYABLE and RETRYABLE == {"source_timeout", "source_5xx", "lease_lost"}
+    assert "source_unreachable" not in RETRYABLE
+    # M5-48 §2.6: a key api could not open for want of a socket, and a key the provider does not know yet.
+    assert RETRYABLE == {"source_timeout", "source_5xx", "lease_lost", "key_unreachable", "credential_unknown"}
 
 @pytest.mark.parametrize(
     ("error", "retries"),

@@ -117,6 +117,7 @@ from earthx.api.intake import (
 )
 from earthx.api.item_source import ItemSource, fetch_item_or_refuse
 from earthx.api.job_events import TERMINAL, JobEvents, Subscription, TooManyFollowers
+from earthx.api.keyed_orders import KeyedOrderRefused, keyed_order
 from earthx.api.result_zip import FileFacts, Layout, Member, RangeNotSatisfiable, byte_range, reported_files
 from earthx.api.viewer import SESSION_CHALLENGE, TERMS_FIRST, SignInFirst, Viewer, viewer
 from earthx.catalog.registry import (
@@ -881,6 +882,15 @@ async def execute(request: Request, process_id: str, api: Api, who: Who) -> Resp
         check_scope(accepted.recipe)
     except UnsupportedRecipe as error:
         raise Problem(422, str(error), type_=f"{_ORDER_TYPE}scope") from None
+    keyed = None
+    if accepted.key_provider is not None:
+        # M5-48 §2.5: a job read with the account's key, checked at its provider now; the grant goes with the run.
+        try:
+            keyed = await keyed_order(
+                getattr(request.app.state, "earthx_accounts", None), who, accepted.key_provider
+            )
+        except KeyedOrderRefused as refused:
+            raise Problem(refused.status, refused.detail, type_=f"{_ORDER_TYPE}key", headers=refused.headers) from None
 
     def place(conn: psycopg.Connection, recipe: Recipe) -> str:
         with conn.transaction():
@@ -902,6 +912,7 @@ async def execute(request: Request, process_id: str, api: Api, who: Who) -> Resp
                 aoi_provenance=accepted.aoi_provenance,
                 owner=None if who is None else who.account_id,
                 counted=who is not None and who.counted,
+                keyed=keyed,
             )
 
     try:
@@ -1007,7 +1018,10 @@ async def estimate_order_cost(request: Request, process_id: str, api: Api, who: 
 
 
 def _own(status: JobStatus | None, who: Viewer | None) -> JobStatus | None:
-    """``status``, or ``None`` for the job of another account: under ``accounts`` it is no job of this one (K8)."""
+    """``status``, or ``None`` for the job of another account: under ``accounts`` it is no job of this one (K8). A job
+    read with an account's key is that account's alone, also when accounts are off again (M5-48 J7)."""
+    if status is not None and who is None and status.keyed is not None:
+        return None
     return status if status is None or who is None or who.owns(status.owner) else None
 
 
@@ -1313,6 +1327,7 @@ def _recipe_bytes(api: JobApi, body: dict[str, Any], status: JobStatus) -> bytes
             finished=_instant(result.get("finished")) or status.finished_at,
             methods=stored if isinstance(stored, str) and stored else None,
             notices=[RecipeNotice.model_validate(notice) for notice in result.get("notices") or []],
+            keyed=status.keyed,
         )
         if methods_of(document) is not None:
             return document
@@ -1324,6 +1339,7 @@ def _recipe_bytes(api: JobApi, body: dict[str, Any], status: JobStatus) -> bytes
             started=status.started_at,
             finished=status.finished_at,
             years=_years_of(config, status),
+            keyed=status.keyed,
         )
     return recipe_json_with_methods(document, config, api.operators, acquired_on=status.acquired_on)
 
@@ -1896,6 +1912,9 @@ async def create_bundle(request: Request, api: Api, who: Who) -> Response:
         raise Problem(422, "every job of the list is one of your own")
     if any(part.reason == _UNSUPPORTED for part in parts):
         raise Problem(422, "an export or a result without measured files cannot go into a bundle")
+    if any(part.status is not None and part.status.keyed for part in parts):
+        # A bundle is read by its identifier alone: a result made with the account's key stays with it (M5-48 J7).
+        raise Problem(409, "a result made with your own key can't go into a bundle", type_=NO_BUNDLE, title="Not shared")
     kept = [part for part in parts if part.reason is None]
     if not kept:
         if all(part.reason in (_EXPIRED, _UNAVAILABLE) for part in parts):

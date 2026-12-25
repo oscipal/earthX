@@ -10,6 +10,8 @@ from earthx.identity.user_keys import (
     InstanceKeys,
     Sealed,
     Secret,
+    grant,
+    grant_holds,
     parse_instance_keys,
     seal,
     unseal,
@@ -103,3 +105,33 @@ class TestSeal:
         flipped = bytes([sealed.sealed[0] ^ 1]) + sealed.sealed[1:]
         assert unseal(loaded, row=Sealed(flipped, sealed.nonce, sealed.salt, 2), **BINDING) is None
         assert unseal(loaded, row=Sealed(sealed.sealed, sealed.nonce, sealed.salt, 1), **BINDING) is None
+
+
+class TestGrants:
+    """What `api` signs when it accepts an order that reads with a key (M5-48 plan §2.1)."""
+
+    GRANT = {"account_id": "AAAAAAAAAAAAAAAAAAAAAA", "provider": "example", "until": 1_900_000_000}
+
+    def test_a_grant_holds_for_what_it_was_made_for(self) -> None:
+        signed = grant(keys(ONE), **self.GRANT)
+        assert len(signed) == 32 and grant_holds(keys(ONE), **self.GRANT, signed=signed)
+
+    @pytest.mark.parametrize(
+        "change", [{"account_id": "BBBBBBBBBBBBBBBBBBBBBB"}, {"provider": "other"}, {"until": 1_900_000_001}]
+    )
+    def test_a_grant_moved_to_another_account_provider_or_term_holds_for_nothing(self, change) -> None:
+        signed = grant(keys(ONE), **self.GRANT)
+        assert not grant_holds(keys(ONE), **(self.GRANT | change), signed=signed)
+
+    def test_another_instance_key_holds_no_grant(self) -> None:
+        assert not grant_holds(keys(TWO), **self.GRANT, signed=grant(keys(ONE), **self.GRANT))
+
+    def test_a_grant_of_an_older_version_holds_after_a_new_one_came(self) -> None:
+        signed = grant(keys(ONE), **self.GRANT)
+        assert grant_holds(keys(ONE, TWO), **self.GRANT, signed=signed)
+        assert grant(keys(ONE, TWO), **self.GRANT) != signed
+
+    def test_the_grant_is_not_the_sealing_key(self) -> None:
+        """A grant is an HMAC under a key derived for it alone: it says nothing of the key that seals."""
+        signed = grant(keys(ONE), **self.GRANT)
+        assert bytes.fromhex("a1" * 32) not in signed and not grant_holds(keys(ONE), **self.GRANT, signed=b"\0" * 32)

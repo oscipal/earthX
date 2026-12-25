@@ -107,6 +107,8 @@ class TestDiscovery:
             ("064", "display_convert_newer"),
             ("065", "key_confirmation"),
             ("066", "table_print"),
+            ("067", "keyed_runs"),
+            ("068", "account_browser_tag"),
         ]
 
     def test_a_missing_directory_is_an_error_not_an_empty_run(self, tmp_path) -> None:

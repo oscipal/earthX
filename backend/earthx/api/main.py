@@ -26,7 +26,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from psycopg_pool import AsyncConnectionPool, ConnectionPool
 from stac_fastapi.extensions.collection_search import CollectionSearchPostExtension
 from stac_fastapi.pgstac.app import instantiate_api
@@ -61,6 +61,7 @@ from earthx.api.geocode_route import router as geocode_router
 from earthx.api.item_source import build_item_batch_source, build_item_source, check_item_holdings
 from earthx.api.job_events import JobEvents
 from earthx.api.key_checker import KeyChecker
+from earthx.api.key_socket import KeySocket
 from earthx.api.keyed_tiles import KEYED_PREFIX, KeyedTiles, build_keyed_app
 from earthx.api.keys_route import router as keys_router
 from earthx.api.map_image_route import open_map_images
@@ -78,6 +79,7 @@ from earthx.gateway import CachingResolver, ReadSlots, source_instances_from_env
 from earthx.gateway.gdal import crop_gdal_options, gdal_options, tile_gdal_options
 from earthx.identity.accounts import Accounts
 from earthx.identity.config import from_environ as identity_config
+from earthx.jobs.key_socket import socket_dir
 from earthx.logging import RequestIdMiddleware, configure_logging, drop_records
 from earthx.objectstore.results import Store
 from earthx.processing.index_presets import check_index_presets
@@ -216,8 +218,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 # Step 2 of deleting an account (plan §3.6): its jobs, permalinks and bundles.
                 accounts.jobs_step = jobs_step(job_pool)
             events = JobEvents(job_pool)
+            key_socket: KeySocket | None = None
             try:
                 await events.start()
+                # M5-48 §2.1: the socket the worker opens the key of a run through, wherever its volume is mounted.
+                directory = socket_dir()
+                if directory is not None:
+                    key_socket = KeySocket(
+                        directory,
+                        pool=pool,
+                        keys=None if accounts is None else accounts.user_keys,
+                        providers=app.state.earthx_registry.providers,
+                    )
+                    await key_socket.start()
+                    app.state.earthx_key_socket = key_socket
                 app.state.earthx_job_api = JobApi(
                     registry=app.state.earthx_registry,
                     operators=app.state.earthx_operators,
@@ -251,6 +265,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                     if geocoder is not None:
                         await geocoder_gateway.aclose()
             finally:
+                app.state.earthx_key_socket = None
+                if key_socket is not None:
+                    await key_socket.stop()
                 app.state.earthx_job_api = None
                 app.state.earthx_accounts = None
                 app.state.earthx_keyed_app.state.earthx_keyed = None
@@ -342,7 +359,12 @@ def build_app(
     app.state.earthx_read_slots = ReadSlots(policy)
 
     @app.get("/health")
-    async def health() -> dict:
+    async def health(response: Response) -> dict:
+        # M5-48 §2.1: where the volume of the key socket is mounted, the socket is part of the health (compose-topology).
+        key_socket = getattr(app.state, "earthx_key_socket", None)
+        if key_socket is not None and not key_socket.healthy():
+            response.status_code = 503
+            return {"status": "unavailable", "service": "api"}
         return {"status": "ok", "service": "api"}
 
     # Outside `/stac` on purpose (M2-05b, plan §6.6 F1 a): the answer is not a STAC

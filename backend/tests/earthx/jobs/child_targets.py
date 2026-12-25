@@ -298,3 +298,22 @@ def export_without_attachments(workdir: str, conn: Any) -> None:
     (Path(workdir) / "export.zip").write_bytes(b"x")
     conn.send(("done", {"files": ["export.zip"], "blocks": 1}))
     conn.close()
+
+
+def with_key(workdir: str, conn: Any) -> None:
+    """A keyed run's child (M5-48): its first message must be the key; the result names the fields it got, never the
+    values. ``CHILD_KIND`` set: it fails with that kind once it has the key."""
+    first = conn.recv() if conn.poll(10) else None
+    if not (isinstance(first, tuple) and len(first) == 2 and first[0] == "key" and isinstance(first[1], dict)):
+        conn.send(("failed", "credential_missing"))
+        conn.close()
+        return
+    kind = os.environ.get("CHILD_KIND")
+    if kind:
+        conn.send(("failed", kind))
+        conn.close()
+        return
+    info = _write_result(workdir)
+    (Path(workdir) / "result.tif").write_bytes(("fields:" + ",".join(sorted(first[1]))).encode())
+    conn.send(("done", {**info, "bytes": len((Path(workdir) / "result.tif").read_bytes())}))
+    conn.close()

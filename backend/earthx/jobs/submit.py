@@ -25,7 +25,7 @@ import math
 import re
 import secrets
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
@@ -44,6 +44,7 @@ __all__ = [
     "DELETE_TERM",
     "RUNTIME_FACTOR",
     "JobStatus",
+    "KeyedOrder",
     "RecipeIdTaken",
     "dismiss",
     "is_job_id",
@@ -111,11 +112,28 @@ class JobStatus:
     owner: str | None = None
     #: Whether that account has limits, so the job's result links count against them (an operator's do not).
     counted: bool = False
+    #: The provider whose key the job's run read with (M5-48), ``None`` without one: such a result is its owner's alone.
+    keyed: str | None = None
 
 
 def _runtime_limit(recipe: Recipe, operators: OperatorRegistry) -> int:
     seconds = estimate(recipe, operators).seconds * RUNTIME_FACTOR
     return max(MIN_RUNTIME_SECONDS, math.ceil(seconds))
+
+
+#: What a run without a user's key writes into the columns of keyed runs.
+_KEYLESS = (None, None, None, None)
+
+
+@dataclass(frozen=True)
+class KeyedOrder:
+    """An order read with the key of ``owner`` for ``provider`` (M5-48 plan §2.1, §2.9), with the grant `api` signed
+    for it until ``grant_until`` (seconds since the epoch). Plain data: `jobs` checks no grant, `api` does."""
+
+    provider: str
+    owner: str
+    grant: bytes = field(repr=False)
+    grant_until: int
 
 
 def submit(
@@ -130,6 +148,7 @@ def submit(
     aoi_provenance: Mapping[str, str] | None = None,
     owner: str | None = None,
     counted: bool = False,
+    keyed: KeyedOrder | None = None,
 ) -> str:
     """Place the order and return its ``job_id``.
 
@@ -152,7 +171,13 @@ def submit(
     ``owner`` is the account that placed the order (M6-17b PR 2), ``None`` outside the stage ``accounts``. With
     ``counted`` a run this order creates counts against its quota (``earthx_run.owner``); an operator's does not, and
     a job on a run that already exists never does (plan §4.3).
+
+    ``keyed`` is an order that reads with the key of its account (M5-48 plan §2.9): its run's key and cache key hold the
+    account, so no two accounts share a run or a result, and the run carries the grant `api` signed; a job that attaches
+    to the account's active run renews it.
     """
+    if keyed is not None and keyed.owner != owner:
+        raise ValueError("a keyed order is placed by the account whose key it reads with")
     export = isinstance(recipe.output, CropOutput)
     if export != (attachments is not None):
         raise ValueError("an export comes with its attachments, any other order without")
@@ -161,6 +186,8 @@ def submit(
     recipe_id = recipe.recipe_id or secrets.token_urlsafe(16)
     stored = recipe.model_copy(update={"recipe_id": recipe_id})
     key = f"{run_key(stored)}:{recipe_id}" if export else run_key(stored)
+    if keyed is not None:
+        key = f"{key}:{keyed.owner}"
     cacheable = not export and cache_key(stored) is not None
     hosts = list(recipe_hosts(stored))
     max_seconds = _runtime_limit(stored, operators)
@@ -186,6 +213,7 @@ def submit(
             disk_bytes,
             None if attachments is None else attachments.to_json(),
             owner if counted else None,
+            keyed,
         )
         conn.execute(
             "INSERT INTO public.earthx_job (job_id, run_id, recipe_id, acquired_on, scene_aoi, aoi_provenance, "
@@ -217,6 +245,7 @@ def _run_for(
     disk_bytes: int,
     attachments: dict[str, Any] | None,
     run_owner: str | None,
+    keyed: KeyedOrder | None = None,
 ) -> tuple[int, bool]:
     """The run the new job hangs on, and whether this call created it."""
     # A concurrent order may finish the active run between the two looks; a second round finds
@@ -243,8 +272,9 @@ def _run_for(
         created = conn.execute(
             """
             INSERT INTO public.earthx_run
-                (cache_key, cacheable, recipe_id, status, hosts, max_seconds, expires_at, disk_bytes, attachments, owner)
-            VALUES (%s, %s, %s, 'accepted', %s, %s, clock_timestamp() + %s, %s, %s, %s)
+                (cache_key, cacheable, recipe_id, status, hosts, max_seconds, expires_at, disk_bytes, attachments, owner,
+                 key_provider, key_owner, key_grant, key_grant_until)
+            VALUES (%s, %s, %s, 'accepted', %s, %s, clock_timestamp() + %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s))
             ON CONFLICT (cache_key) WHERE status IN ('accepted', 'running') DO NOTHING
             RETURNING run_id
             """,
@@ -258,6 +288,7 @@ def _run_for(
                 disk_bytes,
                 None if attachments is None else Jsonb(attachments),
                 run_owner,
+                *(_KEYLESS if keyed is None else (keyed.provider, keyed.owner, keyed.grant, keyed.grant_until)),
             ),
         ).fetchone()
         if created is not None:
@@ -265,11 +296,12 @@ def _run_for(
         # An order that attaches to a run being cancelled wants its result after all.
         active = conn.execute(
             """
-            UPDATE public.earthx_run SET cancel_requested = false
+            UPDATE public.earthx_run SET cancel_requested = false,
+                key_grant = coalesce(%s, key_grant), key_grant_until = coalesce(to_timestamp(%s), key_grant_until)
             WHERE cache_key = %s AND status IN ('accepted', 'running')
             RETURNING run_id
             """,
-            (key,),
+            (*((None, None) if keyed is None else (keyed.grant, keyed.grant_until)), key),
         ).fetchone()
         if active is not None:
             return active[0], False
@@ -280,7 +312,7 @@ _STATUS_SQL = """
 SELECT j.job_id, j.recipe_id, j.dismissed, j.created_at,
        r.status, r.progress, r.started_at, r.finished_at, r.expires_at, r.error_kind, r.result_id, r.result,
        j.acquired_on, j.scene_aoi, j.aoi_provenance, j.acquired_first_year, j.acquired_last_year, j.deleted_until,
-       j.owner, j.counted
+       j.owner, j.counted, r.key_provider
 FROM public.earthx_job j
 JOIN public.earthx_run r ON r.run_id = j.run_id
 WHERE j.job_id = %s
@@ -309,6 +341,7 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         deleted_until,
         owner,
         counted,
+        keyed,
     ) = row
     if dismissed or deleted_until is not None:
         status = "dismissed"
@@ -332,6 +365,7 @@ def _status(row: tuple[Any, ...]) -> JobStatus:
         deleted_until=deleted_until,
         owner=owner,
         counted=counted,
+        keyed=keyed,
     )
 
 

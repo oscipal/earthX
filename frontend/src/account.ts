@@ -43,6 +43,8 @@ export interface AccountProfile {
   terms: AccountTerms | null;
   // Whether keys of the user can be stored here (M5-45): the platform has an instance key.
   keys: boolean;
+  // The tag the layers and the search kept for the account are bound to (M6-39 PR 2); `null` where the platform gives none.
+  browser_tag: string | null;
 }
 
 function termsOf(value: unknown): AccountTerms | null {
@@ -85,6 +87,7 @@ export function profileOf(body: unknown): AccountProfile | null {
     usage: usageOf(b.usage),
     terms: termsOf(b.terms),
     keys: b.keys === true,
+    browser_tag: typeof b.browser_tag === 'string' && /^[0-9a-f]{32}$/u.test(b.browser_tag) ? b.browser_tag : null,
   };
 }
 

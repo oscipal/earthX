@@ -312,6 +312,9 @@ class Accounts:
         terms = self._terms(account)
         if terms is not None:
             document["terms"] = terms
+        # What the browsers of the account keep is written with it, and dropped where another account signs in (M6-39 PR 2).
+        if account.browser_tag is not None:
+            document["browser_tag"] = account.browser_tag
         return document
 
     async def export(self, session: Session) -> dict[str, Any]:
@@ -330,6 +333,7 @@ class Accounts:
                 "role": account.role,
                 "created": _iso(account.created_at),
                 "last_login": _iso(account.last_login_at),
+                "browser_tag": account.browser_tag,
             },
             "email": user.email if user else None,
             "email_verified": user.email_verified if user else account.email_verified,

@@ -14,13 +14,14 @@ export function useViewSteps(): { shown: ViewImage; here: ViewImage[]; datasetId
   const datasetId = useAppStore((s) => s.datasetId);
   const items = useAppStore((s) => s.items);
   const groups = useAppStore((s) => s.groups);
+  const layerScenes = useAppStore((s) => s.layerScenes);
   const datasets = useAppStore((s) => s.datasets);
   const shownKey = useAppStore((s) => s.shownImage);
   return useMemo(() => {
-    const images = imagesOf(downloaded, sectionsForView({ sections, openSectionId, datasetId, items, groups }), datasets);
+    const images = imagesOf(downloaded, sectionsForView({ sections, openSectionId, datasetId, items, groups, layerScenes }), datasets);
     const shown = shownImageOf(images, shownKey);
     return shown ? { shown, here: imagesOfDataset(images, shown.datasetId), datasetIds: datasetIdsOf(images) } : null;
-  }, [downloaded, sections, openSectionId, datasetId, items, groups, datasets, shownKey]);
+  }, [downloaded, sections, openSectionId, datasetId, items, groups, layerScenes, datasets, shownKey]);
 }
 
 // Whether the row has anything to show.

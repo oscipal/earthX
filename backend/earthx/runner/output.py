@@ -109,11 +109,17 @@ class RunFolder:
         self.remove_workdir()
 
 
+_LEFT_OUT = frozenset({"notices", "access"})
+
+
 def _local_document(recipe_raw: bytes, provenance: dict[str, Any]) -> dict[str, Any]:
     """The recipe of the input with the provenance of this run in place of the cloud run's: what the text is written from."""
     document = json.loads(recipe_raw)
-    # `notices` is left out of the dump where a dataset has none (DS-04b); every other field is always there.
-    own = {name: provenance[name] for name in Provenance.model_fields if name != "notices" or name in provenance}
+    # `notices` is left out of the dump where a dataset has none (DS-04b), `access` where the run read without a key
+    # (M5-48), which a local run always does; every other field is always there.
+    own = {
+        name: provenance[name] for name in Provenance.model_fields if name not in _LEFT_OUT or name in provenance
+    }
     return {**document, "provenance": own}
 
 

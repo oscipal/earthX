@@ -22,6 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from earthx.jobs.config import WorkerConfig, WorkerConfigError
 from earthx.jobs.display_import import tools_present
+from earthx.jobs.key_socket import socket_dir
 from earthx.jobs.source_hosts import FailedConnects, HostTurns
 from earthx.jobs.worker import Supervisor
 from earthx.logging import RequestIdMiddleware, configure_logging
@@ -111,6 +112,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             display=display,
             raster=True,
             tables=True,
+            key_socket=socket_dir(),
         )
         await run_in_threadpool(supervisor.start)
     except (WorkerConfigError, RuntimeError, ValueError) as exc:

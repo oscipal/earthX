@@ -57,6 +57,9 @@ UNGROUPED = {
     "readers.access:read_access_for": "read",
     # One host per gateway; the job's supervisor holds the turn of host and address for it (M6-26).
     "readers.vector_source:_source_policy": "vector",
+    # The keyed run's own gateway in its child (M5-48 §2.4): each read waits for its place of the key (KeyLimits) and the
+    # turn of its host (`read_turn_async`) before it sends, as the reads of a job do.
+    "readers.keyed:child_via": "read",
 }
 #: Policies that send nothing: an allowlist for ``inspect_url``, ``within`` or the options of GDAL.
 CHECKS = {

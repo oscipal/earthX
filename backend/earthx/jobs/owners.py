@@ -99,5 +99,13 @@ def forget(conn: psycopg.Connection, owner: str) -> int:
         conn.execute("DELETE FROM public.earthx_permalink WHERE owner = %s", (owner,))
         conn.execute("DELETE FROM public.earthx_bundle WHERE owner = %s", (owner,))
         conn.execute("UPDATE public.earthx_run SET owner = NULL WHERE owner = %s", (owner,))
+        # The runs read with the account's key (M5-48 §2.14): no grant, no ticket, and the account out of their keys;
+        # a running one ends as `credential_removed` once its child stops.
+        conn.execute(
+            "UPDATE public.earthx_run SET key_owner = NULL, key_grant = NULL, key_grant_until = NULL,"
+            " key_ticket_sha = NULL, key_ticket_until = NULL, report_ticket_sha = NULL,"
+            " cache_key = 'forgotten:' || run_id WHERE key_owner = %s",
+            (owner,),
+        )
         conn.execute("DELETE FROM public.earthx_egress WHERE owner = %s", (owner,))
     return jobs

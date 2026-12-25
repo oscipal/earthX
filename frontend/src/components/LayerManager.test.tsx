@@ -145,6 +145,19 @@ describe('LayerManager', () => {
       expect(warnings()).toEqual(['No key for Example Space Agency – add one in the Data catalogue', null]);
     });
 
+    // Otto, 26.12.2026 (M6-39 J10): a layer the browser does not keep has its own ⚠; beside another ⚠ it is the second line.
+    it.each([
+      ['full', "Not kept after a reload – this browser's storage is full"],
+      ['off', 'Not kept after a reload – this browser does not keep layers'],
+    ] as const)('warns for a layer not kept (%s), below another warning', (why, text) => {
+      useAccountStore.setState({ state: 'signedIn', keys: {}, keysRead: true });
+      useAppStore.setState({ notKeptLayers: { a: why, b: why } });
+      act(() => root.render(<LayerManager />));
+      expect(warnings()).toEqual([`No key for Example Space Agency – add one in the Data catalogue\n${text}`, text]);
+      act(() => useAppStore.setState({ notKeptLayers: {} }));
+      expect(warnings()).toEqual(['No key for Example Space Agency – add one in the Data catalogue', null]);
+    });
+
     it('warns signed out, where no key reads the tiles', () => {
       useAccountStore.setState({ state: 'signedOut', keys: {}, keysRead: false });
       act(() => root.render(<LayerManager />));

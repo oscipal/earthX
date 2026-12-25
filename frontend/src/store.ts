@@ -119,6 +119,7 @@ import { downloadIndexCrop, downloadsIndexOnly, estimateIndexDownload, indexOffe
 import { indexBlockOf, indexNote, indexStatisticsUrl, viewIndexOf } from './viewIndex';
 import { canonicalJson } from './processing';
 import { areaQuestionOf, measureView, scaledAssetsOf, scalingOfAsset, type ViewMeasure } from './viewMeasure';
+import type { KeptSearch, KeptSearchParams, NotKept } from './layerStore';
 import type { AppliedRender, Bbox, Collection, DownloadedInfo, StacItem, TimeStepGroup, ToolMode } from './types';
 import { counted } from './plural';
 import { fieldNumber } from './numberFormat';
@@ -501,6 +502,47 @@ const NO_ANSWER_FILTERS: SectionSearchAnswer & { ignoredFilters: string[]; incom
   ignoredFiltersByCollection: {},
   incompleteCollections: [],
 };
+
+// The overlays of a layer of quicklooks of `items` (the selection, or the scenes of a kept layer fetched again after a reload, M6-39 J9):
+// the quicklook image of each scene, or its preview tiles where there is no image to place.
+export function quicklookOverlays(items: readonly StacItem[], browsed: DatasetOption | undefined): LayerOverlay[] {
+  const overlays: LayerOverlay[] = [];
+  for (const it of items) {
+    const plan = browsed ? quicklookPlan(it, browsed) : null;
+    if (!plan) continue;
+    if (plan.kind === 'image') {
+      const coords = quicklookCoords(it, browsed && preferredGeoreferencedAsset(browsed, it));
+      if (coords) {
+        overlays.push({
+          kind: 'image',
+          url: plan.href,
+          coords,
+          nodataMax: browsed?.viewable ? browsed.quicklookNodataMax : null,
+        });
+      }
+      continue;
+    }
+    // The preview substitute (M2-10): pinned at the levels it is read on,
+    // so a pinned preview stays a preview and never turns into a full-
+    // resolution read when the map zooms in on it (the whole scene of a
+    // `full_resolution` dataset is read at every level already).
+    // `browsed` is already non-null here (a plan needs one), named again so
+    // TypeScript can narrow it for the call below.
+    if (!it.bbox || !browsed || tilesLocked(browsed.collection)) continue;
+    overlays.push({
+      kind: 'raster',
+      tileUrl: buildTileUrl(api.buildTileTemplate(browsed.id, it.id, plan.asset), plan.render),
+      bounds: it.bbox,
+      minZoom: plan.minZoom,
+      maxZoom: plan.maxZoom,
+    });
+  }
+  return overlays;
+}
+
+// The scenes asked for the views of layers (`loadLayerScenes`), once each while the page lives; at most so many for one layer.
+const askedScenes = new Set<string>();
+const LAYER_SCENES_MAX = 100;
 
 // What leaving the full-resolution view resets — the same set `exitFocus` clears. The view of a
 // result goes with it: both stand in the place of the search results.
@@ -1891,6 +1933,7 @@ function forgetSearch() {
     mapImages: dropMapImages(),
     selectedMapImageIds: [],
     mapImagesOpen: false,
+    lastSearch: null,
   };
 }
 
@@ -1997,6 +2040,12 @@ export interface AppState {
   // the view still shows exactly what it pinned (`viewLayer.ts::viewLayerOf`), that
   // layer draws the picture, at its place in the list and with its eye.
   viewLayerId: string | null;
+  // The scenes the page fetched for the view of a layer whose search is gone (M6-39 J9: after a reload no search holds them); the view
+  // looks them up as well (`sectionsForView`). Not shown in the results.
+  layerScenes: StacItem[];
+  loadLayerScenes: (id: string) => Promise<void>;
+  // The layers the browser does not keep across a reload (M6-39 J10, Otto 26.12.2026): ⚠ beside their pencil.
+  notKeptLayers: Readonly<Record<string, NotKept>>;
   // The view was opened from a layer of the layer manager, not made by the search: the index of such a layer is the one it was added
   // with and is not chosen again there (NM4-14b, Otto 1.11.2026).
   viewOfLayer: boolean;
@@ -2180,6 +2229,10 @@ export interface AppState {
   // "Evaluate: per pass / per scene" of "Advanced search" (DS-03c): how every filter is judged, for the whole search. Per
   // pass until the user chooses otherwise; it counts for the datasets that offer it and is read at the next "Search".
   searchEvaluate: Evaluate;
+  // What the last "Search" was asked with, until its results go (M6-39, Otto 25.12.2026): kept across a reload, where it runs again.
+  lastSearch: KeptSearchParams | null;
+  // The AOI and the last search kept from before the reload: the AOI comes back where the page has none, the search runs again.
+  restoreKeptSearch: (kept: KeptSearch) => Promise<void>;
 
   // --- scene lookup by name (M2-17) ---
   sceneNameQuery: string;
@@ -2285,6 +2338,11 @@ export interface AppState {
   // The settings are closed: a look that was applied and not saved goes, the layer is drawn as saved again.
   revertResultLayer: (id: string) => void;
   closeResultView: () => void;
+  // The layers kept across a reload (M6-39), below those already on the page; a vector layer without its style and a listed raster without
+  // its legend ask for them again, as when they were added.
+  restoreKeptLayers: (layers: MapLayer[]) => void;
+  // "Sign out" (M6-39 J5): every layer leaves the page with the account.
+  clearLayers: () => void;
   removeLayer: (id: string) => void;
   // A new name for a layer, in the settings bar and the layer manager alike (UI-03d); an empty one is refused (`false`).
   renameLayer: (id: string, name: string) => boolean;
@@ -2466,6 +2524,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   imageHit: null,
   imageAsk: null,
   viewLayerId: null,
+  layerScenes: [],
+  notKeptLayers: {},
   viewOfLayer: false,
   resultViewLayerId: null,
   downloadDialogLayerId: null,
@@ -2543,6 +2603,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   searchFilters: {},
   searchWithin: {},
   searchEvaluate: DEFAULT_EVALUATE,
+  lastSearch: null,
 
   sceneNameQuery: '',
   sceneLookupLoading: false,
@@ -2584,6 +2645,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   // that cannot be shown is never ticked. Whatever the last search found no
   // longer matches the new selection, so the results go; pinned layers stay (they
   // carry their own dataset).
+  restoreKeptSearch: async (kept) => {
+    if (kept.aoi && !get().aoi) get().setAoi(kept.aoi);
+    const last = kept.last;
+    const s = get();
+    // A permalink or a search of this load comes first (J6).
+    if (!last || !s.aoi || s.searching || s.sections.length > 0 || s.selectedDatasetIds.length > 0) return;
+    // Only datasets the catalog lists and "Search and area" holds; a search of none of them stays undone.
+    const ids = last.datasetIds.filter((id) => s.addedDatasetIds.includes(id) && s.datasets.some((d) => d.id === id && d.viewable));
+    if (ids.length === 0) return;
+    applyDatasetSelection(set, get, ids, ids[0], false, []);
+    set((st) => ({
+      dateFrom: last.dateFrom,
+      dateTo: last.dateTo,
+      searchFilters: { ...st.searchFilters, ...Object.fromEntries(ids.flatMap((id) => (last.filters[id] ? [[id, last.filters[id]]] : []))) },
+      searchWithin: { ...st.searchWithin, ...Object.fromEntries(ids.flatMap((id) => (id in last.within ? [[id, last.within[id]]] : []))) },
+      searchEvaluate: last.evaluate,
+    }));
+    await get().runSearch();
+  },
   toggleDatasetSelected: (id) => {
     const s = get();
     // Not while a search or a lookup is running: its answer would land on a
@@ -2862,38 +2942,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const items = selectionItemsFrom(s);
     const itemIds = items.map((it) => it.id);
-    const overlays: LayerOverlay[] = [];
     const browsed = s.datasets.find((d) => d.id === s.datasetId);
-    for (const it of items) {
-      const plan = browsed ? quicklookPlan(it, browsed) : null;
-      if (!plan) continue;
-      if (plan.kind === 'image') {
-        const coords = quicklookCoords(it, browsed && preferredGeoreferencedAsset(browsed, it));
-        if (coords) {
-          overlays.push({
-            kind: 'image',
-            url: plan.href,
-            coords,
-            nodataMax: browsed?.viewable ? browsed.quicklookNodataMax : null,
-          });
-        }
-        continue;
-      }
-      // The preview substitute (M2-10): pinned at the levels it is read on,
-      // so a pinned preview stays a preview and never turns into a full-
-      // resolution read when the map zooms in on it (the whole scene of a
-      // `full_resolution` dataset is read at every level already).
-      // `browsed` is already non-null here (a plan needs one), named again so
-      // TypeScript can narrow it for the call below.
-      if (!it.bbox || !browsed || tilesLocked(browsed.collection)) continue;
-      overlays.push({
-        kind: 'raster',
-        tileUrl: buildTileUrl(api.buildTileTemplate(browsed.id, it.id, plan.asset), plan.render),
-        bounds: it.bbox,
-        minZoom: plan.minZoom,
-        maxZoom: plan.maxZoom,
-      });
-    }
+    const overlays = quicklookOverlays(items, browsed);
     if (overlays.length === 0) {
       set({ error: 'Nothing to add — search and pick a time step first.' });
       return;
@@ -3090,6 +3140,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   closeResultView: () => set({ resultViewLayerId: null }),
   // The same from the layer manager and from the settings bar (UI-03d): a result's settings close, the view of a pinned layer stays
   // as a temporary picture.
+  restoreKeptLayers: (kept) => {
+    const s = get();
+    const ids = new Set(s.layers.map((l) => l.id));
+    const fresh = kept.filter((l) => !ids.has(l.id));
+    if (fresh.length === 0) return;
+    set({ layers: [...s.layers, ...fresh] });
+    for (const layer of fresh) {
+      if (layer.vector && layer.overlays.some((o) => o.kind === 'vector' && o.style === null)) void loadVectorStyle(set, get, layer.id, layer.vector.entryId);
+      if (layer.listedRaster && layer.listedRaster.legend === null) void loadRasterLegend(set, get, layer.id, layer.listedRaster.entryId);
+    }
+  },
+  clearLayers: () => {
+    for (const layer of get().layers) get().removeLayer(layer.id);
+  },
   removeLayer: (id) =>
     set((s) => ({
       layers: s.layers.filter((l) => l.id !== id),
@@ -3237,6 +3301,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       focusLoading: true,
     });
     void get().loadMosaics().finally(() => set({ focusLoading: false }));
+    void get().loadLayerScenes(id);
+  },
+  // The scenes of the layer that neither the search nor an earlier fetch holds, each from `api` (`/stac/collections/…/items/…`), as the
+  // search would have them; a scene the catalog does not have any more, or that fails, stays out, and the view does without it.
+  loadLayerScenes: async (id) => {
+    const l = get().layers.find((x) => x.id === id);
+    const datasetId = l?.restore.datasetId;
+    if (!l || !datasetId || !get().datasets.some((d) => d.id === datasetId)) return;
+    const known = new Set(sectionsForView(get()).flatMap((section) => section.items.map((item) => item.id)));
+    const ids = [...new Set([...l.restore.itemIds, ...Object.keys(l.restore.downloaded).filter((key) => l.restore.downloaded[key].tileUrl.includes(`/items/${encodeURIComponent(key)}/`))])];
+    const missing = ids.filter((itemId) => !known.has(itemId) && !askedScenes.has(`${datasetId}/${itemId}`)).slice(0, LAYER_SCENES_MAX);
+    if (missing.length === 0) return;
+    for (const itemId of missing) askedScenes.add(`${datasetId}/${itemId}`);
+    const answers = await Promise.allSettled(missing.map((itemId) => api.fetchItem(datasetId, itemId)));
+    const fetched = answers.flatMap((answer) => (answer.status === 'fulfilled' && answer.value ? [{ ...answer.value, collection: answer.value.collection ?? datasetId }] : []));
+    answers.forEach((answer, i) => {
+      if (answer.status === 'rejected') askedScenes.delete(`${datasetId}/${missing[i]}`);
+    });
+    if (fetched.length === 0) return;
+    set((st) => ({ layerScenes: [...st.layerScenes.filter((scene) => !fetched.some((f) => f.id === scene.id && f.collection === scene.collection)), ...fetched] }));
   },
 
   // Open the dialog for a pinned layer (M2-07d). The crop and disabled
@@ -4225,6 +4309,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: 'Could not compute a search area for the area of interest.' });
       return;
     }
+    const { searchFilters, searchWithin, searchEvaluate } = get();
     set({
       searching: true,
       error: null,
@@ -4234,6 +4319,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...forgetSearch(),
       ...LEAVE_FOCUS,
       ...setResultsOnMap(true),
+      lastSearch: {
+        datasetIds: chosen.map((d) => d.id),
+        dateFrom,
+        dateTo,
+        filters: Object.fromEntries(chosen.flatMap((d) => (searchFilters[d.id] ? [[d.id, searchFilters[d.id]]] : []))),
+        within: Object.fromEntries(chosen.flatMap((d) => (d.id in searchWithin ? [[d.id, searchWithin[d.id]]] : []))),
+        evaluate: searchEvaluate,
+      },
     });
     // The map images are asked beside the scenes and answer in their own section; `searching` ends with both.
     const maps = wmsSearched ? searchMapImages(set, get) : null;

@@ -6,14 +6,18 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
+from psycopg_pool import ConnectionPool
 
 from earthx.api.account_sweep import one_round
 from earthx.identity import keys as keys_module
 from earthx.identity.keys import CheckOutcome
 from earthx.identity.user_keys import Secret, parse_instance_keys
+from earthx.jobs.submit import KeyedOrder, job_status, submit
 from tests.earthx.identity.oidc_idp import SUBJECT, FixtureIdp
+from tests.earthx.jobs.support import make_recipe
 from tests.integration.identity_support import app_with, browser, checking, example_s3, open_accounts, sign_in
 
 pytestmark = pytest.mark.anyio
@@ -178,6 +182,39 @@ async def test_remove_key_deletes_at_once_and_twice_is_fine(idp, require_postgre
         assert await rows(accounts, "SELECT event FROM identity.audit WHERE provider = 'example' ORDER BY audit_id") == [
             ("key_stored",), ("key_removed",)
         ]
+
+
+async def test_remove_key_ends_the_runs_that_read_with_it(idp, require_postgres_env) -> None:
+    """M5-48 J4: the account's waiting run of that provider fails as `credential_removed`; a run of another provider
+    and the runs of another account stay as they were."""
+    pool = ConnectionPool(conninfo="", min_size=1, max_size=2, kwargs={"autocommit": True}, open=False)
+    pool.open(wait=True)
+    try:
+        async with open_keys(idp, user_keys=V1) as accounts:
+            app = app_with(accounts)
+            app.state.earthx_job_api = SimpleNamespace(pool=pool)
+            async with browser(app) as client:
+                await sign_in(client, idp)
+                [(account_id,)] = await rows(accounts, "SELECT account_id FROM identity.account")
+                with pool.connection() as conn:
+                    mine = submit(conn, make_recipe("KEYED_A"), owner=account_id,
+                                  keyed=KeyedOrder("example", account_id, b"\x01" * 32, 2_000_000_000))
+                    other = submit(conn, make_recipe("KEYED_B"), owner=account_id,
+                                   keyed=KeyedOrder("other", account_id, b"\x01" * 32, 2_000_000_000))  # fmt: skip
+                assert (await client.delete("/keys/example", headers=JSON)).status_code == 204
+                with pool.connection() as conn:
+                    assert (job_status(conn, mine).status, job_status(conn, mine).error_kind) == (
+                        "failed", "credential_removed",
+                    )  # fmt: skip
+                    assert job_status(conn, other).status == "accepted"
+                    runs = conn.execute(
+                        "DELETE FROM public.earthx_job WHERE job_id = ANY(%s) RETURNING run_id, recipe_id",
+                        ([mine, other],),
+                    ).fetchall()
+                    conn.execute("DELETE FROM public.earthx_run WHERE run_id = ANY(%s)", ([run for run, _ in runs],))
+                    conn.execute("DELETE FROM public.earthx_recipe WHERE recipe_id = ANY(%s)", ([r for _, r in runs],))
+    finally:
+        pool.close()
 
 
 async def test_a_day_that_is_over_is_expired(idp, require_postgres_env) -> None:

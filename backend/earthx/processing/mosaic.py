@@ -44,8 +44,8 @@ from rio_tiler.models import ImageData
 
 from earthx.access.crop_rules import merge_first_valid
 from earthx.access.radar import Slice, SlicesDoNotJoin, check_seam, join_slices
-from earthx.access.resolve import open_asset_ref
 from earthx.processing.errors import GridMismatch, PassDoesNotJoin, UnsupportedRecipe
+from earthx.processing.keyed import open_ref
 from earthx.processing.operators.reproject import TOLERANCE, WARP_MEM_LIMIT_MB
 from earthx.processing.recipe import Recipe
 from earthx.processing.source import RadarSource, Source
@@ -246,7 +246,7 @@ def _open_radar_pass(recipe: Recipe, stack: ExitStack) -> list[RadarSource]:
         for item_id in items:
             for asset in entry.assets:
                 scene = resolved[(item_id, asset)]
-                target = open_asset_ref(scene.asset.to_asset(), access.policy, access.resolve)
+                target = open_ref(scene.asset.to_asset(), access)
                 singles[asset].append(Source.open(scene, target, stack))
     for asset, scenes in singles.items():
         if not all(isinstance(scene, RadarSource) for scene in scenes):
@@ -322,9 +322,7 @@ def open_mosaic(recipe: Recipe, stack: ExitStack) -> list[MosaicSource]:
         for item_id in items:
             for asset in entry.assets:
                 scene = resolved[(item_id, asset)]
-                target = open_asset_ref(
-                    scene.asset.to_asset(), access.policy, access.resolve, decode_cf=scene.scaling == "store-cf"
-                )
+                target = open_ref(scene.asset.to_asset(), access, decode_cf=scene.scaling == "store-cf")
                 sources[asset].append(Source.open(scene, target, stack))
     for asset, scenes in sources.items():
         if not all(_north_up(scene) for scene in scenes):

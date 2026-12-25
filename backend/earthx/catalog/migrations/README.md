@@ -253,6 +253,17 @@ Layout-Code scheiterte, und das versuchte Rezept (`<name>@<revision>`). Der Expo
 `catalog-load` fordert die Importe eines Abdrucks mit Rezept neu an. Kein Wert des Rumpfs, keine Adresse. Additiv; der
 Rückweg löscht die Spalten.
 
+`067_keyed_runs.sql` — Läufe mit dem Key eines Nutzers (M5-48, `docs/plans/m5/m5-48-jobs-mit-key.md` §2.1, §2.9, §9a):
+an `earthx_run` Anbieter und Konto des Keys, die Freigabe, die `api` bei der Annahme mit dem Instanzschlüssel
+unterschreibt (HMAC über Konto, Anbieter und Frist), und die SHA-256 der beiden Tickets des laufenden Versuchs; an
+`identity.audit` das Ereignis `key_used`. Kein Key, kein Ticket im Klartext. Additiv; der Rückweg löscht die Spalten
+und die Zeilen von `key_used`.
+
+`068_account_browser_tag.sql` — die Kennung eines Kontos für das, was seine Browser behalten (M6-39 PR 2,
+`docs/plans/m6/m6-39-ebenen-nach-reload.md` §9a, Nachtrag 24.12.2026): `identity.account.browser_tag`, zufällig (32
+Hex-Zeichen), weder Adresse noch `sub` noch `account_id`. `GET /account` liefert sie; die Seite verwirft eine gespeicherte
+Liste mit anderer Kennung. Additiv mit Vorgabewert; der Rückweg löscht die Spalte.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

@@ -450,9 +450,15 @@ CDSE_PAGE = REPO / "backend" / "tests" / "fixtures" / "cdse" / "search_page.json
 
 
 def _keyed_item() -> dict[str, Any]:
-    """The first item of the synthetic CDSE search page, as the search hands it over for the entry."""
+    """The first item of the synthetic CDSE search page, as the search hands it over for the entry: its assets on the
+    provider's key host, as the dialect `cdse-stac-v1` writes them."""
     (item, *_) = json.loads(CDSE_PAGE.read_text("utf-8"))["features"]
-    return {**item, "collection": KEYED.dataset_id}
+    (key_host,) = sorted(KEY_PROVIDER.key_hosts)
+    assets = {
+        name: {**asset, "href": asset["href"].replace("s3://eodata/", f"https://{key_host}/eodata/")}
+        for name, asset in item["assets"].items()
+    }
+    return {**item, "assets": assets, "collection": KEYED.dataset_id}
 
 
 def _keyed_seams(tiler: Any, *, job: Any = None) -> tuple[check.Seams, list[str]]:
@@ -472,7 +478,7 @@ def _keyed_seams(tiler: Any, *, job: Any = None) -> tuple[check.Seams, list[str]
         async def item_source(dataset_id: str, item_id: str) -> dict[str, Any]:
             return item
 
-        await accept_order(order, registry=REGISTRY, operators=OPERATORS, item_source=item_source, gateway=None)
+        await check.accept_without_key(order, registry=REGISTRY, item_source=item_source, gateway=None)
         calls.append("core")
         return {"valid_pixels": 4, "is_cog": True, "kilobytes": 1, "properties": {}}
 

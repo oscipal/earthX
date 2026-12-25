@@ -557,6 +557,13 @@ class RecipeNotice(_Model):
     tooltip: Text
 
 
+class KeyAccess(_Model):
+    """A run read with an account's own key (M5-48 §2.9): the provider, never anything of the key or the account."""
+
+    via: Literal["user_key"]
+    provider: Text
+
+
 class Provenance(_Model):
     """How a result came about (§4.1). Never hashed, never part of a cache key."""
 
@@ -576,6 +583,8 @@ class Provenance(_Model):
     #: of the order, so never part of a hash (Auslegung A1). Left out where there is none, so that every recipe.json
     #: of a dataset without notices stays what it was.
     notices: list[RecipeNotice] = Field(default_factory=list, exclude_if=lambda value: not value)
+    #: How the files were read where it was not anonymously (M5-48); left out otherwise, so no other file changes.
+    access: KeyAccess | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _local_is_self_attested(self) -> Provenance:
@@ -821,6 +830,7 @@ def job_recipe_document(
     finished: datetime | None,
     methods: str | None = None,
     notices: Sequence[RecipeNotice] = (),
+    keyed: str | None = None,
 ) -> bytes:
     """``recipe.json`` of a job: its own recipe and the provenance of the cloud run (adr/0014 §10.1).
 
@@ -828,7 +838,8 @@ def job_recipe_document(
     export writes into its ZIP. ``body`` is the job's own recipe with its own
     ``recipe_id``; ``result`` is what the run reported (engine versions, scaling). ``methods`` is the
     text an export wrote into its own copy, repeated here so that both stay one file (NM4-08); the
-    other callers leave it out and write it with :func:`~earthx.processing.methods.recipe_with_methods`.
+    other callers leave it out and write it with :func:`~earthx.processing.methods.recipe_with_methods`. ``keyed``
+    names the provider whose key the run read with (M5-48).
     """
     provenance = Provenance(
         execution="cloud",
@@ -842,5 +853,6 @@ def job_recipe_document(
         attribution=list(attribution),
         methods=methods,
         notices=list(notices),
+        access=None if keyed is None else KeyAccess(via="user_key", provider=keyed),
     )
     return document_bytes({**body, "provenance": provenance.model_dump(mode="json")})

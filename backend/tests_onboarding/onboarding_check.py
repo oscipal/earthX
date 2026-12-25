@@ -13,8 +13,9 @@ checked in five steps against its real source, one entry after another (adr/0031
 
 An entry read with a user's own key (``access.account_paths: [W3]``) passes steps 1 and 2 as every other; steps 3 to 5
 need a key, which the check never has (not in CI, not as a secret). There they must meet the platform's lock: the
-tiler answers ``403`` with ``X-EarthX-Locked`` and ``no-store`` before any request to the source, the intake refuses
-the job with ``409``, and no request reaches a key host. A tile or a job without a key is a failure: the lock would
+tiler answers ``403`` with ``X-EarthX-Locked`` and ``no-store`` before any request to the source, the job route
+refuses the job with ``409`` (the intake takes it, then the check of the key refuses it, M5-48), and no request
+reaches a key host. A tile or a job without a key is a failure: the lock would
 not hold (adr/0031 Nachtrag 22.12.2026, M5-47 plan §9a). The tile with a key is checked by the overall probe of
 M5-47 PR 2.
 
@@ -47,9 +48,10 @@ from typing import Any, Protocol
 from rio_tiler.constants import WEB_MERCATOR_TMS
 
 from earthx.adapters import ADAPTER_SPECS, SearchParams, search_items
-from earthx.api.intake import accept_order
+from earthx.api.intake import AcceptedOrder, accept_order
 from earthx.api.item_source import OrderRefused
 from earthx.api.key_lock import LOCKED_HEADER
+from earthx.api.keyed_orders import KeyedOrderRefused, keyed_order
 from earthx.catalog.providers import KeyProvider
 from earthx.catalog.registry import DatasetConfig, DatasetRegistry, ItemHolding
 from earthx.discovery.health import check_entries, describe_error
@@ -387,9 +389,10 @@ async def check_locked(
         else:
             try:
                 await seams.job(config, item, ordered[1])
-            except OrderRefused as refused:
-                if refused.status_code != LOCKED_ORDER_STATUS:
-                    raise StepFailed(f"refused with {refused.status_code}, expected {LOCKED_ORDER_STATUS}") from None
+            except (OrderRefused, KeyedOrderRefused) as refused:
+                status = refused.status_code if isinstance(refused, OrderRefused) else refused.status
+                if status != LOCKED_ORDER_STATUS:
+                    raise StepFailed(f"refused with {status}, expected {LOCKED_ORDER_STATUS}") from None
                 step.note = f"refused without a key ({LOCKED_ORDER_STATUS})"
             else:
                 raise StepFailed("a job ran without a key: the lock does not hold")
@@ -520,12 +523,19 @@ def real_seams(conn: Any, *, registry: DatasetRegistry, source_gateway: Gateway,
         async def item_source(dataset_id: str, item_id: str) -> dict[str, Any]:
             return item
 
-        accepted = await accept_order(
-            order, registry=registry, operators=OPERATORS, item_source=item_source, gateway=source_gateway
-        )
+        accepted = await accept_without_key(order, registry=registry, item_source=item_source, gateway=source_gateway)
         return await asyncio.to_thread(run_with_limit, accepted.recipe.model_dump_json(), JOB_SECONDS)
 
     return Seams(reach=reach, items=items, tiler=tiler, job=job)
+
+
+async def accept_without_key(order: str, *, registry: Any, item_source: Any, gateway: Any) -> AcceptedOrder:
+    """The job route for a visitor without a key: the intake, then the check of the key (M5-48 §2.5), which refuses an
+    order on an entry read with a key with :class:`KeyedOrderRefused` (``409``) before anything is placed or read."""
+    accepted = await accept_order(order, registry=registry, operators=OPERATORS, item_source=item_source, gateway=gateway)
+    if accepted.key_provider is not None:
+        await keyed_order(None, None, accepted.key_provider)
+    return accepted
 
 
 def run_with_limit(recipe: str, seconds: float) -> Mapping[str, Any]:

@@ -214,10 +214,19 @@ def test_an_unknown_entry_is_404(rig: Rig, dataset: str) -> None:
     _private(response)
 
 
-def test_steps_wait_for_a_later_version(rig: Rig) -> None:
+def test_a_tile_with_steps_reads_with_the_key_too(rig: Rig) -> None:
+    """M5-48 J9: the sources of an operator tile are opened in `processing` with the same key and way."""
     rig.keys.stored["a"] = (KEY_A, SECRET_A, "valid")
-    response = rig.get(TILE_URL, op="band_math", op_version="1", params="{}")
-    assert response.status_code == 409
+    params = json.dumps({"bands": ["vv"], "quantity": "amplitude", "name": "vv_db"})
+    response = rig.get(TILE_URL, op="sar_db", op_version="1", params=params, band="vv_db")
+    assert response.status_code == 200, response.text
+    _private(response)
+    assert rig.s3.seen and all(seen.key_id == KEY_A for seen in rig.s3.seen)
+
+
+def test_a_tile_with_steps_without_a_key_is_locked_and_reads_nothing(rig: Rig) -> None:
+    response = rig.get(TILE_URL, op="sar_db", op_version="1", params="{}")
+    assert response.status_code == 403 and response.headers[LOCKED_HEADER] == PROVIDER.provider_id
     assert rig.items == [] and rig.s3.seen == []
 
 

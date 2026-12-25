@@ -9,6 +9,7 @@ from __future__ import annotations
 
 __all__ = [
     "AoiOutsideInputs",
+    "CredentialMissing",
     "ExportTooLarge",
     "GridMismatch",
     "JobTooLarge",
@@ -68,6 +69,10 @@ class PassDoesNotJoin(GridMismatch):
 
 class AoiOutsideInputs(ProcessingError):
     """The AOI does not overlap the inputs' rasters."""
+
+
+class CredentialMissing(ProcessingError):
+    """A run reads with a user's key and has none, or none of the provider of its files (M5-48 §2.3, §2.7)."""
 
 
 class RunCancelled(ProcessingError):

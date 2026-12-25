@@ -1,6 +1,6 @@
 # M6-39 — Ebenen überleben das Neuladen der Seite
 
-**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a).** Noch nichts gebaut.
+**Stand:** 23.12.2026, **Fassung 2: J1–J16 = 1 (Otto, 23.12.2026), J5 mit Ergänzung zu „Sign in“ (§9a); Fassung 3: PR 1 gebaut ([#615](https://github.com/oscipal/earthX/pull/615), §10); Fassung 4: Auslegungen 1 und 3 bestätigt, Bindung des Konto-Schlüssels für PR 2 (Otto, 24.12.2026, §9a).**
 **Aufgabe:** Auftrag Otto vom 23.12.2026 nach M5-47 H32 = 2 (`docs/plans/m5/m5-47-kacheln-mit-key.md` §7, §9a). Ändert die
 Entscheidung vom 28.10.2026 (`docs/plans/nach-m4-backlog.md` Nr. 46: „Ein Neuladen ohne Projekt bleibt wie heute (Auswahl
 weg); kein eigenes Wiederherstellen der Sitzung im Browser“) **nur für die Ebenen des Layer-Managers**. Stufe B: erst
@@ -217,12 +217,12 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
 1. Zwei PRs (§7) **(Empfehlung)**
 2. Ein PR (größer als der Richtwert)
 
-## 7. Schnitt (Vorschlag, J16 = 1)
+## 7. Schnitt (J16 = 1; J5 und J13 aus PR 2 nach PR 1 vorgezogen, damit von der ersten gespeicherten Ebene an Konto und Frist gelten)
 
 | PR | Branch | Inhalt | Umfang [A] |
 |---|---|---|---|
-| **PR 1** | `claude/…` dieser Sitzung, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Anheben der Version, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections`; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts` übergeben; Zuschnitt-AOI wieder im Register von `aoiClip.ts`; Meldungen der Statuszeile | Code ~300, Tests ~400 |
-| **PR 2** | zweiter `claude/`-Branch, von `main` nach dem Merge von PR 1 | Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9), Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a), Frist (J13), Nachträge: M6-14 §2.2 (P37), Leitfaden §6 (Reload = Schließen), M6-18 Z. 86, Backlog 46 | Code ~200, Tests ~300 |
+| **PR 1** | `claude/m6-39-layers-reload-1`, von `main` | `layerStore.ts`: Format v1, Bereinigen (§2.1), Prüfen je Ebene, Größe, voller und gesperrter Speicher, gebündeltes Schreiben; Laden nach `/stac/collections` und der ersten Antwort zum Konto; alle Arten aus J1; Mosaik-Liste an `mosaicSelection.ts`; Konto-Schlüssel, Übernahme beim „Sign in“ und „Sign out“ (J5, §9a); AOI gerundet und Frist (J13); Meldungen der Statuszeile; Nachträge M6-14 P37 und Leitfaden §6 | gebaut (§10) |
+| **PR 2** | `claude/m6-39-layers-reload-2`, von `main` nach dem Merge von PR 1 | ⚠ für nicht gespeicherte Ebenen und Berichtigung §10.4 (§9a, Nachtrag 26.12.2026); Prüfung beim Laden nach §5 (Datensatz, Eintrag, Job unbekannt, signierte Adressen J9 aus dem Item neu bauen statt weglassen); Bindung von `earthx.layers.account` an eine zufällige Kennung des Kontos aus `GET /account` (Spalte in `identity`, Migration; §9a, Nachtrag 24.12.2026), mit Test und Browser-Schritt; AOI und Parameter der letzten Suche speichern, Suche beim Laden neu (§9a, Nachtrag 25.12.2026), mit Tests und Browser-Schritt; Nachträge M6-18 Z. 86, Backlog 46 | gebaut (§11) |
 
 ## 8. Tests (Fehlerfälle, falsche Eingaben, zweckfremde Nutzung)
 
@@ -254,8 +254,351 @@ earthx.layers = { "v": 1, "saved": "<ISO-Zeit>", "layers": [ <Ebene>, … ] }   
   - „Sign out“ leert `earthx.layers.account` wie vorgeschlagen.
   - Damit verliert auch „Sign in“ keine Ebenen mehr (Befund §1.3).
 
+**Nachtrag (Otto, 24.12.2026, zu PR 1 #615):**
+
+- **Auslegungen §10.2 Nr. 1 und Nr. 3 gelten so:** „Sign out“ nimmt die Ebenen auch von der Seite. Ohne Bindung (Nr. 3)
+  gilt das nur bis PR 2.
+- **Bindung des Konto-Schlüssels, Bau in PR 2:**
+  - Das Konto bekommt eine eigene **zufällige Kennung**, nur für diesen Zweck. Es ist weder die E-Mail noch das `sub` von
+    Keycloak. `GET /account` liefert sie.
+  - Die Seite speichert sie mit `earthx.layers.account`.
+  - Passt sie beim Laden nicht zum angemeldeten Konto, wird die Liste **verworfen und nicht gezeigt**. Es kommt keine
+    Meldung, die etwas über den Inhalt sagt.
+  - Dazu ein Test und ein Browser-Schritt in PR 2.
+
+**Nachtrag (Otto, 25.12.2026), Änderung zu J2 und J13, Bau in PR 2:**
+
+- Zusätzlich zu den Ebenen werden gespeichert:
+  - die **AOI** („Search area“);
+  - die **Parameter der letzten Suche**: Datensatz, Zeitraum, Filter.
+- Beim Laden **läuft die Suche neu**. Die Treffer selbst werden nicht gespeichert.
+- Die AOI wird damit **immer** gespeichert, nicht nur bei Ebenen mit Zuschnitt:
+  - gerundet wie bei den Ebenen (J13), Frist 30 Tage wie J13;
+  - unter Konten im Konto-Schlüssel und an die Kennung des Kontos gebunden wie die Ebenen (Nachtrag 24.12.2026).
+- Gilt ab PR 2. In PR 1 bleibt es bei J13: AOI nur bei Ebenen mit Zuschnitt.
+
+**Nachtrag (Otto, 25.12.2026, zu PR 1 #615, Teil A, zweiter Lauf):**
+
+- Eine wiederhergestellte Ebene muss **ohne Suche voll bearbeitbar** sein (Band, Colormap, „Process“).
+  - Die Seite holt dafür die Angaben des Items selbst nach, über `api`; nichts Signiertes wird gespeichert (J9).
+  - Gebaut in PR 1, mit Test und Browser-Schritt (§10.3b, R2a).
+- Ohne Konten (`/account` mit `404`) muss Processing wie bisher gehen.
+
+**Nachtrag (Otto, 26.12.2026, Teil A und B von PR 1 grün, #615 gemergt), Bau in PR 2:**
+
+- **§10.4 berichtigen:** Die Seite schreibt bei `pagehide` ihren Stand zurück. Jede Änderung im `localStorage` (R3, R4,
+  R12) nur mit geschlossenen Tabs der App, in einem Tab mit `/favicon.svg` derselben Adresse, dann die App neu öffnen.
+  R11/R12 über einen Zwischenschlüssel statt Kopieren. R5 mit halbierten Stücken bis 1 Zeichen füllen.
+- **⚠ für Ebenen, die nicht gespeichert werden** (Speicher voll oder gesperrt, J10), links neben dem Stift:
+  - „Not kept after a reload – this browser's storage is full“ bzw.
+  - „Not kept after a reload – this browser does not keep layers“.
+  - Ein anderes ⚠ (abgelaufenes Ergebnis, Key) hat Vorrang; der Satz zum Speicher kommt dann als zweite Zeile in den
+    Tooltip. Die Statuszeile bleibt. Leitfaden und Test nachziehen.
+
 ## 9. Nicht in M6-39
 
 - Speicher am Konto, „Projects“, Teilen von Ebenen (M7 7h).
-- Wiederherstellen von Suche, Ansicht, Auswahl, AOI-Werkzeugen und Panels (bleibt wie am 28.10.2026 entschieden).
+- Wiederherstellen von Ansicht, Auswahl, AOI-Werkzeugen und Panels (bleibt wie am 28.10.2026 entschieden). AOI und
+  Parameter der letzten Suche kommen seit PR 2 zurück (§9a, Nachtrag 25.12.2026).
 - Eigene Dateien als Ebene (Backlog 46, Stufe 1, M7).
+
+## 10. Stand PR 1 (23.12.2026, [#615](https://github.com/oscipal/earthX/pull/615))
+
+### 10.1 Gebaut
+
+- `frontend/src/layerStore.ts`: Lesen, Prüfen, Bereinigen und Schreiben; `keptLayers.ts` hängt es an den Store;
+  `App.tsx` startet es nach den Datensätzen und der ersten Antwort zum Konto; `accountStore.ts` leert bei „Sign out“
+  und „Delete account“; vor „Sign in“ wird geschrieben, was noch wartet.
+- `store.ts`: `restoreKeptLayers` (unter die Ebenen der Seite; eine Vektor-Ebene ohne Stil und ein gelistetes Raster ohne
+  Legende fragen neu) und `clearLayers`.
+- `mosaicSelection.ts`: `selectionListOf`, `adoptSelectionList`; eine gespeicherte Ebene bringt die Liste ihrer Auswahl
+  mit, ein `410` wird danach wie sonst erneuert.
+- **Was schon die laufende Sitzung tut und nach dem Laden greift [P]:** abgelaufenes Ergebnis (`expireResultLayers`),
+  gelöschter Job (`syncDeletedResults` über die Jobliste), ⚠ eines Keys (`keyLayerNote` nach `GET /keys`).
+
+### 10.2 Auslegungen (gelten, bis Otto widerspricht)
+
+1. **„Sign out“ nimmt die Ebenen auch von der Seite** (bestätigt, Otto 24.12.2026), nicht nur aus dem Schlüssel, wie die Jobliste des Kontos (M6-18
+   §2.5). Sonst schriebe die Seite sie danach in `earthx.layers`, und der nächste Nutzer dieses Browsers hätte sie.
+2. **Abgelaufene Sitzung ohne „Sign out“** (`sessionLost`): Die Ebenen bleiben und werden weiter in den Konto-Schlüssel
+   geschrieben; die nächste Anmeldung findet sie dort.
+3. **Der Konto-Schlüssel kennt das Konto in PR 1 noch nicht.** Ein zweites Konto nach dem ersten ohne „Sign out“ sähe
+   dessen Ebenen. **Otto, 24.12.2026:** gilt so bis PR 2. PR 2 bindet den Schlüssel an eine eigene zufällige Kennung des
+   Kontos aus `GET /account`; passt sie nicht, wird die Liste verworfen (§9a, Nachtrag).
+4. **Frist (J13):** gezählt ab dem letzten Schreiben; jedes Laden der Seite schreibt einmal.
+5. **Zwei Ebenen gleicher Kennung beim „Sign in“:** die aus dem Browser bekommt ein `r` angehängt.
+
+### 10.3 Läufe in der Sitzung
+
+- Vitest: `layerStore.test.ts`, `keptLayers.test.ts`, `accountStore.test.ts`, dazu `mosaicSelection.test.ts`,
+  `store.test.ts`, `AppRail.test.tsx`, `AppTopBar.test.tsx`, `ResultsDock.test.tsx`, `mapEdges.test.tsx`,
+  `components/StatusBar.test.tsx`, `uiRules.test.ts`: alle grün. `npm run lint`, `npx tsc -b --pretty false`: ohne Befund.
+  Die volle Suite prüft die CI.
+
+### 10.3a Teil A, erster Lauf (Otto, 24.12.2026): rot
+
+- **Befund:** Es entstand nie `earthx.layers`, nach F5 waren keine Ebenen da. `GET /account` antwortete im Stack ohne
+  Konten mit `404`, und das mehrfach.
+- **Ursache [M, in der Sitzung nachgestellt]:** nicht das Konto. Bei `404`, `401`, `5xx` und Netzfehler ist der Store
+  des Kontos schon nach der ersten Antwort fertig, und die Seite speichert in `earthx.layers`.
+  - Verworfen wurden die Ebenen selbst: Bei einem Zuschnitt auf die AOI im Browser trägt die Kachel-Adresse die Form
+    `earthx-clip://<Schlüssel>/…`. Der Schlüssel lebt nur in der Seite, und die Prüfung lässt kein fremdes Schema zu.
+  - Damit fiel jede Ebene mit Zuschnitt weg, und ohne eine andere Ebene blieb der Schlüssel leer.
+  - Die Testebenen von PR 1 hatten keinen Zuschnitt.
+  - Gefunden mit einer Prüfung aller Ebenen, die die Tests des Stores mit echten Aktionen bauen. Danach scheitert keine
+    mehr; es scheitern nur noch Testebenen, die von Hand und unvollständig gebaut sind.
+- **Behoben:**
+  - Die Adresse wird ohne Zuschnitt gespeichert, dazu die Plätze der zugeschnittenen Kacheln (`clipped`).
+  - Beim Laden wird sie wieder auf die AOI der Ebene zugeschnitten. Eine zugeschnittene Ebene behält dafür ihre AOI.
+  - Beim „Sign in“ gelten zwei solche Ebenen als gleich, auch wenn ihr Schlüssel ein anderer ist.
+- **`/account` mehrfach:** In `npm run dev` läuft React im StrictMode, der jeden Effekt zweimal startet. Jetzt fragt
+  die Seite einmal je Laden; im Build war es schon einmal. Danach fragt sie nur bei einem Fokus des Fensters wieder,
+  und nur ohne Antwort (frühestens nach 60 s), nie bei `404`.
+- **`vite.config.ts`:** leitet `/account` an `api` weiter (seit M6-18). Die `404` kommen von `api` ohne Konten, wie
+  gewollt.
+- **Tests:** `404`, `401`, `503` und Netzfehler, je bis zum Schreiben in `earthx.layers`; dazu Rundreise, AOI, Ebene
+  ohne AOI und „Sign in“ für eine zugeschnittene Ebene.
+- **In der Sitzung im Browser:** Vite-Dev-Server mit StrictMode, `/account` mit `404`, `401` und `503`. Eine Ebene mit
+  Zuschnitt steht danach in `earthx.layers` und kommt nach F5 zurück; `/account` lief einmal je Laden.
+
+### 10.3b Teil A, zweiter Lauf (Otto, 25.12.2026): zwei Befunde
+
+- **Befund 2, Band und Colormap erst nach einer Suche [M, in der Sitzung nachgestellt]:**
+  - Die Ansicht einer Ebene liest Bänder und Standardbild aus den Items, und die kennt die Seite nur aus der Suche.
+    Nach F5 gibt es keine Suche; „Band“ hatte einen einzigen, gesperrten Eintrag.
+  - Behoben: Wählt man eine Ebene, holt die Seite die Items, die keine Suche hält, einzeln über `api`
+    (`/stac/collections/<Datensatz>/items/<Item>`). Sie liegen in `layerScenes` getrennt von den Suchergebnissen; die
+    Liste der Treffer bleibt leer.
+  - Jedes Item wird höchstens einmal je Laden geholt, nach einem Netzfehler noch einmal. Ein Item, das der Katalog nicht
+    mehr hat, fehlt, ohne Meldung.
+  - Gespeichert wird davon nichts.
+  - Das hilft auch in der laufenden Sitzung bei einer Ebene aus einer früheren Suche.
+- **Befund 1, „Process“ gesperrt [M, nicht nachgestellt]:**
+  - In der Nachstellung mit `/account` = `404` (Stufe locked), Sentinel-2 und der Beschreibung der Operatoren aus den
+    Fixtures sind „Process“ der Ebene und der Ansicht frei, und das Panel öffnet.
+  - Bei `404` gilt kein Konto; `accountBlock` sperrt nur bei `signedOut` (`401`) und bei angemeldeten Konten.
+  - Gesperrt ist im offenen Panel nur „Start job“ mit „Choose at least one band for the output.“, bis ein Band gewählt
+    ist, wie vor M6-39.
+  - Test: `off` und `unknown` sperren „Process“ einer wiederhergestellten Ebene nicht.
+  - Offen: Ottos Tooltip-Text. Steht dort etwas anderes, ist das ein eigener Befund.
+
+### 10.4 Browser-Schritte für Otto
+
+Rückmeldung je Schritt: `R<n>: ok` oder `R<n>: FEHLER <Kurzfassung>`. Werte im `localStorage` liest man in den
+Entwicklerwerkzeugen (F12) unter „Application“ → „Local Storage“ → Adresse der App.
+
+**Ändern im `localStorage` (berichtigt mit PR 2, Otto 26.12.2026):** Die App schreibt beim Verlassen der Seite
+(`pagehide`, also auch bei F5) ihren Stand zurück und überschreibt damit, was man von Hand eingetragen hat. Darum:
+
+1. alle Tabs der App schließen;
+2. einen Tab mit `<Adresse der App>/favicon.svg` öffnen (gleiche Adresse, also derselbe Speicher, aber ohne App) und dort
+   in F12 → „Console“ oder „Application“ ändern;
+3. diesen Tab schließen und die App neu öffnen.
+
+Das gilt für R3, R4 und R12 und für die Schritte von PR 2 in §11.4.
+
+**Teil A: eigener Stack ohne Konten** (wie üblich, Branch des PR ausgecheckt, Oberfläche mit `npm run dev`).
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| R1 | Sentinel-2 suchen; eine Szene als Quicklook „Add to layers“; eine Szene „Crop to AOI“ und „Add to layers“; einen Mosaik-Zeitschritt „Add to layers“; einen kleinen Job starten und sein Ergebnis in die Ebenen; einen WMS oder Vektor-Eintrag aus dem Data catalogue „Add“; eine Ebene umbenennen, eine ausblenden (Auge), bei einer die Deckkraft auf 50 %, bei einer ein anderes Band mit „Apply“ und „Save“, bei einer zweiten nur „Apply“ (Einstellungen offen lassen); die Processing-Vorschau einschalten | Ebenen wie gewohnt |
+| R2 | F5 | nach dem Laden der Datensätze dieselben Ebenen in derselben Reihenfolge, Namen, Auge, 50 %, gespeichertes Band; die nur mit „Apply“ geänderte Ebene im gespeicherten Look; die Zuschnitt-Ebene weiter zugeschnitten; keine Vorschau-Ebene; keine Meldung |
+| R2a | ohne Suche (Search-Panel nicht anfassen): die Zuschnitt-Ebene im Layer-Manager anklicken; „Band“ öffnen, ein anderes Band, „Apply“; Colormap ändern, „Apply“; dann „Process“ in den Aktionen der Ansicht unten | „Band“ bietet die Bänder der Szene, die Karte zeigt das neue Band und die Colormap; „Process“ ist frei und öffnet das Panel mit der Szene; die Liste der Suchergebnisse bleibt leer |
+| R3 | App-Tabs schließen; im Tab `/favicon.svg` in `earthx.layers` beim Ergebnis `"expires"` auf gestern setzen (Datum im selben Format); App neu öffnen | die Ergebnis-Ebene mit ⚠ links neben dem Stift, Tooltip „Expired: start the job again“; Download und ＋ fehlen |
+| R4 | App-Tabs schließen; im Tab `/favicon.svg` in der Konsole `localStorage.setItem('earthx.layers', '{oops')`; App neu öffnen; dann eine Ebene hinzufügen und F5 | nach dem ersten F5 keine Ebenen, Statuszeile „Some layers could not be restored.“; nach dem zweiten die neue Ebene, keine Meldung |
+| R5 | in der Konsole der App (F12 → „Console“) füllen, mit halbierten Stücken bis 1 Zeichen, damit kein Byte frei bleibt: `let n = 0; for (let size = 1 << 22; size >= 1; size >>= 1) { try { for (;;) localStorage.setItem('fill' + n++, 'x'.repeat(size)); } catch {} }`; eine Ebene hinzufügen | Statuszeile „This browser does not keep your layers.“; die Ebene ist in der Liste, ab PR 2 mit ⚠ links neben dem Stift, Tooltip „Not kept after a reload – this browser's storage is full“ |
+| R6 | in der Konsole `Object.keys(localStorage).filter((k) => k.startsWith('fill')).forEach((k) => localStorage.removeItem(k))`; die Deckkraft einer Ebene ändern; F5 | nach der Änderung kein ⚠ mehr; nach F5 alle Ebenen, auch die aus R5, keine Meldung |
+
+**Teil B: Gesamtprobe mit Konten und Key** (wie M5-47 §4.3, Overlay `keys`, Silo, Anbieter `probe`; Zertifikat aus
+`m6-35-ca` vertraut; App `https://earthx.localhost`, Basic Auth `probe` / `probe`; Mailpit `http://127.0.0.1:18026`;
+Wegwerf-Adresse `konto@probe.invalid`). Key des ersten Nutzers von Silo: `AKIAPROBEGUELTIG0001` /
+`probe-gueltig-secret-0000-0001` (Fangwerte der Probe, erkennbar unecht). Die Probe hat keine Quelle außer der Szene mit
+Key; Jobs gibt es dort nicht, darum stehen R3–R6 in Teil A.
+
+Start:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 615 -Name m6-39-probe-start
+```
+
+<!-- local-check:m6-39-probe-start -->
+```powershell
+# M6-39 PR 1, Teil B (Plan 10.4): Gesamtprobe wie m5-47-keys-start mit Overlay keys, Silo und der synthetischen Szene mit
+# Key, gebaut aus dem ausgecheckten Branch. Kein echter Key, keine echte Quelle: im Konto erscheint auch CDSE, dort keinen
+# Key eingeben.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-*, das Image
+# pgsty/silo per Digest und der Ordner probe-ca neben $out (hier nur gelesen). Ottos Stack bleibt unberuehrt. Ende mit
+# m6-39-probe-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| R7 | registrieren (wie D2, M6-35 §10.2); Data catalogue, „Probe keyed dataset“ → „Add“, „Unlock“ mit dem Key oben; AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche; „View whole scene“, „Add to layers“; Ebene umbenennen in `probe layer` | Schachbrett auf der Karte, Ebene `probe layer` |
+| R8 | F5 | `probe layer` wieder da, ohne ⚠, Schachbrett lädt |
+| R9 | Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“; F5 | `probe layer` bleibt, ⚠ mit „No key for Probe Space Agency – add one in the Data catalogue“, keine Kacheln |
+| R10 | „Unlock“ mit demselben Key; dann Block `m6-39-key-renew` (unten); F5 | nach „Unlock“ ohne ⚠; nach dem Block und F5 bleibt die Ebene, ⚠ mit „Key for Probe Space Agency not accepted – update it in the Data catalogue“ |
+| R11 | in der Konsole der App `localStorage.setItem('m639.copy', localStorage.getItem('earthx.layers.account'))`; Panel „Account“ → „Sign out“ | Layer-Manager leer; `earthx.layers.account` fehlt, `earthx.layers` fehlt oder ist leer; `m639.copy` steht da |
+| R12 | App-Tabs schließen; im Tab `/favicon.svg` in der Konsole `localStorage.setItem('earthx.layers', localStorage.getItem('m639.copy')); localStorage.removeItem('m639.copy')`; App neu öffnen | `probe layer` als Ebene ohne Konto, ⚠ „No key for Probe Space Agency – add one in the Data catalogue“ |
+| R13 | „Sign in“ mit `konto@probe.invalid` | zurück in der App: `probe layer` genau einmal; `earthx.layers` fehlt, `earthx.layers.account` enthält die Ebene |
+| R14 | noch einmal F5 | `probe layer` genau einmal |
+
+Schritt vor R10 (laufendes Projekt):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 615 -Name m6-39-key-renew
+```
+
+<!-- local-check:m6-39-key-renew -->
+```powershell
+# M6-39 PR 1, Schritt vor R10 (Plan 10.4): wie m5-47-keys-renew; step-renew gibt in Silo dem ersten Nutzer ein anderes
+# Secret (der gespeicherte Key signiert danach falsch), age-keys stellt die Zeiten der Pruefung in der Datenbank der Probe
+# um 7 h zurueck, damit das naechste Laden prueft. Kein Wert eines Keys wird ausgegeben.
+# AUSNAHME (F7 = 1, Otto 18.12.2026, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung Otto 19.12.2026, M5-46
+# G7): nur Schritte im laufenden Projekt earthx-stack-probe, mit den Images earthx-stack-probe-* und pgsty/silo per
+# Digest. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action step -Step renew -Out $out
+```
+<!-- /local-check -->
+
+Ende (auch nach einem Fehler beim Start):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 615 -Name m6-39-probe-end
+```
+
+<!-- local-check:m6-39-probe-end -->
+```powershell
+# M6-39 PR 1, Ende der Gesamtprobe (Plan 10.4): wie m5-47-keys-end; check-keys sucht die Fangwerte in den Logs und in der
+# Datenbank der Probe und gibt nur Zahlen und Namen aus; danach down -v, Entfernen der Images earthx-stack-probe-* und
+# des Images pgsty/silo per Digest, Kontrolle nichts uebrig. Die Zaehlung der Pruefungen von api weicht von M5-47 ab
+# (andere Schritte); massgeblich sind hier nur die Fangwerte und "nichts uebrig".
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-* und das Image
+# pgsty/silo per Digest. Zertifikat und Wurzel der Probe bleiben. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
+
+## 11. Stand PR 2 (26.12.2026, [#621](https://github.com/oscipal/earthX/pull/621))
+
+### 11.1 Gebaut
+
+- **⚠ für nicht gespeicherte Ebenen** (§9a, Nachtrag 26.12.2026): `layerStore.ts` merkt sich, was zuletzt im Speicher
+  stand, und markiert jede Ebene, die ein volles (`full`) oder gesperrtes (`off`) `localStorage` nicht hält, sowie die
+  untersten über 256 KiB (`full`). `LayerManager.tsx` setzt den Satz als zweite Zeile unter ein anderes ⚠. Die Marke
+  verschwindet beim nächsten gelungenen Schreiben.
+- **Kennung des Kontos** (§9a, Nachtrag 24.12.2026): Spalte `identity.account.browser_tag` (Migration 068, 32 zufällige
+  Hex-Zeichen aus `gen_random_uuid()`, für bestehende Konten beim Einspielen gefüllt). `GET /account` liefert sie als
+  `browser_tag`, der Export des Kontos auch. Die Seite schreibt sie als `owner` in `earthx.layers.account`.
+- **Prüfungen beim Laden** (§5), bevor eine Ebene zurückkommt; bis dahin schreibt die Seite nichts:
+  - Ergebnis eines Jobs, den die erste Jobliste nicht kennt: fällt weg (J8). Ohne Antwort der Jobliste bleibt es.
+  - Ebene eines Datensatzes, den `/stac/collections` nicht mehr nennt: fällt weg (J7). Ohne Datensätze bleibt sie.
+  - Gelisteter Eintrag (WMS, Vektor, Raster): `GET /stac/collections/<id>` je Eintrag; nur `404` und `410` nehmen ihn weg.
+  - Quicklook mit einer Adresse, die nicht gespeichert wird (Signatur, fremder Token): ohne Adresse gespeichert, beim
+    Laden aus den Items neu gebaut (`GET …/items/<id>` über `api`, höchstens 100 Szenen); kommt keine zurück, fällt die
+    Ebene weg (J9).
+  - Was wegfällt, meldet einmal „Some layers could not be restored.“.
+- **AOI und letzte Suche** (§9a, Nachtrag 25.12.2026): Feld `search` im gespeicherten Wert, mit `aoi` (Punkt, Polygon,
+  Multipolygon, höchstens 20 000 Positionen, gerundet auf 6 Stellen) und `last` (Datensätze, Zeitraum, Filter, „Within
+  AOI“ je Datensatz, Bewertung). Die Treffer werden nie gespeichert. Beim Laden setzt die Seite die AOI und startet die
+  Suche neu.
+
+### 11.2 Auslegungen (gelten, bis Otto widerspricht)
+
+1. **Ein Konto-Schlüssel ohne `owner`** (geschrieben von PR 1) gilt als der des angemeldeten Kontos und wird beim
+   nächsten Schreiben gebunden. Sonst verlöre jedes Konto beim ersten Laden nach PR 2 seine Ebenen.
+2. **Passt `owner` nicht**, löscht die Seite den Schlüssel sofort, nicht erst beim nächsten Schreiben, und sagt nichts.
+3. **Die Suche läuft nur, wo die Seite noch nichts sucht:** Ein Permalink mit Suche, eine gewählte Datensatz-Auswahl
+   oder schon vorhandene Treffer gehen vor (J6). Eine AOI des Permalinks bleibt; die gespeicherte kommt dann nicht.
+4. **Datensätze der Suche, die nicht mehr in „Search and area“ stehen oder nicht mehr anzeigbar sind,** fallen aus der
+   Suche weg; bleibt keiner, wird nur die AOI gesetzt.
+5. **„Sign out“ nimmt auch AOI und Treffer von der Seite**, wie die Ebenen (§10.2 Nr. 1), sonst gingen sie danach in
+   `earthx.layers`.
+6. **Eine Suche, die nicht in 256 KiB passt** (sehr große AOI), wird ohne Meldung weggelassen; die Ebenen gehen vor.
+7. **Eine kaputte Suche** fällt still weg und zählt nicht zu „Some layers could not be restored.“.
+
+### 11.3 Läufe in der Sitzung
+
+- Backend: `ruff check backend`; pytest `test_identity_schema.py`, `test_migrations.py`, `test_account_routes.py`,
+  `test_account_log_canaries.py`, `test_account_sweep.py`, `test_api_account_lifespan.py`, `test_user_key_routes.py`.
+- Frontend: Vitest `layerStore`, `keptLayers`, `account`, `accountStore`, `layerScenes`, `searchOnce`,
+  `components/LayerManager*`, `components/AccountPanel*`, `store*`, `processingStore*`, `App*`; `npm run lint`,
+  `npx tsc -b --pretty false`.
+- Nachstellung im Browser (Vite-Dev-Server, nachgebaute Antworten): Suche, F5, AOI und Suche zurück, eine Suchanfrage;
+  voller Speicher nach R5 mit ⚠ „…storage is full“, nach dem Leeren und einer Änderung ohne ⚠.
+
+### 11.4 Browser-Schritte für Otto (PR 2)
+
+Ändern im `localStorage` wie in §10.4 beschrieben: App-Tabs schließen, im Tab `/favicon.svg` ändern, App neu öffnen.
+Rückmeldung je Schritt: `S<n>: ok` oder `S<n>: FEHLER <Kurzfassung>`.
+
+**Teil A: eigener Stack ohne Konten** (Branch des PR ausgecheckt, Oberfläche mit `npm run dev`).
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| S1 | Sentinel-2 in „Search and area“; AOI als Rechteck; Zeitraum über einen Monat; in „Advanced search“ eine Wolkengrenze; „Search“; eine Szene „Add to layers“; F5 | nach dem Laden dieselbe AOI, Sentinel-2 gewählt, derselbe Zeitraum, dieselbe Wolkengrenze; die Suche läuft von selbst und zeigt dieselben Treffer; die Ebene ist da |
+| S2 | in F12 → „Application“ `earthx.layers` ansehen | ein Feld `search` mit `aoi` und `last`; keine Szenen-IDs der Treffer außer denen der Ebene; keine Adresse mit `Signature`, `token` oder `X-Amz` |
+| S3 | App-Tabs schließen; im Tab `/favicon.svg` in `earthx.layers` bei einer Ebene `"datasetId"` (in `restore`) auf `"gibt-es-nicht"` setzen; App neu öffnen | diese Ebene fehlt, die anderen sind da; Statuszeile „Some layers could not be restored.“ |
+| S4 | einen kleinen Job starten, sein Ergebnis in die Ebenen; App-Tabs schließen; im Tab `/favicon.svg` in `earthx.layers` beim Ergebnis `"jobID"` (in `result`) ein Zeichen ändern; App neu öffnen | die Ergebnis-Ebene fehlt, Statuszeile „Some layers could not be restored.“ |
+| S5 | R5 aus §10.4 (füllen, Ebene hinzufügen) | ⚠ links neben dem Stift der neuen Ebene, Tooltip „Not kept after a reload – this browser's storage is full“; Statuszeile wie bisher |
+| S6 | R6 aus §10.4 | ⚠ weg; nach F5 alle Ebenen |
+| S7 | in einer zweiten Ebene ein abgelaufenes Ergebnis wie R3 erzeugen; dann R5 und an dieser Ebene die Deckkraft ändern; Maus auf ⚠; danach R6 | Tooltip in zwei Zeilen: „Expired: start the job again“, darunter „Not kept after a reload – this browser's storage is full“ |
+
+**Teil A, erster Lauf (Otto, 26.12.2026):** S1, S2, S5–S7 ok. Zwei Befunde:
+
+1. **S3, S4:** Die Ebene fehlte richtig, die Meldung „Some layers could not be restored.“ aber nicht. Ursache: Die
+   gespeicherte Suche aus S1 lief beim Laden neu und setzte ihre eigene Meldung („… scenes in … time steps.“) über die
+   der Ebenen. Behoben: Die Meldung kommt nach der neu gestarteten Suche, genau einmal, für jede Ebene, die beim Lesen
+   oder in den Prüfungen aus §5 wegfällt. Test mit gespeicherter Suche für fehlenden Datensatz, unbekannten Job und
+   unlesbare Ebene.
+2. **„Searching STAC catalog…“ mit „Stop“:** nicht neu mit #621. Der Text steht bei jeder Suche in der Statuszeile
+   (UI-12); „Stop“ kommt bei jeder Suche, die die Wolken in der AOI Seite für Seite prüft (DS-03b, „Within AOI“ mit
+   Filter), wie in S1. Geht nach Otto in die UI-Runde UI-14; in M6-39 unverändert.
+
+**Teil B: Gesamtprobe mit Konten** (wie §10.4 Teil B: App `https://earthx.localhost`, Basic Auth `probe` / `probe`,
+Mailpit `http://127.0.0.1:18026`). Zwei Wegwerf-Adressen: `konto@probe.invalid` und `zweites@probe.invalid`.
+
+Start:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 621 -Name m6-39b-probe-start
+```
+
+<!-- local-check:m6-39b-probe-start -->
+```powershell
+# M6-39 PR 2, Teil B (Plan 11.4): Gesamtprobe wie m6-39-probe-start mit Overlay keys, gebaut aus dem ausgecheckten
+# Branch, damit die Migration 068 und GET /account mit browser_tag laufen. Kein echter Key, keine echte Quelle.
+# AUSNAHME von kein up (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-*, das Image
+# pgsty/silo per Digest und der Ordner probe-ca neben $out (hier nur gelesen). Ottos Stack bleibt unberuehrt. Ende mit
+# m6-39b-probe-end.
+& .\scripts\stack-probe.ps1 -Action start -Out $out -Overlay keys
+```
+<!-- /local-check -->
+
+| # | Otto tut | erwartet |
+|---|---|---|
+| S8 | mit `konto@probe.invalid` registrieren; „Probe keyed dataset“ → „Add“; AOI als Rechteck über 0,9° bis 2,2° O und 0,9° bis 2,2° N, Zeitraum 01.06.2024 bis 02.06.2024, „Search“; eine Szene „Add to layers“; F5 | Ebene, AOI und Suche wieder da; in `earthx.layers.account` steht `owner` mit 32 Zeichen aus 0–9 und a–f, nicht die E-Mail |
+| S9 | in der Konsole der App `localStorage.setItem('m639.copy', localStorage.getItem('earthx.layers.account'))`; „Sign out“ | Layer-Manager leer, keine AOI, keine Treffer; `earthx.layers.account` fehlt |
+| S10 | mit `zweites@probe.invalid` registrieren; App-Tabs schließen; im Tab `/favicon.svg` in der Konsole `localStorage.setItem('earthx.layers.account', localStorage.getItem('m639.copy')); localStorage.removeItem('m639.copy')`; App neu öffnen | keine Ebene, keine AOI, keine Suche, keine Meldung in der Statuszeile; `earthx.layers.account` fehlt danach oder hat ein anderes `owner` |
+
+Ende (auch nach einem Fehler beim Start):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 621 -Name m6-39b-probe-end
+```
+
+<!-- local-check:m6-39b-probe-end -->
+```powershell
+# M6-39 PR 2, Ende der Gesamtprobe (Plan 11.4): wie m6-39-probe-end; check-keys sucht die Fangwerte in den Logs und in
+# der Datenbank der Probe und gibt nur Zahlen und Namen aus; danach down -v, Entfernen der Images earthx-stack-probe-*
+# und des Images pgsty/silo per Digest, Kontrolle nichts uebrig.
+# AUSNAHME von kein down (F7 = 1, Otto 18.12.2026, dauerhaft, docs/lokale-pruefung.md Gesamtprobe, mit der Erweiterung
+# Otto 19.12.2026, M5-46 G7): nur das Projekt earthx-stack-probe, seine Images earthx-stack-probe-* und das Image
+# pgsty/silo per Digest. Zertifikat und Wurzel der Probe bleiben. Ottos Stack bleibt unberuehrt.
+& .\scripts\stack-probe.ps1 -Action end -Out $out
+```
+<!-- /local-check -->
