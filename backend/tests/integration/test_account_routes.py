@@ -85,11 +85,16 @@ async def test_a_listed_account_signs_in_and_gets_a_session_of_its_own(idp, requ
         assert body["passkeys"][0]["remove"].endswith("action=delete_credential:0f1e2d3c-0000-4000-8000-000000000001")
         assert "credentialData" not in me.text and "auth/realms/earthx/account" not in me.text
         assert body["links"]["change_email"] == "/account/login?return_to=/account&action=UPDATE_EMAIL"
+        # The tag of what the browsers keep (M6-39 PR 2): random, the account's own, neither its ID nor the subject nor the address.
+        (account_id, subject, tag), = await rows(accounts, "SELECT account_id, subject, browser_tag FROM identity.account")
+        assert body["browser_tag"] == tag and len(tag) == 32 and tag not in (account_id, subject)
+        assert account_id not in me.text and subject not in me.text
         # A second login gets a new ID, and the old one ends (session fixation).
         again = await sign_in(client, idp)
         assert again.status_code == 302 and cookie(again, sessions.SESSION_COOKIE) != session
         assert len(await rows(accounts, "SELECT 1 FROM identity.session")) == 1
         assert len(await rows(accounts, "SELECT 1 FROM identity.account")) == 1
+        assert (await client.get("/account")).json()["browser_tag"] == tag, "the same tag at every login"
 
 
 async def test_no_table_holds_the_email_or_the_session_id(idp, require_postgres_env) -> None:

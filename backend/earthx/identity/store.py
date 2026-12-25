@@ -39,6 +39,7 @@ class Account:
     last_login_at: datetime
     terms_version: str | None = None
     terms_accepted_at: datetime | None = None
+    browser_tag: str | None = None
 
 
 # --- Login ------------------------------------------------------------------------------------------------------------
@@ -143,7 +144,7 @@ async def account(conn: AsyncConnection, account_id: str) -> Account | None:
     row = await (
         await conn.execute(
             "SELECT account_id, subject, role, email_verified, created_at, last_login_at, terms_version,"
-            " terms_accepted_at FROM identity.account WHERE account_id = %s AND state = 'active'",
+            " terms_accepted_at, browser_tag FROM identity.account WHERE account_id = %s AND state = 'active'",
             (account_id,),
         )
     ).fetchone()
