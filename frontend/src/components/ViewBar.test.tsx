@@ -391,4 +391,48 @@ describe('the view of a dataset read with a key', () => {
     show();
     expect(views().map((view) => view.disabled)).toEqual([false, false]);
   });
+
+  // M5-48 J3 = 1: a job wants a key its provider confirmed; the crop is one (J8), and so is "Process".
+  it.each([
+    [undefined, 'Needs a key from Example Space Agency'],
+    [key('none', { rejected: true }), 'Needs a key from Example Space Agency'],
+    [key('expired'), 'Needs a key from Example Space Agency'],
+    [key('unconfirmed'), 'Key stored, not confirmed yet'],
+    [key('unavailable'), "Example Space Agency doesn't accept this key right now"],
+  ])('locks "Download merged crop" and "Process" with the key %o, the reason in the tooltip', (stored, reason) => {
+    useAccountStore.setState({ keys: stored ? { example: stored as never } : {} });
+    show();
+    for (const job of [button('Download merged crop'), button('Process')]) {
+      expect(job.disabled).toBe(true);
+      expect(tipOf(job)).toBe(reason);
+    }
+  });
+
+  it('opens the crop and "Process" with a confirmed key, and locks them again once it is gone', () => {
+    useAccountStore.setState({ keys: { example: key('valid') as never } });
+    show();
+    expect([button('Download merged crop').disabled, button('Process').disabled]).toEqual([false, false]);
+    act(() => useAccountStore.setState({ keys: { example: key('unconfirmed') as never } }));
+    expect([button('Download merged crop').disabled, button('Process').disabled]).toEqual([true, true]);
+  });
+
+  it('links "Download full scenes" to the page at the source, whatever the key', () => {
+    const [only] = useAppStore.getState().datasets;
+    const page = 'https://www.example.org/browse';
+    const source = { ...(only.collection['earthx:source'] as object), page_url: page };
+    useAppStore.setState({ datasets: [{ ...only, collection: { ...only.collection, 'earthx:source': source } as unknown as Collection }] });
+    show();
+    const link = [...container.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Download full scenes') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(page);
+    expect([link.target, link.rel]).toEqual(['_blank', 'noopener noreferrer']);
+    expect(tipOf(link)).toBe('Download at the provider');
+    expect(button('Download full scenes')).toBeUndefined();
+  });
+
+  it('locks "Download full scenes" where the entry has no page at the source', () => {
+    show();
+    expect(button('Download full scenes').disabled).toBe(true);
+    expect(tipOf(button('Download full scenes'))).toBe('No page at the provider to download from');
+    expect(useAppStore.getState().downloadSelection).toBe(false);
+  });
 });

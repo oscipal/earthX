@@ -8,7 +8,9 @@ import type { ReactNode } from 'react';
 import { canDownloadLayer, decideDownloadOutcomeForLayer, layerDownloadKind } from '../download';
 import { downloadsIndexOnly, indexDownloadBlock, indexOfferedFor } from '../indexDownload';
 import { LOCKED_LAYER_TIP, NO_PROVIDER_PAGE_TIP, PROVIDER_DOWNLOAD_TIP, providerPageOf, type MapLayer } from '../layers';
-import { keyedLaterReason } from '../keyedAccess';
+import { useAccountStore } from '../accountStore';
+import { lockOf } from '../catalogue';
+import { keyedSourcePage, keyJobLock } from '../keyedAccess';
 import { RASTER_DOWNLOAD_TIP } from '../rasterDownload';
 import { isJobId, resultUrl } from '../processing';
 import { ZIP_LABEL } from '../processingStore';
@@ -32,6 +34,7 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
   const datasets = useAppStore((s) => s.datasets);
   const kind = layerDownloadKind(layer);
   const styleFormat = useAppStore((s) => s.downloadStyleFormat);
+  const keys = useAccountStore((s) => s.keys);
   const text = label ? (<><DownloadIcon lead />{label}</>) : <DownloadIcon size={14} />;
   // The ZIP of a deleted job can come back with it: it stays in its place, locked with the reason of the row. That of an expired result is
   // gone for good and is not shown (Otto, 26.10.2026).
@@ -74,16 +77,31 @@ export default function LayerDownload({ layer, className = 'icon-btn sm', label,
     );
   }
   if (kind !== 'dialog') return <>{empty}</>;
-  // M5-47 H13 = 1: no download of data read with the user's own key before M5-48.
-  const keyedLater = keyedLaterReason(datasets.find((d) => d.id === layer.restore.datasetId)?.collection);
-  if (keyedLater) {
+  const outcome = decideDownloadOutcomeForLayer(layer, datasets);
+  // M5-48 J8: data read with the user's own key is cut by an export job, which wants a key its provider confirmed (J3 = 1); its whole
+  // files are at the provider, behind the link "Source" of the entry.
+  const collection = datasets.find((d) => d.id === layer.restore.datasetId)?.collection;
+  const keyProvider = collection ? lockOf(collection) : null;
+  if (keyProvider && outcome === 'originals') {
+    const page = keyedSourcePage(collection);
+    return page === null ? (
+      <button type="button" className={className} data-col={col} disabled data-tip={NO_PROVIDER_PAGE_TIP} aria-label={label ? undefined : 'Download'}>
+        {text}
+      </button>
+    ) : (
+      <a className={className} data-col={col} href={page} target="_blank" rel="noopener noreferrer" data-tip-level="advanced" data-tip={PROVIDER_DOWNLOAD_TIP} aria-label={label ? undefined : PROVIDER_DOWNLOAD_TIP}>
+        {text}
+      </a>
+    );
+  }
+  const jobLock = keyJobLock(keyProvider, keyProvider ? keys[keyProvider.id] : undefined);
+  if (jobLock) {
     return (
-      <button type="button" className={className} data-col={col} disabled data-tip={keyedLater} aria-label={label ? undefined : 'Download'}>
+      <button type="button" className={className} data-col={col} disabled data-tip={jobLock} aria-label={label ? undefined : 'Download'}>
         {text}
       </button>
     );
   }
-  const outcome = decideDownloadOutcomeForLayer(layer, datasets);
   const index = indexOfferedFor(layer, datasets);
   // A layer of a preset alone downloads the preset and nothing else (UI-03d): where it cannot, the button says why.
   const alone = downloadsIndexOnly(layer, datasets);

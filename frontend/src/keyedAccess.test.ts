@@ -5,7 +5,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useAccountStore } from './accountStore';
 import { buildStatisticsUrl, buildTileTemplate, createMosaicSelection, fetchPixelOutlines, fetchSceneOrder } from './api';
-import { filesBase, KEY_READS, KEYED_LATER, keyedLaterReason, keyLayerNote, keyProviderOf, keyViewLock, rememberKeyedDatasets, rememberKeys, tilesLocked, watchLockedTiles } from './keyedAccess';
+import {
+  filesBase,
+  isKeyedResult,
+  KEY_READS,
+  keyedJobReason,
+  keyedReadsLine,
+  keyedSourcePage,
+  keyJobLock,
+  keyLayerNote,
+  keyProviderOf,
+  keyViewLock,
+  rememberKeyedDatasets,
+  rememberKeys,
+  tilesLocked,
+  watchLockedTiles,
+} from './keyedAccess';
 import { processBlockReason } from './processingOrder';
 import type { Collection } from './types';
 
@@ -111,12 +126,58 @@ describe('tiles only with a key that reads', () => {
   });
 });
 
-describe('processing, the crop and the download wait for M5-48', () => {
-  it('locks them with the reason for a dataset read with a key', () => {
-    expect(KEYED_LATER).toBe('Not available yet for data that needs your own key');
-    expect(keyedLaterReason(KEYED)).toBe(KEYED_LATER);
-    expect(keyedLaterReason(OPEN)).toBeNull();
-    expect(processBlockReason({ viewable: true, collection: KEYED }, 1)).toBe(KEYED_LATER);
+describe('a job on data read with a key wants a confirmed key (M5-48 J3 = 1)', () => {
+  const provider = { id: 'example', title: 'Example Space Agency' };
+
+  it('says why it is locked for each status of the key', () => {
+    expect(keyJobLock(provider, { status: 'valid' })).toBeNull();
+    expect(keyJobLock(provider, { status: 'unconfirmed' })).toBe('Key stored, not confirmed yet');
+    expect(keyJobLock(provider, { status: 'unavailable' })).toBe("Example Space Agency doesn't accept this key right now");
+    for (const status of ['none', 'expired', 'unchecked', 'rejected', 'anything']) {
+      expect(keyJobLock(provider, { status })).toBe('Needs a key from Example Space Agency');
+    }
+    expect(keyJobLock(provider, undefined)).toBe('Needs a key from Example Space Agency');
+    expect(keyJobLock(null, undefined)).toBeNull();
+  });
+
+  it('locks "Process" by the statuses GET /keys gave last, and nothing for other data', () => {
+    expect(processBlockReason({ viewable: true, collection: KEYED }, 1)).toBe('Needs a key from Example Space Agency');
+    rememberKeys({ example: { status: 'unconfirmed' } });
+    expect(keyedJobReason(KEYED)).toBe('Key stored, not confirmed yet');
+    rememberKeys({ example: { status: 'valid' } });
+    const processing = { ...KEYED, 'earthx:license_flags': { tier: 'processing' } } as Collection;
+    expect(processBlockReason({ viewable: true, collection: processing }, 1)).toBeNull();
+    expect(processBlockReason({ viewable: true, collection: processing }, 0)).toBe('Select a scene first.');
+    rememberKeys({});
+    expect(keyedJobReason(KEYED)).toBe('Needs a key from Example Space Agency');
+    expect(keyedJobReason(OPEN)).toBeNull();
+    expect(keyedJobReason(LINKED)).toBeNull();
+  });
+
+  it('says what a job reads with the key under its estimate', () => {
+    expect(keyedReadsLine(KEYED, 3_200_000_000)).toBe('Reads about 3.2 GB at Example Space Agency with your key');
+    expect(keyedReadsLine(OPEN, 3_200_000_000)).toBeNull();
+  });
+});
+
+describe('the whole scenes and the results of data read with a key', () => {
+  const withPage = () => collection('keyed', { account_paths: ['W3'], account_provider: 'example', provider: PROVIDER }) as Collection & Record<string, unknown>;
+
+  it('links the page "Source" of the entry, https only', () => {
+    const good = { ...withPage(), 'earthx:source': { page_url: 'https://www.example.org/browse' } } as unknown as Collection;
+    expect(keyedSourcePage(good)).toBe('https://www.example.org/browse');
+    for (const page of ['http://www.example.org/browse', 'javascript:alert(1)', '', null, 7]) {
+      expect(keyedSourcePage({ ...withPage(), 'earthx:source': { page_url: page } } as unknown as Collection)).toBeNull();
+    }
+    expect(keyedSourcePage(KEYED)).toBeNull();
+    expect(keyedSourcePage({ ...OPEN, 'earthx:source': { page_url: 'https://www.example.org/browse' } } as unknown as Collection)).toBeNull();
+  });
+
+  it('knows a result read with a key by the path of its tiles', () => {
+    expect(isKeyedResult('/keyed/results/AAAAAAAAAAAAAAAAAAAAAA/WebMercatorQuad/tilejson.json')).toBe(true);
+    expect(isKeyedResult('/results/AAAAAAAAAAAAAAAAAAAAAA/WebMercatorQuad/tilejson.json')).toBe(false);
+    expect(isKeyedResult(null)).toBe(false);
+    expect(isKeyedResult(undefined)).toBe(false);
   });
 });
 

@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from '
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAccountBlock, useAccountStore } from '../accountStore';
-import { keyedLaterReason } from '../keyedAccess';
+import { keyedJobReason, keyedReadsLine } from '../keyedAccess';
 import { COMPUTE_TIP, computeToday } from '../accountUsage';
 import { crsBlockReason, midLatitude } from '../crsUnit';
 import { polygonBbox } from '../geoUtils';
@@ -642,8 +642,10 @@ export default function ProcessingPanel() {
   useEffect(() => {
     if (open && useAccountStore.getState().state === 'signedIn') useAccountStore.getState().refreshOnFocus();
   }, [open]);
-  // M5-47: data read with the user's own key has no jobs before M5-48; "Process" says why in its tooltip, the panel says nothing and closes.
-  const keyed = keyedLaterReason(app.datasets.find((d) => d.id === app.datasetId)?.collection) !== null;
+  // M5-48 J3 = 1: a job on data read with the user's own key wants a key its provider confirmed. Without one "Process" says why in its
+  // tooltip, and the panel says nothing and closes; the statuses are read here so that it closes as soon as the key no longer serves.
+  useAccountStore((s) => s.keys);
+  const keyed = keyedJobReason(app.datasets.find((d) => d.id === app.datasetId)?.collection) !== null;
   useEffect(() => {
     if (open && keyed) close();
   }, [open, keyed, close]);
@@ -660,6 +662,7 @@ export default function ProcessingPanel() {
   const hasAoi = isAoi(app.aoi);
   const batch = view.runAs !== 'one' && p.batch && p.batch.key === view.key ? p.batch.parts : null;
   const estimate = view.runAs === 'one' && p.estimate && p.estimate.key === view.key ? p.estimate.doc : null;
+  const keyedReads = estimate ? keyedReadsLine(dataset?.collection, estimate.estimate.inputBytes) : null;
   const taken = batch ? batch.filter((part) => part.doc).length : 0;
   const startRefusals = p.batchStartRefusals?.key === view.key ? p.batchStartRefusals.refusals : [];
   const startLabel = p.starting
@@ -917,6 +920,7 @@ export default function ProcessingPanel() {
                 about {formatMegapixels(estimate.estimate.outputPixels)}, {formatBytes(estimate.estimate.size)},{' '}
                 {formatDuration(estimate.estimate.duration)}, {formatUnits(estimate.estimate.units)} <Tip text={ESTIMATE_NOTE} />
               </p>
+              {keyedReads && <p className="hint">{keyedReads}</p>}
               {estimate.skippedItems.length > 0 && (
                 <p className="hint warn">Left out (the AOI misses them): {estimate.skippedItems.join(', ')}</p>
               )}

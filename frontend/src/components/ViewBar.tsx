@@ -14,12 +14,13 @@ import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../downlo
 import { processBlockReason } from '../processingOrder';
 import { useAccountStore } from '../accountStore';
 import { lockOf } from '../catalogue';
-import { keyedLaterReason, keyViewLock } from '../keyedAccess';
+import { keyJobLock, keyViewLock } from '../keyedAccess';
 import { useProcessingStore } from '../processingStore';
 import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
 import { selectionItemsFrom, ticksOfOpen, ticksOfSearch, useAppStore } from '../store';
 import { sectionsForView } from '../viewImages';
 import { CogIcon, DownloadIcon } from './icons';
+import KeyedSceneLink from './KeyedSceneLink';
 
 // "12 scenes · Sentinel-2 L2A 8 · Copernicus DEM 4": how the ticks are spread over the datasets, where they are in several.
 function spreadText(ticks: ReadonlySet<string>, sections: ReturnType<typeof sectionsForView>, titleOf: (id: string) => string): string {
@@ -77,8 +78,8 @@ export default function ViewBar() {
   // M4-13b K12: a job for the selection, next to the download buttons; the reason it
   // cannot start (licence tier) is the button's own title. No AOI needed (M4-13c K1).
   const processBlocked = processBlockReason(dataset, openCount);
-  // M5-47 H13 = 1: no crop or download of data read with the user's own key before M5-48.
-  const keyedLater = keyedLaterReason(dataset?.collection);
+  // M5-48 J3 = 1: the crop of data read with the user's own key is a job, which wants a key its provider confirmed.
+  const jobLock = keyJobLock(keyProvider, keyProvider ? keys[keyProvider.id] : undefined);
 
   return (
     <div className="download-bar" role="group" aria-label="Selected scenes, full resolution">
@@ -111,9 +112,9 @@ export default function ViewBar() {
       <button
         type="button"
         className="btn"
-        disabled={!aoi || openCount === 0 || keyedLater !== null}
-        data-tip-level="advanced" data-tip={
-          keyedLater ?? (!aoi
+        disabled={!aoi || openCount === 0 || jobLock !== null}
+        data-tip-level={jobLock ? undefined : 'advanced'} data-tip={
+          jobLock ?? (!aoi
             ? DRAW_AOI_TO_CROP
             : `Download the selected scenes at full resolution as the AOI crop, one file per group${onlyOpen ? `. ${onlyOpen}` : ''}`)
         }
@@ -121,19 +122,23 @@ export default function ViewBar() {
       >
         <DownloadIcon lead />{openCount > 1 ? 'Download merged crop' : 'Download crop'}
       </button>
-      <button
-        type="button"
-        className="btn"
-        disabled={!originalsAllowed || openCount === 0 || keyedLater !== null}
-        data-tip-level="advanced" data-tip={
-          keyedLater ?? (originalsAllowed
-            ? `${originalsTitle(openCount > 1, dataset?.collection['earthx:access']?.cors === true, summary)}${onlyOpen ? ` ${onlyOpen}.` : ''}`
-            : noOriginalsReason(dataset))
-        }
-        onClick={() => openDownloadForSelection('originals')}
-      >
-        <DownloadIcon lead />{openCount > 1 ? 'Download full scenes' : 'Download full scene'}
-      </button>
+      {keyProvider ? (
+        <KeyedSceneLink collection={dataset?.collection} label={openCount > 1 ? 'Download full scenes' : 'Download full scene'} />
+      ) : (
+        <button
+          type="button"
+          className="btn"
+          disabled={!originalsAllowed || openCount === 0}
+          data-tip-level="advanced" data-tip={
+            originalsAllowed
+              ? `${originalsTitle(openCount > 1, dataset?.collection['earthx:access']?.cors === true, summary)}${onlyOpen ? ` ${onlyOpen}.` : ''}`
+              : noOriginalsReason(dataset)
+          }
+          onClick={() => openDownloadForSelection('originals')}
+        >
+          <DownloadIcon lead />{openCount > 1 ? 'Download full scenes' : 'Download full scene'}
+        </button>
+      )}
       <button
         type="button"
         className="btn"
