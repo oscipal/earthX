@@ -10,9 +10,10 @@ place, :data:`~earthx.jobs.display_import.SPACING_S` apart), checks the hash and
 ``tiles.pmtiles`` and ``keys.json`` of each passed set to ``reference/boundaries/{set_id}/{stand}/``, writes its keys to
 ``earthx_boundary_key`` and closes the row as ``built``, else as ``failed`` with the code.
 
-**Without a hash in Git** (plan F13) a file is fetched only with ``--pin``: the run writes its SHA-256 to
-``boundary-pins.json`` in ``--out`` (never to the output or the log), and the rows say ``pinned``; the hash then goes
-into ``boundaries.yaml``. Without ``--pin`` such a file is skipped and its rows stay ``pending``.
+**Without a hash in Git** (plan F13) a file is fetched only with ``--pin``: the run writes its SHA-256 (of the content
+for a GeoJSON, A21f F17) to ``boundary-pins.json`` in ``--out`` (never to the output or the log), and the rows say
+``pinned``; the hash then goes into ``boundaries.yaml``. Without ``--pin`` such a file is skipped and its rows stay
+``pending``.
 
 **A trial** (``--trial STAND --out DIR [--source ID]``, the check ``a21-grenzen`` of plan §15) cuts every level of one
 stand of ``boundaries.yaml`` the same way, but **writes nothing** to the database or the object store and needs no
@@ -317,7 +318,8 @@ def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stan
     if job["sha256"] is None:
         pins = [{"source_id": source_id, "stand": stand, "sha256": result["sha256"]}]
         (out / PINS_NAME).write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
-        print(f"Hash der Datei in {PINS_NAME} geschrieben", flush=True)
+        of = "des Inhalts" if result.get("hash_of") == "content" else "der Datei"
+        print(f"Hash {of} in {PINS_NAME} geschrieben", flush=True)
     return 0 if all(numbers["outcome"] == "passed" for numbers in sets.values()) else 1
 
 

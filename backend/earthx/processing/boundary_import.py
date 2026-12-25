@@ -30,8 +30,10 @@ fails the set as ``selection_mismatch``.
 gets the name of the layer of the first set. An exception report of a web service ends the import as
 ``service_error``.
 
-**The hash first:** the file is hashed before anything reads it. A hash that differs from the one in Git ends the import
-as ``hash_mismatch``; without one in Git (a first run, question F13 of the plan) the hash is only reported.
+**The hash first:** the file is hashed before any tool reads it. A hash that differs from the one in Git ends the import
+as ``hash_mismatch``; without one in Git (a first run, question F13 of the plan) the hash is only reported. A GeoJSON is
+hashed by its content (:func:`content_sha256`, A21f F17 = 1): a web service writes each answer anew, with a time stamp,
+and its file would never hash the same twice.
 
 **Keys** (:func:`earthx.catalog.boundaries.normal_key`): a German key is the ARS with 12 digits (a key of 2, 3, 5 or 9
 digits is filled with zeros, plan §3.1); a Swiss one ``CH-<number>``. A raw value of another form ends the set as
@@ -87,6 +89,7 @@ __all__ = [
     "RESULT_NAME",
     "TILES_NAME",
     "BoundaryLimits",
+    "content_sha256",
     "registry_job",
     "run_boundary_import",
 ]
@@ -129,6 +132,96 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+_JSON_SPACE = re.compile(r"[ \t\n\r]*")
+_CONTENT_HASH = b"earthx geojson content 1\n"
+
+
+def _is_json(head: bytes) -> bool:
+    return head.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"{")
+
+
+def _as_float(value: Any) -> Any:
+    """Coordinates as floats at every depth, so that ``7`` and ``7.0`` are the same point."""
+    if isinstance(value, list):
+        return [_as_float(item) for item in value]
+    return float(value) if type(value) is int else value
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+
+
+def _feature_digest(feature: Any) -> bytes:
+    if not isinstance(feature, dict) or not isinstance(feature.get("geometry"), dict):
+        raise ValueError("feature")
+    geometry = dict(feature["geometry"])
+    geometry.pop("bbox", None)
+    if "coordinates" in geometry:
+        geometry["coordinates"] = _as_float(geometry["coordinates"])
+    return hashlib.sha256(_canonical({"geometry": geometry, "properties": feature.get("properties")})).digest()
+
+
+def _expect(text: str, pos: int, char: str) -> int:
+    if text[pos] != char:
+        raise ValueError(char)
+    return _JSON_SPACE.match(text, pos + 1).end()  # type: ignore[union-attr]
+
+
+def content_sha256(path: Path) -> str:
+    """The hash of a GeoJSON by its content: geometry and properties of every feature, each as canonical JSON (keys
+    sorted, coordinates as floats, no ``bbox``), the hashes of the features sorted, and the ``crs`` of the collection.
+    Everything else is left out: the members a web service writes anew with each answer (``timeStamp``,
+    ``numberMatched``, ``totalFeatures``, links), the ``id`` of a feature and the order of the features. The features are
+    read one by one, so that the memory stays near the size of the file. Not a GeoJSON collection: ``format_unknown``."""
+    decoder = json.JSONDecoder()
+    digests: list[bytes] = []
+    crs: Any = None
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        pos = _expect(text, _JSON_SPACE.match(text, 0).end(), "{")  # type: ignore[union-attr]
+        found = False
+        while text[pos] != "}":
+            key, pos = decoder.raw_decode(text, pos)
+            if not isinstance(key, str):
+                raise ValueError("key")
+            pos = _expect(text, _JSON_SPACE.match(text, pos).end(), ":")  # type: ignore[union-attr]
+            if key == "features":
+                if found:
+                    raise ValueError("features")
+                found = True
+                pos = _expect(text, pos, "[")
+                while text[pos] != "]":
+                    feature, pos = decoder.raw_decode(text, pos)
+                    digests.append(_feature_digest(feature))
+                    pos = _JSON_SPACE.match(text, pos).end()  # type: ignore[union-attr]
+                    if text[pos] == ",":
+                        pos = _expect(text, pos, ",")
+                        if text[pos] == "]":
+                            raise ValueError("]")
+                    elif text[pos] != "]":
+                        raise ValueError(",")
+                pos = _expect(text, pos, "]")
+            else:
+                value, pos = decoder.raw_decode(text, pos)
+                if key == "crs":
+                    crs = value
+            pos = _JSON_SPACE.match(text, pos).end()  # type: ignore[union-attr]
+            if text[pos] == ",":
+                pos = _expect(text, pos, ",")
+                if text[pos] == "}":
+                    raise ValueError("}")
+            elif text[pos] != "}":
+                raise ValueError(",")
+        if not found or _JSON_SPACE.match(text, pos + 1).end() != len(text):  # type: ignore[union-attr]
+            raise ValueError("end")
+        digest = hashlib.sha256(_CONTENT_HASH + _canonical(crs) + b"\n")
+    except (ValueError, IndexError, UnicodeDecodeError, RecursionError):
+        raise ImportFailed("format_unknown") from None
+    for one in sorted(digests):
+        digest.update(one)
+    return digest.hexdigest()
+
+
 def _from_geojson(source: Path, workdir: Path, layer: str, runner: _Runner, tools: Tools) -> Path:
     """The GeoJSON as a GeoPackage with the one layer ``layer``; a JSON the tool cannot read is ``format_unknown``."""
     text = source.rename(workdir / "source.geojson")
@@ -155,7 +248,7 @@ def _geopackage(source: Path, workdir: Path, member: str | None, limits: Boundar
         return source.rename(workdir / "source.gpkg")
     if b"ExceptionReport" in head:
         raise ImportFailed("service_error")
-    if convert is not None and head.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"{"):
+    if convert is not None and _is_json(head):
         return convert(source)
     if not head.startswith(b"PK\x03\x04"):
         raise ImportFailed("format_unknown")
@@ -620,7 +713,9 @@ def run_boundary_import(
     source = workdir / "source.bin"
     fetched = fetch(str(job["source"]), source, limits.max_source_bytes)
     source_bytes = fetched[0] if isinstance(fetched, tuple) else fetched
-    digest = _sha256(source)
+    with source.open("rb") as file:
+        geojson = _is_json(file.read(1024))
+    digest = content_sha256(source) if geojson else _sha256(source)
     if expected is not None and digest != expected:
         source.unlink(missing_ok=True)
         raise ImportFailed("hash_mismatch")
@@ -644,6 +739,7 @@ def run_boundary_import(
     (workdir / "source.gpkg").unlink(missing_ok=True)
     result = {
         "sha256": digest,
+        "hash_of": "content" if geojson else "file",
         "pinned": expected is None,
         "source_bytes": source_bytes,
         "sets": results,

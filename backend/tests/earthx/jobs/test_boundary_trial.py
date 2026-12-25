@@ -36,6 +36,7 @@ class _Child:
         self.failed = failed
         self.sets = sets
         self.jobs: list[dict[str, Any]] = []
+        self.result: dict[str, Any] = {}
         self.hosts: list[str] = []
 
     def child(self, workdir: Path, beat: Any, turns: Any) -> dict[str, Any]:
@@ -47,7 +48,7 @@ class _Child:
             raise self.failed
         sets = self.sets if self.sets is not None else {spec["set"]: NUMBERS for spec in job["sets"]}
         result = {"sha256": DIGEST, "pinned": job["sha256"] is None, "source_bytes": 70 * 1024**2, "sets": sets,
-                  "peak_mb": 300.0}
+                  "peak_mb": 300.0, **self.result}
         (workdir / boundaries.RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
         return {"peak_mb": 420.0}
 
@@ -154,6 +155,7 @@ def test_a_trial_of_austria_names_the_overlap_check_of_every_set(child: _Child, 
                                                                  capsys: pytest.CaptureFixture[str]) -> None:
     """A21f-AT: the districts with Vienna whole and split, the sum against the union; a failed check with its numbers,
     a missing field with the fields of the layer, never an address or a hash."""
+    child.result = {"hash_of": "content"}
     child.sets = {
         "at-district": {**NUMBERS, "areas": 94, "parts": 94, "area_km2": 83882.4, "union_km2": 83882.1,
                         "overlap_pct": 0.0004},
@@ -169,7 +171,8 @@ def test_a_trial_of_austria_names_the_overlap_check_of_every_set(child: _Child, 
             "Abweichung Summe/Vereinigung +0.000 %, 900 Kacheln") in out
     assert ("  AT district_wien_split 2026-01-01: failed overlapping_areas, Fläche 84297 km², Vereinigung 83882 km², "
             "Abweichung Summe/Vereinigung +0.495 %") in out
-    assert "Hash der Datei in boundary-pins.json geschrieben" in out
+    assert "Hash des Inhalts in boundary-pins.json geschrieben" in out
+    assert json.loads((tmp_path / "boundary-pins.json").read_text(encoding="utf-8"))[0]["sha256"] == DIGEST
     assert DIGEST not in out and "https" not in out and "statistik" not in out and "STATISTIK" not in out
 
 

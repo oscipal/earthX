@@ -6,6 +6,7 @@
 # `gateway`, checks the hash and writes tiles and keys to the object store (reference/boundaries/<set>/<stand>/).
 #
 # `sha256: null` until the first run reports the hash of the file (F13 = 1, Otto 17.12.2026); then it is written here.
+# A GeoJSON (the WFS of Statistik Austria) is hashed by its content, not as a file (A21f F17 = 1, Otto 25.12.2026).
 # `where`: fields that must equal the value (VG250: GF 4 is the land part of an area; GF 2, water of the coast and
 # Lake Constance, shares the key, documentation of VG250 p. 5, 7). `area_km2`: the area the sum of a level must reach
 # within 1 % (plan §4.3).

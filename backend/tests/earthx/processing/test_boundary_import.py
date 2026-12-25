@@ -27,6 +27,7 @@ from earthx.processing.boundary_import import (
     RESULT_NAME,
     TILES_NAME,
     BoundaryLimits,
+    content_sha256,
     registry_job,
     run_boundary_import,
 )
@@ -265,6 +266,7 @@ def test_the_fixture_gives_three_areas_with_their_keys_and_one_layer_of_tiles(tm
     result = run_boundary_import(workdir, fetch=_fetching(content))
 
     assert result["sha256"] == hashlib.sha256(content).hexdigest() and result["pinned"] is True
+    assert result["hash_of"] == "file"
     outcome = result["sets"]["de-municipality"]
     assert outcome["outcome"] == "passed" and outcome["check_reason"] == "ok"
     # The water part (GF 2) stays out; the exclave of Beta is a part of Beta, not an area of its own.
@@ -587,6 +589,114 @@ def test_a_geojson_gets_the_layer_of_the_first_set(tmp_path: Path) -> None:
     result, _ = _at("at_municipalities.geojson", sets, tmp_path)
     assert result["sets"]["at-municipality"]["outcome"] == "passed"
     assert _outcome(result, "at-district") == {"outcome": "failed", "check_reason": "layer_missing"}
+
+
+# --- The hash of a GeoJSON by its content (A21f F17 = 1) -------------------------------------------------------------
+
+_ANSWER = json.loads((FIXTURES / "at_districts.geojson").read_text(encoding="utf-8"))
+
+
+def _hash_of(tmp_path: Path, data: object = None, *, raw: bytes | None = None) -> str:
+    path = tmp_path / "answer.json"
+    path.write_bytes(raw if raw is not None else json.dumps(_ANSWER if data is None else data).encode())
+    return content_sha256(path)
+
+
+def _answer(change) -> dict:
+    data = json.loads(json.dumps(_ANSWER))
+    change(data)
+    return data
+
+
+def _next_answer(data: dict) -> None:
+    """A second answer of the service: new time stamp and counts, other ids, other order, numbers and keys as written
+    by another serialiser."""
+    data.update(timeStamp="2027-01-01T00:00:00.000Z", numberMatched=99, totalFeatures=99, links=[{"href": "x"}])
+    data["features"].reverse()
+    for number, feature in enumerate(data["features"]):
+        feature["id"] = f"other.{number}"
+        feature["geometry"]["bbox"] = [0, 0, 1, 1]
+        feature["geometry"]["coordinates"] = [[[float(x), float(y)] for x, y in ring]
+                                              for ring in feature["geometry"]["coordinates"]]
+        feature["properties"] = dict(reversed(feature["properties"].items()))
+
+
+def test_two_answers_of_the_service_with_the_same_areas_hash_the_same(tmp_path: Path) -> None:
+    first = _hash_of(tmp_path)
+    assert first == _hash_of(tmp_path, _answer(_next_answer))
+    indented = b"\xef\xbb\xbf \n" + json.dumps(_answer(_next_answer), indent=4, ensure_ascii=False).encode()
+    assert first == _hash_of(tmp_path, raw=indented)
+    assert first != hashlib.sha256(json.dumps(_ANSWER).encode()).hexdigest()
+
+
+def _moved(data: dict) -> None:
+    data["features"][0]["geometry"]["coordinates"][0][1][0] += 0.001
+
+
+def _renamed(data: dict) -> None:
+    data["features"][1]["properties"]["g_name"] = "Stadt "
+
+
+def _rekeyed(data: dict) -> None:
+    data["features"][1]["properties"]["g_id"] = 900
+
+
+def _dropped(data: dict) -> None:
+    del data["features"][2]
+
+
+def _doubled(data: dict) -> None:
+    data["features"].append(data["features"][0])
+
+
+def _crs(data: dict) -> None:
+    data["crs"] = {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::4326"}}
+
+
+def _new_property(data: dict) -> None:
+    data["features"][0]["properties"]["extra"] = None
+
+
+@pytest.mark.parametrize("change", [_moved, _renamed, _rekeyed, _dropped, _doubled, _crs, _new_property])
+def test_any_change_of_geometry_attributes_or_areas_changes_the_hash(tmp_path: Path, change) -> None:
+    assert _hash_of(tmp_path, _answer(change)) != _hash_of(tmp_path)
+
+
+@pytest.mark.parametrize("raw", [
+    b"", b"[]", b"{}", b'{"features": {}}', b'{"features": [1]}', b'{"features": [{"properties": {}}]}',
+    b'{"features": [{"geometry": [1]}]}', b'{"features": []} x', b'{"features": [], "features": []}',
+    b'{"features": [{"geometry": {}} {"geometry": {}}]}', b'{"features": [{"geometry": {}},]}',
+    b'{"features": [] "a": 1}', b'{"features": [], }', b'{"features": [{"geometry": {"coordinates": [NaN, 1]}}]}',
+    b'{"features": [{"geometry": {}, "properties": {"name": "\\ud800"}}]}', b'{"features": [], "a": "\xff"}',
+    b'{7: []}', b'{"features" []}', b'{"features": [' + b"[" * 100000 + b"]" * 100000 + b"]}",
+])
+def test_a_file_that_is_no_geojson_collection_has_no_content_hash(tmp_path: Path, raw: bytes) -> None:
+    with pytest.raises(ImportFailed) as failed:
+        _hash_of(tmp_path, raw=raw)
+    assert failed.value.code == "format_unknown"
+
+
+def test_an_empty_collection_has_a_hash_of_its_own(tmp_path: Path) -> None:
+    empty = _hash_of(tmp_path, raw=b'{"type": "FeatureCollection", "features": []}')
+    assert empty == _hash_of(tmp_path, raw=b'{"features":[],"timeStamp":"x"}') != _hash_of(tmp_path)
+
+
+def test_a_geojson_is_checked_against_the_hash_of_its_content_not_of_the_file(tmp_path: Path) -> None:
+    content = json.dumps(_ANSWER).encode()
+    workdir = _job(tmp_path / "w", sets=[_AT_SET], sha256=hashlib.sha256(content).hexdigest())
+    with pytest.raises(ImportFailed) as failed:
+        run_boundary_import(workdir, fetch=_fetching(content))
+    assert failed.value.code == "hash_mismatch"
+
+
+@needs_tools
+def test_the_hash_in_git_lets_every_answer_with_the_same_areas_through(tmp_path: Path) -> None:
+    pinned = _hash_of(tmp_path)
+    for name, data in (("first", _ANSWER), ("second", _answer(_next_answer))):
+        sets = [{**_AT_SET, "layer": "bezirke"}]
+        result = run_boundary_import(_job(tmp_path / name, sets=sets, sha256=pinned),
+                                     fetch=_fetching(json.dumps(data).encode()))
+        assert (result["sha256"], result["hash_of"], result["pinned"]) == (pinned, "content", False)
 
 
 @needs_tools
