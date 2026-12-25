@@ -83,7 +83,8 @@ def test_a_trial_cuts_every_level_of_the_stand_and_writes_its_numbers_to_out(
     # The peak of the import once, each level with the peak of its own tools.
     assert "Datei: 70.0 MB, Spitze des Imports 420 MB" in out
     assert ("  DE district 2025-12-31: built, 400 Gebiete (431 Teile), Fläche 357590 km², 900 Kacheln "
-            "(z0 1 z10 300 z11 599), 9.0 MB, größte Kachel 205 KB, Spitze 310 MB") in out
+            "(z0 1 z10 300 z11 599), 9.0 MB, größte Kachel 205 KB, Spitze 310 MB, "
+            "Ausdehnung W 5.9 S 47.3 O 15.0 N 55.1") in out
     assert DIGEST not in out and job["sha256"] not in out and "https" not in out and "gdz" not in out
     numbers = json.loads((tmp_path / boundaries.TRIAL_NAME).read_text(encoding="utf-8"))
     assert numbers["stand"] == STAND and numbers["sets"]["de-municipality"]["areas"] == 400

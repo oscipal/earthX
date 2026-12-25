@@ -274,7 +274,8 @@ def _line(set_id: str, stand: str, numbers: dict[str, Any]) -> str:
     return (f"{head} built, {numbers['areas']} Gebiete ({numbers['parts']} Teile), Fläche {numbers['area_km2']:.0f} km²"
             f"{_overlap_text(numbers)}, {numbers['tiles']} Kacheln ({per_zoom}), "
             f"{numbers['tiles_bytes'] / 1024**2:.1f} MB, größte Kachel {numbers['largest_tile_bytes'] / 1024:.0f} KB, "
-            f"Spitze {numbers['peak_mb']:.0f} MB")
+            f"Spitze {numbers['peak_mb']:.0f} MB, Ausdehnung W {numbers['west']:.1f} S {numbers['south']:.1f} "
+            f"O {numbers['east']:.1f} N {numbers['north']:.1f}")
 
 
 def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stand: str) -> int:
