@@ -977,6 +977,20 @@ let shelfLocked = false;
 let shelfKey = SHELF_KEY;
 // Whether a source was set since the page started; until then the list is the browser's, as without accounts.
 let sourceSet = false;
+// The first list of jobs of the source chosen (M6-39 J8): the layers kept across a reload wait for it before a result of a job the list
+// does not know goes.
+let jobsReady: Promise<void> | null = null;
+let jobsReadyWaiting: (() => void)[] = [];
+function setJobsReady(ready: Promise<void>): void {
+  jobsReady = ready;
+  const waiting = jobsReadyWaiting;
+  jobsReadyWaiting = [];
+  for (const go of waiting) void ready.then(go, go);
+}
+export const jobListReady = (): Promise<void> => jobsReady ?? new Promise((go) => jobsReadyWaiting.push(go));
+// Whether the last list of the account came from the server; without it a job the list lacks may still be there.
+let listingFailed = false;
+export const jobListComplete = (): boolean => !listingFailed;
 // When the server was last asked for the list of the account; a focus asks again after `LIST_GAP_MS`.
 let listedAt = 0;
 const LIST_GAP_MS = 30_000;
@@ -1011,6 +1025,9 @@ export function resetJobs(): void {
   copiesDropped = false;
   shelfKey = SHELF_KEY;
   sourceSet = false;
+  jobsReady = null;
+  jobsReadyWaiting = [];
+  listingFailed = false;
   listedAt = 0;
   cancellingBatches.clear();
   retryingBatches.clear();
@@ -2547,9 +2564,10 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
       shelfLocked = false;
       copiesDropped = false;
       shelfKey = source === 'account' ? ACCOUNT_SHELF_KEY : SHELF_KEY;
+      listingFailed = false;
       set({ jobSource: source, jobs: [], batches: [], groups: [], shelf: 'ok', detailJobID: null });
       if (source === 'browser') get().resumeJobs();
-      else if (source === 'account') void get().refreshAccountJobs();
+      setJobsReady(source === 'account' ? get().refreshAccountJobs() : Promise.resolve());
     },
     refreshAccountJobs: async () => {
       if (get().jobSource !== 'account') return;
@@ -2561,6 +2579,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
         // No list now: what this browser kept for the account stands until the next try.
         listed = null;
       }
+      listingFailed = listed === null;
       if (get().jobSource !== 'account') return;
       const now = Date.now();
       const kept = loadShelf(now, ACCOUNT_SHELF_KEY);

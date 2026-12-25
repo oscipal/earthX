@@ -1,20 +1,28 @@
-// The layers of the layer manager across a reload of the page (M6-39, plan `docs/plans/m6/m6-39-ebenen-nach-reload.md`, J1–J16 = 1).
+// The layers of the layer manager and the last search across a reload of the page (M6-39, plan `docs/plans/m6/m6-39-ebenen-nach-reload.md`,
+// J1–J16 = 1, with Otto's additions of 24., 25. and 26.12.2026).
 //
 // - One key of `localStorage`: `earthx.layers` without an account, `earthx.layers.account` while signed in (J5). At "Sign in" the layers of
 //   the first go to the end of the second, each once, and the first is emptied (§9a); "Sign out" empties the second.
-// - Format `{ v: 1, saved, layers: [{ layer, selections? }] }`, top of the list first. A higher `v` is left as it is, and the page keeps
-//   its layers in memory only; a value that is no such object is replaced at the next write (J11).
-// - Every layer is read on its own: one that is malformed is dropped, the others come back (J11).
+// - Format `{ v: 1, saved, owner?, search?, layers: [{ layer, selections?, clipped?, rebuild? }] }`, top of the list first. A higher `v` is
+//   left as it is, and the page keeps its layers in memory only; a value that is no such object is replaced at the next write (J11).
+// - `owner` is the tag of the account (`GET /account`): a key of another tag is dropped unseen; one written before the tags is taken as
+//   the account's own.
+// - Every layer is read on its own: one that is malformed is dropped, the others come back (J11). Before they come back, the host checks
+//   them against the catalog and the list of jobs (§5) and builds layers of quicklooks again (J9).
 // - What is kept is the saved look, never one that is only applied (J3). Never a preview of the processing panel (J1), never a key,
-//   a `data:` or `blob:` address or one with a signature (§2.1). The AOI only where a layer is cut to it, rounded (J13).
-// - At most 256 KiB: what does not fit are the lowest layers, which stay in the list but not in the browser (J10).
+//   a `data:` or `blob:` address or one with a signature (§2.1). The AOI of the page always, and of a layer where it is cut to it, rounded
+//   (J13); the parameters of the last search, never its results.
+// - At most 256 KiB: what does not fit are the lowest layers, which stay in the list but not in the browser (J10); they, and every layer a
+//   full or closed storage does not keep, carry a ⚠ beside the pencil.
 // - A list not written for 30 days is dropped as a whole (J13). Every load writes it again.
 
 import { selectionIdOfUrl, selectionListOf, adoptSelectionList, type SelectionList } from './mosaicSelection';
 import type { LayerOverlay, MapLayer } from './layers';
 import { AOI_CLIP_PROTOCOL, clipTileUrl } from './aoiClip';
 import { BASE } from './api';
+import type { Evaluate } from './aoiFilter';
 import { counted } from './plural';
+import type { FilterInputs } from './searchFilters';
 
 export const LAYERS_KEY = 'earthx.layers';
 export const ACCOUNT_LAYERS_KEY = 'earthx.layers.account';
@@ -49,6 +57,26 @@ export interface StoredEntry {
   // The places of the overlays the map cuts to the AOI in the browser (`aoiClip.ts`): kept without the cut, whose key lives only in the
   // page, and cut again to the layer's AOI when they come back.
   clipped?: number[];
+  // A layer of quicklooks whose images have addresses that are not kept (a signature, a token, another scheme): kept without them, and
+  // built again from its scenes after the reload (J9).
+  rebuild?: true;
+}
+
+// The parameters of the last search (Otto, 25.12.2026, change of J2): run again after a reload. Never its results.
+export interface KeptSearchParams {
+  datasetIds: string[];
+  dateFrom: string;
+  dateTo: string;
+  filters: Record<string, FilterInputs>;
+  within: Record<string, boolean>;
+  evaluate: Evaluate;
+}
+
+// What is kept besides the layers: the AOI ("Search area"), always, rounded, and the last search, if there was one since the results
+// were last cleared.
+export interface KeptSearch {
+  aoi: GeoJSON.Geometry | null;
+  last: KeptSearchParams | null;
 }
 
 interface KeptStorage {
@@ -202,8 +230,11 @@ export const unclippedUrl = (url: string): string | null => CLIPPED.exec(url)?.[
 export function entryOf(layer: MapLayer, base: string = BASE): StoredEntry | null {
   if (layer.derived === 'preview') return null;
   const look = savedLook(layer);
+  const r = look.restore;
+  const rebuild =
+    look.derived === undefined && !r.focusMode && r.datasetId !== null && r.itemIds.length > 0 && look.overlays.some((o) => o.kind === 'image' && !isKeepableUrl(o.url, base));
   const clipped: number[] = [];
-  const overlays = look.overlays.map((o, place): LayerOverlay => {
+  const overlays = (rebuild ? [] : look.overlays).map((o, place): LayerOverlay => {
     if (o.kind === 'image') return o.clipRings ? { ...o, clipRings: roundCoords(o.clipRings, round(RING_DIGITS)) as [number, number][][] } : o;
     const inner = unclippedUrl(o.tileUrl);
     if (inner === null) return o;
@@ -219,7 +250,7 @@ export function entryOf(layer: MapLayer, base: string = BASE): StoredEntry | nul
     const list = selectionListOf(id);
     if (list) selections.push({ id, ...list });
   }
-  return { layer: kept, ...(selections.length > 0 ? { selections } : {}), ...(clipped.length > 0 ? { clipped } : {}) };
+  return { layer: kept, ...(selections.length > 0 ? { selections } : {}), ...(clipped.length > 0 ? { clipped } : {}), ...(rebuild ? { rebuild: true as const } : {}) };
 }
 
 // The overlays at `clipped` cut again to the layer's AOI; without an AOI they stay whole.
@@ -241,17 +272,76 @@ const selectionOk = (v: unknown): v is SelectionList & { id: string } =>
   Array.isArray(v.assets) &&
   v.assets.every((a) => isText(a, 256));
 
+const MAX_AOI_POSITIONS = 20_000;
+
+// A point, polygon or multipolygon of positions on the globe, at most so many of them; `null` where it is none.
+function geometryOf(value: unknown): GeoJSON.Geometry | null {
+  if (!isObject(value) || !['Point', 'Polygon', 'MultiPolygon'].includes(value.type as string)) return null;
+  let count = 0;
+  const position = (p: unknown): boolean =>
+    Array.isArray(p) && p.length >= 2 && isNumber(p[0]) && isNumber(p[1]) && Math.abs(p[0]) <= 360 && Math.abs(p[1]) <= 90 && ++count <= MAX_AOI_POSITIONS;
+  const ring = (r: unknown): boolean => Array.isArray(r) && r.length >= 4 && r.every(position);
+  const polygon = (p: unknown): boolean => Array.isArray(p) && p.length >= 1 && p.every(ring);
+  const c = value.coordinates;
+  const ok = value.type === 'Point' ? position(c) : value.type === 'Polygon' ? polygon(c) : Array.isArray(c) && c.length >= 1 && c.every(polygon);
+  return ok ? (roundGeometry({ type: value.type, coordinates: c } as GeoJSON.Geometry)) : null;
+}
+
+const DAY = /^(\d{4}-\d{2}-\d{2})?$/u;
+const textList = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= 200 && v.every((x) => isText(x, max));
+
+function filtersOf(value: unknown): Record<string, FilterInputs> | null {
+  if (!isObject(value)) return null;
+  const out: Record<string, FilterInputs> = {};
+  for (const [datasetId, inputs] of Object.entries(value)) {
+    if (!isText(datasetId, 256) || !isObject(inputs)) return null;
+    const fields: FilterInputs = {};
+    for (const [property, input] of Object.entries(inputs)) {
+      if (!isText(property, 256) || !isObject(input)) return null;
+      if (input.kind === 'range' && isText(input.from, 64) && isText(input.to, 64)) fields[property] = { kind: 'range', from: input.from, to: input.to };
+      else if (input.kind === 'values' && textList(input.values, 256)) fields[property] = { kind: 'values', values: [...input.values] };
+      else return null;
+    }
+    out[datasetId] = fields;
+  }
+  return out;
+}
+
+// The search kept with the layers, or `null` where there is none or it is malformed (it then goes, the layers stay).
+export function searchOf(value: unknown): KeptSearch | null {
+  const v = plain(value);
+  if (!isObject(v)) return null;
+  const aoi = v.aoi === null ? null : geometryOf(v.aoi);
+  if (v.aoi !== null && aoi === null) return null;
+  const l = v.last;
+  if (l === null) return { aoi, last: null };
+  if (!isObject(l) || !textList(l.datasetIds, 256) || !isText(l.dateFrom, 10) || !isText(l.dateTo, 10) || !DAY.test(l.dateFrom) || !DAY.test(l.dateTo)) return null;
+  const filters = filtersOf(l.filters);
+  if (!filters || !isObject(l.within) || !Object.values(l.within).every((b) => typeof b === 'boolean')) return null;
+  if (l.evaluate !== 'pass' && l.evaluate !== 'scene') return null;
+  return { aoi, last: { datasetIds: [...l.datasetIds], dateFrom: l.dateFrom, dateTo: l.dateTo, filters, within: { ...(l.within as Record<string, boolean>) }, evaluate: l.evaluate } };
+}
+
+// The search as it is written: the AOI rounded, nothing else of the page.
+export const keptSearchOf = (search: KeptSearch | null): KeptSearch | null =>
+  search && (search.aoi || search.last) ? searchOf({ aoi: search.aoi, last: search.last }) : null;
+
 export interface ReadLayers {
   entries: StoredEntry[];
+  search: KeptSearch | null;
   // Entries that were there and could not be read (J11).
   dropped: number;
   // A value of a later format: neither read nor overwritten.
   foreign: boolean;
+  // A list of another account (§9a, Nachtrag 24.12.2026): dropped, never shown, nothing said of it.
+  other: boolean;
 }
 
-const NOTHING: ReadLayers = { entries: [], dropped: 0, foreign: false };
+const NOTHING: ReadLayers = { entries: [], search: null, dropped: 0, foreign: false, other: false };
 
-export function readLayers(key: string, now: number, storage: KeptStorage | null = storageOf(), base: string = BASE): ReadLayers {
+// `owner`: the tag of the account signed in (`GET /account`), for its key; a list written with another tag is another account's. A list
+// written without one (before the tags) is taken as the account's own.
+export function readLayers(key: string, now: number, storage: KeptStorage | null = storageOf(), base: string = BASE, owner: string | null = null): ReadLayers {
   let text: string | null = null;
   try {
     text = storage?.getItem(key) ?? null;
@@ -268,6 +358,7 @@ export function readLayers(key: string, now: number, storage: KeptStorage | null
   if (!isObject(value) || !isNumber(value.v)) return { ...NOTHING, dropped: 1 };
   if (value.v > LAYERS_FORMAT) return { ...NOTHING, foreign: true };
   if (value.v !== LAYERS_FORMAT || !Array.isArray(value.layers)) return { ...NOTHING, dropped: 1 };
+  if (owner !== null && value.owner !== undefined && value.owner !== owner) return { ...NOTHING, other: true };
   const saved = isText(value.saved, 64) ? Date.parse(value.saved) : NaN;
   if (!Number.isFinite(saved) || now - saved > LAYERS_KEPT_MS) return NOTHING;
   const entries: StoredEntry[] = [];
@@ -280,17 +371,27 @@ export function readLayers(key: string, now: number, storage: KeptStorage | null
     }
     const selections = Array.isArray(item.selections) ? item.selections.filter(selectionOk) : [];
     const clipped = Array.isArray(item.clipped) ? item.clipped.filter((p): p is number => Number.isInteger(p)) : [];
-    entries.push({ layer: clippedAgain(layer, clipped), ...(selections.length > 0 ? { selections } : {}), ...(clipped.length > 0 ? { clipped } : {}) });
+    const rebuild = item.rebuild === true && layer.derived === undefined && layer.restore.itemIds.length > 0 ? { rebuild: true as const } : {};
+    entries.push({ layer: clippedAgain(layer, clipped), ...(selections.length > 0 ? { selections } : {}), ...(clipped.length > 0 ? { clipped } : {}), ...rebuild });
   }
-  return { entries, dropped, foreign: false };
+  const search = value.search === undefined ? null : searchOf(value.search);
+  return { entries, search, dropped, foreign: false, other: false };
 }
 
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
 
 // The value written for these entries, the lowest left out until it fits (J10), and how many were left out.
-export function fitted(entries: readonly StoredEntry[], now: number, max = MAX_STORED_BYTES): { text: string | null; left: number } {
+// `extra`: the owner and the search, kept with the layers; a search too large for the whole is left out.
+export function fitted(
+  entries: readonly StoredEntry[],
+  now: number,
+  max = MAX_STORED_BYTES,
+  extra: { owner?: string; search?: KeptSearch } = {},
+): { text: string | null; left: number } {
   const saved = new Date(now).toISOString();
-  const head = bytes(JSON.stringify({ v: LAYERS_FORMAT, saved, layers: [] }));
+  let extras: { owner?: string; search?: KeptSearch } = extra;
+  if (bytes(JSON.stringify({ v: LAYERS_FORMAT, saved, ...extras, layers: [] })) > max) extras = extra.owner ? { owner: extra.owner } : {};
+  const head = bytes(JSON.stringify({ v: LAYERS_FORMAT, saved, ...extras, layers: [] }));
   let size = head;
   const kept: StoredEntry[] = [];
   for (const entry of entries) {
@@ -300,8 +401,8 @@ export function fitted(entries: readonly StoredEntry[], now: number, max = MAX_S
     kept.push(entry);
   }
   const left = entries.length - kept.length;
-  if (kept.length === 0) return { text: null, left };
-  return { text: JSON.stringify({ v: LAYERS_FORMAT, saved, layers: kept }), left };
+  if (kept.length === 0 && !extras.search) return { text: null, left };
+  return { text: JSON.stringify({ v: LAYERS_FORMAT, saved, ...extras, layers: kept }), left };
 }
 
 // What makes two layers the same at "Sign in" (§9a): the same source, the same scenes, the same look.
@@ -347,12 +448,20 @@ export interface LayerKeeperHost {
   notify: (text: string) => void;
   // The layers the last write could not keep, by id; empty when every layer is kept.
   mark: (notKept: Readonly<Record<string, NotKept>>) => void;
+  // The AOI and the last search of the page, and their way back after a reload (Otto, 25.12.2026); without them only layers are kept.
+  search?: () => KeptSearch | null;
+  restoreSearch?: (search: KeptSearch) => void;
+  // The checks of §5 before anything comes back: what the catalog and the list of jobs still know, the quicklooks built again (J9).
+  // Gives the entries that stay and how many went. Without it every entry that reads comes back.
+  check?: (entries: StoredEntry[]) => Promise<{ entries: StoredEntry[]; dropped: number }>;
 }
 
 interface Keeper {
   host: LayerKeeperHost;
   storage: KeptStorage | null;
   key: string | null;
+  // The tag of the account its key is bound to; `null` for the browser's key, or where the platform gives none.
+  owner: string | null;
   foreign: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   saidFull: boolean;
@@ -376,16 +485,18 @@ function mark(k: Keeper, notKept: Record<string, NotKept>): void {
 
 let keeper: Keeper | null = null;
 
-function writeNow(now: number = Date.now()): void {
+// Whether the storage holds what was written.
+function writeNow(now: number = Date.now()): boolean {
   const k = keeper;
-  if (!k || !k.key || k.foreign) return;
+  if (!k || !k.key || k.foreign) return false;
   const storage = k.storage;
   if (k.timer) {
     clearTimeout(k.timer);
     k.timer = null;
   }
   const entries = k.host.layers().map((l) => entryOf(l)).filter((e): e is StoredEntry => e !== null);
-  const { text, left } = fitted(entries, now);
+  const search = keptSearchOf(k.host.search?.() ?? null);
+  const { text, left } = fitted(entries, now, MAX_STORED_BYTES, { ...(k.owner ? { owner: k.owner } : {}), ...(search ? { search } : {}) });
   const lowest = entries.slice(entries.length - left);
   try {
     if (!storage) throw new Error('no storage');
@@ -397,7 +508,7 @@ function writeNow(now: number = Date.now()): void {
     // What the storage still holds from before stays kept; every other layer is not.
     const why: NotKept = storage && isFull(error) ? 'full' : 'off';
     mark(k, Object.fromEntries(entries.filter((e) => k.written.get(e.layer.id) !== JSON.stringify(e)).map((e) => [e.layer.id, why])));
-    return;
+    return false;
   }
   k.written = new Map(entries.slice(0, entries.length - left).map((e) => [e.layer.id, JSON.stringify(e)]));
   mark(k, Object.fromEntries(lowest.map((e) => [e.layer.id, 'full' as const])));
@@ -405,53 +516,91 @@ function writeNow(now: number = Date.now()): void {
     k.saidLeft = true;
     k.host.notify(notKeptNotice(left));
   }
+  return true;
 }
 
 const scheduleWrite = () => {
   const k = keeper;
   if (!k || !k.key || k.foreign || k.timer) return;
-  k.timer = setTimeout(() => writeNow(), WRITE_GAP_MS);
+  k.timer = setTimeout(flush, WRITE_GAP_MS);
 };
 
-const flush = () => writeNow();
+const flush = () => {
+  writeNow();
+};
 
-// Once the datasets and the first answer about the account are there: the kept layers come back, and from then on every change is
-// written. `signedIn` takes the browser's layers into the account's key (§9a).
-export function startKeepingLayers(host: LayerKeeperHost, signedIn: boolean, now: number = Date.now(), storage: KeptStorage | null = storageOf()): void {
+const removeKey = (storage: KeptStorage | null, key: string) => {
+  try {
+    storage?.removeItem(key);
+  } catch {
+    /* a storage that throws keeps nothing anyway */
+  }
+};
+
+// Once the datasets and the first answer about the account are there: the kept layers and search come back, after the checks of the host,
+// and from then on every change is written. `signedIn` takes the browser's layers into the account's key (§9a); `owner` is the tag of
+// the account, and a key of another tag is dropped unseen (Nachtrag 24.12.2026). Until the checks are done nothing is written, so that
+// a page left meanwhile loses nothing.
+let starts = 0;
+
+export async function startKeepingLayers(
+  host: LayerKeeperHost,
+  signedIn: boolean,
+  now: number = Date.now(),
+  storage: KeptStorage | null = storageOf(),
+  owner: string | null = null,
+): Promise<void> {
   stopKeepingLayers();
+  const start = ++starts;
   const key = signedIn ? ACCOUNT_LAYERS_KEY : LAYERS_KEY;
-  const own = readLayers(key, now, storage);
+  const own = readLayers(key, now, storage, BASE, signedIn ? owner : null);
+  if (own.other) removeKey(storage, key);
   let entries = own.entries;
+  let search = own.search;
   let dropped = own.dropped;
+  let browserTaken = false;
   if (signedIn && !own.foreign) {
     const browser = readLayers(LAYERS_KEY, now, storage);
     if (!browser.foreign) {
       entries = mergedEntries(entries, browser.entries);
+      search = search ?? browser.search;
       dropped += browser.dropped;
-      try {
-        storage?.removeItem(LAYERS_KEY);
-      } catch {
-        /* a storage that throws keeps nothing anyway */
-      }
+      browserTaken = true;
     }
   }
-  keeper = { host, storage, key, foreign: own.foreign, timer: null, saidFull: false, saidLeft: false, unsubscribe: null, written: new Map(own.entries.map((e) => [e.layer.id, JSON.stringify(e)])), marked: '[]' };
+  if (host.check && entries.length > 0) {
+    const checked = await host.check(entries);
+    if (start !== starts) return;
+    entries = checked.entries;
+    dropped += checked.dropped;
+  }
+  keeper = {
+    host,
+    storage,
+    key,
+    owner: signedIn ? owner : null,
+    foreign: own.foreign,
+    timer: null,
+    saidFull: false,
+    saidLeft: false,
+    unsubscribe: null,
+    written: new Map(own.entries.map((e) => [e.layer.id, JSON.stringify(e)])),
+    marked: '[]',
+  };
   for (const entry of entries) for (const s of entry.selections ?? []) adoptSelectionList(s.id, s);
   if (entries.length > 0) host.restore(entries.map((e) => e.layer));
+  if (search) host.restoreSearch?.(search);
   if (dropped > 0) host.notify(NOT_RESTORED_NOTICE);
   keeper.unsubscribe = host.subscribe(scheduleWrite);
   globalThis.addEventListener?.('pagehide', flush);
-  writeNow(now);
+  // The browser's layers are in the account's key now (§9a); where that write fails, they stay where they were.
+  if (writeNow(now) && browserTaken) removeKey(storage, LAYERS_KEY);
 }
 
 // "Sign out" and "Delete account": the account's layers go from the browser and from the page; what comes after is kept without an
 // account (J5).
 export function forgetAccountLayers(storage: KeptStorage | null = storageOf()): void {
-  try {
-    storage?.removeItem(ACCOUNT_LAYERS_KEY);
-  } catch {
-    /* nothing to forget */
-  }
+  removeKey(storage, ACCOUNT_LAYERS_KEY);
   const k = keeper;
   if (!k || k.key !== ACCOUNT_LAYERS_KEY) return;
   if (k.timer) clearTimeout(k.timer);
@@ -459,11 +608,13 @@ export function forgetAccountLayers(storage: KeptStorage | null = storageOf()): 
   k.key = null;
   k.host.clear();
   k.key = LAYERS_KEY;
+  k.owner = null;
   k.written = new Map();
   k.foreign = readLayers(LAYERS_KEY, Date.now(), storage).foreign;
 }
 
 export function stopKeepingLayers(): void {
+  starts += 1;
   if (!keeper) return;
   if (keeper.timer) clearTimeout(keeper.timer);
   keeper.unsubscribe?.();
@@ -472,4 +623,6 @@ export function stopKeepingLayers(): void {
 }
 
 // Writes what is waiting at once (tests, and the page before it leaves).
-export const flushKeptLayers = (): void => writeNow();
+export const flushKeptLayers = (): void => {
+  writeNow();
+};
