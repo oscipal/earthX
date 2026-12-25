@@ -379,7 +379,7 @@ describe('the panel built from the schema', () => {
 
 describe('data read with the own key (M5-48 J3 = 1)', () => {
   const keyedDataset = () => {
-    const keyed = dataset('processing', 'keyed-radar');
+    const keyed = dataset('processing');
     (keyed.collection as unknown as Record<string, unknown>)['earthx:access'] = {
       account: 'free_account',
       account_provider: 'example',
@@ -391,25 +391,40 @@ describe('data read with the own key (M5-48 J3 = 1)', () => {
   const key = (status: string) => ({ provider: 'example', title: 'Example Space Agency', status, expires_on: null, rejected: false });
   afterEach(() => useAccountStore.setState({ keys: {} }));
 
-  it.each([undefined, 'unconfirmed', 'unavailable'])('closes without a confirmed key (%s) and says nothing, the reason in the tooltip of "Process" only', async (status) => {
+  const estimates = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/estimate'));
+
+  it.each([
+    [undefined, 'Needs a key from Example Space Agency'],
+    ['unconfirmed', 'Key stored, not confirmed yet'],
+    ['unavailable', "Example Space Agency doesn't accept this key right now"],
+  ])('keeps the order without a confirmed key (%s) and locks "Review" and "Start job" with the reason', async (status, reason) => {
     useAccountStore.setState({ keys: status ? { example: key(status) as never } : {} });
     select([scene('S1')]);
     await openPanel();
-    expect(useProcessingStore.getState().open).toBe(true);
     act(() => select([scene('S1')], 'processing', keyedDataset()));
     await flush();
-    expect(useProcessingStore.getState().open).toBe(false);
-    expect(container.textContent).not.toContain('Example Space Agency');
+    expect(useProcessingStore.getState().open).toBe(true);
+    expect(container.textContent).toContain(reason);
+    for (const label of ['Review', 'Start job']) {
+      expect(button(label).getAttribute('aria-disabled')).toBe('true');
+      expect(tipOf(button(label))).toBe(reason);
+    }
+    click(button('Review'));
+    await flush();
+    expect(estimates()).toHaveLength(0);
   });
 
-  it('stays open with a confirmed key, and closes once the key is removed', async () => {
+  it('runs with a confirmed key, and locks once the key is removed', async () => {
     useAccountStore.setState({ keys: { example: key('valid') as never } });
     select([scene('S1')], 'processing', keyedDataset());
     await openPanel();
-    expect(useProcessingStore.getState().open).toBe(true);
+    expect(button('Review').getAttribute('aria-disabled')).toBeNull();
+    expect(container.textContent).not.toContain('Example Space Agency');
     act(() => useAccountStore.setState({ keys: {} }));
     await flush();
-    expect(useProcessingStore.getState().open).toBe(false);
+    expect(useProcessingStore.getState().open).toBe(true);
+    expect(button('Review').getAttribute('aria-disabled')).toBe('true');
+    expect(tipOf(button('Review'))).toBe('Needs a key from Example Space Agency');
   });
 });
 
