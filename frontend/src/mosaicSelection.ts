@@ -15,7 +15,7 @@ import { createFootprintSelection, createMosaicSelection, HttpError, type Footpr
 
 // What a selection is made from, by its id: what creating it again needs. A footprint selection (the area a view draws its picture
 // below the first level over, M5-56) has no assets.
-interface SelectionList {
+export interface SelectionList {
   kind: 'mosaic' | 'footprints';
   datasetId: string;
   ids: string[];
@@ -119,6 +119,15 @@ export async function withSelection<T>(selection: MosaicSelection, ask: (selecti
     if (!(error instanceof HttpError) || error.status !== 410 || !(await renewSelection(selection.id))) throw error;
     return ask(selection);
   }
+}
+
+// The list a selection was made from, for a layer kept across a reload (M6-39 §2): the page that loads it again has never made it.
+export const selectionListOf = (id: string): SelectionList | null => lists.get(id) ?? null;
+
+// Gives the page the list of a selection a kept layer names, so that a `410` of it is renewed like one this page made. A list the page
+// knows already stays as it is.
+export function adoptSelectionList(id: string, list: SelectionList): void {
+  if (!lists.has(id)) lists.set(id, { kind: list.kind, datasetId: list.datasetId, ids: [...list.ids], assets: [...list.assets] });
 }
 
 // --- the tiles of the map ---------------------------------------------------
