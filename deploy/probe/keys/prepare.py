@@ -155,6 +155,10 @@ def scene(target: Path) -> None:
                 "href": urlunsplit(("https", KEY_HOST, f"/{BUCKET}/{SCENE_KEY}", "", "")),
                 "type": "image/tiff; application=geotiff; profile=cloud-optimized",
                 "roles": ["data"],
+                # As CDSE's GRD: no gsd, no CRS and no spacing, only the shape of the raster (M5-47 S1-S6); the estimate
+                # sizes its pixels from the footprint (M5-48, Otto 25.12.2026).
+                "proj:code": None,
+                "proj:shape": [SCENE_SIZE, SCENE_SIZE],
             }
         },
     }

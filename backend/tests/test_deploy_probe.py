@@ -20,11 +20,13 @@ import sys
 from pathlib import Path
 
 import pytest
+import rasterio
 import yaml
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from earthx.access.crop_rules import asset_gsd, asset_pixel_size
 from earthx.catalog.collection import to_stac_collection
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.providers import load_providers
@@ -844,6 +846,21 @@ def test_prepare_adds_the_provider_probe_its_host_and_one_keyed_dataset(tmp_path
     assert all(host.endswith(".probe.invalid") for host in provider.key_hosts)
     assert "probe" not in released and "probe.invalid" not in (CATALOG_DIR / "hosts.yaml").read_text(encoding="utf-8")
     assert not (CATALOG_DIR / "datasets" / "probe-keyed.yaml").exists()
+
+
+def test_the_scene_of_the_probe_states_its_pixels_as_cdse_does_and_the_estimate_sizes_it(tmp_path: Path) -> None:
+    """As CDSE's GRD (M5-47 S1-S6): ground control points, no gsd, no CRS, no spacing, only ``proj:shape``. The estimate
+    sizes the pixels from footprint and shape (M5-48, Otto 25.12.2026), the way a real scene takes."""
+    _keys_script("prepare").scene(tmp_path)
+    item = json.loads((tmp_path / "item.json").read_text(encoding="utf-8"))
+    asset = item["assets"]["data"]
+    assert "gsd" not in asset and not [key for key in item["properties"] if key == "gsd" or key.startswith(("sar:", "proj:"))]
+    assert asset["proj:code"] is None and asset["proj:shape"] == [2048, 2048]
+    assert asset_gsd(item, "data") is None
+    # About 1° by 1° on 2048 by 2048 pixels near the equator: some 50 m.
+    assert 40 <= asset_pixel_size(item, "data") <= 60
+    with rasterio.open(tmp_path / "scene.tif") as scene:
+        assert scene.crs is None and scene.gcps[0] and (scene.height, scene.width) == tuple(asset["proj:shape"])
 
 
 @pytest.mark.parametrize(
