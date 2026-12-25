@@ -833,3 +833,26 @@ Auftrags bleibt (§2.10, §9b, §9c).
     oder Ausführung; mit bestätigtem Key frei); `ProcessingPanel.test.tsx`, „data read with the own key (M5-48 J3 = 1)“.
 - **`404` statt `403` für fremde Ergebnisse:** angenommen.
 - **Gesamtprobe:** Otto startet J-K1 bis J-K8 am 25.12.2026 mit den Blöcken oben.
+
+### Nachtrag 25.12.2026: Schätzung für Szenen ohne `gsd` (Gesamtprobe J-K1)
+
+J-K1 der Gesamtprobe sperrte „Start job“ mit „the item does not give the pixel size of asset 'data' (no gsd), so the
+job cannot be estimated“. Echte Items von Sentinel-1 GRD bei CDSE sind ebenso nur über GCPs verortet (`proj:code` null,
+nur `proj:shape`; M5-47 S1–S6). Auftrag Otto 25.12.2026, umgesetzt:
+
+- **Pixelgröße für die Planung** (`access.crop_rules.asset_pixel_size`, in `ResolvedInput.gsd` des Rezepts): `gsd`
+  wie bisher (`asset_gsd`: Asset, `raster:bands`, Item, `sar:pixel_spacing_range`), sonst
+  `sar:pixel_spacing_azimuth`, sonst Fußabdruck über `proj:shape` des Assets oder des Items: Wurzel aus der Fläche des
+  Fußabdrucks je Pixel, auf den Meter nach oben gerundet (grob; die Fläche, nicht der Umriss, damit eine schräge Szene
+  nicht zu groß wird). Andere Nutzer von `asset_gsd` (Download, `tiler`, Export) bleiben, wie sie sind. Das Rezept
+  ändert sich nur für Items, die bisher keine Pixelgröße hatten und daher nie geschätzt wurden.
+- **Fehlt alles:** weiter die Sperre, jetzt mit dem Satz „This scene does not state its pixel size, so the job cannot be
+  estimated.“ (Leitfaden: großer Anfang, ohne Asset-Name). Die konservative Schätzung mit Hinweis wäre ein neuer
+  Hinweisweg in Antwort und Panel; für den Fall ohne jede Angabe lohnt das nicht.
+- **Item der Probe** (`deploy/probe/keys/prepare.py`): wie ein echtes CDSE-Item ohne `gsd` und ohne SAR-Abstände, mit
+  `proj:code: null` und `proj:shape` (2048 × 2048); die Schätzung nimmt den Weg über den Fußabdruck (rund 50 m).
+- **Tests:** `tests/earthx/access/test_pixel_size.py` (Reihenfolge, Rundung, schräger Fußabdruck, fehlerhafte Form,
+  Geometrie und Abstände); `test_keyed_orders.py::test_the_estimate_sizes_a_scene_without_a_gsd_by_what_it_says` (alle
+  drei Wege an der Route der Schätzung) und `::test_a_scene_that_states_nothing_of_its_pixels_is_refused_in_one_sentence`;
+  `test_deploy_probe.py::test_the_scene_of_the_probe_states_its_pixels_as_cdse_does_and_the_estimate_sizes_it`.
+
