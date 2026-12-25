@@ -1,6 +1,6 @@
 # M5-48 — Jobs mit Key (Processing und Download von Daten mit eigenem Key, zuerst Sentinel-1 GRD von CDSE): Plan
 
-**Stand:** 25.12.2026, **Fassung 2: J1–J15 = 1 mit Auflagen zu J1 (Otto, 23.12.2026, §9a); Fassung 1 war der Plan mit den Fragen.** Draft-PR [#614](https://github.com/oscipal/earthX/pull/614). Bau-PR 1 [#618](https://github.com/oscipal/earthX/pull/618) (§9b), Bau-PR 2 mit der Gesamtprobe (§9c).
+**Stand:** 25.12.2026, **Fassung 2: J1–J15 = 1 mit Auflagen zu J1 (Otto, 23.12.2026, §9a); Fassung 1 war der Plan mit den Fragen.** Draft-PR [#614](https://github.com/oscipal/earthX/pull/614). Bau-PR 1 [#618](https://github.com/oscipal/earthX/pull/618) (§9b), Bau-PR 2 [#620](https://github.com/oscipal/earthX/pull/620) mit der Gesamtprobe (§9c).
 **Aufgabe:** M5-48 aus `adr/0034` §10 (Zeile M5-48); Auftrag Otto 23.12.2026, **Stufe B**, höchstens zwei Bau-PRs, der
 zweite auf einem zweiten `claude/`-Branch. Dieser Plan-PR zählt nicht. Gebaut wird erst nach Ottos Antworten.
 
@@ -694,7 +694,7 @@ Nutzer von Silo `AKIAPROBEGUELTIG0001` / `probe-gueltig-secret-0000-0001`, unbek
 **Start:**
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-48-keys-start
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 620 -Name m5-48-keys-start
 ```
 
 <!-- local-check:m5-48-keys-start -->
@@ -732,7 +732,7 @@ Ende. J-K1, J-K5 und J-K6 sind drei Eingaben eines Keys; die Grenze von fünf Ei
 **Schritte während J-K2 und J-K5** (laufendes Projekt; je ein Block):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-48-keys-results
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 620 -Name m5-48-keys-results
 ```
 
 <!-- local-check:m5-48-keys-results -->
@@ -748,7 +748,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -P
 <!-- /local-check -->
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-48-keys-reject
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 620 -Name m5-48-keys-reject
 ```
 
 <!-- local-check:m5-48-keys-reject -->
@@ -771,7 +771,7 @@ fragt noch einmal) und die Warnzeilen beider Schalter. Nach J-K8: `identity.user
 `Laeufe eines Kontos: 0`, `offene Tickets: 0`.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr PRNR -Name m5-48-keys-end
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 620 -Name m5-48-keys-end
 ```
 
 <!-- local-check:m5-48-keys-end -->
