@@ -8,7 +8,7 @@
 - **Autonomiestufe dieses Plans:** C. Geändert sind nur dieser Plan, eine Zeile im Entscheidungslog und das Werkzeug des
   Prüfblocks (`backend/earthx/discovery/piveau_probe.py` mit Tests). Kein Produktivcode, keine Migration, kein
   `hosts.yaml`, keine Quelldatei umgestellt, keine Quelle eingeschaltet. Der Bau-PR (§8) ist Stufe B.
-- **Status:** Entwurf, Fragen F1–F8 offen (§10). Prüfblock `a29-probe` (§9) noch nicht gelaufen.
+- **Status:** Entwurf, Draft-PR [#623](https://github.com/oscipal/earthX/pull/623). Fragen F1–F8 offen (§10). Prüfblock `a29-probe` (§9) noch nicht gelaufen.
 - **Grundlage:** `CLAUDE.md`; `KLAERUNGEN.md` B8 (nur über `gateway`), B11 (K1–K7); `architekturplan.md` 3.1;
   `adr/0023` §4.3, `adr/0025` §3, §3a, §5.2, §6.2, `adr/0033` §6.2, §7, §9; Pläne M5-19, M5-20 (§3.2, §8, §13f), M5-67 (§3, §7) und A21f
   (§2.1, §8, §10.1); Code auf `main` (53d6ea6).
@@ -312,7 +312,7 @@ häufigsten Namen von Herausgebern, Behördennamen wie in `a21f-probe`. Die Ausg
 Aufruf:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr <n> -Name a29-probe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local-check.ps1 -Pr 623 -Name a29-probe
 ```
 
 <!-- local-check:a29-probe -->
