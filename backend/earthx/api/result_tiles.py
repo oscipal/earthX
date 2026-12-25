@@ -137,7 +137,10 @@ class ResultSources:
         *,
         clock: Callable[[], float],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        keyed: bool = False,
     ) -> None:
+        #: ``True`` in `api` under ``/keyed/``: only results read with a key, the others are the tiler's (M5-48 §2.10).
+        self.keyed = keyed
         self._store = store
         self._clock = clock
         self._now = now
@@ -157,8 +160,10 @@ class ResultSources:
             result_modified(self._store, result_id, MASK_FILE)  # a result without its mask is not served
             # Asked again, the files are the same: the URLs signed for them stay good for their own 10 minutes.
             entry = _Entry(modified, self._clock(), *(() if entry is None else (entry.urls, entry.signed)), keyed=keyed)
-        if entry.keyed is not None:
+        if (entry.keyed is not None) != self.keyed:
             self._remember(result_id, entry)
+            if entry.keyed is None:
+                raise ResultNotFound("a result read without a key is the tiler's")
             raise ResultKeyed(entry.keyed)
         end = entry.modified + RESULT_TTL
         if end - self._now() < MIN_REMAINING:
@@ -288,7 +293,7 @@ async def result_path(
     except ResultExpiring:
         raise HTTPException(status_code=410, detail="the result has expired") from None
     except ResultKeyed as keyed:
-        # Before any byte of it is read: the owner's tiles come from `api` with the session (M5-48 PR 2).
+        # Before any byte of it is read: the owner's tiles come from `api` with the session (`api.keyed_results`).
         raise HTTPException(
             status_code=403,
             detail="this result was made with your own key and is shown only to you",
@@ -391,9 +396,9 @@ def _no_process() -> None:
     return None
 
 
-def build_result_factory() -> ResultTilerFactory:
+def build_result_factory(path_dependency: Callable[..., Any] = result_path) -> ResultTilerFactory:
     return ResultTilerFactory(
-        path_dependency=result_path,
+        path_dependency=path_dependency,
         reader=open_result,
         # `BidxParams`, not TiTiler's default: that one takes an `expression`.
         layer_dependency=BidxParams,

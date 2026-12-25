@@ -42,6 +42,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from earthx.access.tiles import tile_size_allowed
 from earthx.api import mosaic_tiles
 from earthx.api.key_lock import KEYED_READ, NO_STORE, KeyedRead, locked
+from earthx.api.keyed_results import keyed_result_path
+from earthx.api.result_tiles import ROUTER_PREFIX as RESULT_ROUTER_PREFIX
+from earthx.api.result_tiles import build_result_factory
 from earthx.api.tiler import (
     MOSAIC_ROUTER_PREFIX,
     PIXEL_ROUTE,
@@ -312,6 +315,9 @@ def build_keyed_app(registry: DatasetRegistry) -> FastAPI:
     app.state.earthx_mosaic_selections = None
     app.state.earthx_cache_pool = None
     app.state.earthx_item_fetches = mosaic_tiles.ItemFetches()
+    # The results read with a key, for their owner (M5-48 §2.10): set by `api`'s lifespan with the job queue.
+    app.state.earthx_results = None
+    app.state.earthx_result_owners = None
     first = [Depends(keyed_access)]
 
     def router() -> APIRouter:
@@ -322,6 +328,7 @@ def build_keyed_app(registry: DatasetRegistry) -> FastAPI:
     add_selection_route(app, first)
     app.add_api_route(SCENE_ORDER_ROUTE, scene_order, methods=["POST"], dependencies=first)
     app.add_api_route(PIXEL_ROUTE, pixel_of_point, methods=["POST"], dependencies=first)
+    app.include_router(build_result_factory(keyed_result_path).router, prefix=RESULT_ROUTER_PREFIX)
     add_read_error_handlers(app)
     app.add_exception_handler(KeyedReadFailed, _keyed_read_failed)
     return app

@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -62,6 +63,7 @@ from earthx.api.item_source import build_item_batch_source, build_item_source, c
 from earthx.api.job_events import JobEvents
 from earthx.api.key_checker import KeyChecker
 from earthx.api.key_socket import KeySocket
+from earthx.api.keyed_results import ResultOwners
 from earthx.api.keyed_tiles import KEYED_PREFIX, KeyedTiles, build_keyed_app
 from earthx.api.keys_route import router as keys_router
 from earthx.api.map_image_route import open_map_images
@@ -69,6 +71,7 @@ from earthx.api.map_image_route import router as map_image_router
 from earthx.api.mosaic_selection import SelectionStore
 from earthx.api.processing_route import JobApi
 from earthx.api.processing_route import router as processing_router
+from earthx.api.result_tiles import ResultSources
 from earthx.api.vector_tile_route import open_vector_tiles
 from earthx.api.vector_tile_route import router as vector_tile_router
 from earthx.catalog.datasets import registry as dataset_registry
@@ -244,6 +247,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                     events=events,
                     tiler_base=resolve_tiler_base(),
                 )
+                # M5-48 §2.10: the tiles of a result read with a key come from here, to its owner alone.
+                app.state.earthx_keyed_app.state.earthx_results = ResultSources(store, clock=time.monotonic, keyed=True)
+                app.state.earthx_keyed_app.state.earthx_result_owners = ResultOwners(job_pool)
                 # M3-07a: a second, separate gateway that can reach only the geocoder's
                 # host — never a dataset's asset host, and no dataset route can reach it
                 # either. None of the attributes below are set at all when place
@@ -272,6 +278,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.earthx_accounts = None
                 app.state.earthx_keyed_app.state.earthx_keyed = None
                 app.state.earthx_keyed_app.state.earthx_accounts = None
+                app.state.earthx_keyed_app.state.earthx_results = None
+                app.state.earthx_keyed_app.state.earthx_result_owners = None
                 await events.stop()
                 await asyncio.to_thread(job_pool.close)
     finally:
