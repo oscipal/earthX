@@ -3871,6 +3871,12 @@ button.pm-open:hover {
   gap: var(--space-1);
 }
 .dialog-common,
+/* "Whole file" / "AOI crop" of "Download file" (A27): segment buttons in a row, like "Evaluate". */
+.raster-download-choice {
+  display: flex;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-2);
+}
 .dialog-style-file {
   display: flex;
   align-items: center;

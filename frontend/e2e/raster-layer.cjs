@@ -6,7 +6,11 @@
 //   - a row does not carry the mark of its format ("GeoTIFF", "JPEG2000"), or the entry without one carries any;
 //   - "Show on map" does not put one layer at the top of the layer manager, marked as its row, or a second click makes a second or reads the
 //     TileJSON again;
-//   - the row of the layer offers processing (its place stays empty), has no "Zoom to layer", or its download is not the page of the provider;
+//   - the row of the layer offers processing (its place stays empty) or has no "Zoom to layer";
+//   - showing the layers asks `download.json` (G1 = 2: only the open dialog asks), the download of a layer is not the button "Download this
+//     file", the dialog of the layer whose offer has a file and a crop does not show "Whole file" / "AOI crop" (locked without an AOI, with its
+//     reason) and the line of the origin inside the window and without scrolling, or that of the layer whose offer has nothing does not link
+//     the page of the provider (A27 PR 2);
 //   - after "Zoom to layer" the map asks no tile of the route `/rasters/{id}/{z}/{x}/{y}.png`, a tile above the last level of the file, or a host
 //     of the source (`*.example.org`) itself, or the attribution of the block is not on the map;
 //   - the legend over the map or under the row does not list the classes of the TileJSON in their colours, or the grey layer has no bar with the
@@ -82,6 +86,12 @@ const LAND = listed('land', 'Land classes', { 'earthx:display': block('cog') });
 const DEM = listed('dem', 'Elevation model', { 'earthx:display': block('jp2') });
 const GAUGES = listed('gauges', 'Gauges of the river');
 
+// What `download.json` offers (A27): the classes are a file in place with a crop, the elevation model a copy whose licence gives nothing.
+const OFFERS = {
+  land: { whole: 'source', crop: true, bytes: 71_000_000, format: 'cog', crop_max_bytes: 100_000_000, reason: null },
+  dem: { whole: null, crop: false, bytes: null, format: 'jp2', crop_max_bytes: 500_000_000, reason: 'licence' },
+};
+
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 const inWindow = (box, size) => box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= size.width + 0.5 && box.y + box.height <= size.height + 0.5;
 
@@ -140,6 +150,8 @@ async function check(browser, theme, viewport) {
       if (tile) return r.fulfill({ status: 200, contentType: 'image/png', body: png(COLOURS[tile[1]]), headers: { 'x-earthx-source': 'copy' } });
       const json_ = /^\/rasters\/(land|dem)\/tilejson\.json$/.exec(url.pathname);
       if (json_) return json(tileJson(json_[1]));
+      const offer = /^\/rasters\/(land|dem)\/download\.json$/.exec(url.pathname);
+      if (offer) return json(OFFERS[offer[1]]);
       return r.fulfill({ status: 404, body: '' });
     }
     if (url.pathname === '/stac/collections' && r.request().method() === 'POST') {
@@ -187,8 +199,13 @@ async function check(browser, theme, viewport) {
   const layerRow = rows.first();
   const processTag = await layerRow.locator('[data-col="process"]').evaluate((el) => `${el.tagName}.${el.className}`).catch(() => 'none');
   if (processTag !== 'SPAN.lm-slot') problems.push(`the place "process" holds ${processTag}`);
-  const provider = await layerRow.locator('[data-col="download"]').evaluate((el) => ({ tag: el.tagName, href: el.getAttribute('href'), target: el.target, tip: el.getAttribute('data-tip') })).catch(() => null);
-  if (!provider || provider.tag !== 'A' || provider.href !== 'https://data.example.org/land' || provider.target !== '_blank' || provider.tip !== 'Download at the provider') problems.push(`the download holds ${JSON.stringify(provider)}`);
+  const downloadOf = (n) => rows.nth(n).locator('[data-col="download"]').evaluate((el) => ({ tag: el.tagName, tip: el.getAttribute('data-tip') })).catch(() => null);
+  for (const n of [0, 1]) {
+    const held = await downloadOf(n);
+    if (!held || held.tag !== 'BUTTON' || held.tip !== 'Download this file') problems.push(`the download of the row ${n} holds ${JSON.stringify(held)}`);
+  }
+  const offersAsked = () => asked.filter((p) => p.endsWith('/download.json')).length;
+  if (offersAsked()) problems.push('showing the layers asked download.json');
   const zoom = layerRow.locator('button[data-col="zoom"]');
   if ((await zoom.count()) !== 1) problems.push('the row has no "Zoom to layer"');
   else await zoom.click();
@@ -238,6 +255,40 @@ async function check(browser, theme, viewport) {
   if ((await page.locator('#dock-layers').count()) && (await scrolls('#dock-layers'))) problems.push('the layer manager scrolls');
   fs.mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: path.join(OUT, `raster-layer-${theme}-${viewport}.png`) });
+
+  // "Download file" of the classes (A27 PR 2): no AOI is drawn, so "AOI crop" is locked and says why; nothing is downloaded here.
+  await layerRow.locator('[data-col="download"]').click();
+  const dialog = page.locator('.dialog-download');
+  await dialog.waitFor({ timeout: 3000 }).catch(() => problems.push('"Download file" does not open'));
+  if (await dialog.count()) {
+    const title = ((await dialog.locator('h2').textContent()) ?? '').trim();
+    if (title !== 'Download file') problems.push(`the dialog is titled "${title}"`);
+    await dialog.locator('.raster-download-choice').waitFor({ timeout: 3000 }).catch(() => {});
+    const ways = (await dialog.locator('.raster-download-choice .btn.seg').allTextContents()).map((t) => t.trim());
+    if (JSON.stringify(ways) !== JSON.stringify(['Whole file', 'AOI crop'])) problems.push(`the dialog offers ${JSON.stringify(ways)}`);
+    const crop = dialog.locator('.raster-download-choice .btn.seg', { hasText: 'AOI crop' });
+    if (!(await crop.isDisabled()) || (await crop.getAttribute('data-tip')) !== 'Draw an AOI to crop this file') problems.push('"AOI crop" is not locked with its reason');
+    const origin = (await dialog.locator('.raster-download-origin').innerText()).trim();
+    if (origin !== 'From the publisher, unchanged · GeoTIFF · 71 MB') problems.push(`the origin reads "${origin}"`);
+    const box = await dialog.boundingBox();
+    if (box && !inWindow(box, size)) problems.push('"Download file" leaves the window');
+    if (await scrolls('.dialog-download')) problems.push('"Download file" scrolls');
+    await page.screenshot({ path: path.join(OUT, `raster-download-${theme}-${viewport}.png`) });
+    await dialog.locator('.dialog-actions button', { hasText: 'Close' }).click();
+  }
+  if (offersAsked() !== 1) problems.push(`download.json was asked ${offersAsked()} times for one open dialog`);
+  // The elevation model offers nothing: its dialog links the page at the provider.
+  await rows.nth(1).locator('[data-col="download"]').click();
+  if (await dialog.count()) {
+    const link = dialog.locator('a', { hasText: 'Download at the provider' });
+    await link.waitFor({ timeout: 3000 }).catch(() => {});
+    const href = (await link.count()) ? await link.getAttribute('href') : null;
+    if (href !== 'https://data.example.org/dem') problems.push(`the dialog without an offer links ${JSON.stringify(href)}`);
+    if (await dialog.locator('.raster-download-choice').count()) problems.push('the dialog without an offer offers a choice');
+    await dialog.locator('.dialog-actions button', { hasText: 'Close' }).click();
+  } else problems.push('"Download file" of the elevation model does not open');
+  const files = asked.filter((p) => /\/(file|download)$/.test(p) || p.includes('/file?'));
+  if (files.length) problems.push(`the page asked ${JSON.stringify(files)} without a click on "Download"`);
 
   // The map is clear to see: the pixels of a short line in the middle of the extent are read.
   if (viewport === 'wide') {

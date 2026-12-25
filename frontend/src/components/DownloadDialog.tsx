@@ -19,6 +19,7 @@ import CloseButton from './CloseButton';
 import ExportJobOffer from './ExportJobOffer';
 import StyleFileChoice from './StyleFileChoice';
 import OriginalFiles from './OriginalFiles';
+import RasterFileDialog from './RasterFileDialog';
 import ResamplingDialog from './ResamplingDialog';
 
 // Confirmation before a download leaves the platform (M2-07d, M3-17):
@@ -103,6 +104,8 @@ export default function DownloadDialog() {
   const declineResampling = useAppStore((s) => s.declineResampling);
 
   if (!layerId && !selectionMode) return null;
+  // A raster layer of a listed entry has a file, not scenes: its own branch (A27).
+  if (!selectionMode && layer?.derived === 'listed_raster') return <RasterFileDialog layer={layer} />;
 
   const dataset = selectionMode ? selectionDataset : layerDataset;
   const title = selectionMode
