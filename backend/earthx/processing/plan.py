@@ -498,10 +498,9 @@ def _pixel_size(crs: str, gsd: float, latitude: float) -> tuple[float, float]:
     return y / max(math.cos(math.radians(latitude)), _MIN_COSINE), y
 
 
-def _no_pixel_size(entry: ResolvedInput) -> UnsupportedRecipe:
-    return UnsupportedRecipe(
-        f"the item does not give the pixel size of asset {entry.asset.asset!r} (no gsd), so the job cannot be estimated"
-    )
+def _no_pixel_size() -> UnsupportedRecipe:
+    # The words of the guide (docs/ui/leitfaden.md): a sentence for the person, without the name of an asset.
+    return UnsupportedRecipe("This scene does not state its pixel size, so the job cannot be estimated.")
 
 
 def _finest(entries: Sequence[ResolvedInput]) -> ResolvedInput:
@@ -512,7 +511,7 @@ def _finest(entries: Sequence[ResolvedInput]) -> ResolvedInput:
     """
     for entry in entries:
         if entry.gsd is None:
-            raise _no_pixel_size(entry)
+            raise _no_pixel_size()
     return min(entries, key=lambda entry: entry.gsd)
 
 
@@ -525,7 +524,7 @@ def _input_grid(recipe: Recipe, finest: ResolvedInput) -> tuple[Affine, int, int
     with the reason (``UnsupportedRecipe``, a ``422``).
     """
     if finest.gsd is None:
-        raise _no_pixel_size(finest)
+        raise _no_pixel_size()
     crs = finest.asset.crs or "EPSG:4326"
     aoi = recipe.aoi.model_dump(mode="json")
     try:
@@ -704,7 +703,7 @@ def estimate(recipe: Recipe, operators: OperatorRegistry) -> CostEstimate:
     assets = sum(len(item.resolved) for item in recipe.inputs)
     for entry in _asset_entries(recipe):
         if entry.gsd is None:
-            raise _no_pixel_size(entry)
+            raise _no_pixel_size()
         rows, columns = estimate_output_dims(aoi, entry.gsd)
         input_pixels += rows * columns
         input_bytes += rows * columns * _band_bytes(entry.bands)

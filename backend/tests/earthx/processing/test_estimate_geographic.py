@@ -149,7 +149,7 @@ class TestTheSideCapOfTheTargetGrid:
 
 class TestWhatTheEstimateCannotSize:
     def test_a_missing_gsd_is_named_not_guessed(self) -> None:
-        with pytest.raises(UnsupportedRecipe, match=r"pixel size of asset 'data'.*no gsd"):
+        with pytest.raises(UnsupportedRecipe, match="This scene does not state its pixel size"):
             estimate(_recipe(0.1, gsd=None), REGISTRY)
 
     def test_a_crs_nobody_knows_is_not_a_crash(self) -> None:

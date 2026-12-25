@@ -141,7 +141,7 @@ class TestTheMemoryCap:
     def test_a_missing_pixel_size_is_still_refused_as_before(self) -> None:
         data = wide_job(3).model_dump(mode="json")
         data["inputs"][0]["resolved"][0]["gsd"] = None
-        with pytest.raises(UnsupportedRecipe, match="no gsd"):
+        with pytest.raises(UnsupportedRecipe, match="This scene does not state its pixel size"):
             estimate(recipe_of_data(data, REGISTRY), REGISTRY)
 
 
