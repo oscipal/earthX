@@ -118,6 +118,7 @@ from earthx.api.intake import (
 from earthx.api.item_source import ItemSource, fetch_item_or_refuse
 from earthx.api.job_events import TERMINAL, JobEvents, Subscription, TooManyFollowers
 from earthx.api.keyed_orders import KeyedOrderRefused, keyed_order
+from earthx.api.keyed_tiles import KEYED_PREFIX
 from earthx.api.result_zip import FileFacts, Layout, Member, RangeNotSatisfiable, byte_range, reported_files
 from earthx.api.viewer import SESSION_CHALLENGE, TERMS_FIRST, SignInFirst, Viewer, viewer
 from earthx.catalog.registry import (
@@ -1129,13 +1130,22 @@ def _names_of(status: JobStatus) -> tuple[str, ...]:
     return tuple(docs.OUTPUTS[name][0] for name in _outputs_of(status) if name != "tiles")
 
 
+def _tiles_link(root: str, status: JobStatus, tiler_base: str | None) -> str:
+    """The tiles of the result: from the tiler, or for a result read with a key from ``/keyed/`` of `api`, which
+    serves them to the owner alone (M5-48 §2.10)."""
+    assert status.result_id is not None
+    if status.keyed is not None:
+        return f"{root}{KEYED_PREFIX}{docs.tiles_href(None, status.result_id)}"
+    return docs.tiles_href(tiler_base, status.result_id)
+
+
 def _results_document(root: str, status: JobStatus, tiler_base: str | None) -> dict[str, Any]:
     base = f"{root}{docs.PREFIX}/jobs/{status.job_id}/results"
     result = status.result or {}
     document: dict[str, Any] = {}
     for name in _outputs_of(status):
         file, title = docs.OUTPUTS[name]
-        href = docs.tiles_href(tiler_base, status.result_id) if name == "tiles" else f"{base}/{file}"
+        href = _tiles_link(root, status, tiler_base) if name == "tiles" else f"{base}/{file}"
         link: dict[str, Any] = {"href": href, "type": docs.MEDIA_TYPES[file], "title": title}
         if name == "result":
             for key, member in (("bytes", "length"), ("width", "width"), ("height", "height"), ("bands", "bands")):
@@ -1213,7 +1223,8 @@ async def job_result(request: Request, jobID: str, name: str, api: Api) -> Respo
     if name not in LINK_NAMES:
         raise Problem(404, "there is no such result", type_="urn:earthx:no-such-result", title="No such result")
     status = await _db(api, job_status, jobID)
-    if status is None or status.status == "dismissed":
+    # A link opens by the job's identifier alone, except for a result read with a key: its owner's only (M5-48 §2.10).
+    if status is None or status.status == "dismissed" or (status.keyed is not None and not await _owner_asks(request, status)):
         raise _no_such_job()
     # From the end of the job's life, or 60 s before it, until the rows are gone: 410, not 404 (K8),
     # whatever state the job ended in — a failed job past its life does not tell its failure.
@@ -1251,6 +1262,15 @@ async def job_result(request: Request, jobID: str, name: str, api: Api) -> Respo
         raise Problem(503, "the result store is not available; try again", headers={"Retry-After": "5"}) from None
     await _count_download(api, _counted_owner(status), _link_bytes(status, name))
     return Response(status_code=303, headers={"Location": url})
+
+
+async def _owner_asks(request: Request, status: JobStatus) -> bool:
+    """Whether the request comes with the session of the job's owner; without one it is nobody's (K8: the same 404)."""
+    try:
+        who = await viewer(request)
+    except SignInFirst:
+        return False
+    return _own(status, who) is not None
 
 
 def _link_bytes(status: JobStatus, name: str) -> int:
