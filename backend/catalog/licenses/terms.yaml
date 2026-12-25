@@ -190,16 +190,15 @@
 # mandatory German wording, unchanged: "Datenquelle: Statistik Austria — data.statistik.gv.at". The map shows the
 # English wording with the hint that the data are changed. Class and flags as cc-by-4.0, no grading of its own (a test
 # holds them equal). The sources of Statistik Austria name this entry by its ref (boundaries.yaml), since the statements
-# of its datasets are those of every other source under CC BY; the one statement here is the address of the terms. No
-# SPDX id: CC-BY-4.0 names cc-by-4.0 alone, a second entry with it would leave spellings such as "CC BY 4.0" without a
-# licence (discovery.spellings).
+# of its datasets are those of every other source under CC BY. `match: none` (R1, Otto 25.12.2026): found by no
+# statement and never given a spelling, so that "CC BY 4.0" and the SPDX id CC-BY-4.0 still mean cc-by-4.0 alone.
 - license_ref: cc-by-4.0-statistik-austria
   licence_class: K2
-  matches:
-    - "https://data.statistik.gv.at/web/?page=terms"
+  match: none
+  matches: []
   license:
-    spdx_id: null
-    name: "Creative Commons Attribution 4.0 International (Statistik Austria)"
+    spdx_id: CC-BY-4.0
+    name: "Creative Commons Attribution 4.0 International"
     url: "https://creativecommons.org/licenses/by/4.0/"
     commercial_use: true
     distribution: true

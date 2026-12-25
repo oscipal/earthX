@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from earthx.catalog.entry_files import EntryFileError
-from earthx.catalog.licences import LICENSES_DIR, load_licences, normal_statement
+from earthx.catalog.licences import LICENSES_DIR, is_standard_term, load_licences, normal_statement
 from earthx.catalog.registry import LicenseTier
 from earthx.catalog.sources import read_sources
 
@@ -255,6 +255,22 @@ class TestLoadErrors:
     def test_no_matches(self, tmp_path: Path) -> None:
         with pytest.raises(EntryFileError, match="matches names at least one"):
             _catalogue(tmp_path, _term("x", "[]"), grants={})
+
+    def test_a_licence_assigned_by_its_ref_has_no_matches(self, tmp_path: Path) -> None:
+        with pytest.raises(EntryFileError, match="match: none is assigned by its ref"):
+            _catalogue(tmp_path, _term("x", "[x]").replace("  matches:", "  match: none\n  matches:"), grants={})
+
+    @pytest.mark.parametrize("value", ["None", "spdx", "true", "[none]"])
+    def test_an_unknown_way_to_match(self, tmp_path: Path, value: str) -> None:
+        with pytest.raises(EntryFileError, match="match"):
+            _catalogue(tmp_path, _term("x", "[x]").replace("  matches:", f"  match: {value}\n  matches:"), grants={})
+
+    def test_a_licence_assigned_by_its_ref_loads_and_means_no_statement(self, tmp_path: Path) -> None:
+        twin = _term("by-twin", "[]", spdx="CC-BY-4.0").replace("  matches:", "  match: none\n  matches:")
+        catalogue = _catalogue(tmp_path, BY + twin, grants={})
+        assert catalogue.terms["by-twin"].match == "none" and catalogue.terms["by-twin"].matches == ()
+        assert "by-twin" not in catalogue.by_statement.values()
+        assert not is_standard_term(catalogue.terms["by-twin"])
 
     def test_a_grant_of_a_licence_not_in_the_catalogue(self, tmp_path: Path) -> None:
         grants = {"govdata": "- {publisher: A, licenses: [dl-de-by-2.0], approved_on: 2026-11-19}\n"}
