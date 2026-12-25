@@ -69,7 +69,7 @@ from earthx.gateway import (
 )
 from earthx.gateway.sigv4 import S3Signing
 from earthx.readers.block_cache import BlockCache, Scope
-from earthx.readers.credential import Credential, in_use, s3_signing
+from earthx.readers.credential import KINDS, Credential, in_use, s3_signing
 from earthx.readers.failures import source_failure_kind
 from earthx.readers.head_cache import HEAD_MAX_BYTES, Head, HeadCache, header_layout
 from earthx.readers.key_limits import KeyLimits
@@ -83,6 +83,8 @@ __all__ = [
     "KeyedReadFailed",
     "KeyedVia",
     "child_via",
+    "credential_of",
+    "hidden_in_logs",
     "keyed_dataset",
 ]
 
@@ -513,6 +515,22 @@ def keyed_dataset(
                 heads.drop(url, head.etag)
     if kind is not None:
         raise KeyedReadFailed(kind)
+
+
+def credential_of(provider: str, kind: str, values: Mapping[str, str]) -> Credential:
+    """The :class:`Credential` of a run from the values `api` opened (M5-48 §2.3): just the fields of ``kind``, nothing
+    else of what came; :class:`ValueError` (naming no value) if they are not those of the kind."""
+    names = KINDS.get(kind)
+    if names is None or not isinstance(values, Mapping) or not all(name in values for name in names):
+        raise ValueError("the values are not those of a key of this kind")
+    return Credential(provider, kind, {name: values[name] for name in names})
+
+
+@contextmanager
+def hidden_in_logs(credential: Credential) -> Iterator[None]:
+    """Every log record of the block with the values of ``credential`` hidden, also the core's own (§2.13)."""
+    with in_use(credential):
+        yield
 
 
 @contextmanager

@@ -29,8 +29,8 @@ from earthx.processing.errors import CredentialMissing, UnsupportedRecipe
 from earthx.processing.source_turns import host_line
 from earthx.readers.access import ReadAccess, hosts_for
 from earthx.readers.cog import AssetPath, CogReader, KeyedAsset, keyed_asset
-from earthx.readers.credential import KINDS, Credential, in_use
-from earthx.readers.keyed import KeyedVia, child_via
+from earthx.readers.credential import Credential
+from earthx.readers.keyed import KeyedVia, child_via, credential_of, hidden_in_logs
 from earthx.readers.zarr_reader import ZarrAsset
 
 __all__ = [
@@ -88,10 +88,9 @@ def credential_for(provider_id: str, values: Mapping[str, str]) -> Credential:
     provider = _providers().get(provider_id)
     if provider is None or not isinstance(values, Mapping):
         raise CredentialMissing("no key of this provider")
-    kind = provider.credential.value
     try:
-        return Credential(provider_id, kind, {name: values[name] for name in KINDS[kind]})
-    except (KeyError, TypeError, ValueError):
+        return credential_of(provider_id, provider.credential.value, values)
+    except (TypeError, ValueError):
         raise CredentialMissing("the key does not have the values of its kind") from None
 
 
@@ -121,7 +120,7 @@ def reading_with(key: RunKey | None) -> Iterator[None]:
         if key is None:
             yield
         else:
-            with in_use(key.credential):
+            with hidden_in_logs(key.credential):
                 yield
     finally:
         _KEY.reset(token)
