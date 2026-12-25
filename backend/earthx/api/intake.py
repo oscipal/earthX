@@ -80,6 +80,7 @@ from earthx.access.download import (
     AoiOutsideItems,
     InvalidAoi,
     asset_gsd,
+    asset_pixel_size,
     attribution_text,
     attribution_years,
     build_notice_text,
@@ -1490,7 +1491,8 @@ def _resolved_json(target: _Target, version: InputVersion | None) -> dict[str, A
         "bands": [band.model_dump(mode="json") for band in bands],
         "scaling": _scaling_of(target, bands),
         "unit": _asset_unit(target, bands),
-        "gsd": asset_gsd(target.item, target.item_asset),
+        # The pixel size the estimate plans with (M5-48): the item's ``gsd``, else what else it says of its pixels.
+        "gsd": asset_pixel_size(target.item, target.item_asset),
         **({"state": state} if (state := _state_of(target)) is not None else {}),
         **({"classes": classes} if (classes := _classes_of(target)) is not None else {}),
     }

@@ -58,6 +58,7 @@ __all__ = [
     "AoiOutsideItems",
     "PlannedOutput",
     "asset_gsd",
+    "asset_pixel_size",
     "bytes_per_pixel",
     "compute_crop_region",
     "crop_filename",
@@ -251,6 +252,50 @@ def asset_gsd(item: Mapping[str, Any], asset: str) -> float | None:
         if gsd is not None:
             return gsd
     return None
+
+
+#: Metres a degree of latitude is worth, only to size a pixel from a footprint (no promise).
+_METRES_PER_DEGREE = 111_320.0
+
+
+def asset_pixel_size(item: Mapping[str, Any], asset: str) -> float | None:
+    """The pixel size of ``asset`` for planning a job, in metres, or ``None`` where the item says nothing to size it by.
+
+    First :func:`asset_gsd`, then the pixel spacing in azimuth of the SAR extension, last the footprint over the pixels of
+    ``proj:shape`` (M5-48, Otto 25.12.2026): a scene located by ground control points alone, as CDSE's Sentinel-1 GRD,
+    names no ``gsd``, no CRS and no spacing, only the shape of its raster. That last way is coarse: the square root of
+    the footprint's area per pixel, rounded up to the metre.
+    """
+    gsd = asset_gsd(item, asset)
+    if gsd is not None:
+        return gsd
+    properties = item.get("properties")
+    properties = properties if isinstance(properties, Mapping) else {}
+    spacing = _finite_positive(properties.get("sar:pixel_spacing_azimuth"))
+    if spacing is not None:
+        return spacing
+    assets = item.get("assets")
+    entry = assets.get(asset) if isinstance(assets, Mapping) else None
+    shape = entry.get("proj:shape") if isinstance(entry, Mapping) else None
+    if shape is None:
+        shape = properties.get("proj:shape")
+    if not isinstance(shape, Sequence) or isinstance(shape, str) or len(shape) != 2:
+        return None
+    if any(isinstance(side, bool) or not isinstance(side, int) or side <= 0 for side in shape):
+        return None
+    try:
+        footprint = shapely_shape(item["geometry"])
+    except (KeyError, TypeError, ValueError, AttributeError, ShapelyError):
+        return None
+    if footprint.geom_type not in ("Polygon", "MultiPolygon") or not footprint.is_valid or footprint.area <= 0:
+        return None
+    _, south, _, north = footprint.bounds
+    if not (-90 <= south <= north <= 90):
+        return None
+    cosine = math.cos(math.radians((south + north) / 2))
+    area = footprint.area * _METRES_PER_DEGREE**2 * cosine
+    size = math.ceil(math.sqrt(area / (shape[0] * shape[1])))
+    return float(size) if size > 0 else None
 
 
 def dtype_bytes(data_type: Any) -> int:
