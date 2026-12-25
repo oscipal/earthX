@@ -377,8 +377,8 @@ describe('the panel built from the schema', () => {
   });
 });
 
-describe('data read with the own key (M5-47)', () => {
-  it('closes and says nothing, the reason in the tooltip of "Process" only', async () => {
+describe('data read with the own key (M5-48 J3 = 1)', () => {
+  const keyedDataset = () => {
     const keyed = dataset('processing', 'keyed-radar');
     (keyed.collection as unknown as Record<string, unknown>)['earthx:access'] = {
       account: 'free_account',
@@ -386,13 +386,30 @@ describe('data read with the own key (M5-47)', () => {
       account_paths: ['W3'],
       provider: { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'] },
     };
+    return keyed;
+  };
+  const key = (status: string) => ({ provider: 'example', title: 'Example Space Agency', status, expires_on: null, rejected: false });
+  afterEach(() => useAccountStore.setState({ keys: {} }));
+
+  it.each([undefined, 'unconfirmed', 'unavailable'])('closes without a confirmed key (%s) and says nothing, the reason in the tooltip of "Process" only', async (status) => {
+    useAccountStore.setState({ keys: status ? { example: key(status) as never } : {} });
     select([scene('S1')]);
     await openPanel();
     expect(useProcessingStore.getState().open).toBe(true);
-    act(() => select([scene('S1')], 'processing', keyed));
+    act(() => select([scene('S1')], 'processing', keyedDataset()));
     await flush();
     expect(useProcessingStore.getState().open).toBe(false);
-    expect(container.textContent).not.toContain('Not available yet for data that needs your own key');
+    expect(container.textContent).not.toContain('Example Space Agency');
+  });
+
+  it('stays open with a confirmed key, and closes once the key is removed', async () => {
+    useAccountStore.setState({ keys: { example: key('valid') as never } });
+    select([scene('S1')], 'processing', keyedDataset());
+    await openPanel();
+    expect(useProcessingStore.getState().open).toBe(true);
+    act(() => useAccountStore.setState({ keys: {} }));
+    await flush();
+    expect(useProcessingStore.getState().open).toBe(false);
   });
 });
 
