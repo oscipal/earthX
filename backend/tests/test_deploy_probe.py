@@ -10,6 +10,7 @@ written, client secrets never on a command line, and the order of the script (po
 from __future__ import annotations
 
 import _socket
+import ast
 import datetime
 import hashlib
 import importlib.util
@@ -1177,6 +1178,102 @@ def test_the_check_of_the_package_path_finds_a_script_that_imports_earthx_withou
     assert not _IMPORTS_EARTHX.search("# from earthx import nothing here? no: a comment\nprint('import earthx')\n")
 
 
+def _lock_names(lock: Path) -> set[str]:
+    names = set()
+    for line in lock.read_text(encoding="utf-8").splitlines():
+        found = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", line)
+        if found:
+            names.add(re.sub(r"[-_.]+", "-", found.group(1)).lower())
+    return names
+
+
+def _image_modules() -> set[str]:
+    """What ``python`` imports in every stage of the image (backend/Dockerfile): the standard library and the top-level
+    modules of the packages in requirements.lock, which the stage ``app`` installs and the others build on."""
+    import importlib.metadata
+
+    locked = _lock_names(ROOT / "backend" / "requirements.lock")
+    modules = set(sys.stdlib_module_names)
+    for module, distributions in importlib.metadata.packages_distributions().items():
+        if any(re.sub(r"[-_.]+", "-", name).lower() in locked for name in distributions):
+            modules.add(module)
+    return modules
+
+
+def _imported(script: Path) -> set[str]:
+    """The top-level modules a script imports, those of the scripts beside it it imports included (as check.py does
+    store.py); the scripts beside it are no modules of the image."""
+    seen: set[Path] = set()
+    found: set[str] = set()
+    todo = [script]
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for node in ast.walk(ast.parse(current.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                top = name.split(".")[0]
+                beside = current.parent / f"{top}.py"
+                if beside.is_file():
+                    todo.append(beside)
+                elif top != "__future__":
+                    found.add(top)
+    return found
+
+
+def _missing(script: Path, environment: dict, modules: set[str]) -> set[str]:
+    # earthx lies in /app, the WORKDIR, and is found only with the path (see the test above).
+    available = modules | ({"earthx"} if environment.get("PYTHONPATH") == "/app" else set())
+    return _imported(script) - available
+
+
+def _exec_scripts() -> list[tuple[str, Path, dict]]:
+    """The scripts the steps of an overlay start in a running service (``exec <service> <file>`` in steps.psd1): the
+    service, the script and the environment of the service in the base and the overlay."""
+    found = []
+    base = yaml.safe_load((PROBE / "compose.yaml").read_text(encoding="utf-8"))["services"]
+    for steps in sorted(PROBE.glob("*/steps.psd1")):
+        overlay = yaml.safe_load((PROBE / f"compose.{steps.parent.name}.yaml").read_text(encoding="utf-8"))["services"]
+        for service, file in re.findall(r"'exec ([a-z0-9-]+) ([A-Za-z0-9_.-]+\.py)'", steps.read_text(encoding="utf-8")):
+            image = (overlay.get(service) or {}).get("image") or base[service]["image"]
+            environment = {**(base.get(service, {}).get("environment") or {}), **((overlay.get(service) or {}).get("environment") or {})}
+            found.append((f"{service} ({image})", steps.parent / file, environment))
+    return found
+
+
+def test_every_import_of_a_script_of_the_probe_is_in_the_image_that_starts_it() -> None:
+    """Gesamtprobe #620, 26.12.2026: ``store-results`` stopped with ``No module named 'boto3'``. Every script a service
+    of the probe or a step of an overlay starts imports only what the image of that service carries."""
+    modules = _image_modules()
+    assert {"botocore", "psycopg", "rasterio", "yaml", "numpy", "json", "socket"} <= modules
+    assert "boto3" not in modules and "moto" not in modules and "pytest" not in modules
+    started = [(f"{compose} {name}", script, service.get("environment") or {}, service["image"]) for compose, name, service, script in _probe_scripts()]
+    started += [(name, script, environment, name) for name, script, environment in _exec_scripts()]
+    assert {name.split(" ")[0] for name, *_ in started} >= {"compose.keys.yaml", "api", "worker"}
+    for name, script, environment, image in started:
+        # Only images built from backend/Dockerfile run a script of the probe; each stage builds on `app`.
+        assert "earthx-stack-probe-" in image and image.split(":")[0].rsplit("-", 1)[-1] in ("search", "worker"), name
+        assert not _missing(script, environment, modules), (name, script.name, _missing(script, environment, modules))
+
+
+def test_the_check_of_the_imports_finds_boto3_and_follows_a_script_beside(tmp_path: Path) -> None:
+    """The counter-sample: boto3 beside botocore is missing, through a script beside too; earthx only with its path."""
+    modules = _image_modules()
+    (tmp_path / "helper.py").write_text("import boto3\nfrom botocore.config import Config\n", encoding="utf-8")
+    (tmp_path / "main.py").write_text("from __future__ import annotations\nimport json\nimport helper\nfrom earthx.catalog import datasets\n", encoding="utf-8")
+    assert _missing(tmp_path / "main.py", {}, modules) == {"boto3", "earthx"}
+    assert _missing(tmp_path / "main.py", {"PYTHONPATH": "/app"}, modules) == {"boto3"}
+    (tmp_path / "helper.py").write_text("import botocore.session\n", encoding="utf-8")
+    assert _missing(tmp_path / "main.py", {"PYTHONPATH": "/app"}, modules) == set()
+
+
 # --- M5-48: the socket of the keys of runs and the store of the probe -------------------------------------------------
 
 def test_api_and_worker_alone_mount_the_socket_and_a_stranger_only_to_be_refused() -> None:
@@ -1358,6 +1455,27 @@ def test_the_results_of_the_store_say_fehler_where_one_is_missing_unmarked_or_wi
     store = _keys_script("store")
     failing = [text for good, text in store.results(iter(found)) if not good]
     assert any(text.startswith(said) for text in failing), failing
+
+
+def test_the_results_step_reads_the_store_with_botocore_alone(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Gesamtprobe #620, 26.12.2026: ``store-results`` stopped with ModuleNotFoundError, boto3 is in no stage of the
+    image. Through moto, which answers inside botocore: the client lists, reads in part and sees the user metadata."""
+    from moto import mock_aws
+
+    store = _keys_script("store")
+    (tmp_path / "access_key").write_text("probe-store-access\n", encoding="utf-8")
+    (tmp_path / "secret_key").write_text("probe-store-secret\n", encoding="utf-8")
+    monkeypatch.setattr(store, "SECRETS", tmp_path)
+    monkeypatch.setenv("MOTO_S3_CUSTOM_ENDPOINTS", store.ENDPOINT)
+    with mock_aws():
+        s3 = store.client()
+        s3.create_bucket(Bucket=store.BUCKET, CreateBucketConfiguration={"LocationConstraint": "probe"})
+        for key, body in (("results/a/result.tif", b"II*"), ("results/b/export.zip", _zip("ATTRIBUTION.txt"))):
+            s3.put_object(Bucket=store.BUCKET, Key=key, Body=body, Metadata={"keyed": "probe"})
+        s3.put_object(Bucket=store.BUCKET, Key="overviews/x.tif", Body=b"other")
+        assert store.main(["results"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("ok store:") == 3 and "FEHLER" not in out and "probe-store" not in out
 
 
 def test_the_results_step_names_no_address_and_wants_its_one_word(monkeypatch, capsys) -> None:
