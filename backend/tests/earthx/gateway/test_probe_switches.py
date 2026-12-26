@@ -116,7 +116,9 @@ def test_the_start_warns_once_per_switch_with_its_name_never_its_value(monkeypat
         ("a switch of the stack probe is on", PROBE_DELAY_ENV),
     ]
     text = "\n".join(f"{record.getMessage()} {record.__dict__}" for record in caplog.records)
-    assert PROBE_HOST not in text and "secret-path" not in text and "12345" not in text
+    assert PROBE_HOST not in text and "secret-path" not in text
+    # Digits may turn up in the times and ids of any record; the delay is looked for where a value could be told.
+    assert not [record for record in caplog.records if "12345" in f"{record.getMessage()} {record.gateway_probe_switch}"]
 
 
 # --- The delay ---------------------------------------------------------------------------------------------------------
