@@ -4,7 +4,9 @@ address, id, identifier or licence statement."""
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
+import re
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 
@@ -12,8 +14,10 @@ import psycopg
 import pytest
 
 from earthx.catalog.licences import LicenceCatalogue
+from earthx.catalog.registry import ConfigError
 from earthx.discovery import piveau_probe as probe
-from earthx.gateway import AddressBusy, GatewayResponse, RobotsDisallowed
+from earthx.gateway import AddressBusy, Gateway, GatewayResponse, NameNotResolved, RobotsDisallowed
+from earthx.gateway.policy import KIND_CODE
 
 CC_BY = "http://publications.europa.eu/resource/authority/licence/CC_BY_4_0"
 CATALOGUE = LicenceCatalogue(terms={}, by_statement={CC_BY: "cc-by-4.0", "CC BY 4.0": "cc-by-4.0"}, grants={},
@@ -226,3 +230,83 @@ def test_main_prints_counts_only(tmp_path, monkeypatch, capsys) -> None:  # noqa
 def test_main_refuses_a_deadline_out_of_range(minutes: str) -> None:
     with pytest.raises(SystemExit):
         probe.main(["--minutes", minutes])
+
+
+def _run_main(argv: list[str], monkeypatch, open_gateway) -> int:  # noqa: ANN001
+    monkeypatch.setenv("EARTHX_USER_AGENT", "EarthX-test/1.0 (+https://example.org/crawler)")
+    return probe.main(argv, open_gateway=open_gateway)
+
+
+def test_a_kind_the_gateway_refuses_is_named_with_class_place_and_part(tmp_path, monkeypatch, capsys) -> None:  # noqa: ANN001
+    """The run of 26.12.2026: the kind ``a29`` has a digit, the real ``gateway`` refuses the first request with
+    ``ValueError``; the line names class, file and line, and the part, no message and no address."""
+    monkeypatch.setattr(probe, "KIND", "a29")
+    out = tmp_path / "a29.json"
+    assert _run_main(["--json", str(out), "--no-database"], monkeypatch, Gateway) == 4
+    printed = capsys.readouterr().out.strip()
+    assert re.fullmatch(r"piveau-Probe abgebrochen: ValueError in earthx/gateway/client\.py:\d+ \(aus "
+                        r"earthx/discovery/piveau_probe\.py:\d+\), Teil search", printed), printed
+    assert json.loads(out.read_text(encoding="utf-8")) == {"aborted": printed}
+    assert "lower-case" not in printed and "data.gv.at" not in printed
+
+
+def test_the_kind_of_the_probe_passes_the_real_gateway(monkeypatch, capsys) -> None:  # noqa: ANN001
+    assert KIND_CODE.fullmatch(probe.KIND)
+    def unresolved(host: str, port: int) -> tuple[str, ...]:
+        raise NameNotResolved("host does not resolve", host=host)
+
+    # A host that does not resolve leaves every request unanswered, but none is refused before it is sent.
+    opened = functools.partial(Gateway, resolve=unresolved)
+    assert _run_main(["--no-database", "--minutes", "1"], monkeypatch, opened) == 0
+    printed = capsys.readouterr().out
+    assert "abgebrochen" not in printed and "Suche: 0 Datensaetze" in printed
+
+
+def test_every_part_names_itself_in_an_abort(monkeypatch, capsys) -> None:  # noqa: ANN001
+    route = _route()
+
+    def broken(part_path: str):  # noqa: ANN202
+        def answer(url: str) -> object:
+            if part_path in url:
+                raise ValueError("secret value https://www.data.gv.at/x")
+            return route(url)
+        return answer
+
+    for marker, part in (("robots.txt", "search"), ("scroll", "paging"), ("searchAfter=true", "list")):
+        assert _run_main(["--no-database"], monkeypatch, _open(broken(marker), [])) == 4
+        printed = capsys.readouterr().out.strip()
+        assert printed.endswith(f"Teil {part}") and "secret" not in printed and "https://" not in printed
+
+    def failing(*_: object, **__: object) -> None:
+        raise ValueError("secret row")
+
+    monkeypatch.setattr(probe, "database_counts", failing)
+    monkeypatch.setattr(probe.psycopg, "connect", lambda *_, **__: _NoConnection())
+    assert _run_main([], monkeypatch, _open(route, [])) == 4
+    printed = capsys.readouterr().out
+    assert "Datenbank: piveau-Probe abgebrochen: ValueError in earthx/" in printed and "Teil db" in printed
+    assert "secret" not in printed and "Suche: 3 Datensaetze" in printed
+
+
+def test_a_setup_error_is_named_as_setup(monkeypatch, capsys) -> None:  # noqa: ANN001
+    def unreadable() -> None:
+        raise ConfigError("hosts.yaml: secret")
+
+    monkeypatch.setattr(probe, "registry", unreadable)
+    assert _run_main([], monkeypatch, _open(_route(), [])) == 1
+    printed = capsys.readouterr().out.strip()
+    assert printed.startswith("piveau-Probe abgebrochen: ConfigError in earthx/") and printed.endswith("Teil setup")
+    assert "secret" not in printed
+
+
+class _NoConnection:
+    read_only = False
+
+    def __enter__(self) -> _NoConnection:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def rollback(self) -> None:
+        return None

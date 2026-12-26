@@ -31,6 +31,7 @@ import logging
 import re
 import sys
 import time
+import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -53,7 +54,7 @@ from earthx.discovery.statistics_probe import answer_shape
 from earthx.gateway import Gateway, user_agent_from_env
 from earthx.logging import configure_logging
 
-__all__ = ["HOST", "Listing", "database_counts", "dataset_counts", "format_name", "id_form", "licence_counts", "main", "matches",
+__all__ = ["HOST", "KIND", "Listing", "Stage", "abort_line", "database_counts", "dataset_counts", "format_name", "id_form", "licence_counts", "main", "matches",
            "probe", "query", "robots_counts"]
 
 SOURCE_ID = "data-gv-at"
@@ -63,6 +64,9 @@ SEARCH = f"{BASE}/api/hub/search/search"
 #: The result window of Elasticsearch that piveau keeps by default (``SearchRequestBuilder``, ``maxResultWindow``).
 WINDOW = 10_000
 LIMIT = 1000
+#: The kind of every request in the log of ``gateway``: lower-case letters and ``_`` only (``policy.KIND_CODE``); a kind
+#: with a digit made ``gateway`` refuse the first request with ``ValueError`` (run of 26.12.2026).
+KIND = "piveau_probe"
 ADDRESS_WAITS = (15.0, 30.0, 60.0, 60.0)
 MAX_BYTES = 64 * 1024**2
 #: The candidate form of the page for people of a dataset [S]; the probe asks it for two datasets.
@@ -251,6 +255,42 @@ def _year(value: object) -> str:
         return "unreadable"
 
 
+@dataclass
+class Stage:
+    """The part of the probe under way, named in the line of an abort: ``setup``, ``search``, ``paging``, ``list``,
+    ``db``."""
+
+    part: str = "setup"
+
+
+def _place(filename: str, line: int | None) -> str:
+    """``filename`` from the package on (``earthx/…``, or the part after ``site-packages/``), else its last part."""
+    path = filename.replace("\\", "/")
+    for marker in ("/site-packages/", "/earthx/"):
+        if marker in path:
+            rest = path.rsplit(marker, 1)[1]
+            path = rest if marker == "/site-packages/" else f"earthx/{rest}"
+            break
+    else:
+        path = path.rsplit("/", 1)[-1]
+    return f"{path}:{line}"
+
+
+def abort_line(error: BaseException, part: str) -> str:
+    """The line of an abort: the class of the error, where it was raised (file and line; the last line of this module
+    as well, where it was raised elsewhere) and the part of the probe. Never the message, which may quote an address or a
+    value."""
+    frames = traceback.extract_tb(error.__traceback__)
+    if not frames:
+        return f"piveau-Probe abgebrochen: {type(error).__name__}, Teil {part}"
+    where = _place(frames[-1].filename, frames[-1].lineno)
+    own = next((f for f in reversed(frames) if f.filename.replace("\\", "/").endswith("/discovery/piveau_probe.py")),
+               None)
+    if own is not None and own is not frames[-1]:
+        where += f" (aus {_place(own.filename, own.lineno)})"
+    return f"piveau-Probe abgebrochen: {type(error).__name__} in {where}, Teil {part}"
+
+
 def matches(names: Mapping[str, set[int]], keys: Iterable[tuple[str, str | None]]) -> dict[str, int]:
     """How many finds of the database one dataset of the listing names, by their key or their DCAT identifier:
     ``unique`` exactly one dataset (by ``id``, an identifier or an ADMS identifier), ``ambiguous`` several, ``none``
@@ -424,12 +464,15 @@ def database_counts(conn: psycopg.Connection, listing: Listing) -> dict[str, Any
 
 async def probe(open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadline: float,
                 catalogue: LicenceCatalogue, *, clock: Callable[[], float] = time.monotonic,
-                sleep: Callable[[float], Any] = asyncio.sleep) -> tuple[dict[str, Any], Listing]:
-    """The counts of the module doc without the database."""
+                sleep: Callable[[float], Any] = asyncio.sleep, stage: Stage | None = None,
+                ) -> tuple[dict[str, Any], Listing]:
+    """The counts of the module doc without the database; ``stage`` follows the part under way."""
+    stage = stage if stage is not None else Stage()
     policy = replace(display_policy(frozenset({HOST}), hosts, probe=True, max_bytes=MAX_BYTES), log_paths=False)
     listing = Listing(catalogue)
     async with open_gateway(policy) as gateway:
-        asker = _Asker(gateway_fetch(gateway, "a29"), deadline, clock, sleep)
+        stage.part = "search"
+        asker = _Asker(gateway_fetch(gateway, KIND), deadline, clock, sleep)
         status, body = await asker.get("robots", f"{BASE}/robots.txt")
         document: dict[str, Any] = {"robots": robots_counts(status, body)}
         head = await asker.result("count", f"{SEARCH}?{query({'filters': 'dataset', 'limit': 0})}")
@@ -440,7 +483,9 @@ async def probe(open_gateway: OpenGateway, hosts: Mapping[str, HostLimit], deadl
         changed = {"filters": "dataset", "limit": 0, "minDate": since, "dateType": "modified"}
         recent = await asker.result("recent", f"{SEARCH}?{query(changed)}")
         document["search"]["modified_7_days"] = int((recent or {}).get("count") or 0) if recent is not None else "none"
+        stage.part = "paging"
         document["ways"] = await _ways(asker, total)
+        stage.part = "list"
         document["listing"] = await _listing(asker, listing)
         pages = Counter[str]()
         for dataset_id in listing.ids[:2]:
@@ -496,19 +541,21 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
     configure_logging()
     # The output goes to Otto: the lines of each request stay out of it.
     logging.getLogger("earthx.gateway").setLevel(logging.WARNING)
+    stage = Stage()
     try:
         user_agent_from_env()
         hosts = registry().host_limits
         catalogue = load_licences(read_sources().keys())
-    except (ValueError, ConfigError) as error:
-        print(f"piveau-Probe: {type(error).__name__}", flush=True)
-        return 1
-    try:
-        document, listing = asyncio.run(probe(open_gateway, hosts, time.monotonic() + 60 * args.minutes, catalogue))
-    except Exception as error:  # the class only: a message may quote an address
-        print(f"piveau-Probe abgebrochen ({type(error).__name__})", flush=True)
-        return 4
+        document, listing = asyncio.run(probe(open_gateway, hosts, time.monotonic() + 60 * args.minutes, catalogue,
+                                              stage=stage))
+    except Exception as error:  # class and place only: a message may quote an address
+        line = abort_line(error, stage.part)
+        print(line, flush=True)
+        _write(args.json, {"aborted": line})
+        return 1 if isinstance(error, ConfigError) or stage.part == "setup" else 4
+    code = 0
     if not args.no_database:
+        stage.part = "db"
         try:
             with psycopg.connect("", connect_timeout=10) as conn:
                 conn.read_only = True
@@ -516,10 +563,17 @@ def main(argv: list[str] | None = None, open_gateway: OpenGateway = Gateway) -> 
                 conn.rollback()
         except psycopg.Error as error:
             document["database"] = f"nicht lesbar ({type(error).__name__})"
+        except Exception as error:  # the counts of the search stay; the abort of the db part is named
+            document["database"] = abort_line(error, stage.part)
+            code = 4
     _print(document)
-    if args.json is not None:
-        args.json.write_text(json.dumps(document, indent=1, ensure_ascii=False), encoding="utf-8")
-    return 0
+    _write(args.json, document)
+    return code
+
+
+def _write(path: Path | None, document: Mapping[str, Any]) -> None:
+    if path is not None:
+        path.write_text(json.dumps(document, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":
