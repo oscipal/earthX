@@ -76,6 +76,8 @@ _SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{1,199}")
 _HEX = re.compile(r"[0-9A-Fa-f]{12,}")
 _NAME = re.compile(r"[^A-Za-z0-9_.-]")
 _PUBLISHER = re.compile(r"[^\w .&()-]")
+#: The publisher whose datasets alone could go first (plan F9), by its name as spelt, as in ``statistics_probe``.
+_STATISTIK_AUSTRIA = re.compile(r"statisti(?:k|cs)\W*austria", re.IGNORECASE)
 _CRAWL_DELAY = re.compile(r"(?im)^\s*crawl-delay\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$")
 _DISALLOW = re.compile(r"(?im)^\s*disallow\s*:\s*(\S*)\s*$")
 
@@ -205,6 +207,7 @@ def dataset_counts(listing: Listing, dataset: Mapping[str, Any]) -> None:
         plain = _PUBLISHER.sub("", name)[:60]
         listing.publishers["unknown" if _hashlike(plain.replace(" ", "")) else plain] += 1
         listing.add("publisher_edge_blanks", "yes" if name != name.strip() else "no")
+    listing.add("statistik_austria", "yes" if name and _STATISTIK_AUSTRIA.search(name) else "no")
     catalog = dataset.get("catalog")
     listing.add("catalog", "yes" if isinstance(catalog, Mapping) and catalog.get("id") else "none")
     spatial = dataset.get("spatial")
@@ -362,14 +365,24 @@ def _pit(result: Mapping[str, Any]) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
 def _facets(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Per facet its items, the largest and the sum of their counts, and how many datasets its items that name
+    Statistik Austria (by title or id) count (plan F9)."""
     facets: dict[str, Any] = {}
     for facet in result.get("facets") or ():
         if not isinstance(facet, Mapping):
             continue
-        counts = [int(item.get("count") or 0) for item in facet.get("items") or () if isinstance(item, Mapping)]
-        facets[_name(facet.get("id"))] = {"items": len(counts), "largest": max(counts, default=0),
-                                          "sum": sum(counts)}
+        items = [item for item in facet.get("items") or () if isinstance(item, Mapping)]
+        counts = [_count(item.get("count")) for item in items]
+        named = [_count(item.get("count")) for item in items
+                 if any(isinstance(text, str) and _STATISTIK_AUSTRIA.search(text)
+                        for text in (item.get("id"), localized(item.get("title"))))]
+        facets[_name(facet.get("id"))] = {"items": len(counts), "largest": max(counts, default=0), "sum": sum(counts),
+                                          "statistik_austria": sum(named) if named else "none"}
     return dict(sorted(facets.items())[:30])
 
 

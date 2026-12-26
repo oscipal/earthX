@@ -91,7 +91,7 @@ def _route(*, pit: bool = True, busy: list | None = None):  # noqa: ANN202
         if params.get("limit") == "0":
             count = 1 if "minDate" in params else len(datasets)
             facets = [{"id": "catalog", "items": [{"id": "statistik-austria", "count": 3}]},
-                      {"id": "publisher", "items": [{"id": "x", "count": 2}, {"id": "y", "count": 1}]}]
+                      {"id": "publisher", "items": [{"id": "x", "count": 2}, {"id": "y", "count": "1"}, "broken"]}]
             return _search([], count=count, facets=facets)
         if params.get("scroll") == "true":
             return _search(datasets[:2], scrollId="secret-scroll")
@@ -170,7 +170,9 @@ def test_probe_reads_the_listing_by_search_after_and_counts_categories() -> None
     assert policy.allowed_hosts == frozenset({probe.HOST}) and policy.obey_robots and not policy.retry_rate_limited
     assert document["robots"]["crawl_delay"] == 2.0
     assert document["search"]["count"] == 3 and document["search"]["modified_7_days"] == 1
-    assert document["search"]["facets"]["catalog"] == {"items": 1, "largest": 3, "sum": 3}
+    assert document["search"]["facets"]["catalog"] == {"items": 1, "largest": 3, "sum": 3, "statistik_austria": 3}
+    assert document["search"]["facets"]["publisher"] == {"items": 2, "largest": 2, "sum": 2, "statistik_austria": "none"}
+    assert document["counts"]["statistik_austria"] == {"yes": 3}
     assert document["listing"] == {"way": "search_after", "order": "kept", "pit": True, "pages": 3}
     assert document["datasets"] == 3 and document["complete"] is True
     assert document["ways"]["deep_page"] == {"asked": False, "results": "none"}
