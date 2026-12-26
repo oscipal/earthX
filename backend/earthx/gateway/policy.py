@@ -31,9 +31,13 @@ SOURCE_INSTANCES_ENV = "EARTHX_SOURCE_INSTANCES"
 LOG_PATHS_ENV = "EARTHX_GATEWAY_LOG_PATHS"
 BLOCKED_HOSTS_ENV = "EARTHX_BLOCKED_HOSTS_FILE"
 FORMER_TOKENS_ENV = "EARTHX_CRAWLER_AGENT_FORMER"
-#: The two switches of the stack probe (M5-46 G8): never on the server (deploy/check-secrets.sh fails on them).
+#: The switches of the stack probe (M5-46 G8; the delay: M5-48, Gesamtprobe J-K4): never on the server
+#: (deploy/check-secrets.sh fails on them).
 PROBE_HOSTS_ENV = "EARTHX_GATEWAY_PROBE_HOSTS"
 PROBE_CA_FILE_ENV = "EARTHX_GATEWAY_PROBE_CA_FILE"
+PROBE_DELAY_ENV = "EARTHX_GATEWAY_PROBE_DELAY_MS"
+#: The longest wait the delay of the probe may ask for, per request.
+MAX_PROBE_DELAY_MS = 60_000
 #: The only names a switch of the probe may name (RFC 2606: never a real host).
 PROBE_SUFFIX = ".invalid"
 
@@ -173,6 +177,20 @@ def probe_ca_file_from_env(environ: Mapping[str, str] | None = None) -> str | No
         return None
     _told_probe_switch(PROBE_CA_FILE_ENV)
     return raw
+
+
+def probe_delay_from_env(environ: Mapping[str, str] | None = None) -> float:
+    """The wait before each request to a probe host, in seconds (M5-48, Gesamtprobe J-K4): the whole milliseconds of
+    ``EARTHX_GATEWAY_PROBE_DELAY_MS``, only in the stack probe, so that a job there runs long enough to be stopped while
+    it reads. ``0`` when unset or empty. A value that is no number from 0 to :data:`MAX_PROBE_DELAY_MS` stops the
+    process at its first policy; the error names the variable, never the value."""
+    raw = (environ if environ is not None else os.environ).get(PROBE_DELAY_ENV, "").strip()
+    if not raw:
+        return 0.0
+    if not _DIGITS.fullmatch(raw) or int(raw) > MAX_PROBE_DELAY_MS:
+        raise ValueError(f"{PROBE_DELAY_ENV}: want whole milliseconds from 0 to {MAX_PROBE_DELAY_MS}")
+    _told_probe_switch(PROBE_DELAY_ENV)
+    return int(raw) / 1000
 
 
 def _probe_hosts(names: Iterable[str], source: str) -> frozenset[str]:
@@ -342,11 +360,12 @@ class Policy:
     # Per host, the provider whose user key a request to it may be signed with (M5-46 plan §3.2, ``credential`` in
     # hosts.yaml): that host only, no subdomain, and only a host the allowlist allows. Every other host gets no key.
     key_hosts: Mapping[str, str] = field(default_factory=dict, hash=False)
-    # The stack probe only (M5-46 G8): hosts under .invalid that may resolve to a private address, and the certificate
-    # they are verified against instead of the usual roots. The instance's switches unless a test names them; never set
-    # on the server (deploy/check-secrets.sh).
+    # The stack probe only (M5-46 G8): hosts under .invalid that may resolve to a private address, the certificate
+    # they are verified against instead of the usual roots, and the seconds each request to them waits first (M5-48,
+    # J-K4). The instance's switches unless a test names them; never set on the server (deploy/check-secrets.sh).
     probe_hosts: frozenset[str] = field(default_factory=probe_hosts_from_env)
     probe_ca_file: str | None = field(default_factory=probe_ca_file_from_env)
+    probe_delay_s: float = field(default_factory=probe_delay_from_env)
 
     def __post_init__(self) -> None:
         if self.kind is not None and (not isinstance(self.kind, str) or not KIND_CODE.fullmatch(self.kind)):
@@ -385,6 +404,11 @@ class Policy:
         object.__setattr__(self, "probe_hosts", _probe_hosts(self.probe_hosts, "probe_hosts"))
         if self.probe_ca_file is not None and not self.probe_hosts:
             raise ValueError(f"{PROBE_CA_FILE_ENV} needs {PROBE_HOSTS_ENV}")
+        delay = self.probe_delay_s
+        if isinstance(delay, bool) or not isinstance(delay, int | float) or not 0 <= delay <= MAX_PROBE_DELAY_MS / 1000:
+            raise ValueError(f"probe_delay_s is from 0 to {MAX_PROBE_DELAY_MS / 1000:g} seconds")
+        if delay and not self.probe_hosts:
+            raise ValueError(f"{PROBE_DELAY_ENV} needs {PROBE_HOSTS_ENV}")
 
     def _key_hosts(self) -> dict[str, str]:
         if not isinstance(self.key_hosts, Mapping):

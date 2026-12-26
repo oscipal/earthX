@@ -733,10 +733,10 @@ if [ -n "$server" ] && [ -n "$domain" ]; then
   fi
 fi
 
-# The two switches of the stack probe (M5-46 G8, Otto 19.12.2026): with them the gateway lets names under .invalid reach
-# private addresses and trusts a certificate of the probe for them. Never on the server, neither in the settings nor in
-# the environment, not even empty.
-for name in EARTHX_GATEWAY_PROBE_HOSTS EARTHX_GATEWAY_PROBE_CA_FILE; do
+# The switches of the stack probe (M5-46 G8, Otto 19.12.2026): with them the gateway lets names under .invalid reach
+# private addresses, trusts a certificate of the probe for them and waits before each request to them (M5-48, J-K4).
+# Never on the server, neither in the settings nor in the environment, not even empty.
+for name in EARTHX_GATEWAY_PROBE_HOSTS EARTHX_GATEWAY_PROBE_CA_FILE EARTHX_GATEWAY_PROBE_DELAY_MS; do
   if [ -n "${!name+set}" ] || [ -n "${settings[$name]+set}" ]; then
     fail "settings: $name is a switch of the stack probe and must not be set on the server"
   else
