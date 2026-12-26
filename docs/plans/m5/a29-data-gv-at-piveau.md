@@ -8,7 +8,7 @@
 - **Autonomiestufe dieses Plans:** C. Geändert sind nur dieser Plan, eine Zeile im Entscheidungslog und das Werkzeug des
   Prüfblocks (`backend/earthx/discovery/piveau_probe.py` mit Tests). Kein Produktivcode, keine Migration, kein
   `hosts.yaml`, keine Quelldatei umgestellt, keine Quelle eingeschaltet. Der Bau-PR (§8) ist Stufe B.
-- **Status:** Entwurf, Draft-PR [#623](https://github.com/oscipal/earthX/pull/623). Fragen F1–F8 offen (§10). Prüfblock `a29-probe` (§9) noch nicht gelaufen.
+- **Status:** Entwurf, Draft-PR [#623](https://github.com/oscipal/earthX/pull/623). Fragen F1–F9 offen (§10). Erster Lauf von `a29-probe` am 26.12.2026 sofort abgebrochen; Ursache in der Probe, behoben (§9.1).
 - **Grundlage:** `CLAUDE.md`; `KLAERUNGEN.md` B8 (nur über `gateway`), B11 (K1–K7); `architekturplan.md` 3.1;
   `adr/0023` §4.3, `adr/0025` §3, §3a, §5.2, §6.2, `adr/0033` §6.2, §7, §9; Pläne M5-19, M5-20 (§3.2, §8, §13f), M5-67 (§3, §7) und A21f
   (§2.1, §8, §10.1); Code auf `main` (53d6ea6).
@@ -42,8 +42,9 @@ bei data.gv.at nicht geprüft; **O** von Otto berichtet; **L** im Lauf bei Otto 
    Probe (F1). Takt aus `hosts.yaml`, `robots.txt` gilt, inkrementell über `minDate`/`dateType=modified`.
 6. **Formate (§7):** Kurzname aus `format.id`, sonst dem letzten Teil der URI, sonst dem Label. Über 16 Zeichen oder
    hashähnlich wird zu `unknown`, nie ein Hash.
-7. **Schnitt (§8):** ein Bau-PR (A21f F1), vor A21f-AT PR 2 (Tabellen). Einschalten bleibt Ottos Freigabe nach
-   `adr/0033`.
+7. **Schnitt (§8):** ein Bau-PR (A21f F1), vor A21f-AT PR 2 (Tabellen). Der Bau-PR lässt `data-gv-at` auf
+   `enabled: false`; das Einschalten entscheidest du (R1). Was der erste Lauf bringt und ob zuerst nur Statistik Austria
+   kommt, ist F9.
 
 ---
 
@@ -270,12 +271,41 @@ Regel (wie `piveau_probe.format_name`, A21f B7):
 - Tests mit synthetischen Antworten in `backend/tests/fixtures/piveau/`, gebaut nach den Feldformen der Probe: HTML statt
   JSON, Seite ohne `result`, verletzte Ordnung, verlorener Point-in-Time, `400` am Fenster, Datensatz ohne `id`, mit
   fremden Typen, mit Format als Hash; Wiederaufnahme nach Budget; `gone` nur nach vollständiger voller Liste.
-- Prüfblock des Bau-PRs: ein Lauf der Quelle mit `--measure` (Seiten zählen, nichts schreiben), dann Ottos Freigabe nach
-  `adr/0033`.
+- Prüfblock des Bau-PRs: ein Lauf der Quelle mit `--measure` (Seiten zählen, nichts schreiben).
+- **Einschalten (R1, Otto 26.12.2026):** Der Bau-PR lässt `data-gv-at` auf `enabled: false`, auch mit grünem Prüfblock.
+  Das Einschalten entscheidest du in einem eigenen kleinen PR nach `adr/0033`. Was der erste Lauf dann bringt, steht in
+  §8.1, die Wahl des Umfangs ist F9.
 - Umfang [A]: rund 300 Zeilen Code und 250 Zeilen Tests. Das liegt über dem Richtwert von 400. Kleiner wird es durch die
   Übersetzung statt eines eigenen Extraktors. Den Rest zu teilen, widerspräche A21f F1.
 
 **Abhängigkeit:** vor A21f-AT PR 2 (Tabellen). A21f-AT PR 1 (Grenzen) und Harvest-6 hängen nicht daran.
+
+### 8.1 Was der erste Lauf nach dem Einschalten bringt [P], [A]
+
+- **Einträge:** jeder Datensatz der Suche wird ein Fund, rund 77 000 [O]. Die genaue Zahl und den Anteil mit Titel, Link
+  und Lizenzangabe zählt `a29-probe` (`Suche`, `Liste`, `dataset_licence`). Gelistet werden davon nur Funde, die
+  ableitbar und keine Dubletten eines Haupteintrags mit kleinerem `dedupe_rank` sind (GeoSphere, BEV: 1); das zählt
+  erst der Bericht des Laufs.
+- **Herausgeber ohne Grants:** alle, denn `grants/data-gv-at.yaml` gibt es nicht. Der Schritt `harvest-grants` im selben
+  Lauf schreibt sie mit den Lizenzen aus `grant-to-all.yaml` (Otto, 20.11.2026; `scripts/harvest-cycle.ps1:421`). Die
+  Images werden neu gebaut, bevor der Bericht läuft (`scripts/harvest-cycle.ps1:422`). Die Datei kommt in den PR des
+  Laufs, den du mergst. Was dann noch wartet, sind Funde mit Angaben, die `terms.yaml` nicht kennt (F3, F4). Wie viele
+  Herausgeber es sind, zählt die Probe (`Herausgeber`, `distinct`).
+- **Stapel und Stichprobe:** Die Regeln geben einen Stapel nur frei, wenn er höchstens
+  `max(min_cap, 25 % der sichtbaren Einträge der Quelle)` und höchstens `max_entries` groß ist
+  (`backend/catalog/approval_rules.yaml`, `backend/earthx/discovery/cycle.py:119-135`). Für eine neue Quelle ohne
+  sichtbare Einträge liegt die Grenze also bei **200**, nicht erst bei 5 000. Schon der Stapel von Statistik Austria
+  allein (581 Einträge laut `a21f-probe` [L]) wartet damit auf dich und deine Stichprobe. Bei der ganzen Quelle liegt der
+  Stapel über 5 000 und wartet doppelt („mehr als 5000“). In beiden Fällen bleibt die Freigabedatei `pending`, bis du
+  freigibst. Sichtbar wird danach nur, wessen eigener Link die Prüfung bestanden hat (M5-67 §4).
+- **Linkprüfung:** Rund 77 000 neue Links verlängern die Prüfung über mehrere Läufe (M5-67 §4a, Budget je Lauf). 581
+  Links von Statistik Austria passen in einen Lauf [A].
+- **Nur Statistik Austria zuerst:** Das geht mit dem Filter der Quelldatei: `facets: {"publisher": ["<Eintrag der
+  Facette>"]}`, wie `a21f-probe` sie fand (`facet_publisher`). Die Probe zählt den Eintrag (`Facetten`,
+  `publisher.statistik_austria`) und die Datensätze mit diesem Herausgebernamen (`statistik_austria`). Später auf die
+  ganze Quelle zu erweitern heißt, den Filter zu löschen: Der nächste volle Lauf bringt die übrigen als neue Funde,
+  einen neuen Stapel, und die von Statistik Austria bleiben, wie sie sind (gleicher Schlüssel). Umgekehrt würde ein
+  engerer Filter Funde nach A3 zu `gone` machen. Der Filter ändert die Extraktor-Version nicht, nur was gelesen wird [A].
 
 ---
 
@@ -301,7 +331,8 @@ Gezählt wird:
    Distributionen je Datensatz. Je Distribution: Kurzname des Formats, Daten-Art, Download- und Zugangsadresse ja/nein,
    je Feld der Lizenz bekannt/`not_a_licence`/unbekannt. Je Datensatz die Lizenz nach F3, die `license_ref`s der
    bekannten. Herausgeber: Zahl und die acht häufigsten Namen.
-5. Katalogseite in der Form `/datasets/<id>` für zwei Datensätze: Status und Form.
+5. Katalogseite in der Form `/datasets/<id>` für zwei Datensätze: Status und Form. Statistik Austria für sich (F9): die
+   Datensätze, die ein Eintrag einer Facette mit diesem Namen zählt, und die mit diesem Herausgebernamen.
 6. Datenbank, nur lesend: Läufe von `data-gv-at` nach Status, Funde nach Zustand, Einträge nach Zustand, Einträge ohne
    Fund und die Zuordnung (eindeutig, mehrdeutig, keine) nach §4.2.
 7. Je Teil die Antworten nach Code, die Form jeder Antwort mit Status 200 und KB.
@@ -346,8 +377,20 @@ Läufe, keine Funde, keine Einträge), „Anfragen je Teil“, „Form der Antwo
 rund 80 Seiten der Liste; Dauer unter 25 min. Endet die Frist vorher, steht „vollstaendig False“. Der Block kann dann
 erneut laufen.
 
-**Verwendung:** F1 (Weg), F2 (Zuordnung), F3/F4 (Lizenzangaben), F5 (Herausgeber), F7 (Katalogseite), die Liste der
-Buchhaltungsfelder (§4.3), `rows_per_page` (§6.3) und die Fixtures des Bau-PRs.
+**Verwendung:** F1 (Weg), F2 (Zuordnung), F3/F4 (Lizenzangaben), F5 (Herausgeber), F7 (Katalogseite), F9 (Umfang), die
+Liste der Buchhaltungsfelder (§4.3), `rows_per_page` (§6.3) und die Fixtures des Bau-PRs.
+
+**Abbruch:** Bricht die Probe ab, schreibt sie eine Zeile `piveau-Probe abgebrochen: <Fehlerklasse> in <Datei>:<Zeile>
+(aus earthx/discovery/piveau_probe.py:<Zeile>), Teil <setup|search|paging|list|db>`, ohne die Meldung des Fehlers
+(die Werte oder Adressen enthalten kann), und legt sie als `{"aborted": …}` in `a29-probe.json` ab. Exit-Code 1 bei
+`setup`, sonst 4. Ein Fehler im Teil `db` bricht nicht ab: Die Zählung der Suche wird ausgegeben, die Zeile
+„Datenbank“ nennt den Abbruch, Exit-Code 4.
+
+### 9.1 Läufe bei Otto und was sich danach geändert hat
+
+| Lauf | Befund | Ursache und Änderung |
+|---|---|---|
+| 26.12.2026 10:48 (Stand `0ddb3ef`) | Sofort „piveau-Probe abgebrochen (ValueError)“, Exit-Code 4, keine weitere Zeile, `a29-probe.json` fehlte | Fehler der Probe, nicht der Quelle: Sie gab dem `gateway` die Anfrageart `a29`. Das `gateway` lässt nur Kleinbuchstaben und `_` zu (`backend/earthx/gateway/policy.py:57`, `KIND_CODE`) und wies schon die erste Anfrage (`robots.txt`) mit `ValueError` ab (`backend/earthx/gateway/client.py:101`). Die Tests nutzten ein nachgebautes Gateway, das die Art nicht prüfte. Jetzt heißt die Art `piveau_probe`. Ein Test lässt das echte `gateway` mit `a29` laufen und erwartet die neue Abbruchzeile, einer mit `piveau_probe` und einem nicht auflösbaren Host läuft bis zum Ende. Abbruchzeile mit Klasse, Ort und Teil (oben). Lesen von `hosts.yaml` und der Quellen, Datenbank und Antwortform waren es nicht: Der Test mit dem echten `gateway` liest dieselbe Registry und denselben Lizenzkatalog. |
 
 ---
 
@@ -395,6 +438,15 @@ Buchhaltungsfelder (§4.3), `rows_per_page` (§6.3) und die Fixtures des Bau-PRs
 **F8 — Vermerk von Statistik Austria bei gleicher Lizenzangabe (§5)?**
 1. In A21f-AT PR 2 lösen. A29 liefert nur die Zählung je `license_ref` und baut nichts dafür (Empfehlung).
 2. Schon im Bau-PR von A29 einen Vermerk je Herausgeber vorsehen.
+
+**F9 — Umfang beim Einschalten (R1; §8.1)?** Der Bau-PR lässt `enabled: false`; du schaltest ein.
+1. Zuerst nur Statistik Austria (Filter `facets` auf den Eintrag der Facette `publisher`, rund 581 Einträge). Der Stapel
+   liegt über 200 und wartet auf deine Stichprobe, ist aber in einem Durchgang prüfbar. Die ganze Quelle folgt in einem
+   zweiten Schritt (Empfehlung: A21f-AT PR 2 braucht nur diese Tabellen, und die Wirkung der Lizenzregel ist an einem
+   Herausgeber überschaubar).
+2. Gleich die ganze Quelle (rund 77 000). Der Stapel liegt über 5 000, wartet auf deine Stichprobe, und die Linkprüfung
+   braucht mehrere Läufe.
+3. Erst nach einem zweiten Lauf von `a29-probe` entscheiden, wenn Zahlen zu Lizenzen und Herausgebern vorliegen.
 
 ---
 
