@@ -53,7 +53,7 @@ EXPECTED_CHECKS = Counter({
     ("invalid", "signature"): 1,
 })
 EXACTLY = {("unknown", "invalid_key_id")}
-SWITCHES = ("EARTHX_GATEWAY_PROBE_HOSTS", "EARTHX_GATEWAY_PROBE_CA_FILE")
+SWITCHES = ("EARTHX_GATEWAY_PROBE_HOSTS", "EARTHX_GATEWAY_PROBE_CA_FILE", "EARTHX_GATEWAY_PROBE_DELAY_MS")
 
 
 def spellings(canary: str) -> set[str]:
@@ -179,7 +179,7 @@ def main(argv: list[str]) -> int:
         told = switches_told(text)
         lines.append((
             told == set(SWITCHES),
-            f"Warnung der Schalter der Probe: {', '.join(sorted(told)) or 'keine'} (erwartet beide Namen)",
+            f"Warnung der Schalter der Probe: {', '.join(sorted(told)) or 'keine'} (erwartet alle drei Namen)",
         ))
     try:
         found, count = store_hits()

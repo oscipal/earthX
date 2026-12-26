@@ -720,8 +720,8 @@ bis 2,1° O und 1° bis 2,1° N, Aufnahme 01.06.2024. „Expires on“ bleibt le
 | J-K1 | registrieren wie D2 (M6-35 §10.2); Data catalogue, „Probe keyed dataset“, „Add“, „Unlock“ mit dem ersten Nutzer; Karte zur Szene, AOI als Rechteck über 1,2° bis 1,8° O und 1,2° bis 1,8° N, Zeitraum 01.06.2024 bis 02.06.2024, Suche, die Szene ankreuzen; „Process“, „Whole scene“, eine Berechnung des Panels, „Start job“ | „Key stored.“; „Process“ frei; unter der Schätzung „Reads about … at Probe Space Agency with your key“; der Job endet erfolgreich, sein Ergebnis kommt als Ebene, das Schachbrett lagerichtig im Umriss |
 | J-K2 | „Download crop“; im Dialog den Export starten | sofort „Export as job“ mit „Data that needs your own key is cut by a job on the platform, with your key.“ und „Reads about … at Probe Space Agency with your key“; der Export-Job endet erfolgreich. **Nicht** auf den Download klicken (J18); dann Block `m5-48-keys-results` |
 | J-K3 | in der Zeile des Jobs aus J-K1 den Link einer Datei kopieren (Rechtsklick); in einem privaten Fenster öffnen (Basic Auth `probe` / `probe`, nicht anmelden) | `404` „there is no such job“ |
-| J-K4 | zwei neue Jobs kurz nacheinander, jeder mit „AOI only“ und einer AOI, die noch kein Job hatte (etwa 1,3° bis 1,7° und 1,4° bis 1,6°, je O und N; ein gleicher Auftrag käme aus dem Cache); sofort Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“ | der zweite Job wartet, bis der erste endet (ein Lauf mit Key je Konto und Anbieter, §2.8); nach „Remove key“ endet der wartende Job (und der erste, falls er noch läuft) mit „Stopped: the key for Probe Space Agency was removed.“; „Process“ gesperrt mit „Needs a key from Probe Space Agency“ |
-| J-K5 | „Unlock“ mit dem ersten Nutzer; Block `m5-48-keys-reject`; danach **innerhalb von 10 min** ein neuer Job mit „AOI only“ und einer AOI, die noch kein Job hatte (etwa 1,25° bis 1,75°, O und N); danach den Data catalogue schließen und wieder öffnen | der Job wird angenommen und endet mit „Probe Space Agency rejected the key during the job. Update it in the Data catalogue and run again.“; der Key bleibt gespeichert: „Update key“ mit Schloss zu und rot, Tooltip „Probe Space Agency doesn't accept this key right now“; „Process“ gesperrt mit demselben Text |
+| J-K4 | zwei neue Jobs kurz nacheinander, jeder mit „AOI only“ und einer AOI, die noch kein Job hatte (etwa 1,3° bis 1,7° und 1,4° bis 1,6°, je O und N; ein gleicher Auftrag käme aus dem Cache); **innerhalb der ersten Minute** nach dem ersten „Start job“ Panel „Account“, Mülleimer bei „Probe Space Agency“ → „Remove key“ (jeder Job der Probe läuft durch die Wartezeit des Workers, Nachtrag 26.12.2026, mindestens 1 min) | der zweite Job wartet, bis der erste endet (ein Lauf mit Key je Konto und Anbieter, §2.8); nach „Remove key“ endet der wartende Job (und der erste, falls er noch läuft) mit „Stopped: the key for Probe Space Agency was removed.“; „Process“ gesperrt mit „Needs a key from Probe Space Agency“ |
+| J-K5 | „Unlock“ mit dem ersten Nutzer; Block `m5-48-keys-reject`; danach **innerhalb von 10 min** ein neuer Job mit „AOI only“ und einer AOI, die noch kein Job hatte (etwa 1,25° bis 1,75°, O und N); danach den Data catalogue schließen und wieder öffnen | der Job wird angenommen und endet nach etwa 1 min mit „Probe Space Agency rejected the key during the job. Update it in the Data catalogue and run again.“; der Key bleibt gespeichert, auch nach dem Neuladen der Seite: „Update key“ mit Schloss zu und rot, Tooltip „Probe Space Agency doesn't accept this key right now“; „Process“ gesperrt mit demselben Text |
 | J-K6 | „Update key“ mit dem unbekannten Key | „Key stored. Not confirmed by Probe Space Agency yet.“; „Process“ und „Download crop“ gesperrt mit „Key stored, not confirmed yet“ |
 | J-K7 | „Download full scene“ | ein neuer Tab mit `https://www.probe.invalid/collections/probe-keyed` (die Seite lädt nicht, es zählt die Adresse); Tooltip „Download at the provider“ |
 | J-K8 | Panel „Account“ → „Delete account“ (wie D9); dann `https://earthx.localhost/keys` | `/keys` antwortet `401`; danach Block `m5-48-keys-end` |
@@ -871,3 +871,48 @@ Abhängigkeit, `requirements.lock` unverändert (Auftrag Otto 26.12.2026). Tests
 - `test_the_check_of_the_imports_finds_boto3_and_follows_a_script_beside`: die Gegenprobe mit `boto3`; mit dem alten
   `store.py` schlägt der Test oben mit `store-results` und `boto3` fehl.
 - `test_the_results_step_reads_the_store_with_botocore_alone`: der Schritt liest über moto wirklich mit `botocore`.
+
+### Nachtrag 26.12.2026: Wartezeit der Probe (J-K4) und Ablehnung im Job (J-K5)
+
+**J-K4.** Die Jobs der Probe endeten in Sekunden; „Remove key“ erreichte nie einen laufenden Job, und es liefen nie zwei
+gleichzeitig. Neu ist ein dritter Schalter der Probe im `gateway` (Auftrag Otto 26.12.2026):
+`EARTHX_GATEWAY_PROBE_DELAY_MS`, ganze Millisekunden von 0 bis 60 000. Jede Anfrage an einen Host aus
+`EARTHX_GATEWAY_PROBE_HOSTS` wartet so lange, bevor sie gesendet wird, jeder Versuch einzeln. Diese Hosts liegen immer
+unter `.invalid`; für jeden anderen Host wirkt der Schalter nicht. Ohne `EARTHX_GATEWAY_PROBE_HOSTS` bricht der Start
+ab, ebenso bei einem Wert außerhalb des Bereichs; die Meldung nennt nur den Namen. Der Start warnt einmal mit dem Namen,
+wie bei den beiden anderen Schaltern.
+
+- Gesetzt ist er im Overlay `keys` nur beim Worker, mit 30 000. Karte, Schätzung und Prüfung des Keys in `api` bleiben
+  schnell.
+- Gemessen auf der Szene aus `prepare.py`: Ein Job mit „AOI only“ liest in 2 bis 5 Runden, läuft also 1 bis
+  2,5 min. Das liegt weit unter der kleinsten Grenze eines Laufs von 600 s. J-K1 und J-K2 dauern dadurch ebenfalls
+  etwa so lange.
+- `deploy/check-secrets.sh` lehnt den Schalter auf dem Server ab wie die anderen beiden. `check-keys` erwartet am Ende
+  die Warnzeilen aller drei Schalter.
+- Tests: `backend/tests/earthx/gateway/test_probe_switches.py` (Wert, Grenzen, Pflicht von
+  `EARTHX_GATEWAY_PROBE_HOSTS`, Warnung; `test_only_a_request_to_a_probe_host_waits_and_each_waits_once` mit
+  Gegenprobe), `test_deploy_probe.py` (nur der Worker, Dauer und Grenze), `test_deploy_check_secrets.py`.
+
+**J-K5.** Der Job endete richtig, aber das Schloss blieb grün, auch nach dem Neuladen. Ursache: Die Meldung des Workers
+ließ `api` den Key über `recheck` prüfen, und das prüft höchstens einmal in 10 min (G5). In J-K5 war der Key wenige
+Minuten vorher gespeichert und geprüft worden, also verfiel die Ablehnung. `GET /keys` lieferte den gespeicherten
+Zustand `valid`, und der war nach 6 h nicht fällig.
+
+- Jetzt prüft `api` nach der Meldung eines Laufs neu, sobald die letzte Prüfung 1 min alt ist
+  (`REPORT_CHECK_EVERY`). Eine Meldung kommt einmal je Versuch, und je Konto und Anbieter liest ein Lauf zur Zeit
+  (§2.8). Die Prüfung zählt wie jede andere (H23).
+- Liegt die letzte Prüfung weniger als 1 min zurück, vermerkt `api` die Ablehnung ohne Prüfung:
+  `SignatureDoesNotMatch` als eine Ablehnung (höchstens eine, egal wie viele Läufe melden), `InvalidAccessKeyId`
+  als „nicht bekannt seit“. Gelöscht wird ein bestätigter Key weiter nur nach drei Ablehnungen in Prüfungen über
+  30 min.
+- In beiden Fällen antwortet `GET /keys` mit `unavailable`. Das Schloss ist zu und rot, mit „Probe Space Agency
+  doesn't accept this key right now“, und „Process“ ist gesperrt. Ein Job wird in diesem Zustand nicht angenommen.
+  Sobald eine Prüfung frei ist, fragt `GET /keys` wieder; ein Ja beendet den Zustand.
+- Tests in `backend/tests/earthx/jobs/test_key_socket.py`: Ablehnung gleich nach einer Prüfung (beide Codes, mit
+  Neuladen und späterem Ja), Ablehnung 2 min nach einer Prüfung mit echter Prüfung, viele Ablehnungen ohne Löschen,
+  kein Vermerk an einem unbestätigten Key.
+- Die Kacheln aus M5-47 fragen bei einer Ablehnung weiter über `recheck` mit den 10 min von G5. Sie lesen ständig, also
+  kommt die nächste Ablehnung bald. Daran ändert dieser Nachtrag nichts.
+
+„Download full scene“ bleibt der Link zur Quelle. Ein Download der ganzen Szene über die Plattform wird eine eigene
+Aufgabe nach dem Merge (Otto 26.12.2026).

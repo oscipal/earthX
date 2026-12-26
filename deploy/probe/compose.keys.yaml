@@ -200,6 +200,9 @@ services:
       EARTHX_PUBLIC_NAME: Probe.Name
       EARTHX_GATEWAY_PROBE_HOSTS: data.probe.invalid
       EARTHX_GATEWAY_PROBE_CA_FILE: /run/probe-s3/public.crt
+      # Each read of the scene waits this long first (M5-48, J-K4): a job of the probe reads in 2 to 5 rounds, so it
+      # runs a minute or more and "Remove key" reaches it while it reads. Only the worker: map and check stay quick.
+      EARTHX_GATEWAY_PROBE_DELAY_MS: "30000"
       S3_ENDPOINT: *store-endpoint
       S3_PUBLIC_ENDPOINT: https://objectstore.probe.invalid
       S3_REGION: probe

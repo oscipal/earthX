@@ -33,7 +33,9 @@ from earthx.catalog.collection import to_stac_collection
 from earthx.catalog.datasets import CATALOG_DIR, read_registry
 from earthx.catalog.providers import load_providers
 from earthx.catalog.registry import AccountPath, LicenseTier
+from earthx.gateway.policy import PROBE_DELAY_ENV, probe_delay_from_env
 from earthx.identity.config import from_environ as identity_config
+from earthx.jobs.submit import MIN_RUNTIME_SECONDS
 from earthx.objectstore.config import StoreConfig
 from earthx.processing.overview_build import pyramid_hosts
 from tests.canaries import spellings
@@ -711,10 +713,20 @@ def test_the_switches_of_gateway_stand_in_the_overlay_keys_alone(path: str) -> N
     folder = PROBE if path == "compose.yaml" else ROOT / "deploy"
     text = (folder / path).read_text(encoding="utf-8")
     assert "EARTHX_GATEWAY_PROBE" not in text
-    # api and, since M5-48, worker, which reads the scene in the child of a run.
-    assert (PROBE / "compose.keys.yaml").read_text(encoding="utf-8").count("EARTHX_GATEWAY_PROBE_") == 4
+    # api and, since M5-48, worker, which reads the scene in the child of a run; the delay in worker alone (J-K4).
+    assert (PROBE / "compose.keys.yaml").read_text(encoding="utf-8").count("EARTHX_GATEWAY_PROBE_") == 5
     switched = {name for name, service in KEYS["services"].items() if "EARTHX_GATEWAY_PROBE_HOSTS" in (service.get("environment") or {})}
     assert switched == {"api", "worker"}
+    delayed = {name for name, service in KEYS["services"].items() if PROBE_DELAY_ENV in (service.get("environment") or {})}
+    assert delayed == {"worker"}
+
+
+def test_a_job_of_the_probe_runs_a_minute_or_more_and_stays_within_its_limit() -> None:
+    """Gesamtprobe #620, J-K4: a job on the scene of the probe reads in 2 to 5 rounds of requests (measured on the
+    scene of prepare.py), so with the delay it runs at least a minute, and "Remove key" reaches it while it reads; with
+    5 rounds it still ends long before the least limit of a run."""
+    delay = probe_delay_from_env(KEYS["services"]["worker"]["environment"])
+    assert 2 * delay >= 60 and 5 * delay < MIN_RUNTIME_SECONDS / 2
 
 
 STEPS = PROBE / "keys" / "steps.psd1"
@@ -932,6 +944,7 @@ def _checked(state: str, reason: str) -> str:
 GOOD_LOGS = "\n".join([
     "api-1  | " + json.dumps({"message": "a switch of the stack probe is on", "gateway_probe_switch": "EARTHX_GATEWAY_PROBE_HOSTS"}),
     "api-1  | " + json.dumps({"message": "a switch of the stack probe is on", "gateway_probe_switch": "EARTHX_GATEWAY_PROBE_CA_FILE"}),
+    "worker-1  | " + json.dumps({"message": "a switch of the stack probe is on", "gateway_probe_switch": "EARTHX_GATEWAY_PROBE_DELAY_MS"}),
     _checked("valid", "ok"),
     _checked("valid", "ok"),
     _checked("invalid", "signature"),
@@ -989,7 +1002,11 @@ def test_the_check_of_the_probe_fails_on_a_canary_in_the_logs(tmp_path: Path, ca
     (lambda logs: logs.replace(_checked("valid", "ok") + "\n", "", 1), "valid/ok 1"),
     # The switches were off: Silo was never asked.
     (lambda logs: "\n".join(line for line in logs.splitlines() if "key checked" not in line), "Pruefungen von api: keine"),
-    (lambda logs: logs.replace("EARTHX_GATEWAY_PROBE_CA_FILE", "OTHER"), "Warnung der Schalter der Probe: EARTHX_GATEWAY_PROBE_HOSTS, OTHER"),
+    (lambda logs: logs.replace("EARTHX_GATEWAY_PROBE_CA_FILE", "OTHER"),
+     "Warnung der Schalter der Probe: EARTHX_GATEWAY_PROBE_DELAY_MS, EARTHX_GATEWAY_PROBE_HOSTS, OTHER"),
+    # The jobs read without the delay: J-K4 could not reach a job while it read.
+    (lambda logs: logs.replace("EARTHX_GATEWAY_PROBE_DELAY_MS", "EARTHX_GATEWAY_PROBE_HOSTS"),
+     "Warnung der Schalter der Probe: EARTHX_GATEWAY_PROBE_CA_FILE, EARTHX_GATEWAY_PROBE_HOSTS"),
 ])
 def test_the_check_of_the_probe_counts_what_api_asked_of_silo(tmp_path: Path, change, said: str, monkeypatch, capsys) -> None:
     check = _keys_script("check")
