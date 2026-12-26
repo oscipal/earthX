@@ -1,7 +1,8 @@
 # UI-14 — UI-Sammellauf nach M6-39
 
 **Stand:** 25.12.2026, Auftrag Otto (Stufe B, Frontend; die Punkte 9 und 12 haben einen Backend-Teil). Plan mit den
-Fragen U1–U22 in §5, **noch nichts gebaut**.
+Fragen U1–U27 in §5, **noch nichts gebaut**. Nachtrag Otto vom 26.12.2026 (aus der Gesamtprobe M5-48): Punkt 17
+(„Download crop“, wenn nur der Job geht; Fragen U23–U27).
 **Bau erst nach dem Merge des WMS-Rückbaus der A-Reihe** (Otto 25.12.2026: WMS fällt ganz raus). Bis dahin gibt es
 keinen Bau-PR. Der Rückbau fasst dieselben Bauteile an wie UI-14 (`MapLegend.tsx`, `mapLegend.ts`, `Inspector.tsx`,
 `ResultsPanel.tsx`, `ControlPanel.tsx`, `DataCatalogue.tsx`, `LayerManager.tsx`, `mapLayers.ts`, `store.ts`; 28 Dateien
@@ -10,7 +11,8 @@ nennen heute `mapImage`). Die Ist-Befunde in §2 sind daher nach dem Rückbau no
 `docs/plans/vp3/ui-13-sammellauf.md`. Außerdem `docs/plans/m6/m6-39-ebenen-nach-reload.md` §11.4 (Punkt 16),
 `docs/plans/m5/m5-69-punkt-als-punkt.md` (Punkt 9), `docs/plans/anzeige/a14-raster-dateien.md` F-A14b-4 (Punkt 12),
 `docs/plans/anzeige/a21f-statistik-at-eu.md` §5.2 Nr. 3 (Grenze zu A21f) und
-`docs/plans/anzeige/a27-download-gelisteter-raster.md` (Grenze zu A27).
+`docs/plans/anzeige/a27-download-gelisteter-raster.md` (Grenze zu A27; Punkt 17 baut auf A27 PR 2 und auf M5-48 PR 2,
+[#620](https://github.com/oscipal/earthX/pull/620), auf; A27 PR 2 ist gemergt, #620 noch offen, der Bau wartet auf ihn).
 **Regeln:** Oberflächentexte nur Englisch, kein Zusatztext, Symbole aus `icons.ts`, Schließen nur mit dem roten x.
 Wo ein Punkt einer Regel des Leitfadens oder einem Dokument höheren Rangs widerspricht, steht das als Frage da.
 
@@ -35,19 +37,22 @@ nichts im Browser gemessen. Wo eine Zahl fehlt, misst der Bau-PR sie zuerst (§7
 | 14 | Offenes Schloss deutlicher offen | 1 | U19 |
 | 15 | „Add preview to layers“ entfernen | 1 | — |
 | 16 | Kein „Stop“ bei der Prüfung in der AOI; wie eine lange Prüfung endet | 1 | U20 |
+| 17 | „Download crop“, wenn nur der Job geht: „Start job and download“, kein gesperrtes „Download“ ohne Grund (Nachtrag 26.12.) | 1 | U23–U27 |
 | — | Schnitt und Umfang der zwei PRs | — | U21, U22 |
 
 Die Punkte 6 und 10 kommen im Auftrag nicht vor. Die Nummern folgen dem Auftrag.
 
 **Schnitt in zwei Draft-PRs (Vorschlag, U21):**
-- **PR 1 „Layout“** (Branch `claude/kind-planck-cyo8rx`) umfasst die Punkte 1–5 und 13–16. Es ist nur Frontend:
-  Ebene unten, Legende, Stufen, Dialog, Texte, Schloss und zwei Rückbauten. Grobe Schätzung ohne Tests:
+- **PR 1 „Layout“** (Branch `claude/kind-planck-cyo8rx`) umfasst die Punkte 1–5 und 13–17. Es ist nur Frontend:
+  Ebene unten, Legende, Stufen, Rückfragen und Download-Dialog, Texte, Schloss und zwei Rückbauten. PR 1 beginnt erst,
+  wenn #620 gemergt ist (Punkt 17). Grobe Schätzung ohne Tests:
 
   | Teil | Zeilen |
   |---|---|
   | Ebene unten und Legende | 200 |
   | Stufen | 120 |
   | Punkte 5, 13, 14 | zusammen 30 |
+  | Punkt 17 | 130 |
   | Rückbau 15 und 16 | −120 |
 
 - **PR 2 „Karte und Einträge“** (zweiter Branch `claude/ui-14-map-and-entries`) umfasst die Punkte 7, 8, 9, 11 und 12,
@@ -237,6 +242,54 @@ Schalter ist `@media (pointer: coarse), (max-width: 899px)`, der die Steuerhöhe
 - Im zweiten Fall bleibt die Generation gleich. Darum zeigt das `finally` von `walkAoiSearch` das Gefundene, oder
   „Search stopped.“, wenn noch nichts zu sehen war.
 - Tests: `ResultsPanel.aoi.test.tsx`, `StatusBar.mapLoading.test.tsx`, `store.withinAoi.test.ts`, `e2e/within-aoi.cjs`.
+
+**Punkt 17 — Zuschnitt, der nur als Job geht** (Stand Branch von #620 bei `16d0208`, noch nicht gemergt; nach dem Merge
+noch einmal lesen):
+- **Dialog „Download crop“** (`components/DownloadDialog.tsx`):
+  - Der Knopf heißt immer „Download“. Erst nach dem Klick zeigt sich, ob der Zuschnitt nur als Job geht.
+  - Dann erscheint im Körper der Abschnitt `ExportJobOffer` mit eigenem Knopf „Export as job“: Schätzung „About … ·
+    …“, bei Daten mit Key die Zeile „Reads about … at <Anbieter> with your key“, danach die Zeile des Jobs (`JobRow`).
+  - Der Job steht in „Jobs“ und bleibt dort, wenn der Dialog zugeht (M4-11b-2 K7). **Er lädt nichts selbst
+    herunter**; das Ergebnis holt man über seine Zeile in „Jobs“.
+  - Das „Download“ unten bleibt daneben stehen. Ein zweiter Klick legt das Angebot neu an.
+- **Fälle, in denen heute nur der Job geht:**
+  1. **Daten mit eigenem Key** (M5-48 J8, #620, `store.ts::confirmDownload`): Der Zuschnitt ist immer ein Export-Job.
+     Das Frontend weiß das vor jedem Klick (`lockOf(collection)`); der `tiler` würde ablehnen. Überschrift „Export as
+     job“, Text „Data that needs your own key is cut by a job on the platform, with your key.“ (`KEYED_EXPORT_NOTE`).
+  2. **Größe** (M4-11 K5, `api/tiler.py`):
+     - Grund ist der Zuschnitt über der Grenze der direkten Antwort (`check_output_size_cap`) oder über 60 s
+       geschätzter Dauer (`MAX_CROP_SECONDS`). Der `tiler` antwortet mit `413` und `X-Export-Job: available`.
+     - Über der Grenze eines Jobs (5 GB, `MAX_JOB_BYTES`) kommt `too-large`; dann geht auch der Job nicht
+       (`TOO_LARGE_FOR_A_JOB`).
+     - Nur COG: Bei Zarr fehlt der Kopf, dann gibt es keinen Job, nur den Fehler.
+     - Das Frontend erfährt den Fall erst aus dem `413`.
+  3. **A27 (Raster gelisteter Einträge, K1/K2): kein Fall.** „AOI crop“ ist eine direkte Antwort (`POST …/download`).
+     Über 100 MB aus einem direkten COG bzw. 500 MB aus einer Kopie (oder über 60 s) antwortet die Route `413`
+     „Choose a smaller AOI or download the whole file“ (`api/listed_raster_download.py`, `CropTooLarge`). Einen
+     Export-Job für gelistete Raster gibt es nicht. Bei K3/K4 bietet `download.json` keinen Zuschnitt an.
+  4. **Schon heute Job mit eigenem Download, unter dem Namen „Download“:**
+     - Der Index eines Layers (NM4-14b, `indexDownload.ts::downloadIndexCrop`).
+     - Ganze Szenen als „One file per resolution“ oder „One multi-band file“ (NM4-75, `downloadJob.ts::downloadSceneJob`).
+     - Beide stellen den Job, warten mit Stand im Dialog („Preparing…“, „Computing…“) und laden dann selbst herunter
+       (`indexDownload.ts::saveFrom`, ein Link mit `download`, `a.click()`). Sie stehen **nicht** in „Jobs“.
+     - Das x des Dialogs bricht ab und verwirft den Job („Close. This stops a download that is still running.“).
+     - Wird der Tab geschlossen, verwirft niemand den Job [A]: Er läuft auf dem Server zu Ende, ohne Zeile in diesem
+       Browser. Mit Konten zeigt ihn die Liste des Kontos.
+- **Gesperrte Knöpfe ohne Grund heute [P]:**
+  - Das „Download“ des Zuschnitts ist gesperrt ohne `data-tip`, wenn:
+    - die Lizenz keinen Export erlaubt (der Grund steht nur als Absatz darüber);
+    - nichts mehr zuzuschneiden ist;
+    - die Bänder laden;
+    - die Form nicht passt (`layoutBlock`);
+    - Bänder gemischt sind;
+    - die Schätzung des Index nicht fertig ist.
+  - Das „Download“ ganzer Szenen ist ebenso gesperrt ohne Grund, solange geschätzt wird oder die Schätzung ablehnt.
+  - Im A27-Dialog (`RasterFileDialog.tsx`) ist „Download“ nach einem Fehler ohne `retry` gesperrt, ohne Tooltip.
+- **Ein Download ohne Klick des Nutzers:** Die Wege aus Fall 4 tun das schon, nach einer Wartezeit von Sekunden bis
+  Minuten, ohne gemeldete Probleme. In dieser Sitzung gemessen [M]: Chromium (Playwright, headless) startet zwei solche
+  Downloads 1,5 s und 3 s nach dem Laden ohne jede Geste. Nicht gemessen ist ein Browser mit Oberfläche. Chrome
+  lässt nach meiner Kenntnis [A] einen Download ohne Geste zu und fragt erst bei mehreren nacheinander („Automatic
+  downloads“); bei Firefox und Safari ist das ungeprüft. Der Vorschlag hat darum einen Rückweg mit Klick (U26).
 
 ## 3. Vorschläge (Skizzen in Worten)
 
@@ -437,8 +490,74 @@ solange Code es liest; sonst fällt es mit weg (der Bau prüft das).
 - Damit die Prüfung nicht unbegrenzt läuft, endet sie zusätzlich nach **2 000 geprüften Szenen**. Der Kopf zeigt dann
   „n found / 2,000 checked“, und „Load more“ setzt mit der Marke fort. Die Zahl ist ein Vorschlag, die Messung von
   DS-03b gibt den Takt einer Seite.
-- Leitfaden §9 „Statuszeile“ und §3 nennen „Stop“ dann nicht mehr. „Load more“ nach einem Ende ohne Marke bleibt, wie
+- Leitfaden §9 „Statuszeile“ und §3 nennen „Stop“ für die Prüfung dann nicht mehr; „Stop“ für einen laufenden Download
+  (§2) bleibt. „Load more“ nach einem Ende ohne Marke bleibt, wie
   es ist.
+
+**Punkt 17 (U23 = 1, U24 = 1, U25 = 1, U26 = 1, U27 = 1):**
+- **Wenn schon vorher klar ist, dass nur der Job geht** (Daten mit Key):
+  - Der Knopf unten heißt von Anfang an **„Start job and download“** (`cog`; Tooltip „Run the crop as a job on the
+    platform and download the result when it is ready“).
+  - Der Körper zeigt die Überschrift „Export as job“, den Satz von M5-48, die Schätzung und die Zeile mit dem Key wie
+    heute, sobald der Dialog offen ist.
+  - Ein „Download“ gibt es in diesem Dialog nicht, ebenso keinen zweiten Knopf „Export as job“.
+- **Wenn es erst der `413` sagt** (Größe):
+  - Der erste Klick heißt „Download“ wie heute. Antwortet der `tiler` mit `available`, wird derselbe Knopf zu „Start
+    job and download“.
+  - Darüber steht „Too large for a direct download“ mit Satz und Schätzung wie heute. Der Knopf „Export as job“ im
+    Abschnitt entfällt.
+  - Bei `too-large` ist der Knopf gesperrt mit dem Grund `TOO_LARGE_FOR_A_JOB`. Ohne Kopf (Zarr) steht der Satz des
+    `413` als Fehler da, und „Download“ ist gesperrt mit demselben Satz.
+  - Ändert man Bänder oder Form, wird der Knopf wieder „Download“ (das Angebot gilt nur für die Wahl).
+- **Was der Knopf tut:**
+  - Er stellt den Export-Job wie heute „Export as job“ (`placeOrder`, mit Rückfrage „Values are resampled“, wo nötig).
+    Der Job steht in „Jobs“.
+  - Im Dialog folgt `JobRow` dem Stand. Der Knopf zeigt „Starting…“, dann gesperrt „Running…“ mit dem Grund „The job
+    is running; the download starts when it is ready“.
+  - Bei Erfolg lädt die Seite die ZIP einmal selbst herunter (`saveFrom` auf die Adresse des Ergebnisses). Die
+    Statuszeile meldet `Downloaded "<name>".`, und der Dialog geht zu, wenn er noch offen war.
+- **Dialog zu, Tab zu, andere Seite (U24):**
+  - Das x schließt nur den Dialog. Der Job läuft weiter, Tooltip „Close. The job keeps running under Jobs.“.
+  - Solange die Seite offen ist, lädt sie das Ergebnis trotzdem einmal herunter, sobald der Job fertig ist. Gemerkt
+    wird das im Speicher für die Kennung des Jobs.
+  - Nach dem Schließen des Tabs, einem Neuladen oder dem Wechsel der Seite gibt es **keinen automatischen Download
+    mehr**. Der Job läuft auf dem Server zu Ende, sein Ergebnis steht unter „Jobs“ und wird dort mit dem Knopf der Zeile
+    geladen.
+  - Nichts davon wird gespeichert; M6-39 bleibt unberührt.
+- **Fehlschlag (U25):**
+  - Der Dialog zeigt unter der Zeile des Jobs „The job failed: <Grund>“ als Fehler (`role="alert"`). Der Grund ist der
+    Satz des Jobs, sonst „The files could not be prepared.“ wie bei den Szenen.
+  - Der Knopf heißt wieder „Start job and download“ und stellt einen neuen Job.
+  - Der gescheiterte Job bleibt in „Jobs“ mit seinem „Run again“.
+  - Lehnt der Server schon das Stellen ab (Key nicht bestätigt, Kontingent, `422`), steht sein Satz dort, und der Knopf
+    ist gesperrt mit demselben Satz.
+  - Scheitert der Download selbst, macht das der Browser sichtbar, ohne Meldung der Seite.
+- **Rückweg ohne automatischen Download (U26):**
+  - Ist der Job fertig und der Dialog noch offen, steht im Dialog zusätzlich der Link „Download result“ (`download`),
+    ein Klick des Nutzers.
+  - Hat der Browser den Download ohne Geste unterdrückt, bleibt so ein Weg. Ist der Dialog zu, bleibt die Zeile in
+    „Jobs“.
+  - Mehrere fertige Jobs nacheinander lösen höchstens die Rückfrage des Browsers aus; die Seite fragt nichts.
+- **Kein gesperrtes „Download“ ohne Grund:**
+  - Jede Sperre der Knöpfe „Download“ und „Start job and download“ in „Download crop“, „Download full scene(s)“ und
+    „Download file“ (A27) bekommt ihren Grund als Tooltip, mit `aria-disabled` (Leitfaden §4).
+  - Die Gründe sind kurz und ohne Wiederholung des Knopfs:
+    - „This dataset's licence does not permit a data export“
+    - „Nothing left to crop“
+    - „Loading the bands…“
+    - der Satz von `layoutBlock`
+    - der Satz von `mixedBandsNote`
+    - „Estimating…“
+    - der Satz der Ablehnung
+  - Ein Test geht alle Sperren der drei Dialoge durch.
+- **Umfang (U27):** nur der Zuschnitt (Fälle 1 und 2). Die Wege aus Fall 4 behalten Namen und Verhalten.
+- **A27-Dialog:** Nur in diesem Punkt angefasst, nur der Tooltip der Sperre nach einem Fehler ohne `retry` („Choose a
+  smaller AOI or download the whole file“, sonst der Satz des Fehlers). Weg, Wahl und Zeilen bleiben.
+- **Leitfaden §2:**
+  - Neue Zeile „Start job and download“: der Knopf eines Downloads, der nur als Job geht; stellt den Export-Job, lädt
+    das Ergebnis selbst herunter, solange die Seite offen ist, sonst unter „Jobs“.
+  - Die Zeile „Download crop / …“ bekommt den Verweis darauf.
+  - In §4 („Sperren des Kontos“) wird „Export as job“ durch „Start job and download“ ersetzt.
 
 ## 4. Auslegungen
 
@@ -457,6 +576,8 @@ solange Code es liest; sonst fällt es mit weg (der Bau prüft das).
   mitgehen, ist das eine neue Frage.
 - **A6 (Grenzen):** Der Katalog als eigene Ansicht (UI-15) ist nicht im Umfang. Der Data catalogue bekommt in UI-14 nur
   den neuen Knopf aus Punkt 11 und das Schloss aus Punkt 14.
+- **A7 (Punkt 17):** „Ein gesperrtes ‚Download‘ ohne Grund darf es nicht geben“ gilt für alle Download-Dialoge (Zuschnitt,
+  ganze Szenen, A27), nicht nur für den Fall des Jobs. Es geht nur um den Tooltip; was gesperrt ist, ändert sich nicht.
 
 ## 5. Fragen an Otto
 
@@ -578,21 +699,56 @@ solange Code es liest; sonst fällt es mit weg (der Bau prüft das).
 3. Wie 1, aber die bisherigen Treffer bleiben bei einer Änderung stehen (wie heute).
 
 **U21 – Schnitt (alle Punkte)**
-1. PR 1 „Layout“ mit den Punkten 1–5 und 13–16 (nur Frontend), PR 2 „Karte und Einträge“ mit 7, 8, 9, 11 und 12
+1. PR 1 „Layout“ mit den Punkten 1–5 und 13–17 (nur Frontend), PR 2 „Karte und Einträge“ mit 7, 8, 9, 11 und 12
    (Frontend und Backend). **Empfehlung.**
-2. PR 1 mit den Punkten 1–5, 7, 8 (alles, was Platz und Aussehen betrifft), PR 2 mit 9, 11–16.
+2. PR 1 mit den Punkten 1–5, 7, 8 (alles, was Platz und Aussehen betrifft), PR 2 mit 9, 11–17.
 
 **U22 – Richtwert 400 Zeilen (PR 2)**
 1. PR 2 darf darüber liegen; der PR-Text nennt Hinzugefügtes und reine Löschungen (Rückbau Punkt) getrennt. **Empfehlung.**
 2. Der Backend-Rückbau von Punkt 9 wird eine eigene Folgeaufgabe (UI-14b); UI-14 sperrt nur die Annahme (`422`).
 
+**U23 – Knopf, wenn der Zuschnitt nur als Job geht (Punkt 17)**
+1. Ein Knopf „Start job and download“ an der Stelle von „Download“: bei Daten mit Key von Anfang an, bei Größe nach dem
+   `413` mit `available`. Kein zweiter Knopf „Export as job“; Schätzung und Zeile des Jobs im Dialog wie heute.
+   **Empfehlung.**
+2. Wie 1, aber bei Größe fragt der Dialog schon beim Öffnen die Schätzung, damit der Knopf vor dem ersten Klick richtig
+   heißt (eine Anfrage mehr je Dialog).
+3. Zwei Knöpfe wie heute, „Export as job“ nur umbenannt.
+
+**U24 – Dialog oder Tab zu, Seite gewechselt (Punkt 17)**
+1. Das x schließt nur den Dialog, der Job läuft weiter. Solange die Seite offen ist, lädt sie das Ergebnis einmal
+   selbst herunter. Nach dem Schließen des Tabs, einem Neuladen oder dem Wechsel der Seite lädt sie nichts mehr selbst;
+   das Ergebnis steht unter „Jobs“. **Empfehlung.**
+2. Wie 1, aber der automatische Download nur, solange der Dialog offen ist; nach dem x nur unter „Jobs“.
+3. Das x bricht den Job ab und verwirft ihn (wie heute beim Index und bei ganzen Szenen).
+
+**U25 – Fehlschlag (Punkt 17)**
+1. „The job failed: <Grund>“ als Fehler im Dialog, der Knopf heißt wieder „Start job and download“ und stellt einen
+   neuen Job; der gescheiterte bleibt in „Jobs“. Lehnt der Server das Stellen ab, steht sein Satz da und der Knopf ist
+   gesperrt mit demselben Satz. **Empfehlung.**
+2. Wie 1, aber statt eines neuen Jobs „Run again“ desselben Jobs im Dialog.
+
+**U26 – Download ohne Klick (Punkt 17)**
+1. Die Seite startet den Download selbst (wie heute beim Index und bei ganzen Szenen). Ist der Dialog noch offen, steht
+   zusätzlich der Link „Download result“ für den Fall, dass der Browser ihn unterdrückt. **Empfehlung.**
+2. Kein Download ohne Klick: Bei Erfolg wird der Knopf zu „Download result“ (Text der Statuszeile „The job is ready“).
+   Der Name „Start job and download“ wäre dann nicht ganz wahr; er hieße „Start job“.
+
+**U27 – Umfang von „Start job and download“ (Punkt 17)**
+1. Nur der Zuschnitt (Key, Größe). Index und ganze Szenen in einer Datei je Auflösung bzw. Mehrband behalten „Download“,
+   ihr Verhalten bleibt (nicht in „Jobs“, das x bricht ab). Alle Sperren der drei Dialoge bekommen ihren Grund.
+   **Empfehlung** (kleinster Umbau; die Wege sind schon „ein Klick, dann die Datei“).
+2. Auch Index und ganze Szenen heißen „Start job and download“, stehen in „Jobs“ und laufen nach dem x weiter (eine
+   Regel für jeden Download, der ein Job ist; etwa 80 Zeilen mehr).
+
 ## 6. Nicht im Umfang
 
-- Inspector-Inhalt und Legenden-Inhalt (A21f/A21d), Download-Dialog und -Knopf gelisteter Raster (A27), Layer-Manager,
+- Inspector-Inhalt und Legenden-Inhalt (A21f/A21d), Download-Dialog und -Knopf gelisteter Raster (A27) außer dem
+  Tooltip aus Punkt 17, Layer-Manager,
   gespeicherter Stand (M6-39) und das ⚠ neben dem Stift, der Katalog als eigene Ansicht (UI-15).
 - Was der WMS-Rückbau entfernt; UI-14 baut auf dessen Stand auf und baut nichts für WMS.
-- Offener PR [#620](https://github.com/oscipal/earthX/pull/620) (M5-48 PR 2) fasst Ergebnisse, Download und
-  Oberfläche an; wer später merged, zieht `main` nach.
+- [#620](https://github.com/oscipal/earthX/pull/620) (M5-48 PR 2) ist Voraussetzung für Punkt 17; PR 1 beginnt erst
+  nach seinem Merge.
 
 ## 7. Prüfungen
 
@@ -612,7 +768,7 @@ Schwellen von U5 fest.
 
 | PR | Checks |
 |---|---|
-| PR 1 | neu `ui-14-layout.cjs` (Punkte 1–4: nichts überlappt, Legende ziehen, Grenzen, Ort nach dem Neuladen, Rückweg, kein Scrollbalken links und rechts bei den Standardgrößen, gleiche Stufe beidseits); angepasst `ui-12-layout.cjs`, `map-legend.cjs`, `selection-block.cjs`, `ui-13-view.cjs`, `ui-13-search-panel.cjs`, `narrow-windows.cjs`, `within-aoi.cjs` (kein „Stop“), `computed-every-level.cjs` |
+| PR 1 | neu `ui-14-layout.cjs` (Punkte 1–4: nichts überlappt, Legende ziehen, Grenzen, Ort nach dem Neuladen, Rückweg, kein Scrollbalken links und rechts bei den Standardgrößen, gleiche Stufe beidseits); angepasst `ui-12-layout.cjs`, `map-legend.cjs`, `selection-block.cjs`, `ui-13-view.cjs`, `ui-13-search-panel.cjs`, `narrow-windows.cjs`, `within-aoi.cjs` (kein „Stop“), `computed-every-level.cjs`; neu `ui-14-export-job.cjs` (Punkt 17 mit Attrappe des Jobs: Key von Anfang an, Größe nach `413`, Erfolg mit Download ohne Klick, Fehlschlag, x während des Laufs, Neuladen ohne Download, jede Sperre mit Tooltip); Vitest `DownloadDialog.test.tsx`, `ExportJobOffer.test.tsx`, `store.confirmDownload.test.ts`, `RasterFileDialog`-Tests |
 | PR 2 | neu `ui-14-map-entries.cjs` (Overlay Outlines auf allen Basiskarten, Vorschaubilder ohne fremde Hosts, kein Werkzeug „Point“, Upload eines Punkts abgelehnt, „Add to layers“ mit Haken und Herausnehmen, „Apply“ auf einem gelisteten Raster mit Legende in der Farbskala); angepasst `settings-panel.cjs`, `csp-foreign-hosts.cjs`, `raster-layer.cjs`, `vector-layer.cjs`, `data-catalogue.cjs`, `evaluate-coverage.cjs`, `terrain-3d.cjs`, `map-gl6.cjs`, `ui-12-search-panel.cjs`; `m5-69-point.cjs` entfällt |
 
 Die Checks nutzen nur die Attrappen unter `frontend/e2e` und `tests/fixtures`, keine echte Quelle.
@@ -632,6 +788,10 @@ Die Checks nutzen nur die Attrappen unter `frontend/e2e` und `tests/fixtures`, k
 8. Raster eines gelisteten Eintrags wählen: Bereich und Colormap setzen, „Apply“, Legende folgt; einmal mit einer Kopie,
    einmal mit einem direkten COG.
 9. Leere Suche mit AOI: neuer Text mit (i). Lange Prüfung in der AOI ohne „Stop“; neue AOI beendet sie.
+10. Daten mit Key (Gesamtprobe M5-48 mit Silo): „Download crop“ zeigt gleich „Start job and download“, nach dem Job
+    kommt die ZIP von selbst. Ein zweites Mal: während des Laufs das x drücken, die Datei kommt trotzdem. Ein drittes
+    Mal: während des Laufs neu laden, es kommt keine Datei, das Ergebnis steht unter „Jobs“. Ein zu großer Zuschnitt
+    Sentinel-2: erst „Download“, dann „Start job and download“. Über jedem gesperrten Download steht ein Grund.
 
 Einen Prüfblock für `scripts/local-check.ps1` braucht dieser Plan nicht: Es gibt keine Migration, keine Datenbank und
 keine Quelle. Kommt einer dazu, steht er im Bau-PR mit Marker nach `docs/lokale-pruefung.md`.
