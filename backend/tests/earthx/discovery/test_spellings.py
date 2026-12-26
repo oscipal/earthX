@@ -78,6 +78,28 @@ def test_an_ambiguous_spelling_is_none(tmp_path: Path) -> None:
     assert propose(["CC BY 4.0"], catalogue, frozenset({"cc0-1.0", "cc-by-4.0"})) == []
 
 
+STATISTIK = "cc-by-4.0-statistik-austria"
+
+
+@pytest.mark.parametrize("statement", ["CC BY 4.0", "CC-BY-4.0", "cc_by_4.0", "Creative Commons Attribution 4.0 International",
+                                       "https://creativecommons.org/licenses/by/4.0/deed.de"])
+def test_a_licence_assigned_by_its_ref_never_takes_a_spelling_of_the_licence_it_shares_the_spdx_id_with(
+        statement: str) -> None:
+    """R1 (Otto, 25.12.2026): Statistik Austria keeps CC-BY-4.0, and CC BY 4.0 keeps all its spellings."""
+    assert CATALOGUE.terms[STATISTIK].license.spdx_id == CATALOGUE.terms["cc-by-4.0"].license.spdx_id == "CC-BY-4.0"
+    assert STATISTIK in read_grant_to_all(CATALOGUE.terms).licenses and STATISTIK not in STANDARD
+    assert STATISTIK not in CATALOGUE.by_statement.values()
+    proposals = propose([statement], CATALOGUE, STANDARD)
+    assert [proposal.license_ref for proposal in proposals] in ([], ["cc-by-4.0"])
+    assert CATALOGUE.by_statement.get(statement, "cc-by-4.0") == "cc-by-4.0"
+
+
+def test_a_spelling_of_a_licence_assigned_by_its_ref_is_refused(tmp_path: Path) -> None:
+    line = f"- {{license_ref: {STATISTIK}, statement: CC BY 4.0 AT, rule: S2, added_on: 2026-12-25}}\n"
+    with pytest.raises(EntryFileError, match="standard licence"):
+        load_licences(read_sources(), _catalogue_with(tmp_path, line))
+
+
 def _catalogue_with(tmp_path: Path, spellings: str) -> Path:
     (tmp_path / "terms.yaml").write_text((LICENSES_DIR / "terms.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "spellings.yaml").write_text(spellings, encoding="utf-8")

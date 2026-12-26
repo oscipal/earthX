@@ -264,6 +264,12 @@ und die Zeilen von `key_used`.
 Hex-Zeichen), weder Adresse noch `sub` noch `account_id`. `GET /account` liefert sie; die Seite verwirft eine gespeicherte
 Liste mit anderer Kennung. Additiv mit Vorgabewert; der Rückweg löscht die Spalte.
 
+`069_boundary_austria.sql` — die Grenzsätze Österreichs (A21f-AT PR 1, `docs/plans/anzeige/a21f-statistik-at-eu.md`
+§7, §13): `earthx_boundary_set` nimmt das Land `AT` mit der Schlüsselform `gkz` und die Spalten `variant` (Wien ganz
+oder in 23 Bezirken je Ebene) und `selection` (welche Flächen der Bau nimmt, vereinigt oder nach Präfix bildet); die
+Regel von `set_id` nimmt die Variante auf. `earthx_boundary_key` nimmt `AT-<GKZ>` mit 1, 3 oder 5 Ziffern. Additiv bis
+auf die erweiterten Prüfungen; der Rückweg löscht die Sätze AT und alle Varianten und setzt die Prüfungen von 055 zurück.
+
 Die Buchführungstabelle `earthx_migrations` gehört nicht hierher, sondern dem Läufer
 (`earthx/catalog/schema.py`) und wird von ihm angelegt. Sonst müsste jedes
 Migrationsverzeichnis sie erneut mitbringen.

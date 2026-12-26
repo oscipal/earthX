@@ -3,6 +3,7 @@
 # graded but not granted; K7 not taken in. The rule stays per publisher (adr/0033 §6.2, L2): this file only feeds the
 # command that writes grants/<source>.yaml from the publishers in the database, and Otto merges what it wrote.
 # Extended by Otto on 29.11.2026 with the licences graded in A2a (docs/plans/anzeige/a2a-lizenzregeln.md, F4).
+# cc-by-4.0-statistik-austria: K2 in docs/plans/anzeige/a21f-statistik-at-eu.md (#619), granted by the rule of 20.11.2026.
 licenses:
   - cc0-1.0
   - dl-de-zero-2.0
@@ -10,6 +11,7 @@ licenses:
   - pddl-1.0
   - opendata-swiss-open
   - cc-by-4.0
+  - cc-by-4.0-statistik-austria
   - cc-by
   - cc-by-3.0-de
   - dl-de-by-2.0

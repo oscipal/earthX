@@ -13,12 +13,27 @@ the file (through ``gateway``, as the vector import does). What it leaves per se
 and ``result.json`` with the SHA-256 and size of the file, the memory peak of the tools (``peak_mb``, per set and the
 largest of them for the import) and per set the numbers and the outcome of the check of §4.3:
 as many areas as the layer of the source holds, every tile decodable, the sum of the areas within
-:data:`AREA_TOLERANCE` of the country's area. A layer without a field the set names fails as ``field_missing``, a part
-without a usable geometry as ``geometry_invalid``. Known limit: the count and the areas are taken from the parts before
-``tippecanoe``; that every key is in the tiles is not checked (plan §15.1).
+:data:`AREA_TOLERANCE` of the country's area. A layer without a field the set names fails as ``field_missing`` (with
+the names of the fields it has), a part without a usable geometry as ``geometry_invalid``. Known limit: the count and the
+areas are taken from the parts before ``tippecanoe``; that every key is in the tiles is not checked (plan §15.1).
 
-**The hash first:** the file is hashed before anything reads it. A hash that differs from the one in Git ends the import
-as ``hash_mismatch``; without one in Git (a first run, question F13 of the plan) the hash is only reported.
+**No overlapping areas** (A21f plan §3.1, B6): before ``tippecanoe`` the sum of the areas of a set is compared with the
+area of their union; more than :data:`OVERLAP_TOLERANCE` apart, the set fails as ``overlapping_areas``. Every set, of
+every country, is checked; the result names both areas and the deviation.
+
+**Selection** (``select`` of a set, A21f plan §3.1): ranges of keys left out (``omit``) or required (``expect``), a range
+merged into one area (``merge``) or the areas united by the first digits of their key (``dissolve``), each by union of
+the parts before any simplification. A range that does not hit the number of areas it names, or a prefix without a name,
+fails the set as ``selection_mismatch``.
+
+**Formats:** a GeoPackage, a ZIP with one, or a GeoJSON (the WFS of Statistik Austria); a GeoJSON has one layer, which
+gets the name of the layer of the first set. An exception report of a web service ends the import as
+``service_error``.
+
+**The hash first:** the file is hashed before any tool reads it. A hash that differs from the one in Git ends the import
+as ``hash_mismatch``; without one in Git (a first run, question F13 of the plan) the hash is only reported. A GeoJSON is
+hashed by its content (:func:`content_sha256`, A21f F17 = 1): a web service writes each answer anew, with a time stamp,
+and its file would never hash the same twice.
 
 **Keys** (:func:`earthx.catalog.boundaries.normal_key`): a German key is the ARS with 12 digits (a key of 2, 3, 5 or 9
 digits is filled with zeros, plan §3.1); a Swiss one ``CH-<number>``. A raw value of another form ends the set as
@@ -45,7 +60,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from earthx.catalog.boundaries import IDENTIFIER, KEY_FORMS, MEMBER, BoundarySource, normal_key
+from earthx.catalog.boundaries import (
+    AREA_NAME,
+    IDENTIFIER,
+    KEY_FORMS,
+    MEMBER,
+    BoundarySource,
+    is_normal_key,
+    normal_key,
+)
 from earthx.processing.vector_import import (
     ImportFailed,
     Tools,
@@ -62,9 +85,11 @@ __all__ = [
     "JOB_NAME",
     "KEYS_NAME",
     "LAYER",
+    "OVERLAP_TOLERANCE",
     "RESULT_NAME",
     "TILES_NAME",
     "BoundaryLimits",
+    "content_sha256",
     "registry_job",
     "run_boundary_import",
 ]
@@ -75,11 +100,14 @@ TILES_NAME, KEYS_NAME = "tiles.pmtiles", "keys.json"
 LAYER = "boundaries"
 #: The sum of the areas of a set may differ this much from the area of the country (plan §4.3).
 AREA_TOLERANCE = 0.01
+#: The sum of the areas of a set may exceed the area of their union this much (A21f plan §3.1, B6).
+OVERLAP_TOLERANCE = 0.001
 #: The name of a set and of its folder (``de-district``).
 SET_ID = re.compile(r"^[a-z]{2}-[a-z_]{2,32}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _JOB_KEYS = frozenset({"source", "sha256", "member", "sets"})
 _SET_KEYS = frozenset({"set", "key_form", "layer", "key_field", "name_field", "where", "area_km2"})
+_SELECTION_KEYS = frozenset({"omit", "expect", "merge", "dissolve"})
 _GPKG_MAGIC = b"SQLite format 3\x00"
 
 
@@ -104,13 +132,124 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _geopackage(source: Path, workdir: Path, member: str | None, limits: BoundaryLimits) -> Path:
-    """The GeoPackage of the file: the file itself, or the one ``.gpkg`` of a ZIP (``member`` names it where there are
-    several). Members are read in pieces under the limit; a path outside the folder ends the import."""
+_JSON_SPACE = re.compile(r"[ \t\n\r]*")
+_CONTENT_HASH = b"earthx geojson content 1\n"
+
+
+def _is_json(head: bytes) -> bool:
+    return head.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"{")
+
+
+def _as_float(value: Any) -> Any:
+    """Coordinates as floats at every depth, so that ``7`` and ``7.0`` are the same point."""
+    if isinstance(value, list):
+        return [_as_float(item) for item in value]
+    return float(value) if type(value) is int else value
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+
+
+def _feature_digest(feature: Any) -> bytes:
+    if not isinstance(feature, dict) or not isinstance(feature.get("geometry"), dict):
+        raise ValueError("feature")
+    geometry = dict(feature["geometry"])
+    geometry.pop("bbox", None)
+    if "coordinates" in geometry:
+        geometry["coordinates"] = _as_float(geometry["coordinates"])
+    return hashlib.sha256(_canonical({"geometry": geometry, "properties": feature.get("properties")})).digest()
+
+
+def _expect(text: str, pos: int, char: str) -> int:
+    if text[pos] != char:
+        raise ValueError(char)
+    return _JSON_SPACE.match(text, pos + 1).end()  # type: ignore[union-attr]
+
+
+def content_sha256(path: Path) -> str:
+    """The hash of a GeoJSON by its content: geometry and properties of every feature, each as canonical JSON (keys
+    sorted, coordinates as floats, no ``bbox``), the hashes of the features sorted, and the ``crs`` of the collection.
+    Everything else is left out: the members a web service writes anew with each answer (``timeStamp``,
+    ``numberMatched``, ``totalFeatures``, links), the ``id`` of a feature and the order of the features. The features are
+    read one by one, so that the memory stays near the size of the file. Not a GeoJSON collection: ``format_unknown``."""
+    decoder = json.JSONDecoder()
+    digests: list[bytes] = []
+    crs: Any = None
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        pos = _expect(text, _JSON_SPACE.match(text, 0).end(), "{")  # type: ignore[union-attr]
+        found = False
+        while text[pos] != "}":
+            key, pos = decoder.raw_decode(text, pos)
+            if not isinstance(key, str):
+                raise ValueError("key")
+            pos = _expect(text, _JSON_SPACE.match(text, pos).end(), ":")  # type: ignore[union-attr]
+            if key == "features":
+                if found:
+                    raise ValueError("features")
+                found = True
+                pos = _expect(text, pos, "[")
+                while text[pos] != "]":
+                    feature, pos = decoder.raw_decode(text, pos)
+                    digests.append(_feature_digest(feature))
+                    pos = _JSON_SPACE.match(text, pos).end()  # type: ignore[union-attr]
+                    if text[pos] == ",":
+                        pos = _expect(text, pos, ",")
+                        if text[pos] == "]":
+                            raise ValueError("]")
+                    elif text[pos] != "]":
+                        raise ValueError(",")
+                pos = _expect(text, pos, "]")
+            else:
+                value, pos = decoder.raw_decode(text, pos)
+                if key == "crs":
+                    crs = value
+            pos = _JSON_SPACE.match(text, pos).end()  # type: ignore[union-attr]
+            if text[pos] == ",":
+                pos = _expect(text, pos, ",")
+                if text[pos] == "}":
+                    raise ValueError("}")
+            elif text[pos] != "}":
+                raise ValueError(",")
+        if not found or _JSON_SPACE.match(text, pos + 1).end() != len(text):  # type: ignore[union-attr]
+            raise ValueError("end")
+        digest = hashlib.sha256(_CONTENT_HASH + _canonical(crs) + b"\n")
+    except (ValueError, IndexError, UnicodeDecodeError, RecursionError):
+        raise ImportFailed("format_unknown") from None
+    for one in sorted(digests):
+        digest.update(one)
+    return digest.hexdigest()
+
+
+def _from_geojson(source: Path, workdir: Path, layer: str, runner: _Runner, tools: Tools) -> Path:
+    """The GeoJSON as a GeoPackage with the one layer ``layer``; a JSON the tool cannot read is ``format_unknown``."""
+    text = source.rename(workdir / "source.geojson")
+    try:
+        runner.run([tools.ogr2ogr, "-f", "GPKG", "source.gpkg", "source.geojson", "-nln", layer], cwd=workdir,
+                   step="convert")
+    except ImportFailed as failed:
+        if failed.code not in ("tool_failed", "format_error"):
+            raise
+        raise ImportFailed("format_unknown") from None
+    finally:
+        text.unlink(missing_ok=True)
+    return workdir / "source.gpkg"
+
+
+def _geopackage(source: Path, workdir: Path, member: str | None, limits: BoundaryLimits,
+                convert: Callable[[Path], Path] | None = None) -> Path:
+    """The GeoPackage of the file: the file itself, the one ``.gpkg`` of a ZIP (``member`` names it where there are
+    several), or a GeoJSON converted by ``convert``. Members are read in pieces under the limit; a path outside the
+    folder ends the import."""
     with source.open("rb") as file:
-        head = file.read(16)
-    if head == _GPKG_MAGIC:
+        head = file.read(1024)
+    if head[:16] == _GPKG_MAGIC:
         return source.rename(workdir / "source.gpkg")
+    if b"ExceptionReport" in head:
+        raise ImportFailed("service_error")
+    if convert is not None and _is_json(head):
+        return convert(source)
     if not head.startswith(b"PK\x03\x04"):
         raise ImportFailed("format_unknown")
     if _zip_entries(source) > limits.max_zip_members:
@@ -169,13 +308,18 @@ def _key_sql(form: str, field: str) -> str:
         return f"substr(trim({raw}) || '000000000000', 1, 12)"
     if form == "bfs":
         return f"'CH-' || CAST(CAST({_quote(field)} AS INTEGER) AS TEXT)"
+    if form == "gkz":
+        return f"'AT-' || CAST(CAST({_quote(field)} AS INTEGER) AS TEXT)"
     raise ImportFailed("config_invalid")
 
 
 class _SetFailed(Exception):
-    def __init__(self, code: str) -> None:
+    """A set that fails; ``numbers`` go into its result (the areas of the overlap check, the fields of the layer)."""
+
+    def __init__(self, code: str, numbers: Mapping[str, Any] | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.numbers = dict(numbers or {})
 
 
 def _rows(runner: _Runner, tools: Tools, workdir: Path, source: str, sql: str) -> list[dict[str, str]]:
@@ -217,6 +361,73 @@ def _layer_fields(runner: _Runner, tools: Tools, workdir: Path, layer: str) -> t
     if not isinstance(name, str) or not IDENTIFIER.match(name):
         raise _SetFailed("layer_missing")
     return name, fields
+
+
+def _range_sql(spec: Mapping[str, Any]) -> str:
+    """The keys of a range, compared as texts of the same length (``AT-901`` to ``AT-923``, never ``AT-90101``); the
+    keys were checked by :func:`_checked_job`."""
+    first, last = spec["first"], spec["last"]
+    return f"(length(key) = {len(first)} AND key BETWEEN '{first}' AND '{last}')"
+
+
+def _hits(runner: _Runner, tools: Tools, workdir: Path, base: str, condition: str) -> int:
+    rows = _rows(runner, tools, workdir, base, f"SELECT count(DISTINCT key) AS n FROM {LAYER} WHERE {condition}")
+    return int(rows[0]["n"] or 0) if rows else 0
+
+
+def _derive(runner: _Runner, tools: Tools, workdir: Path, base: Path, parts: Path, selection: Mapping[str, Any],
+            ) -> float:
+    """``parts`` from the parts of the layer in ``base`` by the selection of the set; the sum of the areas of the parts
+    it takes before any union (km²), for the overlap check. Every range must hit the areas it names."""
+    source = str(base.relative_to(workdir))
+    omit = selection.get("omit") or []
+    for spec in (*omit, *(selection.get("expect") or [])):
+        if _hits(runner, tools, workdir, source, _range_sql(spec)) != spec["count"]:
+            raise _SetFailed("selection_mismatch")
+    kept = f"NOT ({' OR '.join(_range_sql(spec) for spec in omit)})" if omit else "1"
+    merge, dissolve = selection.get("merge"), selection.get("dissolve")
+    if merge and _hits(runner, tools, workdir, source, f"{kept} AND {_range_sql(merge)}") != merge["count"]:
+        raise _SetFailed("selection_mismatch")
+    if dissolve:
+        size = len(next(iter(dissolve["names"])))
+        prefixes = _rows(runner, tools, workdir, source, f"SELECT DISTINCT substr(key, 1, {size}) AS p FROM {LAYER} "
+                         f"WHERE {kept}")
+        if {row["p"] for row in prefixes} != set(dissolve["names"]):
+            raise _SetFailed("selection_mismatch")
+        names = " ".join(f"WHEN '{key}' THEN '{name}'" for key, name in dissolve["names"].items())
+        sql = (f"SELECT substr(key, 1, {size}) AS key, CASE substr(key, 1, {size}) {names} END AS name, "
+               f"substr(key, 4, {dissolve['digits']}) AS raw, ST_Union(GEOMETRY) AS geometry FROM {LAYER} "
+               f"WHERE {kept} GROUP BY 1")
+    elif merge:
+        inside = _range_sql(merge)
+        sql = (f"SELECT key, name, raw, GEOMETRY AS geometry FROM {LAYER} WHERE {kept} AND NOT {inside} UNION ALL "
+               f"SELECT '{merge['key']}' AS key, '{merge['name']}' AS name, '{merge['key'][3:]}' AS raw, "
+               f"ST_Union(GEOMETRY) AS geometry FROM {LAYER} WHERE {kept} AND {inside}")
+    else:
+        sql = f"SELECT key, name, raw, GEOMETRY AS geometry FROM {LAYER} WHERE {kept}"
+    taken = _rows(runner, tools, workdir, source, "SELECT sum(ST_Area(ST_Transform(GEOMETRY, 3035))) AS area_m2, "
+                  f"count(*) - count(ST_Area(ST_Transform(GEOMETRY, 3035))) AS broken FROM {LAYER} WHERE {kept}")
+    if not taken or int(taken[0]["broken"] or 0):
+        # An area without a measurable geometry would lower the sum and read as an overlap.
+        raise _SetFailed("geometry_invalid")
+    runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", str(parts.relative_to(workdir)), source, "-dialect", "SQLite",
+                "-sql", sql, "-nln", LAYER, "-nlt", "MULTIPOLYGON"], cwd=workdir, step="convert")
+    return _number(taken[0]["area_m2"] if taken else None) / 1e6
+
+
+def _overlap(runner: _Runner, tools: Tools, workdir: Path, parts: str, total_km2: float) -> dict[str, float]:
+    """The sum of the areas against the area of their union (B6); :class:`_SetFailed` ``overlapping_areas`` beyond
+    :data:`OVERLAP_TOLERANCE`, with both numbers."""
+    rows = _rows(runner, tools, workdir, parts,
+                 f"SELECT ST_Area(ST_Transform(ST_Union(GEOMETRY), 3035)) AS area_m2 FROM {LAYER}")
+    union = _number(rows[0]["area_m2"] if rows else None) / 1e6
+    if union <= 0:
+        raise _SetFailed("geometry_invalid")
+    deviation = (total_km2 - union) / union
+    numbers = {"union_km2": round(union, 1), "overlap_pct": round(100 * deviation, 4)}
+    if abs(deviation) > OVERLAP_TOLERANCE:
+        raise _SetFailed("overlapping_areas", {"area_km2": round(total_km2, 1), **numbers})
+    return numbers
 
 
 def _number(value: object) -> float:
@@ -291,7 +502,8 @@ def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, An
     set_id, form, area_km2 = str(spec["set"]), str(spec["key_form"]), float(spec["area_km2"])
     geometry, fields = _layer_fields(runner, tools, workdir, spec["layer"])
     if not {spec["key_field"].casefold(), spec["name_field"].casefold(), *(f.casefold() for f in spec["where"])} <= fields:
-        raise _SetFailed("field_missing")
+        # The names of the fields of the layer, so that a wrong name in boundaries.yaml shows in one run.
+        raise _SetFailed("field_missing", {"fields": sorted(name for name in fields if IDENTIFIER.match(name))[:30]})
     folder = workdir / set_id
     folder.mkdir()
     layer, key, name = _quote(spec["layer"]), str(spec["key_field"]), _quote(spec["name_field"])
@@ -307,19 +519,38 @@ def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, An
         raise _SetFailed("geometry_invalid")
     if source_parts > limits.max_areas:
         raise _SetFailed("too_many")
+    selection = spec.get("select") or {}
     parts = folder / "parts.fgb"
-    runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", str(parts.relative_to(workdir)), "source.gpkg", "-dialect", "SQLite",
+    base = folder / "base.fgb" if selection else parts
+    runner.run([tools.ogr2ogr, "-f", "FlatGeobuf", str(base.relative_to(workdir)), "source.gpkg", "-dialect", "SQLite",
                 "-sql", f"SELECT {_key_sql(form, key)} AS key, {name} AS name, CAST({_quote(key)} AS TEXT) AS raw, "
                 f"{column} FROM {layer}{where}", "-nln", LAYER, "-t_srs", "EPSG:4326", "-dim", "XY",
                 "-nlt", "PROMOTE_TO_MULTI", "-makevalid"], cwd=workdir, step="convert")
+    taken_km2 = None
+    if selection:
+        counted = _rows(runner, tools, workdir, str(base.relative_to(workdir)), f"SELECT count(*) AS n FROM {LAYER}")
+        if not counted or int(counted[0]["n"] or 0) != source_parts:
+            raise _SetFailed("count_mismatch")
+        try:
+            # A raw key of another form ends the set before a range compares it.
+            _keys(_rows(runner, tools, workdir, str(base.relative_to(workdir)),
+                        f"SELECT key, name, raw, 0 AS area_m2, 0 AS w, 0 AS s, 0 AS e, 0 AS n, 0 AS lx, 0 AS ly "
+                        f"FROM {LAYER}"), form)
+            taken_km2 = _derive(runner, tools, workdir, base, parts, selection)
+        finally:
+            base.unlink(missing_ok=True)
     rows = _rows(runner, tools, workdir, str(parts.relative_to(workdir)),
                  "SELECT key, name, raw, ST_Area(ST_Transform(GEOMETRY, 3035)) AS area_m2, ST_MinX(GEOMETRY) AS w, "
                  "ST_MinY(GEOMETRY) AS s, ST_MaxX(GEOMETRY) AS e, ST_MaxY(GEOMETRY) AS n, "
                  f"ST_X(ST_PointOnSurface(GEOMETRY)) AS lx, ST_Y(ST_PointOnSurface(GEOMETRY)) AS ly FROM {LAYER}")
-    if len(rows) != source_parts:
+    if not selection and len(rows) != source_parts:
         raise _SetFailed("count_mismatch")
+    if not rows:
+        raise _SetFailed("no_features")
     keys = _keys(rows, form)
     total = sum(entry["area_km2"] for entry in keys)
+    overlap = _overlap(runner, tools, workdir, str(parts.relative_to(workdir)),
+                       total if taken_km2 is None else taken_km2)
     (folder / KEYS_NAME).write_text(json.dumps(keys, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     # Only key and name go into the tiles; the raw value of the source stays in the work directory.
     runner.run([tools.tippecanoe, "-q", "--force", "-t", str(workdir), "-o", str(folder / TILES_NAME), "-l", LAYER,
@@ -341,6 +572,7 @@ def _one_set(runner: _Runner, tools: Tools, workdir: Path, spec: Mapping[str, An
         "areas": len(keys),
         "parts": len(rows),
         "area_km2": round(total, 1),
+        **overlap,
         "west": min(box[0] for box in boxes),
         "south": min(box[1] for box in boxes),
         "east": max(box[2] for box in boxes),
@@ -368,7 +600,7 @@ def registry_job(
         raise KeyError("no such source and stand in boundaries.yaml")
     sets = [{"set": source.set_id(level), "layer": level.layer, "key_field": level.key_field,
              "name_field": level.name_field, "key_form": source.key_form, "where": dict(level.where),
-             "area_km2": level.area_km2}
+             "area_km2": level.area_km2, **({"select": dict(level.selection)} if level.selection else {})}
             for level in source.levels]
     return {"source": found.url, "sha256": found.sha256, "member": found.member, "sets": sets}, found.host
 
@@ -393,7 +625,7 @@ def _checked_job(path: Path) -> dict[str, Any]:
         raise ImportFailed("config_invalid")
     seen: set[str] = set()
     for spec in sets:
-        if not isinstance(spec, dict) or set(spec) != _SET_KEYS:
+        if not isinstance(spec, dict) or not _SET_KEYS <= set(spec) <= _SET_KEYS | {"select"}:
             raise ImportFailed("config_invalid")
         set_id, area = spec["set"], spec["area_km2"]
         if not isinstance(set_id, str) or not SET_ID.match(set_id) or set_id in seen:
@@ -406,7 +638,58 @@ def _checked_job(path: Path) -> dict[str, Any]:
         _where(spec["where"])
         if isinstance(area, bool) or not isinstance(area, (int, float)) or not math.isfinite(area) or area <= 0:
             raise ImportFailed("config_invalid")
+        if "select" in spec:
+            _checked_selection(spec["select"], spec["key_form"])
     return job
+
+
+def _checked_range(spec: object, form: str) -> None:
+    if not isinstance(spec, dict) or not {"first", "last", "count"} <= set(spec):
+        raise ImportFailed("config_invalid")
+    first, last, count = spec["first"], spec["last"], spec["count"]
+    if not is_normal_key(form, first) or not is_normal_key(form, last) or len(first) != len(last) or first > last:
+        raise ImportFailed("config_invalid")
+    if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+        raise ImportFailed("config_invalid")
+
+
+def _checked_name(name: object) -> None:
+    if not isinstance(name, str) or len(name) > 64 or not AREA_NAME.fullmatch(name):
+        raise ImportFailed("config_invalid")
+
+
+def _checked_selection(selection: object, form: str) -> None:
+    """The selection of a set as the loader gives it: keys and names become SQL, so each is checked again."""
+    if not isinstance(selection, dict) or not set(selection) <= _SELECTION_KEYS:
+        raise ImportFailed("config_invalid")
+    for name in ("omit", "expect"):
+        ranges = selection.get(name, [])
+        if not isinstance(ranges, list):
+            raise ImportFailed("config_invalid")
+        for spec in ranges:
+            if not isinstance(spec, dict) or set(spec) != {"first", "last", "count"}:
+                raise ImportFailed("config_invalid")
+            _checked_range(spec, form)
+    merge, dissolve = selection.get("merge"), selection.get("dissolve")
+    if merge is not None and dissolve is not None:
+        raise ImportFailed("config_invalid")
+    if merge is not None:
+        if not isinstance(merge, dict) or set(merge) != {"first", "last", "count", "key", "name"}:
+            raise ImportFailed("config_invalid")
+        _checked_range(merge, form)
+        _checked_name(merge["name"])
+        if form != "gkz" or not is_normal_key(form, merge["key"]):
+            raise ImportFailed("config_invalid")
+    if dissolve is not None:
+        if form != "gkz" or not isinstance(dissolve, dict) or set(dissolve) != {"digits", "names"}:
+            raise ImportFailed("config_invalid")
+        digits, names = dissolve["digits"], dissolve["names"]
+        if type(digits) is not int or digits not in (1, 3) or not isinstance(names, dict) or not names:
+            raise ImportFailed("config_invalid")
+        for key, name in names.items():
+            if not is_normal_key(form, key) or len(key) != 3 + digits:
+                raise ImportFailed("config_invalid")
+            _checked_name(name)
 
 
 def run_boundary_import(
@@ -430,11 +713,15 @@ def run_boundary_import(
     source = workdir / "source.bin"
     fetched = fetch(str(job["source"]), source, limits.max_source_bytes)
     source_bytes = fetched[0] if isinstance(fetched, tuple) else fetched
-    digest = _sha256(source)
+    with source.open("rb") as file:
+        geojson = _is_json(file.read(1024))
+    digest = content_sha256(source) if geojson else _sha256(source)
     if expected is not None and digest != expected:
         source.unlink(missing_ok=True)
         raise ImportFailed("hash_mismatch")
-    _geopackage(source, workdir, job["member"], limits)
+    layer = str(sets[0]["layer"])
+    _geopackage(source, workdir, job["member"], limits,
+                convert=lambda path: _from_geojson(path, workdir, layer, runner, tools))
     beat(0.0)
 
     results: dict[str, Any] = {}
@@ -445,13 +732,14 @@ def run_boundary_import(
         try:
             results[str(spec["set"])] = _one_set(runner, tools, workdir, spec, limits)
         except _SetFailed as failed:
-            results[str(spec["set"])] = {"outcome": "failed", "check_reason": failed.code}
+            results[str(spec["set"])] = {"outcome": "failed", "check_reason": failed.code, **failed.numbers}
         results[str(spec["set"])]["peak_mb"] = round(runner.peak_bytes / 1024**2, 1)
         peak_bytes = max(peak_bytes, runner.peak_bytes)
         beat(peak_bytes / 1024**2)
     (workdir / "source.gpkg").unlink(missing_ok=True)
     result = {
         "sha256": digest,
+        "hash_of": "content" if geojson else "file",
         "pinned": expected is None,
         "source_bytes": source_bytes,
         "sets": results,

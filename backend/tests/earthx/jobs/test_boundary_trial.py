@@ -36,6 +36,7 @@ class _Child:
         self.failed = failed
         self.sets = sets
         self.jobs: list[dict[str, Any]] = []
+        self.result: dict[str, Any] = {}
         self.hosts: list[str] = []
 
     def child(self, workdir: Path, beat: Any, turns: Any) -> dict[str, Any]:
@@ -47,7 +48,7 @@ class _Child:
             raise self.failed
         sets = self.sets if self.sets is not None else {spec["set"]: NUMBERS for spec in job["sets"]}
         result = {"sha256": DIGEST, "pinned": job["sha256"] is None, "source_bytes": 70 * 1024**2, "sets": sets,
-                  "peak_mb": 300.0}
+                  "peak_mb": 300.0, **self.result}
         (workdir / boundaries.RESULT_NAME).write_text(json.dumps(result), encoding="utf-8")
         return {"peak_mb": 420.0}
 
@@ -83,7 +84,8 @@ def test_a_trial_cuts_every_level_of_the_stand_and_writes_its_numbers_to_out(
     # The peak of the import once, each level with the peak of its own tools.
     assert "Datei: 70.0 MB, Spitze des Imports 420 MB" in out
     assert ("  DE district 2025-12-31: built, 400 Gebiete (431 Teile), Fläche 357590 km², 900 Kacheln "
-            "(z0 1 z10 300 z11 599), 9.0 MB, größte Kachel 205 KB, Spitze 310 MB") in out
+            "(z0 1 z10 300 z11 599), 9.0 MB, größte Kachel 205 KB, Spitze 310 MB, "
+            "Ausdehnung W 5.9 S 47.3 O 15.0 N 55.1") in out
     assert DIGEST not in out and job["sha256"] not in out and "https" not in out and "gdz" not in out
     numbers = json.loads((tmp_path / boundaries.TRIAL_NAME).read_text(encoding="utf-8"))
     assert numbers["stand"] == STAND and numbers["sets"]["de-municipality"]["areas"] == 400
@@ -104,6 +106,23 @@ def test_a_stand_without_a_hash_in_git_writes_the_hash_to_out(child: _Child, tmp
         {"source_id": "de-vg250", "stand": STAND, "sha256": DIGEST}]
     out = capsys.readouterr().out
     assert "Hash der Datei in boundary-pins.json geschrieben" in out and DIGEST not in out
+
+
+def test_a_geojson_without_a_hash_in_git_names_the_hash_of_its_content(child: _Child, tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch,
+                                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    shipped = next(source for source in load_boundaries(load_licences(read_sources()).terms)
+                   if source.source_id == "at-bezirke")
+    unpinned = dataclasses.replace(shipped, stands=tuple(dataclasses.replace(stand, sha256=None)
+                                                         for stand in shipped.stands))
+    real = boundary_import.registry_job
+    monkeypatch.setattr(boundary_import, "registry_job", lambda source_id, stand: real(source_id, stand, [unpinned]))
+    child.result = {"hash_of": "content"}
+    assert boundaries.main(["--trial", "2026-01-01", "--source", "at-bezirke", "--out", str(tmp_path)]) == 0
+    assert json.loads((tmp_path / boundaries.PINS_NAME).read_text(encoding="utf-8")) == [
+        {"source_id": "at-bezirke", "stand": "2026-01-01", "sha256": DIGEST}]
+    out = capsys.readouterr().out
+    assert "Hash des Inhalts in boundary-pins.json geschrieben" in out and DIGEST not in out
 
 
 def test_a_set_that_failed_its_check_fails_the_trial(child: _Child, tmp_path: Path,
@@ -147,3 +166,37 @@ def test_a_trial_needs_its_folder_and_builds_nothing(child: _Child, argv: list[s
         boundaries.main(argv)
     assert stopped.value.code == 2
     assert child.jobs == []
+
+
+def test_a_trial_of_austria_names_the_overlap_check_of_every_set(child: _Child, tmp_path: Path,
+                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    """A21f-AT: the districts with Vienna whole and split, the sum against the union; a failed check with its numbers,
+    a missing field with the fields of the layer, never an address or a hash."""
+    child.sets = {
+        "at-district": {**NUMBERS, "areas": 94, "parts": 94, "area_km2": 83882.4, "union_km2": 83882.1,
+                        "overlap_pct": 0.0004},
+        "at-district_wien_split": {"outcome": "failed", "check_reason": "overlapping_areas", "area_km2": 84297.0,
+                                   "union_km2": 83882.0, "overlap_pct": 0.4947},
+    }
+    assert boundaries.main(["--trial", "2026-01-01", "--source", "at-bezirke", "--out", str(tmp_path)]) == 1
+    [job] = child.jobs
+    assert [spec["set"] for spec in job["sets"]] == ["at-district", "at-district_wien_split"]
+    assert job["sets"][1]["select"]["expect"] == [{"first": "AT-901", "last": "AT-923", "count": 23}]
+    out = capsys.readouterr().out
+    assert ("  AT district 2026-01-01: built, 94 Gebiete (94 Teile), Fläche 83882 km², Vereinigung 83882 km², "
+            "Abweichung Summe/Vereinigung +0.000 %, 900 Kacheln") in out
+    assert ("  AT district_wien_split 2026-01-01: failed overlapping_areas, Fläche 84297 km², Vereinigung 83882 km², "
+            "Abweichung Summe/Vereinigung +0.495 %") in out
+    # The hash of the content is in Git (26.12.2026): the job carries it, and nothing is pinned.
+    assert job["sha256"] == "b4e5fe26f830af67c5b99e9e7aa91d52ceaab4083db036e174c34be0a9c64c83"
+    assert "Hash" not in out and not (tmp_path / boundaries.PINS_NAME).exists()
+    assert DIGEST not in out and "https" not in out and "statistik" not in out and "STATISTIK" not in out
+
+
+def test_a_missing_field_names_the_fields_of_the_layer(child: _Child, tmp_path: Path,
+                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    child.sets = {"at-municipality": {"outcome": "failed", "check_reason": "field_missing", "fields": ["gkz", "name"]}}
+    assert boundaries.main(["--trial", "2026-01-01", "--source", "at-gemeinden", "--out", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "  AT municipality 2026-01-01: failed field_missing, Felder der Quelle: gkz name" in out
+    assert "  AT state 2026-01-01: failed missing" in out

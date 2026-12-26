@@ -10,9 +10,10 @@ place, :data:`~earthx.jobs.display_import.SPACING_S` apart), checks the hash and
 ``tiles.pmtiles`` and ``keys.json`` of each passed set to ``reference/boundaries/{set_id}/{stand}/``, writes its keys to
 ``earthx_boundary_key`` and closes the row as ``built``, else as ``failed`` with the code.
 
-**Without a hash in Git** (plan F13) a file is fetched only with ``--pin``: the run writes its SHA-256 to
-``boundary-pins.json`` in ``--out`` (never to the output or the log), and the rows say ``pinned``; the hash then goes
-into ``boundaries.yaml``. Without ``--pin`` such a file is skipped and its rows stay ``pending``.
+**Without a hash in Git** (plan F13) a file is fetched only with ``--pin``: the run writes its SHA-256 (of the content
+for a GeoJSON, A21f F17) to ``boundary-pins.json`` in ``--out`` (never to the output or the log), and the rows say
+``pinned``; the hash then goes into ``boundaries.yaml``. Without ``--pin`` such a file is skipped and its rows stay
+``pending``.
 
 **A trial** (``--trial STAND --out DIR [--source ID]``, the check ``a21-grenzen`` of plan §15) cuts every level of one
 stand of ``boundaries.yaml`` the same way, but **writes nothing** to the database or the object store and needs no
@@ -76,7 +77,7 @@ _LOCK = (0x413231, 1)
 
 _PENDING = """
 SELECT set_id, stand::text, source_id, source, sha256, member, area_km2, layer, key_field, name_field, key_form,
-       where_equal, lower(substring(source from '^https://([^/:?#@]+)')) AS host, written_at
+       where_equal, selection, lower(substring(source from '^https://([^/:?#@]+)')) AS host, written_at
 FROM public.earthx_boundary_set
 WHERE status = ANY(%(states)s)
 ORDER BY source_id, stand, source, set_id
@@ -121,12 +122,13 @@ def pending_files(conn: psycopg.Connection, *, retry_failed: bool = False) -> li
     states = ["pending", "failed"] if retry_failed else ["pending"]
     files: dict[tuple[Any, ...], BoundaryFile] = {}
     for row in conn.execute(_PENDING, {"states": states}).fetchall():
-        (set_id, stand, source_id, source, sha256, member, area_km2, layer, key_field, name_field, form, where, host,
-         written_at) = row
+        (set_id, stand, source_id, source, sha256, member, area_km2, layer, key_field, name_field, form, where,
+         selection, host, written_at) = row
         place = (source_id, stand, source, sha256, member)
         found = files.setdefault(place, BoundaryFile(source_id, stand, source, sha256, member, host))
         found.sets.append({"set": set_id, "layer": layer, "key_field": key_field, "name_field": name_field,
-                           "key_form": form, "where": where, "area_km2": area_km2})
+                           "key_form": form, "where": where, "area_km2": area_km2,
+                           **({"select": selection} if selection else {})})
         found.generations[set_id] = written_at
     return list(files.values())
 
@@ -253,16 +255,28 @@ def _fail(conn: psycopg.Connection, file: BoundaryFile, set_id: str, numbers: di
     return {**numbers, "outcome": "failed", "check_reason": code}
 
 
+def _overlap_text(numbers: dict[str, Any]) -> str:
+    """The overlap check of the core (A21f B6): the sum of the areas against their union."""
+    if "union_km2" not in numbers:
+        return ""
+    return (f", Vereinigung {numbers['union_km2']:.0f} km², Abweichung Summe/Vereinigung "
+            f"{numbers['overlap_pct']:+.3f} %")
+
+
 def _line(set_id: str, stand: str, numbers: dict[str, Any]) -> str:
     country, level = set_id.split("-", 1)
     head = f"  {country.upper()} {level} {stand}:"
     if numbers["outcome"] != "passed":
-        return f"{head} failed {numbers['check_reason']}"
+        area = f", Fläche {numbers['area_km2']:.0f} km²" if "area_km2" in numbers else ""
+        fields = f", Felder der Quelle: {' '.join(numbers['fields'])}" if numbers.get("fields") else ""
+        return f"{head} failed {numbers['check_reason']}{area}{_overlap_text(numbers)}{fields}"
     per_zoom = " ".join(f"z{zoom} {count}" for zoom, count in sorted(numbers["tiles_per_zoom"].items(),
                                                                        key=lambda item: int(item[0])))
-    return (f"{head} built, {numbers['areas']} Gebiete ({numbers['parts']} Teile), Fläche {numbers['area_km2']:.0f} km², "
-            f"{numbers['tiles']} Kacheln ({per_zoom}), {numbers['tiles_bytes'] / 1024**2:.1f} MB, größte Kachel "
-            f"{numbers['largest_tile_bytes'] / 1024:.0f} KB, Spitze {numbers['peak_mb']:.0f} MB")
+    return (f"{head} built, {numbers['areas']} Gebiete ({numbers['parts']} Teile), Fläche {numbers['area_km2']:.0f} km²"
+            f"{_overlap_text(numbers)}, {numbers['tiles']} Kacheln ({per_zoom}), "
+            f"{numbers['tiles_bytes'] / 1024**2:.1f} MB, größte Kachel {numbers['largest_tile_bytes'] / 1024:.0f} KB, "
+            f"Spitze {numbers['peak_mb']:.0f} MB, Ausdehnung W {numbers['west']:.1f} S {numbers['south']:.1f} "
+            f"O {numbers['east']:.1f} N {numbers['north']:.1f}")
 
 
 def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stand: str) -> int:
@@ -304,7 +318,8 @@ def trial(importer: DisplayImporter, root: Path, out: Path, source_id: str, stan
     if job["sha256"] is None:
         pins = [{"source_id": source_id, "stand": stand, "sha256": result["sha256"]}]
         (out / PINS_NAME).write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
-        print(f"Hash der Datei in {PINS_NAME} geschrieben", flush=True)
+        of = "des Inhalts" if result.get("hash_of") == "content" else "der Datei"
+        print(f"Hash {of} in {PINS_NAME} geschrieben", flush=True)
     return 0 if all(numbers["outcome"] == "passed" for numbers in sets.values()) else 1
 
 

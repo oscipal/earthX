@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from types import MappingProxyType
+from typing import Literal
 
 from earthx.catalog.datasets import CATALOG_DIR
 from earthx.catalog.entry_files import EntryFileError, _validate, read_yaml
@@ -74,6 +75,10 @@ class LicenceTerm:
     matches: tuple[str, ...]
     license: LicenseInfo
     approved_on: date
+    #: ``text``: found by its statements, and the pipeline may add spellings. ``none``: assigned only by its ref, where a
+    #: file names it (a boundary source, A21f F5); no statements, never a spelling, so that it never competes with the
+    #: licence whose SPDX id it shares (R1, Otto 25.12.2026).
+    match: Literal["text", "none"] = "text"
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +227,10 @@ def _check_term(term: LicenceTerm, where: str) -> None:
     lic = term.license
     if not _REF.fullmatch(term.license_ref):
         raise EntryFileError(f"{where}: license_ref is lower case, digits, '.' and '-'")
-    if not term.matches or not all(normal_statement(text) for text in term.matches):
+    if term.match == "none":
+        if term.matches:
+            raise EntryFileError(f"{where}: a licence with match: none is assigned by its ref and has no matches")
+    elif not term.matches or not all(normal_statement(text) for text in term.matches):
         raise EntryFileError(f"{where}: matches names at least one statement, each a non-blank text")
     if term.licence_class not in LICENCE_CLASSES:
         raise EntryFileError(f"{where}: licence_class is one of {', '.join(LICENCE_CLASSES)}")
@@ -337,7 +345,9 @@ _HOST = re.compile(r"(?i)https?://(?:www\.)?([^/?#\s:]+)")
 
 def is_standard_term(term: LicenceTerm) -> bool:
     """A licence named by an SPDX identifier of the SPDX list or by the address of a licensor of
-    :data:`LICENSOR_HOSTS`: only such a licence may get spellings the pipeline adds."""
+    :data:`LICENSOR_HOSTS`: only such a licence may get spellings the pipeline adds. Never one with ``match: none``."""
+    if term.match == "none":
+        return False
     spdx = term.license.spdx_id or ""
     host = _HOST.match(term.license.url or "")
     if spdx and not spdx.startswith("LicenseRef-"):

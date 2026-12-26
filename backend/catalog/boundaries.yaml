@@ -6,6 +6,7 @@
 # `gateway`, checks the hash and writes tiles and keys to the object store (reference/boundaries/<set>/<stand>/).
 #
 # `sha256: null` until the first run reports the hash of the file (F13 = 1, Otto 17.12.2026); then it is written here.
+# A GeoJSON (the WFS of Statistik Austria) is hashed by its content, not as a file (A21f F17 = 1, Otto 25.12.2026).
 # `where`: fields that must equal the value (VG250: GF 4 is the land part of an area; GF 2, water of the coast and
 # Lake Constance, shares the key, documentation of VG250 p. 5, 7). `area_km2`: the area the sum of a level must reach
 # within 1 % (plan §4.3).
@@ -16,6 +17,18 @@
 # `attribution_links` names the words a web page links.
 # CH rests until A21e (F17): layer and field names from the product information of swissBOUNDARIES3D (edition
 # 2027-01), not checked in the GeoPackage; no stand.
+#
+# AT (A21f-AT PR 1; docs/plans/anzeige/a21f-statistik-at-eu.md §3.1): the WFS of Statistik Austria as GeoJSON in its
+# own reference system (EPSG:31287), one file per feature type, hence two sources: municipalities and districts. Only the
+# newest Gebietsstand, 1.1.2026 (F7). Keys `AT-<GKZ>`. Vienna in two variants per level, a set never holds overlapping
+# areas (F6, B6): the municipalities come with the 23 Gemeindebezirke (90101-92301), `municipality_wien_whole` merges
+# them into 90001; the district layer holds Vienna whole (900) and in 23 districts (901-923) at once, `district` leaves
+# out the 23, `district_wien_split` the whole. Each set names the Vienna it must hold (`expect`), since Vienna is
+# 0.5 % of the land and its absence would pass the check of the area. The states are the municipalities united by the first digit (F15). Every
+# range names the areas it must hit, else the set fails. Type and field names from the documentation of the OGD files
+# [S], not checked in the WFS; the trial names the fields of a layer where one is missing. The licence is the entry of
+# Statistik Austria in terms.yaml, assigned here by name (F5); the attribution in English with the hint that the data are
+# changed, the German wording of the terms in the comment of that entry.
 sources:
   de-vg250:
     country: DE
@@ -42,3 +55,64 @@ sources:
       municipality:
         {layer: tlm_hoheitsgebiet, key_field: BFS_NUMMER, name_field: NAME, where: {OBJEKTART: 0, ICC: CH}, area_km2: 41291}
     stands: {}
+  at-gemeinden:
+    country: AT
+    name: Statistik Austria, Gemeindegrenzen (Gebietsstand 1.1.)
+    licence: cc-by-4.0-statistik-austria
+    attribution: "Data source: Statistik Austria — data.statistik.gv.at (data modified)"
+    attribution_links: {Statistik Austria: "https://www.statistik.at", data.statistik.gv.at: "https://data.statistik.gv.at"}
+    levels:
+      municipality:
+        layer: gemeinden
+        key_field: g_id
+        name_field: g_name
+        select: {expect: [{first: "90101", last: "92301", count: 23}]}
+        area_km2: 83879
+      municipality_wien_whole:
+        from: municipality
+        merge: {first: "90101", last: "92301", count: 23, key: "90001", name: Wien}
+        area_km2: 83879
+      state:
+        from: municipality
+        dissolve_prefix:
+          digits: 1
+          names:
+            "1": Burgenland
+            "2": Kärnten
+            "3": Niederösterreich
+            "4": Oberösterreich
+            "5": Salzburg
+            "6": Steiermark
+            "7": Tirol
+            "8": Vorarlberg
+            "9": Wien
+        area_km2: 83879
+    stands:
+      "2026-01-01":
+        url: https://www.statistik.at/gs-open/GEODATA/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=STATISTIK_AUSTRIA_GEM_20260101&outputFormat=application/json
+        sha256: 3b9b16bea8198f54ed954c7358073f02057b88f6acc5e32fb60712099634d1cf
+        member: null
+  at-bezirke:
+    country: AT
+    name: Statistik Austria, politische Bezirke (Gebietsstand 1.1.)
+    licence: cc-by-4.0-statistik-austria
+    attribution: "Data source: Statistik Austria — data.statistik.gv.at (data modified)"
+    attribution_links: {Statistik Austria: "https://www.statistik.at", data.statistik.gv.at: "https://data.statistik.gv.at"}
+    levels:
+      district:
+        layer: bezirke
+        key_field: g_id
+        name_field: g_name
+        select: {omit: [{first: "901", last: "923", count: 23}], expect: [{first: "900", last: "900", count: 1}]}
+        area_km2: 83879
+      district_wien_split:
+        layer: bezirke
+        key_field: g_id
+        name_field: g_name
+        select: {omit: [{first: "900", last: "900", count: 1}], expect: [{first: "901", last: "923", count: 23}]}
+        area_km2: 83879
+    stands:
+      "2026-01-01":
+        url: https://www.statistik.at/gs-open/GEODATA/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=STATISTIK_AUSTRIA_POLBEZ_20260101&outputFormat=application/json
+        sha256: b4e5fe26f830af67c5b99e9e7aa91d52ceaab4083db036e174c34be0a9c64c83
+        member: null
