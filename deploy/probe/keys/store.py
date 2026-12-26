@@ -17,7 +17,7 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
-import boto3
+import botocore.session
 from botocore.config import Config
 
 ENDPOINT = "http://store.probe.invalid:9000"
@@ -30,24 +30,30 @@ NOTICE = "ATTRIBUTION.txt"
 LARGEST = 64 * 1024 * 1024
 
 
-def client():  # noqa: ANN201 - a boto3 client
-    return boto3.client(
+def client():  # noqa: ANN201 - a botocore client
+    """A client of ``botocore``, which every stage of the image carries; ``boto3`` it never does (requirements.txt)."""
+    return botocore.session.Session().create_client(
         "s3",
         endpoint_url=ENDPOINT,
         region_name="probe",
         aws_access_key_id=(SECRETS / "access_key").read_text(encoding="utf-8").strip(),
         aws_secret_access_key=(SECRETS / "secret_key").read_text(encoding="utf-8").strip(),
-        config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 3}),
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            retries={"mode": "standard", "total_max_attempts": 3},
+            proxies={},
+        ),
     )
 
 
-def keys(s3, prefix: str = "") -> Iterator[str]:  # noqa: ANN001 - a boto3 client
+def keys(s3, prefix: str = "") -> Iterator[str]:  # noqa: ANN001 - a botocore client
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix):
         for entry in page.get("Contents", []):
             yield entry["Key"]
 
 
-def objects(s3, prefix: str = "") -> Iterator[tuple[str, dict[str, str], bytes]]:  # noqa: ANN001 - a boto3 client
+def objects(s3, prefix: str = "") -> Iterator[tuple[str, dict[str, str], bytes]]:  # noqa: ANN001 - a botocore client
     """Each object with its user metadata and at most :data:`LARGEST` bytes of it."""
     for key in keys(s3, prefix):
         found = s3.get_object(Bucket=BUCKET, Key=key, Range=f"bytes=0-{LARGEST - 1}")
