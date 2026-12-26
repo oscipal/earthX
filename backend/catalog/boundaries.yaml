@@ -90,7 +90,7 @@ sources:
     stands:
       "2026-01-01":
         url: https://www.statistik.at/gs-open/GEODATA/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=STATISTIK_AUSTRIA_GEM_20260101&outputFormat=application/json
-        sha256: null
+        sha256: 3b9b16bea8198f54ed954c7358073f02057b88f6acc5e32fb60712099634d1cf
         member: null
   at-bezirke:
     country: AT
@@ -114,5 +114,5 @@ sources:
     stands:
       "2026-01-01":
         url: https://www.statistik.at/gs-open/GEODATA/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=STATISTIK_AUSTRIA_POLBEZ_20260101&outputFormat=application/json
-        sha256: null
+        sha256: b4e5fe26f830af67c5b99e9e7aa91d52ceaab4083db036e174c34be0a9c64c83
         member: null

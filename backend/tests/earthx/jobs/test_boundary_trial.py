@@ -108,6 +108,23 @@ def test_a_stand_without_a_hash_in_git_writes_the_hash_to_out(child: _Child, tmp
     assert "Hash der Datei in boundary-pins.json geschrieben" in out and DIGEST not in out
 
 
+def test_a_geojson_without_a_hash_in_git_names_the_hash_of_its_content(child: _Child, tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch,
+                                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    shipped = next(source for source in load_boundaries(load_licences(read_sources()).terms)
+                   if source.source_id == "at-bezirke")
+    unpinned = dataclasses.replace(shipped, stands=tuple(dataclasses.replace(stand, sha256=None)
+                                                         for stand in shipped.stands))
+    real = boundary_import.registry_job
+    monkeypatch.setattr(boundary_import, "registry_job", lambda source_id, stand: real(source_id, stand, [unpinned]))
+    child.result = {"hash_of": "content"}
+    assert boundaries.main(["--trial", "2026-01-01", "--source", "at-bezirke", "--out", str(tmp_path)]) == 0
+    assert json.loads((tmp_path / boundaries.PINS_NAME).read_text(encoding="utf-8")) == [
+        {"source_id": "at-bezirke", "stand": "2026-01-01", "sha256": DIGEST}]
+    out = capsys.readouterr().out
+    assert "Hash des Inhalts in boundary-pins.json geschrieben" in out and DIGEST not in out
+
+
 def test_a_set_that_failed_its_check_fails_the_trial(child: _Child, tmp_path: Path,
                                                      capsys: pytest.CaptureFixture[str]) -> None:
     child.sets = {"de-state": NUMBERS, "de-district": {"outcome": "failed", "check_reason": "area_mismatch"}}
@@ -155,7 +172,6 @@ def test_a_trial_of_austria_names_the_overlap_check_of_every_set(child: _Child, 
                                                                  capsys: pytest.CaptureFixture[str]) -> None:
     """A21f-AT: the districts with Vienna whole and split, the sum against the union; a failed check with its numbers,
     a missing field with the fields of the layer, never an address or a hash."""
-    child.result = {"hash_of": "content"}
     child.sets = {
         "at-district": {**NUMBERS, "areas": 94, "parts": 94, "area_km2": 83882.4, "union_km2": 83882.1,
                         "overlap_pct": 0.0004},
@@ -171,8 +187,9 @@ def test_a_trial_of_austria_names_the_overlap_check_of_every_set(child: _Child, 
             "Abweichung Summe/Vereinigung +0.000 %, 900 Kacheln") in out
     assert ("  AT district_wien_split 2026-01-01: failed overlapping_areas, Fläche 84297 km², Vereinigung 83882 km², "
             "Abweichung Summe/Vereinigung +0.495 %") in out
-    assert "Hash des Inhalts in boundary-pins.json geschrieben" in out
-    assert json.loads((tmp_path / "boundary-pins.json").read_text(encoding="utf-8"))[0]["sha256"] == DIGEST
+    # The hash of the content is in Git (26.12.2026): the job carries it, and nothing is pinned.
+    assert job["sha256"] == "b4e5fe26f830af67c5b99e9e7aa91d52ceaab4083db036e174c34be0a9c64c83"
+    assert "Hash" not in out and not (tmp_path / boundaries.PINS_NAME).exists()
     assert DIGEST not in out and "https" not in out and "statistik" not in out and "STATISTIK" not in out
 
 

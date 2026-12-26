@@ -709,7 +709,8 @@ def test_a_json_that_is_no_geojson_is_of_unknown_format(tmp_path: Path, content:
 
 def test_the_job_of_a_derived_set_carries_its_selection() -> None:
     job, host = registry_job("at-gemeinden", "2026-01-01")
-    assert host == "www.statistik.at" and job["sha256"] is None
+    assert host == "www.statistik.at"
+    assert job["sha256"] == "3b9b16bea8198f54ed954c7358073f02057b88f6acc5e32fb60712099634d1cf"
     by_set = {spec["set"]: spec for spec in job["sets"]}
     assert by_set["at-municipality"]["select"] == {"expect": [{"first": "AT-90101", "last": "AT-92301", "count": 23}]}
     assert by_set["at-municipality_wien_whole"]["select"]["merge"]["key"] == "AT-90001"
