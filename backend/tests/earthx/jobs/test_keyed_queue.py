@@ -13,6 +13,7 @@ import psycopg
 import pytest
 
 from earthx.jobs import owners, queue
+from earthx.jobs import submit as submit_module
 from earthx.jobs.submit import KeyedOrder, job_status, submit
 from tests.earthx.jobs.support import make_recipe, run_row
 
@@ -113,3 +114,52 @@ def test_deleting_the_account_takes_it_out_of_its_keyed_runs(db: psycopg.Connect
     text = " ".join(str(value) for row in db.execute("SELECT * FROM public.earthx_run").fetchall() for value in row)
     assert A not in text
     assert job_status(db, mine) is not None
+
+
+# --- the owner of a result read with a key (§2.10) --------------------------------------------------------------------
+
+RESULT = "RRRRRRRRRRRRRRRRRRRRRR"
+
+
+def finished(db: psycopg.Connection, owner: str = A, keyed_order: bool = True) -> str:
+    """A job of ``owner`` whose run finished with :data:`RESULT`, read with a key or (``keyed_order=False``) without."""
+    job_id = place(db, owner) if keyed_order else submit(db, make_recipe(), owner=owner)
+    claim = queue.claim(db, worker="w1", lease_seconds=60)
+    assert claim is not None
+    assert queue.finish_successful(db, claim.run_id, claim.attempt, RESULT, {"files": ["result.tif"]})
+    return job_id
+
+
+def test_the_owner_of_a_keyed_result_is_the_account_of_its_job(db: psycopg.Connection) -> None:
+    finished(db)
+    assert submit_module.owns_keyed_result(db, A, RESULT)
+    assert not submit_module.owns_keyed_result(db, B, RESULT)
+
+
+def test_a_result_read_without_a_key_has_no_owner_here(db: psycopg.Connection) -> None:
+    finished(db, keyed_order=False)
+    assert not submit_module.owns_keyed_result(db, A, RESULT)
+
+
+def test_a_dismissed_or_deleted_job_owns_its_result_no_more(db: psycopg.Connection) -> None:
+    job_id = finished(db)
+    db.execute("UPDATE public.earthx_job SET deleted_until = now() + interval '1 day' WHERE job_id = %s", (job_id,))
+    assert not submit_module.owns_keyed_result(db, A, RESULT)
+    db.execute("UPDATE public.earthx_job SET deleted_until = NULL, dismissed = true WHERE job_id = %s", (job_id,))
+    assert not submit_module.owns_keyed_result(db, A, RESULT)
+
+
+def test_a_waiting_or_expired_run_owns_no_result(db: psycopg.Connection) -> None:
+    job_id = place(db)
+    db.execute("UPDATE public.earthx_run SET result_id = %s WHERE run_id = %s", (RESULT, run_of(db, job_id)))
+    assert not submit_module.owns_keyed_result(db, A, RESULT), "not finished"
+    db.execute("DELETE FROM public.earthx_job")
+    db.execute("DELETE FROM public.earthx_run")
+    finished(db)
+    db.execute("UPDATE public.earthx_run SET expires_at = now() - interval '1 second'")
+    assert not submit_module.owns_keyed_result(db, A, RESULT)
+
+
+@pytest.mark.parametrize(("owner", "result_id"), [("", RESULT), (A, ""), (A, "x" * 23), (A, "../" + RESULT[:19]), (None, RESULT)])
+def test_a_malformed_question_reaches_no_database(owner, result_id) -> None:
+    assert not submit_module.owns_keyed_result(None, owner, result_id)  # type: ignore[arg-type]

@@ -110,6 +110,10 @@ Branches zusammen unter `https://earthx.localhost` auf Ottos Rechner. Für sie g
   Liste `start` läuft nach dem `up` des Starts; jede andere Liste ruft ein Block mit
   `stack-probe.ps1 -Action step -Step <liste>` im laufenden Projekt auf. Ein Eintrag ist ein Verb und ein Dienst des
   Overlays: `run` (ein Schritt mit Profil `setup`, einmal), `stop` oder `start` (ein Dienst des Projekts). Andere Verben
-  oder Namen bricht das Skript ab.
+  oder Namen bricht das Skript ab. Seit M5-48 (`docs/plans/m5/m5-48-jobs-mit-key.md` §3) dazu `up` (ein Dienst des
+  Overlays, bis er gesund ist), `exec <dienst> <datei>.py` (ein Skript aus dem Ordner des Overlays im laufenden Dienst)
+  und `mounts <volume> <dienste>` (genau diese laufenden Dienste binden das Volume ein). Die Liste `images` nennt Ziele
+  von `backend/Dockerfile`, die der Start als `earthx-stack-probe-<ziel>:local` baut, die Liste `logs` Dienste, deren
+  Logs das Ende zusätzlich zu `api`, `auth` und `proxy` liest; beide sind keine Schritte.
 - **Images per Digest:** Das Ende entfernt die Images, die ein Overlay nach einer Erweiterung von F7 per Digest lädt
   (`$PulledImages` im Skript, derzeit nur Silo), und zählt sie bei „nichts uebrig“ mit.

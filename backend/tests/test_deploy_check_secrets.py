@@ -1156,7 +1156,7 @@ def test_setup_links_each_checkout_to_the_settings_and_the_defaults_agree() -> N
     assert "SERVICE_USER=earthx" in setup and "OWNER=earthx" in script
 
 
-@pytest.mark.parametrize("name", ["EARTHX_GATEWAY_PROBE_HOSTS", "EARTHX_GATEWAY_PROBE_CA_FILE"])
+@pytest.mark.parametrize("name", ["EARTHX_GATEWAY_PROBE_HOSTS", "EARTHX_GATEWAY_PROBE_CA_FILE", "EARTHX_GATEWAY_PROBE_DELAY_MS"])
 @pytest.mark.parametrize("value", ["data.probe.invalid", "/run/probe/ca.crt", ""])
 def test_a_switch_of_the_stack_probe_fails_in_the_settings_and_in_the_environment(box: Secrets, name: str,
                                                                                   value: str) -> None:

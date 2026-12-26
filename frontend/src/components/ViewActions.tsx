@@ -8,11 +8,14 @@ import { useMemo } from 'react';
 import { DRAW_AOI_TO_CROP, hasOriginalFiles, noOriginalsReason } from '../download';
 import { originalsTitle, scenesOf, summaryOf, summaryText } from '../originals';
 import { processBlockReason } from '../processingOrder';
-import { keyedLaterReason } from '../keyedAccess';
+import { useAccountStore } from '../accountStore';
+import { lockOf } from '../catalogue';
+import { keyJobLock } from '../keyedAccess';
 import { useProcessingStore } from '../processingStore';
 import { pinnedLayerOf, shownImageOf, useAppStore } from '../store';
 import { imagesOf, sectionsForView } from '../viewImages';
 import { ArrowLeftIcon, CheckIcon, CogIcon, DownloadIcon, PlusIcon } from './icons';
+import KeyedSceneLink from './KeyedSceneLink';
 
 export const BACK_TO_RESULTS = 'Back to search results';
 export const REMOVE_FROM_LAYERS = 'Remove from the layers';
@@ -26,7 +29,11 @@ export default function ViewActions() {
   const addCurrentToLayers = useAppStore((s) => s.addCurrentToLayers);
   const addAllToLayers = useAppStore((s) => s.addAllToLayers);
   const pinLoading = useAppStore((s) => s.pinLoading);
-  const processBlock = useAppStore((s) => processBlockReason(s.datasets.find((d) => d.id === s.datasetId), Object.keys(s.downloaded).length));
+  // The statuses of the keys are read here so that a key that changes locks or frees "Process" at once (M5-48).
+  const keys = useAccountStore((s) => s.keys);
+  const openDataset = useAppStore((s) => s.datasets.find((d) => d.id === s.datasetId));
+  const sceneCount = useAppStore((s) => Object.keys(s.downloaded).length);
+  const processBlock = processBlockReason(openDataset, sceneCount);
   const processFocusView = useProcessingStore((s) => s.processFocusView);
   const downloaded = useAppStore((s) => s.downloaded);
   const sections = useAppStore((s) => s.sections);
@@ -43,8 +50,9 @@ export default function ViewActions() {
   const images = useMemo(() => imagesOf(downloaded, viewSections, datasets), [downloaded, viewSections, datasets]);
   const shown = shownImageOf(images, shownKey);
   const shownDataset = shown ? datasets.find((d) => d.id === shown.datasetId) : undefined;
-  // M5-47 H13 = 1: no crop or download of data read with the user's own key before M5-48.
-  const keyedLater = keyedLaterReason(shownDataset?.collection);
+  // M5-48 J3 = 1: the crop of data read with the user's own key is a job, which wants a key its provider confirmed.
+  const keyProvider = shownDataset ? lockOf(shownDataset.collection) : null;
+  const jobLock = keyJobLock(keyProvider, keyProvider ? keys[keyProvider.id] : undefined);
   const count = shown?.ids.length ?? Object.keys(downloaded).length;
   // What "Download full scene" will load, told in its tooltip.
   const originalsSummary = useMemo(() => {
@@ -100,18 +108,19 @@ export default function ViewActions() {
       <button
         type="button"
         className="btn"
-        disabled={!aoi || keyedLater !== null}
-        data-tip-level="advanced" data-tip={keyedLater ?? (aoi ? 'Download the image shown at full resolution as the AOI crop, one file per group' : DRAW_AOI_TO_CROP)}
+        disabled={!aoi || jobLock !== null}
+        data-tip-level={jobLock ? undefined : 'advanced'} data-tip={jobLock ?? (aoi ? 'Download the image shown at full resolution as the AOI crop, one file per group' : DRAW_AOI_TO_CROP)}
         onClick={() => openDownloadForView('crop')}
       >
         <DownloadIcon lead />Download crop
       </button>
-      {!cropToAoi && (
+      {!cropToAoi && keyProvider && <KeyedSceneLink collection={shownDataset?.collection} label="Download full scene" />}
+      {!cropToAoi && !keyProvider && (
         <button
           type="button"
           className="btn"
-          disabled={!originalsAllowed || keyedLater !== null}
-          data-tip-level="advanced" data-tip={keyedLater ?? (originalsAllowed ? originalsTitle(count > 1, shownDataset?.collection['earthx:access']?.cors === true, originalsSummary) : noOriginalsReason(shownDataset))}
+          disabled={!originalsAllowed}
+          data-tip-level="advanced" data-tip={originalsAllowed ? originalsTitle(count > 1, shownDataset?.collection['earthx:access']?.cors === true, originalsSummary) : noOriginalsReason(shownDataset)}
           onClick={() => openDownloadForView('originals')}
         >
           <DownloadIcon lead />Download full scene

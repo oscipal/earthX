@@ -52,7 +52,7 @@ class Api:
         self.directory = directory
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
-        self.rechecked: list[tuple[str, str]] = []
+        self.rechecked: list[tuple[str, str, bool]] = []
 
     def start(self) -> None:
         self.thread.start()
@@ -63,10 +63,10 @@ class Api:
             keys = Keys(V1, pool)
             rechecked = self.rechecked
 
-            async def recheck(account_id: str, spec: Any) -> None:
-                rechecked.append((account_id, spec.provider))
+            async def refused_in_use(account_id: str, spec: Any, *, rejected: bool) -> None:
+                rechecked.append((account_id, spec.provider, rejected))
 
-            keys.recheck = recheck  # type: ignore[method-assign]
+            keys.refused_in_use = refused_in_use  # type: ignore[method-assign]
             server = KeySocket(self.directory, pool=pool, keys=keys, providers={"example": EXAMPLE}, name="api-1")
             await server.start()
             return pool, server
@@ -219,7 +219,7 @@ def test_a_refused_key_is_reported_and_fails_the_run(db, api, supervisor, monkey
     supervisor()
     status = ended(db, job_id)
     assert (status.error_kind, run_row(db, run_id, "attempt")[0]) == ("credential_rejected", 1)
-    assert api.rechecked == [(ACCOUNT, "example")]
+    assert api.rechecked == [(ACCOUNT, "example", True)]
 
 
 def test_an_unknown_key_is_tried_once_more_and_reported_then(db, api, supervisor, monkeypatch) -> None:
@@ -229,7 +229,7 @@ def test_an_unknown_key_is_tried_once_more_and_reported_then(db, api, supervisor
     supervisor()
     status = ended(db, job_id)
     assert (status.error_kind, run_row(db, run_id, "attempt")[0]) == ("credential_unknown", 2)
-    assert api.rechecked == [(ACCOUNT, "example")]
+    assert api.rechecked == [(ACCOUNT, "example", False)]
 
 
 def test_one_keyed_run_per_account_and_provider_at_a_time(db, accounts) -> None:

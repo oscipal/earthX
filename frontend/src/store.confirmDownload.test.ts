@@ -298,3 +298,67 @@ describe('confirmDownload — a crop too large for a direct download (M4-11b-2)'
     expect(useAppStore.getState().downloadExportOffer).toBeNull();
   });
 });
+
+// M5-48 J8: the crop of data read with the user's own key is always an export job; the tiler, which locks such data, is never asked.
+describe('confirmDownload — a crop of data read with a key', () => {
+  const KEYED: Collection = {
+    ...COG_DATASET,
+    'earthx:access': {
+      account: 'free_account',
+      account_provider: 'example',
+      account_paths: ['W3'],
+      provider: { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'], create_key_url: 'https://www.example.org/keys' },
+    },
+  } as unknown as Collection;
+
+  beforeEach(async () => {
+    const items = [cogScene('S1'), cogScene('S2')];
+    useAppStore.setState({
+      datasets: datasetsFrom([KEYED]),
+      datasetId: KEYED.id,
+      items,
+      groups: [{ key: ['a'], label: 'Overpass A', items }],
+      activeGroupIndex: 0,
+      selectedIds: ['S1', 'S2'],
+      aoi: AOI,
+      downloadDialogLayerId: null,
+      downloadSelection: false,
+      downloadOutcome: null,
+      downloadExportOffer: null,
+      downloading: false,
+      error: null,
+      notice: null,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    useAppStore.getState().openDownloadForSelection('crop');
+    await vi.waitFor(() => expect(useAppStore.getState().downloadBandsLoading).toBe(false));
+    vi.mocked(fetch).mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offers the export job at once and asks the tiler for nothing', async () => {
+    await useAppStore.getState().confirmDownload();
+    const s = useAppStore.getState();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(s.error).toBeNull();
+    expect(s.downloading).toBe(false);
+    expect(s.downloadExportOffer).toEqual({
+      id: expect.any(Number),
+      request: { datasetId: KEYED.id, groups: [['S1', 'S2']], assets: ['visual'], aoi: AOI },
+      message: 'Data that needs your own key is cut by a job on the platform, with your key.',
+      exportJob: 'available',
+      keyed: true,
+    });
+  });
+
+  it('a crop of data read without a key still goes to the tiler first', async () => {
+    useAppStore.setState({ datasets: datasetsFrom([COG_DATASET]), datasetId: COG_DATASET.id });
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({ detail: 'refused' }), { status: 502 }));
+    await useAppStore.getState().confirmDownload();
+    expect(fetch).toHaveBeenCalled();
+    expect(useAppStore.getState().downloadExportOffer).toBeNull();
+  });
+});

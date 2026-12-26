@@ -251,6 +251,10 @@ und seine Vorprüfung, `.github/`. Die alte Probe `earthx-auth-probe` bleibt fü
   P8.13a in `docs/go-live.md` auf die Spalte „am Server“ aus §2.7 gekürzt (Otto, 19.12.2026, nach Lauf 4).
 - **PR 2 — Jobs und Übergabe** auf einem zweiten `claude/`-Branch dieser Sitzung (Auflage c): `stack-probe.ps1 jobs`
   und Block `m6-35-jobs`, Zählung der Jobs im Endblock, Hinweis in M6-18 §6 und §9.
+  **Nachtrag (M5-48 J12 = 1, Otto 23.12.2026; 25.12.2026):** PR 2 entfällt. Echte Jobs statt Stand-ins bringt das
+  Overlay `keys` mit `worker` und einem zweiten Silo als Objektspeicher; „Delete account“ (D9) mit Jobs prüft dessen
+  Endblock (`0` Jobs, `0` Läufe eines Kontos, `0` offene Tickets, `0` Keys), siehe
+  `docs/plans/m5/m5-48-jobs-mit-key.md` §9c. `stack-probe.ps1` bekommt kein `jobs`.
 
 ## 4. Dateien
 

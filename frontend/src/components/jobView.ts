@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 
 import { HttpError } from '../api';
+import { isKeyedResult, KEYED_NOT_SHARED } from '../keyedAccess';
 import { BUNDLE_MAX_BYTES, BUNDLE_MAX_PARTS } from '../processing';
 import type { BatchEntry, JobEntry } from '../processingStore';
 import { canDelete, canRestore, canRetry, deletableParts, failsAgain, jobState, ORDER_ELSEWHERE_TIP, orderElsewhere, RETRY_PARTS_TIP, RETRY_TIP, retryableParts, UNAVAILABLE_TIP, type JobState, type JobStateKey } from '../jobState';
@@ -98,6 +99,7 @@ export function bundleOffer(parts: readonly JobEntry[], now: number): BundleOffe
   if (finished.length === 0 && !coming) return { kind: 'hidden' };
   if (parts.length > BUNDLE_MAX_PARTS) return { kind: 'locked', reason: `One ZIP holds at most ${BUNDLE_MAX_PARTS} parts.` };
   if (finished.length === 0) return { kind: 'locked', reason: 'No part has finished yet.' };
+  if (finished.some((part) => isKeyedResult(part.tiles?.href))) return { kind: 'locked', reason: KEYED_NOT_SHARED };
   // Only what the results document tells (the raster, not the mask): the server checks the rest.
   const known = finished.reduce((sum, part) => sum + (part.bytes ?? 0), 0);
   if (known > BUNDLE_MAX_BYTES) {

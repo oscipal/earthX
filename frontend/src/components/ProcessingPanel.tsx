@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from '
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAccountBlock, useAccountStore } from '../accountStore';
-import { keyedLaterReason } from '../keyedAccess';
+import { keyedJobReason, keyedReadsLine } from '../keyedAccess';
 import { COMPUTE_TIP, computeToday } from '../accountUsage';
 import { crsBlockReason, midLatitude } from '../crsUnit';
 import { polygonBbox } from '../geoUtils';
@@ -642,17 +642,20 @@ export default function ProcessingPanel() {
   useEffect(() => {
     if (open && useAccountStore.getState().state === 'signedIn') useAccountStore.getState().refreshOnFocus();
   }, [open]);
-  // M5-47: data read with the user's own key has no jobs before M5-48; "Process" says why in its tooltip, the panel says nothing and closes.
-  const keyed = keyedLaterReason(app.datasets.find((d) => d.id === app.datasetId)?.collection) !== null;
-  useEffect(() => {
-    if (open && keyed) close();
-  }, [open, keyed, close]);
+  // M5-48 J3 = 1: a job on data read with the user's own key wants a key its provider confirmed. Without one the panel still shows
+  // the order (a permalink of such an order opens it so, J19 = 1), and "Review" and "Start job" are locked with the reason; the
+  // statuses are read here so that the lock follows the key while the panel is open.
+  useAccountStore((s) => s.keys);
+  const keyedBlock = keyedJobReason(app.datasets.find((d) => d.id === app.datasetId)?.collection);
+  const block = runBlock ?? keyedBlock;
   if (!open) return null;
   if (p.detailJobID) return <JobDetails />;
 
   const dataset = app.datasets.find((d) => d.id === app.datasetId);
   // The same rule as the button in the ViewBar: scenes picked by hand.
-  const reason = processBlockReason(dataset, sceneCountOf(app, p));
+  // The keyed lock is no reason to hide the order: it locks "Review" and "Start job" below (M5-48 J19 = 1).
+  const blockReason = processBlockReason(dataset, sceneCountOf(app, p));
+  const reason = blockReason === keyedBlock ? null : blockReason;
   const description = app.datasetId ? p.descriptions[app.datasetId] : undefined;
   const view = orderView(app, p);
   const info = view.info;
@@ -660,6 +663,7 @@ export default function ProcessingPanel() {
   const hasAoi = isAoi(app.aoi);
   const batch = view.runAs !== 'one' && p.batch && p.batch.key === view.key ? p.batch.parts : null;
   const estimate = view.runAs === 'one' && p.estimate && p.estimate.key === view.key ? p.estimate.doc : null;
+  const keyedReads = estimate ? keyedReadsLine(dataset?.collection, estimate.estimate.inputBytes) : null;
   const taken = batch ? batch.filter((part) => part.doc).length : 0;
   const startRefusals = p.batchStartRefusals?.key === view.key ? p.batchStartRefusals.refusals : [];
   const startLabel = p.starting
@@ -894,9 +898,9 @@ export default function ProcessingPanel() {
               type="button"
               className="btn"
               disabled={p.reviewing || p.starting || !!crsBlock || !!view.nameBlock}
-              aria-disabled={runBlock ? true : undefined}
-              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? runBlock ?? 'Ask the server what this job is expected to cost'}
-              onClick={() => !runBlock && void p.reviewOrder()}
+              aria-disabled={block ? true : undefined}
+              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? block ?? 'Ask the server what this job is expected to cost'}
+              onClick={() => !block && void p.reviewOrder()}
             >
               {p.reviewing ? 'Reviewing…' : 'Review'}
             </button>
@@ -904,19 +908,21 @@ export default function ProcessingPanel() {
               type="button"
               className="btn primary"
               disabled={!startReady || p.starting || !!crsBlock || !!view.nameBlock}
-              aria-disabled={runBlock ? true : undefined}
-              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? runBlock ?? startTitle}
-              onClick={() => !runBlock && void p.startJob()}
+              aria-disabled={block ? true : undefined}
+              data-tip-level="advanced" data-tip={crsBlock ?? view.nameBlock ?? block ?? startTitle}
+              onClick={() => !block && void p.startJob()}
             >
               {startLabel}
             </button>
           </div>
+          {keyedBlock && <p className="hint warn">{keyedBlock}</p>}
           {estimate && (
             <div className="pp-estimate" aria-label="Estimate">
               <p>
                 about {formatMegapixels(estimate.estimate.outputPixels)}, {formatBytes(estimate.estimate.size)},{' '}
                 {formatDuration(estimate.estimate.duration)}, {formatUnits(estimate.estimate.units)} <Tip text={ESTIMATE_NOTE} />
               </p>
+              {keyedReads && <p className="hint">{keyedReads}</p>}
               {estimate.skippedItems.length > 0 && (
                 <p className="hint warn">Left out (the AOI misses them): {estimate.skippedItems.join(', ')}</p>
               )}

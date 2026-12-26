@@ -66,7 +66,7 @@ import json
 import logging
 import math
 import unicodedata
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import format_datetime
@@ -118,8 +118,10 @@ from earthx.api.intake import (
 from earthx.api.item_source import ItemSource, fetch_item_or_refuse
 from earthx.api.job_events import TERMINAL, JobEvents, Subscription, TooManyFollowers
 from earthx.api.keyed_orders import KeyedOrderRefused, keyed_order
+from earthx.api.keyed_tiles import KEYED_PREFIX
 from earthx.api.result_zip import FileFacts, Layout, Member, RangeNotSatisfiable, byte_range, reported_files
 from earthx.api.viewer import SESSION_CHALLENGE, TERMS_FIRST, SignInFirst, Viewer, viewer
+from earthx.catalog.providers import KeyProvider
 from earthx.catalog.registry import (
     AcquisitionYearMissing,
     AcquisitionYears,
@@ -234,6 +236,21 @@ _FAILURES: dict[str, tuple[int, str]] = {
     "lease_lost": (500, "The worker of the job was lost"),
     "cancelled": (500, "The job was cancelled"),
     "unknown": (500, "The job failed"),
+}
+
+#: The failures of a run read with an account's key (M5-48 §2.7); ``{provider}`` is the title of its provider.
+_KEYED_FAILURES: dict[str, tuple[int, str]] = {
+    "credential_missing": (
+        409,
+        "No key for {provider} when the job started. Add one in the Data catalogue and run again.",
+    ),
+    "credential_removed": (409, "Stopped: the key for {provider} was removed."),
+    "credential_rejected": (
+        409,
+        "{provider} rejected the key during the job. Update it in the Data catalogue and run again.",
+    ),
+    "credential_unknown": (503, "{provider} doesn't accept this key right now. Try again later."),
+    "key_unreachable": (503, "The job could not start. Try again later."),
 }
 
 _MESSAGES = {
@@ -591,17 +608,19 @@ def _job_links(root: str, status: JobStatus) -> list[Link]:
     return links
 
 
-def _message(status: JobStatus) -> str:
+def _message(status: JobStatus, providers: Mapping[str, KeyProvider]) -> str:
     if status.status == "failed":
-        return _failure(status.error_kind)[1]
+        return _failure(status.error_kind, status, providers)[1]
     return _MESSAGES[status.status]
 
 
-def _status_info(root: str, status: JobStatus, *, skipped: tuple[str, ...] | None = None) -> StatusInfo:
+def _status_info(
+    root: str, status: JobStatus, providers: Mapping[str, KeyProvider], *, skipped: tuple[str, ...] | None = None
+) -> StatusInfo:
     fields: dict[str, Any] = {
         "job_id": status.job_id,
         "status": status.status,
-        "message": _message(status),
+        "message": _message(status, providers),
         "created": status.created_at,
         "started": status.started_at,
         "finished": status.finished_at,
@@ -619,13 +638,19 @@ def _dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
-def _failure(kind: str | None) -> tuple[int, str]:
+def _failure(kind: str | None, status: JobStatus, providers: Mapping[str, KeyProvider]) -> tuple[int, str]:
+    """The answer and the text of a failure; one of a run read with a key names the provider by its title."""
+    if kind in _KEYED_FAILURES and status.keyed is not None:
+        code, text = _KEYED_FAILURES[kind]
+        provider = providers.get(status.keyed)
+        return code, text.format(provider=provider.title if provider is not None else "The provider")
     return _FAILURES.get(kind or "unknown", _FAILURES["unknown"])
 
 
-def _failed(status: JobStatus) -> Problem:
-    kind = status.error_kind if status.error_kind in _FAILURES else "unknown"
-    code, title = _failure(kind)
+def _failed(status: JobStatus, providers: Mapping[str, KeyProvider]) -> Problem:
+    known = status.error_kind in _FAILURES or (status.error_kind in _KEYED_FAILURES and status.keyed is not None)
+    kind = status.error_kind if known else "unknown"
+    code, title = _failure(kind, status, providers)
     return Problem(code, "the job failed; no result exists", type_=f"{_FAILED_TYPE}{kind}", title=title)
 
 
@@ -946,7 +971,7 @@ async def execute(request: Request, process_id: str, api: Api, who: Who) -> Resp
     headers = {"Location": f"{_root(request)}{docs.PREFIX}/jobs/{job_id}"}
     if "respond-async" in request.headers.get("prefer", "").lower():
         headers["Preference-Applied"] = "respond-async"
-    body = _status_info(_root(request), status, skipped=accepted.skipped_items)
+    body = _status_info(_root(request), status, api.registry.providers, skipped=accepted.skipped_items)
     return JSONResponse(_dump(body), status_code=201, headers=headers)
 
 
@@ -1043,11 +1068,12 @@ async def jobs(
     and the answer is a ``404`` whether the queue is there or not."""
     if who is None:
         raise Problem(404, "there is no such page")
-    found = await _db(_job_api(request), owners.jobs_of, who.account_id, limit)
+    api = _job_api(request)
+    found = await _db(api, owners.jobs_of, who.account_id, limit)
     root = _root(request)
     return JSONResponse(
         {
-            "jobs": [_dump(_status_info(root, status)) for status in found],
+            "jobs": [_dump(_status_info(root, status, api.registry.providers)) for status in found],
             "links": [{"href": f"{root}{docs.PREFIX}/jobs", "rel": "self", "type": "application/json"}],
         }
     )
@@ -1062,7 +1088,7 @@ async def jobs(
 )
 async def job(request: Request, jobID: str, api: Api, who: Who) -> Response:
     status = await _live_job(api, jobID, who)
-    return JSONResponse(_dump(_status_info(_root(request), status)))
+    return JSONResponse(_dump(_status_info(_root(request), status, api.registry.providers)))
 
 
 @router.delete(
@@ -1077,7 +1103,7 @@ async def dismiss_job(request: Request, jobID: str, api: Api, who: Who) -> Respo
     status = await _db(api, dismiss, jobID)
     if status is None:
         raise _no_such_job()
-    return JSONResponse(_dump(_status_info(_root(request), status)))
+    return JSONResponse(_dump(_status_info(_root(request), status, api.registry.providers)))
 
 
 @router.post(
@@ -1093,13 +1119,13 @@ async def restore_job(request: Request, jobID: str, api: Api, who: Who) -> Respo
     status = await _db(api, restore, jobID)
     if status is None or status.expires_at <= datetime.now(UTC):
         raise _no_such_job()
-    return JSONResponse(_dump(_status_info(_root(request), status)))
+    return JSONResponse(_dump(_status_info(_root(request), status, api.registry.providers)))
 
 
-def _ready(status: JobStatus) -> JobStatus:
+def _ready(status: JobStatus, providers: Mapping[str, KeyProvider]) -> JobStatus:
     """``status`` if the job has a result; else the ``404`` of a job that has none yet, or the error it failed with."""
     if status.status == "failed":
-        raise _failed(status)
+        raise _failed(status, providers)
     if status.status != "successful" or status.result_id is None:
         raise Problem(404, "the job has not finished", type_=RESULT_NOT_READY, title="Result not ready")
     return status
@@ -1129,13 +1155,22 @@ def _names_of(status: JobStatus) -> tuple[str, ...]:
     return tuple(docs.OUTPUTS[name][0] for name in _outputs_of(status) if name != "tiles")
 
 
+def _tiles_link(root: str, status: JobStatus, tiler_base: str | None) -> str:
+    """The tiles of the result: from the tiler, or for a result read with a key from ``/keyed/`` of `api`, which
+    serves them to the owner alone (M5-48 §2.10)."""
+    assert status.result_id is not None
+    if status.keyed is not None:
+        return f"{root}{KEYED_PREFIX}{docs.tiles_href(None, status.result_id)}"
+    return docs.tiles_href(tiler_base, status.result_id)
+
+
 def _results_document(root: str, status: JobStatus, tiler_base: str | None) -> dict[str, Any]:
     base = f"{root}{docs.PREFIX}/jobs/{status.job_id}/results"
     result = status.result or {}
     document: dict[str, Any] = {}
     for name in _outputs_of(status):
         file, title = docs.OUTPUTS[name]
-        href = docs.tiles_href(tiler_base, status.result_id) if name == "tiles" else f"{base}/{file}"
+        href = _tiles_link(root, status, tiler_base) if name == "tiles" else f"{base}/{file}"
         link: dict[str, Any] = {"href": href, "type": docs.MEDIA_TYPES[file], "title": title}
         if name == "result":
             for key, member in (("bytes", "length"), ("width", "width"), ("height", "height"), ("bands", "bands")):
@@ -1151,7 +1186,7 @@ def _results_document(root: str, status: JobStatus, tiler_base: str | None) -> d
 
 @router.get("/jobs/{jobID}/results", summary="The results of a finished job", responses=_PROBLEMS)
 async def job_results(request: Request, jobID: str, api: Api, who: Who) -> dict[str, Any]:
-    status = _ready(await _live_job(api, jobID, who))
+    status = _ready(await _live_job(api, jobID, who), api.registry.providers)
     return _results_document(_root(request), status, api.tiler_base)
 
 
@@ -1213,13 +1248,14 @@ async def job_result(request: Request, jobID: str, name: str, api: Api) -> Respo
     if name not in LINK_NAMES:
         raise Problem(404, "there is no such result", type_="urn:earthx:no-such-result", title="No such result")
     status = await _db(api, job_status, jobID)
-    if status is None or status.status == "dismissed":
+    # A link opens by the job's identifier alone, except for a result read with a key: its owner's only (M5-48 §2.10).
+    if status is None or status.status == "dismissed" or (status.keyed is not None and not await _owner_asks(request, status)):
         raise _no_such_job()
     # From the end of the job's life, or 60 s before it, until the rows are gone: 410, not 404 (K8),
     # whatever state the job ended in — a failed job past its life does not tell its failure.
     if status.expires_at - datetime.now(UTC) < MIN_REMAINING:
         raise Problem(410, "the result has expired", type_=GONE, title="Gone")
-    status = _ready(status)
+    status = _ready(status, api.registry.providers)
     if name == BUNDLE and not _is_export(status) and not _bundle_possible(status):
         # A result made before the supervisor measured its files (up to 7 days old, a cache hit
         # included): not computed afterwards, which would read gigabytes in a request and write to the
@@ -1251,6 +1287,15 @@ async def job_result(request: Request, jobID: str, name: str, api: Api) -> Respo
         raise Problem(503, "the result store is not available; try again", headers={"Retry-After": "5"}) from None
     await _count_download(api, _counted_owner(status), _link_bytes(status, name))
     return Response(status_code=303, headers={"Location": url})
+
+
+async def _owner_asks(request: Request, status: JobStatus) -> bool:
+    """Whether the request comes with the session of the job's owner; without one it is nobody's (K8: the same 404)."""
+    try:
+        who = await viewer(request)
+    except SignInFirst:
+        return False
+    return _own(status, who) is not None
 
 
 def _link_bytes(status: JobStatus, name: str) -> int:
@@ -1632,7 +1677,7 @@ async def job_events(
     state = await sub.next()  # the row, read by the hub as soon as the client was registered
     while state is not None:
         if state != previous:
-            yield ServerSentEvent(data=_dump(_status_info(root, state)), event="status")
+            yield ServerSentEvent(data=_dump(_status_info(root, state, api.registry.providers)), event="status")
             previous = state
         if state.status in TERMINAL:
             return

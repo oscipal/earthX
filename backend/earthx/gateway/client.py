@@ -1161,6 +1161,9 @@ class Gateway:
                 pool=self._policy.connect_timeout_s,
             ),
         )
+        if self._policy.probe_delay_s and checked.host in self._policy.probe_hosts:
+            # The stack probe only (M5-48, J-K4): a job on its scene runs long enough to be stopped while it reads.
+            await self._sleep(self._policy.probe_delay_s)
         started = time.monotonic()
         try:
             response = await client.send(request, stream=True)

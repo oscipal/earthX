@@ -50,6 +50,9 @@ RESEAL_BATCH = 200
 #: :data:`CHECK_EVERY`, whatever came of it (adr/0034 §6.3; M5-46 G5).
 RECHECK_AFTER = timedelta(hours=6)
 CHECK_EVERY = timedelta(minutes=10)
+#: A run that reports a refusal of the key has it checked again once the last check is this old (M5-48, J-K5): a
+#: report comes once per attempt and one run with the key per account and provider reads at a time (§2.8).
+REPORT_CHECK_EVERY = timedelta(minutes=1)
 #: A confirmed key goes after this many rejected checks over at least this long (M5-47 H23 = 1).
 REJECTIONS = 3
 REJECTED_FOR = timedelta(minutes=30)
@@ -254,6 +257,24 @@ class Keys:
             return KeyStatus(spec.provider, spec.title, "none")
         return await self._recheck(account_id, spec, rows[0], due=True)
 
+    async def refused_in_use(self, account_id: str, spec: KeySpec, *, rejected: bool) -> KeyStatus:
+        """A run read with the account's key and the provider refused it (M5-48 plan §2.7; Gesamtprobe J-K5): checked
+        again unless the last check is less than :data:`REPORT_CHECK_EVERY` old (G5 keeps :data:`CHECK_EVERY` for the
+        rest, so a job right after "Unlock" lost its refusal). Without a check the refusal is kept all the same: the key
+        shows as refused lately, and ``GET /keys`` asks again once a check is free. However many runs report it, that
+        counts as one rejection at most: deleting it takes checks (H23); a yes ends the refusal."""
+        async with self.pool.connection() as conn:
+            rows = [row for row in await store.key_rows(conn, account_id) if row.provider == spec.provider]
+        if not rows:
+            return KeyStatus(spec.provider, spec.title, "none")
+        seen: list[CheckOutcome] = []
+        status = await self._recheck(account_id, spec, rows[0], due=True, seen=seen, every=REPORT_CHECK_EVERY)
+        if seen:
+            return status
+        async with self.pool.connection() as conn:
+            noted = await store.note_key_refused_in_use(conn, account_id, spec.provider, rows[0].stored_at, rejected=rejected)
+        return status if noted is None else _status(spec.title, noted)
+
     async def for_a_job(self, account_id: str, spec: KeySpec) -> tuple[KeyStatus, bool]:
         """The status of the account's key when it places a job that reads with it (M5-48 plan §2.5): checked as
         :meth:`recheck` does (G5: a check of the last ten minutes stands), and whether the provider could not be asked
@@ -280,13 +301,14 @@ class Keys:
         *,
         due: bool = False,
         seen: list[CheckOutcome] | None = None,
+        every: timedelta = CHECK_EVERY,
     ) -> KeyStatus:
         """The status of ``row``, checked again if it is due (or the caller says so) and this caller claims the check
         (G5); what each outcome does is the module doc's. Anything not named there leaves the row as it was."""
         if self.check is None or _effective(row) == "expired" or row.kind != spec.kind or not (due or _due(row)):
             return _status(spec.title, row)
         async with self.pool.connection() as conn:
-            if not await store.claim_key_check(conn, account_id, row.provider, row.stored_at, CHECK_EVERY):
+            if not await store.claim_key_check(conn, account_id, row.provider, row.stored_at, every):
                 return _status(spec.title, row)
         values = _opened(self.instance, account_id, row)
         if values is None:

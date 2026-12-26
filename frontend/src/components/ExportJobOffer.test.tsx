@@ -452,3 +452,31 @@ describe('starting the export', () => {
     expect(button(EXPORT)?.disabled).toBe(false);
   });
 });
+
+// M5-48 J8, §2.5: the crop of data read with the user's own key is offered as a job at once, with what it reads with the key.
+describe('the offer for data read with a key', () => {
+  const PROVIDER = { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'], create_key_url: 'https://www.example.org/keys' };
+  const KEYED: DatasetOption = {
+    ...DATASET,
+    collection: { ...DATASET.collection, 'earthx:access': { account_provider: 'example', account_paths: ['W3'], provider: PROVIDER } } as unknown as Collection,
+  };
+
+  it('names the job, not a size, and what the job reads at the provider', async () => {
+    routes['POST /processing/processes/recipe/estimate'] = () => json({ ...ESTIMATE, estimate: { ...ESTIMATE.estimate, inputBytes: 3_200_000_000 } });
+    open({ ...offer(), message: 'Data that needs your own key is cut by a job on the platform, with your key.', keyed: true });
+    useAppStore.setState({ datasets: [KEYED] });
+    await show();
+    const text = section()?.textContent ?? '';
+    expect(text).not.toContain('Too large for a direct download');
+    expect(text).toContain('Data that needs your own key is cut by a job on the platform, with your key.');
+    expect(text).toContain('Reads about 3.2 GB at Example Space Agency with your key');
+    expect(button(EXPORT)?.disabled).toBe(false);
+  });
+
+  it('says nothing of a key for the offer of a crop too large', async () => {
+    open();
+    useAppStore.setState({ datasets: [KEYED] });
+    await show();
+    expect(section()?.textContent).not.toContain('with your key');
+  });
+});

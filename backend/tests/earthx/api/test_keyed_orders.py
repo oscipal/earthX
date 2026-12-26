@@ -8,6 +8,7 @@ without the key, and two accounts never share a run.
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from pathlib import Path
@@ -23,7 +24,8 @@ from earthx.identity.user_keys import grant_holds, parse_instance_keys
 from tests.catalog.entries import REGISTRY
 from tests.earthx.api.conftest import Rig
 from tests.earthx.api.test_intake import order
-from tests.earthx.api.test_processing_route import place
+from tests.earthx.api.test_processing_estimate import ask
+from tests.earthx.api.test_processing_route import finish, place
 
 pytestmark = pytest.mark.anyio
 
@@ -161,3 +163,61 @@ async def test_without_accounts_it_is_locked(rig: Rig) -> None:
     assert response.status_code == 409 and response.headers[LOCKED_HEADER] == "cdse"
     assert response.json()["detail"] == f"Needs a key from {TITLE}"
     assert rig.db.execute("SELECT count(*) FROM public.earthx_job").fetchone() == (0,)
+
+
+async def test_a_permalink_of_the_order_holds_no_job_or_result_and_shows_another_only_the_order(
+    rig: Rig, keys: Keys
+) -> None:
+    """J19 = 1 (Otto, 25.12.2026): the link of an order read with a key keeps the order and the view, never a job or a result."""
+    job_id = (await place(rig, keyed_order())).json()["jobID"]
+    result_id = finish(rig.db, job_id)
+    view = {"center": [1.5, 1.5], "zoom": 9.0}
+    made = await rig.client.post("/processing/permalinks", json={"order": keyed_order(), "view": view})
+    assert made.status_code == 201, made.text
+    [(stored,)] = rig.db.execute("SELECT body FROM public.earthx_permalink").fetchall()
+    assert set(stored) == {"order", "view"}
+    rig.client.cookies.clear()
+    opened = await rig.client.get(f"/processing/permalinks/{made.json()['id']}")
+    assert opened.status_code == 200
+    assert set(opened.json()) == {"order", "view", "expires_at"}
+    assert opened.json()["order"] == keyed_order()
+    for text in (json.dumps(stored), opened.text):
+        for marker in (job_id, result_id, "jobID", "result", "href", STORE, "/keyed/"):
+            assert marker not in text, marker
+
+
+def _sized(how: str) -> dict[str, Any]:
+    """The item of the fixture, saying its pixel size one way: as CDSE's GRD, located by ground control points only."""
+    item = copy.deepcopy(ITEM)
+    properties = item["properties"]
+    for key in ("gsd", "sar:pixel_spacing_range", "sar:pixel_spacing_azimuth"):
+        properties.pop(key, None)
+    if how == "gsd":
+        properties["gsd"] = 10.0
+    elif how == "spacing":
+        properties["sar:pixel_spacing_azimuth"] = 10.0
+    elif how == "nothing":
+        for asset in item["assets"].values():
+            asset.pop("proj:shape", None)
+    return item
+
+
+@pytest.mark.parametrize(("how", "pixel"), [("gsd", 10.0), ("spacing", 10.0), ("footprint", 144.0)])
+async def test_the_estimate_sizes_a_scene_without_a_gsd_by_what_it_says(
+    rig: Rig, keys: Keys, how: str, pixel: float
+) -> None:
+    """M5-48, Otto 25.12.2026: gsd, else the SAR spacing, else footprint over ``proj:shape`` (0.1° by 0.1°, 64 by 64)."""
+    rig.source.items[(KEYED, ITEM["id"])] = _sized(how)
+    response = await ask(rig, keyed_order())
+    assert response.status_code == 200, response.text
+    side = 0.01 * 111_320.0 / pixel  # the AOI is 0.01° by 0.01°
+    pixels = response.json()["estimate"]["inputPixels"]
+    assert 0.5 * side**2 < pixels < 2 * side**2
+
+
+async def test_a_scene_that_states_nothing_of_its_pixels_is_refused_in_one_sentence(rig: Rig, keys: Keys) -> None:
+    rig.source.items[(KEYED, ITEM["id"])] = _sized("nothing")
+    response = await ask(rig, keyed_order())
+    assert response.status_code == 422
+    assert response.json()["detail"] == "This scene does not state its pixel size, so the job cannot be estimated."
+    assert "vv" not in response.json()["detail"]

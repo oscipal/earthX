@@ -31,6 +31,7 @@ import { indexPresetsOf } from './indexPresets';
 import type { AccountState } from './account';
 import { useAccountStore } from './accountStore';
 import { limitText } from './accountUsage';
+import { keyedJobReason } from './keyedAccess';
 import {
   ACCOUNT_SHELF_KEY,
   loadShelf,
@@ -1273,6 +1274,9 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
     order: Order,
     whose: string,
     patch: (draft: Draft, notes: string[]) => Partial<ProcessingState>,
+    // A permalink opens an order on data read with the user's own key without a confirmed key as well (M5-48 J19 = 1): it shows the
+    // order, and the panel locks "Review" and "Start job" with the reason. Any other way into the panel stays closed then.
+    options: { showKeyed?: boolean } = {},
   ): Promise<{ ok: true; notes: string[]; draft: Draft } | { ok: false; reason: string }> => {
     const datasetId = order.inputs[0].dataset;
     const dataset = useAppStore.getState().datasets.find((d) => d.id === datasetId);
@@ -1281,13 +1285,15 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
       const gone = await describe(datasetId);
       if (gone?.state === 'error' && gone.retired) return { ok: false, reason: `${RETIRED_TEXT}: ${gone.retired}` };
     }
+    const keyed = keyedJobReason(dataset?.collection);
     const block = processBlockReason(dataset, order.inputs[0].groups.flat().length);
-    if (block) return { ok: false, reason: block };
+    if (block && !(options.showKeyed && block === keyed)) return { ok: false, reason: block };
     const description = await describe(datasetId);
     if (description?.state !== 'ready') return { ok: false, reason: 'The process description of the dataset could not be loaded.' };
     const { info } = description;
     const { draft, problems, notes } = draftFromOrder(order, info, () => nextStepKey++);
     if (problems.length > 0) return { ok: false, reason: problems.slice(0, 3).join(' ') };
+    if (keyed) notes.push(`${keyed}.`);
     if (draft.dtype !== null && !info.dtypes.includes(draft.dtype)) notes.push(`Data type ${draft.dtype} is not offered for this dataset.`);
     const dtype = draft.dtype !== null && info.dtypes.includes(draft.dtype) ? draft.dtype : null;
     abortEstimate();
@@ -2157,9 +2163,12 @@ export const useProcessingStore = create<ProcessingState>((set, get) => {
     // the order is taken up as a whole.
     restoreOrder: async (order, view, options) => {
       const range = view.range && previewRangeOf(view.range);
-      const taken = await takeOrder(order, 'this link', () => ({
-        ...(range ? { range, rangeDraft: range, rangeByHand: true } : {}),
-      }));
+      const taken = await takeOrder(
+        order,
+        'this link',
+        () => ({ ...(range ? { range, rangeDraft: range, rangeByHand: true } : {}) }),
+        { showKeyed: true },
+      );
       if (!taken.ok) return taken;
       useAppStore.setState({ flyToView: { center: view.center, zoom: view.zoom } });
       useAppStore.getState().showSharedLook(view);

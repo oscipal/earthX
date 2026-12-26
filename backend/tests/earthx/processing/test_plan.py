@@ -144,7 +144,7 @@ class TestEstimate:
         data = recipe_data()
         for index in unknown:
             data["inputs"][0]["resolved"][index]["gsd"] = None
-        with pytest.raises(UnsupportedRecipe, match=r"pixel size of asset '(red|nir)'.*no gsd"):
+        with pytest.raises(UnsupportedRecipe, match="This scene does not state its pixel size"):
             estimate(recipe_of_data(data, OPERATORS), OPERATORS)
 
     def test_band_math_has_one_float_band_whatever_the_inputs_are(self) -> None:
@@ -308,9 +308,9 @@ class TestTheRasterIsTheFinestAsset:
 
     @pytest.mark.parametrize("gsds", [{"coastal": None, "red": 10.0}, {"red": 10.0, "coastal": None}])
     def test_a_missing_gsd_is_refused_wherever_it_stands(self, gsds: dict) -> None:
-        with pytest.raises(UnsupportedRecipe, match=r"pixel size of asset 'coastal'.*no gsd"):
+        with pytest.raises(UnsupportedRecipe, match="This scene does not state its pixel size"):
             estimate(self._recipe(gsds), OPERATORS)
-        with pytest.raises(UnsupportedRecipe, match=r"pixel size of asset 'coastal'.*no gsd"):
+        with pytest.raises(UnsupportedRecipe, match="This scene does not state its pixel size"):
             disk_needed(self._recipe(gsds), OPERATORS)
 
     def test_the_band_names_do_not_wait_for_a_pixel_size(self) -> None:

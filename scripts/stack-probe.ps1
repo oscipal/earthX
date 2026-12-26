@@ -137,13 +137,50 @@ function Overlay-Steps([string]$Folder, [string]$Name) {
     if (-not $table.ContainsKey($Name)) { return @() }
     @($table[$Name] | ForEach-Object { "$_" })
 }
-function Run-Steps([string[]]$Dc, [string[]]$Entries, [string]$What) {
-    # Each entry is a verb and a service: run (a step of the profile setup, once), stop or start (a service).
+function Overlay-Names([string]$Folder, [string]$Name) {
+    # The lists of steps.psd1 that name images or services, not steps (M5-48): plain names only.
+    foreach ($entry in @(Overlay-Steps $Folder $Name)) {
+        if ($entry -notmatch '^[a-z][a-z0-9-]*$') { throw "steps.psd1 (${Name}): Name nicht lesbar: $entry" }
+        $entry
+    }
+}
+function Volume-Users([string]$Volume) {
+    # The services of the project whose running containers mount the volume, by the label Compose gives each.
+    Run @('docker', 'ps', '-q', '--filter', "label=com.docker.compose.project=$Project", '--filter', "volume=${Project}_$Volume")
+    if ($script:Code -ne 0) { throw 'Docker antwortet nicht.' }
+    $found = @()
+    foreach ($id in @($script:Lines | Where-Object { $_ })) {
+        Run @('docker', 'inspect', '--format', '{{json .Config.Labels}}', $id)
+        $service = $null
+        if ($script:Code -eq 0) {
+            try { $service = (($script:Lines -join "`n") | ConvertFrom-Json).'com.docker.compose.service' } catch { $service = $null }
+        }
+        if (-not $service) { $service = '?' }
+        $found += $service
+    }
+    @($found | Sort-Object -Unique)
+}
+function Run-Steps([string[]]$Dc, [string]$OverlayName, [string[]]$Entries, [string]$What) {
+    # Each entry is a verb and a service: run (a step of the profile setup, once), stop or start (a service), up (a
+    # service, until healthy), exec (a script of the overlay's folder in a running service), mounts (who mounts a volume).
     foreach ($entry in $Entries) {
-        if ($entry -notmatch '^(run|stop|start) ([a-z0-9][a-z0-9-]*)$') { throw "steps.psd1 (${What}): Eintrag nicht lesbar: $entry" }
-        $verb = $Matches[1]
-        $service = $Matches[2]
-        if ($verb -eq 'run') { $command = @('run', '--rm', '--no-deps', $service) } else { $command = @($verb, $service) }
+        if ($entry -match '^(run|stop|start|up) ([a-z0-9][a-z0-9-]*)$') {
+            $verb = $Matches[1]
+            $service = $Matches[2]
+            if ($verb -eq 'run') { $command = @('run', '--rm', '--no-deps', $service) }
+            elseif ($verb -eq 'up') { $command = @('up', '-d', '--no-deps', '--wait', '--wait-timeout', '300', $service) }
+            else { $command = @($verb, $service) }
+        } elseif ($entry -match '^exec ([a-z0-9][a-z0-9-]*) ([a-z0-9_]+\.py)$') {
+            $command = @('exec', '-T', $Matches[1], 'python', "/probe/$OverlayName/$($Matches[2])", $Matches[1])
+        } elseif ($entry -match '^mounts ([a-z0-9][a-z0-9-]*) ([a-z0-9-]+(,[a-z0-9-]+)*)$') {
+            $volume = $Matches[1]
+            $wanted = @($Matches[2] -split ',' | Sort-Object -Unique)
+            $users = @(Volume-Users $volume)
+            Line (($users -join ',') -eq ($wanted -join ',')) "${What}: Volume $volume nur in $($wanted -join ', '), laufend in $($users -join ', ')"
+            continue
+        } else {
+            throw "steps.psd1 (${What}): Eintrag nicht lesbar: $entry"
+        }
         Run ($Dc + $command)
         $script:Lines | Where-Object { $_ -match '^(ok|FEHLER)' } | ForEach-Object { Write-Host $_ }
         Line ($script:Code -eq 0) "${What}: $entry"
@@ -298,6 +335,11 @@ function Start-Probe {
     $started = Get-Date
     Must @('docker', 'build', '-t', "${ImagePrefix}postgres:local", (Join-Path $Repo 'compose\postgres')) 'Bau von postgres'
     Must @('docker', 'build', '--target', 'search', '-t', "${ImagePrefix}search:local", (Join-Path $Repo 'backend')) 'Bau von search'
+    foreach ($name in $Overlay) {
+        foreach ($target in @(Overlay-Names (Join-Path $deploy "probe\$name") 'images')) {
+            Must @('docker', 'build', '--target', $target, '-t', "${ImagePrefix}${target}:local", (Join-Path $Repo 'backend')) "Bau von $target"
+        }
+    }
     Must @('docker', 'build', '--output', "type=local,dest=$(Join-Path $probe 'web')", (Join-Path $Repo 'frontend')) 'Bau des Frontends'
     Line (Test-Path -LiteralPath (Join-Path $probe 'web\srv\index.html')) "Bau der Images und des Frontends: $([int]((Get-Date) - $started).TotalSeconds) s"
 
@@ -336,7 +378,7 @@ function Start-Probe {
     Must ($dc + @('up', '-d', '--wait', '--wait-timeout', '600', 'auth', 'api', 'proxy', 'mailpit')) 'Start von auth, api, proxy, mailpit (danach der Block end)'
     Line $true "Start bis gesund: $([int]((Get-Date) - $started).TotalSeconds) s"
     foreach ($name in $Overlay) {
-        Run-Steps $dc @(Overlay-Steps (Join-Path $deploy "probe\$name") 'start') "Overlay $name, start"
+        Run-Steps $dc $name @(Overlay-Steps (Join-Path $deploy "probe\$name") 'start') "Overlay $name, start"
     }
 
     Run ($dc + @('exec', '-T', 'auth', 'bash', '/probe/setup.sh'))
@@ -407,6 +449,7 @@ function Step-Probe {
     # One step of the browser steps in the running project, from the steps.psd1 of each overlay it was started with.
     if (-not $Step) { throw '-Action step braucht -Step <name>.' }
     if ($Step -eq 'start') { throw 'Der Schritt start gehoert zum Block start.' }
+    if (@('images', 'logs') -contains $Step) { throw "Die Liste $Step nennt Images oder Dienste, keine Schritte." }
     $found = Project-Files
     if ($found.Why) { throw "Kein Schritt: $($found.Why)" }
     $files = @($found.Files)
@@ -420,7 +463,7 @@ function Step-Probe {
         $name = $overlay.Groups[1].Value
         $entries = @(Overlay-Steps (Join-Path (Split-Path -Parent $extra) $name) $Step)
         if ($entries.Count -eq 0) { continue }
-        Run-Steps $dc $entries "Overlay $name, $Step"
+        Run-Steps $dc $name $entries "Overlay $name, $Step"
         $done++
     }
     if ($done -eq 0) { throw "Kein Overlay des Projekts kennt den Schritt $Step." }
@@ -448,7 +491,12 @@ function End-Probe {
         Run ($dc + @('exec', '-T', 'postgres', 'psql', '-X', '-At', '-U', 'earthx', '-d', 'earthx', '-c', 'SELECT count(*) FROM identity.account'))
         Write-Host "konten in identity: $($script:Lines -join ' ') (nach D9: 0)"
 
-        Run ($dc + @('logs', '--no-color', 'api', 'auth', 'proxy'))
+        $logged = @('api', 'auth', 'proxy')
+        foreach ($extra in $files) {
+            $overlay = [regex]::Match((Split-Path -Leaf $extra), '^compose\.([a-z0-9][a-z0-9-]*)\.yaml$')
+            if ($overlay.Success) { $logged += @(Overlay-Names (Join-Path (Split-Path -Parent $extra) $overlay.Groups[1].Value) 'logs') }
+        }
+        Run ($dc + @('logs', '--no-color') + $logged)
         $logs = $script:Lines
         Run ($dc + @('exec', '-T', 'proxy', 'cat', '/var/log/caddy/access.log'))
         $access = $script:Lines
@@ -461,7 +509,7 @@ function End-Probe {
             'Wert der Basic Auth' = 'cHJvYmU6cHJvYmU'
             'Query im Pfad' = '"uri":"[^"]*\?[^"]'
         }
-        foreach ($source in @(@{ Name = 'logs api+auth+proxy'; Lines = $logs }, @{ Name = 'access.log'; Lines = $access })) {
+        foreach ($source in @(@{ Name = "logs $($logged -join '+')"; Lines = $logs }, @{ Name = 'access.log'; Lines = $access })) {
             foreach ($key in $patterns.Keys) {
                 $hits = @($source.Lines | Where-Object { $_ -match $patterns[$key] }).Count
                 Line ($hits -eq 0) "$($source.Name): $key $hits Treffer"

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -263,6 +264,85 @@ class TestOwner:
         as_(rig, None)
         response = await rig.client.get(f"{JOBS}/{job_id}/results/result.tif")
         assert response.status_code == 303
+
+
+def keyed_run(rig: Rig, job_id: str) -> None:
+    """The run of ``job_id`` was read with the key of its owner (M5-48)."""
+    rig.db.execute(
+        "UPDATE public.earthx_run SET key_provider = 'cdse' WHERE run_id = "
+        "(SELECT run_id FROM public.earthx_job WHERE job_id = %s)",
+        (job_id,),
+    )
+
+
+class TestKeyedResult:
+    """M5-48 §2.10, J7: a result read with an account's key is that account's alone, its links included."""
+
+    @pytest.mark.parametrize("name", ["result.tif", "mask.tif", "recipe.json", "methods.txt"])
+    async def test_its_links_open_only_with_the_owners_session(self, rig: Rig, accounts: Accounts, name: str) -> None:
+        job_id = await placed(rig, ALICE)
+        finish(rig.db, job_id)
+        keyed_run(rig, job_id)
+        unknown = None
+        for who in (None, BOB):
+            as_(rig, who)
+            refused = await rig.client.get(f"{JOBS}/{job_id}/results/{name}")
+            assert problem(refused, 404)["type"].endswith("/no-such-job"), who
+            unknown = unknown or (await rig.client.get(f"{JOBS}/{'A' * 22}/results/{name}")).text
+            assert refused.text == unknown and job_id not in refused.text
+        as_(rig, ALICE)
+        assert (await rig.client.get(f"{JOBS}/{job_id}/results/{name}")).status_code in (200, 303)
+
+    async def test_without_accounts_its_links_are_nobodys(self, rig: Rig, accounts: Accounts) -> None:
+        job_id = await placed(rig, ALICE)
+        finish(rig.db, job_id)
+        keyed_run(rig, job_id)
+        rig.app.state.earthx_accounts = None
+        assert (await rig.client.get(f"{JOBS}/{job_id}/results/result.tif")).status_code == 404
+
+    async def test_its_tiles_are_linked_under_keyed_of_the_api(self, rig: Rig, accounts: Accounts) -> None:
+        job_id = await placed(rig, ALICE)
+        result_id = finish(rig.db, job_id)
+        as_(rig, ALICE)
+        plain = (await rig.client.get(f"{JOBS}/{job_id}/results")).json()["tiles"]["href"]
+        keyed_run(rig, job_id)
+        keyed = (await rig.client.get(f"{JOBS}/{job_id}/results")).json()["tiles"]["href"]
+        tail = f"/results/{result_id}/WebMercatorQuad/tilejson.json"
+        assert plain.endswith(tail) and "/keyed/" not in plain
+        assert urlsplit(keyed).path == f"/keyed{tail}"
+
+
+    @pytest.mark.parametrize(
+        ("kind", "code", "text"),
+        [
+            ("credential_missing", 409,
+             "No key for {p} when the job started. Add one in the Data catalogue and run again."),
+            ("credential_removed", 409, "Stopped: the key for {p} was removed."),
+            ("credential_rejected", 409,
+             "{p} rejected the key during the job. Update it in the Data catalogue and run again."),
+            ("credential_unknown", 503, "{p} doesn't accept this key right now. Try again later."),
+            ("key_unreachable", 503, "The job could not start. Try again later."),
+        ],
+    )
+    async def test_a_keyed_failure_names_its_provider(
+        self, rig: Rig, accounts: Accounts, kind: str, code: int, text: str
+    ) -> None:
+        """M5-48 §2.7: the text at the job, the same in its status and in the answer of its results."""
+        job_id = await placed(rig, ALICE)
+        finish(rig.db, job_id, status="failed", kind=kind)
+        keyed_run(rig, job_id)
+        expected = text.format(p=rig.app.state.earthx_job_api.registry.providers["cdse"].title)
+        as_(rig, ALICE)
+        assert (await rig.client.get(f"{JOBS}/{job_id}")).json()["message"] == expected
+        body = problem(await rig.client.get(f"{JOBS}/{job_id}/results"), code)
+        assert (body["type"], body["title"]) == (f"urn:earthx:job-failed:{kind}", expected)
+
+    async def test_a_keyed_kind_on_a_run_without_a_key_is_unknown(self, rig: Rig, accounts: Accounts) -> None:
+        job_id = await placed(rig, ALICE)
+        finish(rig.db, job_id, status="failed", kind="credential_removed")
+        as_(rig, ALICE)
+        assert (await rig.client.get(f"{JOBS}/{job_id}")).json()["message"] == "The job failed"
+        assert problem(await rig.client.get(f"{JOBS}/{job_id}/results"), 500)["type"].endswith(":unknown")
 
 
 class TestList:

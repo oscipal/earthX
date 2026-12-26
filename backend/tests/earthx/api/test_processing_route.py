@@ -1714,7 +1714,7 @@ class TestAnAssetWithoutAPixelSize:
             response = await client.post("/processing/processes/recipe/estimate", json=envelope(document))
         body = problem(response, 422)
         assert body["type"] == "urn:earthx:order-refused:scope"
-        assert "pixel size of asset 'data'" in body["detail"]
+        assert body["detail"] == "This scene does not state its pixel size, so the job cannot be estimated."
 
     async def test_the_acceptance_is_a_422_with_the_reason(self, rig: Rig) -> None:
         document = _reprojection_of_a_dem(rig, gsd=False)
@@ -1722,7 +1722,7 @@ class TestAnAssetWithoutAPixelSize:
             response = await client.post(EXECUTION, json=envelope(document))
         body = problem(response, 422)
         assert body["type"] == "urn:earthx:order-refused:scope"
-        assert "pixel size of asset 'data'" in body["detail"]
+        assert body["detail"] == "This scene does not state its pixel size, so the job cannot be estimated."
         assert (count(rig.db, "earthx_recipe"), count(rig.db, "earthx_run"), count(rig.db, "earthx_job")) == (0, 0, 0)
 
 

@@ -14,6 +14,7 @@ import { GONE_TEXT, KEYS_STORAGE, loadKeys, openPermalinkInAddress } from '../pe
 import { loadBasemap, loadProjection } from '../preferences';
 import type { Order } from '../processing';
 import { useProcessingStore } from '../processingStore';
+import { useAccountStore } from '../accountStore';
 import { useAppStore } from '../store';
 import type { Collection, StacItem } from '../types';
 import ProcessingPanel from './ProcessingPanel';
@@ -320,6 +321,59 @@ describe('opening a link', () => {
     expect(draft().range).toEqual({ vmin: '-1', vmax: '1', colormap: 'rdylgn' });
     expect(draft().rangeByHand).toBe(false);
     expect(useAppStore.getState().notice).toBeNull();
+  });
+});
+
+describe('opening a link of an order on data read with the own key (M5-48 J19 = 1)', () => {
+  const access = {
+    account: 'free_account',
+    account_provider: 'example',
+    account_paths: ['W3'],
+    provider: { id: 'example', title: 'Example Space Agency', fields: ['access_key_id', 'secret_access_key'] },
+  };
+  const key = (status: string) => ({ provider: 'example', title: 'Example Space Agency', status, expires_on: null, rejected: false });
+  const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement;
+  const asked = () => fetchMock.mock.calls.map(([url]) => String(url));
+
+  beforeEach(() => {
+    const collection = { ...option.collection, 'earthx:access': access } as unknown as Collection;
+    useAppStore.setState({ datasets: [{ ...option, collection }] });
+  });
+  afterEach(() => useAccountStore.setState({ keys: {} }));
+
+  it.each([
+    [undefined, 'Needs a key from Example Space Agency'],
+    ['unconfirmed', 'Key stored, not confirmed yet'],
+    ['unavailable', "Example Space Agency doesn't accept this key right now"],
+  ])('shows only the order without a confirmed key (%s), and "Review" and "Start job" say why they are locked', async (status, reason) => {
+    useAccountStore.setState({ keys: status ? { example: key(status) as never } : {} });
+    onAddress(`?permalink=${ID}`);
+    await open();
+    const app = useAppStore.getState();
+    expect([app.datasetId, app.selectedIds, app.aoi, app.error]).toEqual([DATASET, ['NEW_A'], SHARED_AOI, null]);
+    expect(draft().open).toBe(true);
+    expect(draft().steps.map((s) => s.values.expression)).toEqual(['(nir - red) / (nir + red)']);
+    expect(draft().output).toEqual(['ndvi']);
+    expect(app.notice).toBe(`${reason}.`);
+    expect(container.textContent).toContain(reason);
+    for (const label of ['Review', 'Start job']) {
+      expect(button(label).getAttribute('aria-disabled')).toBe('true');
+      expect(tipOf(button(label))).toBe(reason);
+    }
+    await act(async () => button('Review').click());
+    await settle();
+    // Nothing of a job, a result or its tiles is asked: the link holds none, and the panel asks no estimate either.
+    expect(asked().filter((url) => /\/jobs|\/results|\/keyed\/|\/estimate|\/execution/.test(url))).toEqual([]);
+    expect(draft().jobs).toEqual([]);
+  });
+
+  it('runs as any order once the key is confirmed', async () => {
+    useAccountStore.setState({ keys: { example: key('valid') as never } });
+    onAddress(`?permalink=${ID}`);
+    await open();
+    expect(useAppStore.getState().notice).toBeNull();
+    expect(button('Review').getAttribute('aria-disabled')).toBeNull();
+    expect(container.textContent).not.toContain('Example Space Agency');
   });
 });
 

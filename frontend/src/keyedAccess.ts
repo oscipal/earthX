@@ -2,14 +2,14 @@
 // mosaic, the order of a pass, the outline of a pixel, the statistics), come from `/keyed/` in `api`, never from the tiler, which locks them.
 // The map asks for them only while `GET /keys` says the provider's key may read; coverage and footprints are drawn either way. A tile that
 // comes back `403` from `/keyed/` means the key was removed or deleted after a refusal: `/keys` is read again, once, and the locks close.
-// Processing, the crop and the download of these datasets come with M5-48 (H13 = 1).
+// Since M5-48 a job reads them with the account's key, in the worker: "Process", "Download crop" and the download of a layer want a confirmed
+// key (J3 = 1, `keyJobLock`), the crop is always an export job (J8), and "Download full scene" links the page at the source.
 
+import { formatBytes } from './numberFormat';
 import type { Collection } from './types';
 
 // The statuses of `GET /keys` with which a key reads (`identity.keys.USABLE`): the first tile confirms an unconfirmed key (H22).
 export const KEY_READS: readonly string[] = ['valid', 'unconfirmed', 'unavailable'];
-
-export const KEYED_LATER = 'Not available yet for data that needs your own key';
 
 // The provider whose key reads a dataset, or `null`.
 export function keyProviderOf(collection: Collection | undefined): string | null {
@@ -20,6 +20,7 @@ export function keyProviderOf(collection: Collection | undefined): string | null
 
 const keyedDatasets = new Map<string, string>();
 let readingProviders = new Set<string>();
+let keyStatuses = new Map<string, string>();
 
 // Called with every list of collections the page loads.
 export function rememberKeyedDatasets(collections: readonly Collection[]): void {
@@ -38,6 +39,7 @@ export function filesBase(base: string, datasetId: string): string {
 // Called whenever the statuses of `GET /keys` change, and with none when the account signs out.
 export function rememberKeys(keys: Readonly<Record<string, { status: string }>>): void {
   readingProviders = new Set(Object.entries(keys).filter(([, key]) => KEY_READS.includes(key.status)).map(([provider]) => provider));
+  keyStatuses = new Map(Object.entries(keys).map(([provider, key]) => [provider, key.status]));
 }
 
 // Whether the map must not ask for the tiles of a dataset: it is read with a key, and the user has none that reads.
@@ -72,9 +74,22 @@ export function keyLayerNote(
   return `No key for ${provider.title} – add one in the Data catalogue`;
 }
 
-// Why processing, the crop or the download of a dataset is locked, or `null`.
-export function keyedLaterReason(collection: Collection | undefined): string | null {
-  return keyProviderOf(collection) ? KEYED_LATER : null;
+// Why a job on a dataset read with a key is locked, or `null` (M5-48 J3 = 1): a job wants a key the provider has confirmed, an unconfirmed
+// one stays locked until a tile or the check confirms it.
+export function keyJobLock(provider: { id: string; title: string } | null, key: { status: string } | undefined): string | null {
+  if (!provider || key?.status === 'valid') return null;
+  if (key?.status === 'unconfirmed') return 'Key stored, not confirmed yet';
+  if (key?.status === 'unavailable') return `${provider.title} doesn't accept this key right now`;
+  return `Needs a key from ${provider.title}`;
+}
+
+// `keyJobLock` for a dataset, with the statuses `GET /keys` gave last (`rememberKeys`): processing, the crop and the download of a layer.
+export function keyedJobReason(collection: Collection | undefined): string | null {
+  const id = keyProviderOf(collection);
+  if (id === null) return null;
+  const title = collection?.['earthx:access']?.provider?.title;
+  const status = keyStatuses.get(id);
+  return keyJobLock({ id, title: typeof title === 'string' && title !== '' ? title : id }, status === undefined ? undefined : { status });
 }
 
 interface ErrorMap {
@@ -91,3 +106,25 @@ export function watchLockedTiles(map: ErrorMap, refresh: () => unknown, gapMs = 
     void refresh();
   });
 }
+
+// The page "Download full scene" opens for a dataset read with a key (M5-48 J8): the link "Source" of the entry, `https` only. The browser
+// cannot read the files at the provider without the key, and no byte of them passes the platform (NM4-33).
+export function keyedSourcePage(collection: Collection | undefined): string | null {
+  const page = collection?.['earthx:source']?.page_url;
+  return keyProviderOf(collection) !== null && typeof page === 'string' && page.startsWith('https://') ? page : null;
+}
+
+// The line under the estimate of a job on such a dataset (M5-48 §2.5, `adr/0034` §7.3): what the run reads at the provider with the key.
+export function keyedReadsLine(collection: Collection | undefined, inputBytes: number): string | null {
+  const id = keyProviderOf(collection);
+  if (id === null) return null;
+  const title = collection?.['earthx:access']?.provider?.title;
+  return `Reads about ${formatBytes(inputBytes)} at ${typeof title === 'string' && title !== '' ? title : id} with your key`;
+}
+
+// Why a result read with the user's own key goes into no ZIP of a batch (M5-48 J7): a bundle is read by its identifier alone, and such a
+// result is its owner's until the question of sharing is answered.
+export const KEYED_NOT_SHARED = "Results from data that needs your own key can't be shared yet";
+
+// Whether the tiles of a result are drawn under `/keyed/`: it was read with the user's own key (`resultLayer.ts::tilesHref`).
+export const isKeyedResult = (tilesHref: string | null | undefined): boolean => typeof tilesHref === 'string' && tilesHref.startsWith('/keyed/');

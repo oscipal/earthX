@@ -7,6 +7,8 @@
 #   bash s3.sh revoke   the second user goes (step N5): its key is unknown to Silo from now on
 #   bash s3.sh renew    the first user gets another secret (M5-47 step K6): its stored key no longer signs right, the
 #                       answer of Silo is SignatureDoesNotMatch, as CDSE's for a deleted or expired key
+#   bash s3.sh store    the bucket earthx-probe in the second Silo, store.probe.invalid, the object store of api and
+#                       worker (M5-48); plain HTTP inside the network of the probe, as the object store of the local stack
 #
 # The keys of the two users are canaries in the repo, unmistakably no real key (plan §7.1). The root user and password
 # of Silo are throwaway values of the start (stack-probe.ps1) and only go from the secret files into the environment of
@@ -52,9 +54,22 @@ renew() {
   echo 'ok s3: erster Nutzer mit neuem Secret'
 }
 
+store() {
+  MC_HOST_store="http://$(cat /run/secrets/access_key):$(cat /run/secrets/secret_key)@store.probe.invalid:9000"
+  export MC_HOST_store
+  for _ in $(seq 1 60); do mc ready store >/dev/null 2>&1 && break; sleep 1; done
+  if ! mc ready store >/dev/null 2>&1; then
+    echo 'FEHLER s3: Silo antwortet nicht unter store.probe.invalid' >&2
+    exit 1
+  fi
+  mc mb --ignore-existing store/earthx-probe >/dev/null
+  echo 'ok s3: Bucket des Objektspeichers der Probe'
+}
+
 case ${1:-} in
   setup) setup ;;
   revoke) revoke ;;
   renew) renew ;;
-  *) echo 'usage: s3.sh setup|revoke|renew' >&2; exit 2 ;;
+  store) store ;;
+  *) echo 'usage: s3.sh setup|revoke|renew|store' >&2; exit 2 ;;
 esac
