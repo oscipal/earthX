@@ -856,3 +856,18 @@ nur `proj:shape`; M5-47 S1–S6). Auftrag Otto 25.12.2026, umgesetzt:
   drei Wege an der Route der Schätzung) und `::test_a_scene_that_states_nothing_of_its_pixels_is_refused_in_one_sentence`;
   `test_deploy_probe.py::test_the_scene_of_the_probe_states_its_pixels_as_cdse_does_and_the_estimate_sizes_it`.
 
+
+### Nachtrag 26.12.2026: `store.py` ohne `boto3` (Gesamtprobe, Block `m5-48-keys-results`)
+
+Der Schritt `store-results` brach mit „No module named 'boto3'“ ab; dasselbe hätte `check-keys` am Ende getroffen, das
+`store.py` mitliest. Keine Stufe des Images hat `boto3` (mit Absicht, `backend/requirements.txt`), alle haben
+`botocore`. `store.py` nimmt jetzt einen Client von `botocore` wie `earthx.objectstore.client`; keine neue
+Abhängigkeit, `requirements.lock` unverändert (Auftrag Otto 26.12.2026). Tests in `backend/tests/test_deploy_probe.py`:
+
+- `test_every_import_of_a_script_of_the_probe_is_in_the_image_that_starts_it`: Für jeden Dienst der Probe und ihrer
+  Overlays, der ein Skript unter `/probe` startet, und für jeden Schritt `exec <dienst> <datei>` in `steps.psd1` muss
+  jeder Import des Skripts (auch der Skripte daneben, die es importiert) im Image vorhanden sein: Standardbibliothek,
+  die Pakete aus `requirements.lock` und `earthx` nur mit `PYTHONPATH=/app`.
+- `test_the_check_of_the_imports_finds_boto3_and_follows_a_script_beside`: die Gegenprobe mit `boto3`; mit dem alten
+  `store.py` schlägt der Test oben mit `store-results` und `boto3` fehl.
+- `test_the_results_step_reads_the_store_with_botocore_alone`: der Schritt liest über moto wirklich mit `botocore`.
