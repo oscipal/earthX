@@ -316,6 +316,29 @@ async def note_key_rejection(
     return None if row is None else _key_row(row)
 
 
+async def note_key_refused_in_use(
+    conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime, *, rejected: bool
+) -> KeyRow | None:
+    """A run read with the confirmed row stored at ``stored_at`` and the provider refused it (M5-48, Gesamtprobe J-K5):
+    refused lately since the first time. A rejection counts as one at most, however many runs report it, so that only
+    checks bring a key to :data:`~earthx.identity.keys.REJECTIONS` (H23); not known sets the time only. ``None`` if
+    the row was replaced, removed or is no confirmed one."""
+    change = (
+        "rejections = greatest(rejections, 1), rejected_since = coalesce(rejected_since, now())"
+        if rejected
+        else "unknown_since = coalesce(unknown_since, now())"
+    )
+    row = await (
+        await conn.execute(
+            f"UPDATE identity.user_key SET {change}"
+            " WHERE account_id = %s AND provider = %s AND stored_at = %s AND status = 'valid'"
+            f" RETURNING {_KEY_COLUMNS}",
+            (account_id, provider, stored_at),
+        )
+    ).fetchone()
+    return None if row is None else _key_row(row)
+
+
 async def note_key_unknown(conn: AsyncConnection, account_id: str, provider: str, stored_at: datetime) -> KeyRow | None:
     """Every attempt of a check did not know the row stored at ``stored_at`` (M5-47 H23): since when, kept from the
     first time; ``None`` if it was replaced or removed meanwhile."""

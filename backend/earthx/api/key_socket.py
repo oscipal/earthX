@@ -157,7 +157,7 @@ class KeySocket:
         elif set(question) == {"report", "run", "attempt", "code"} and _ticket(question["report"]):
             if question["code"] not in REPORTED_CODES:
                 return None
-            document = {"reported": await self._report(question["report"], run, attempt)}
+            document = {"reported": await self._report(question["report"], run, attempt, question["code"])}
         else:
             return None
         encoded = json.dumps(document, separators=(",", ":")).encode() + b"\n"
@@ -189,12 +189,12 @@ class KeySocket:
             return _REFUSED
         return {"values": {name: secret.reveal() for name, secret in found.values.items()}}
 
-    async def _report(self, ticket: str, run: int, attempt: int) -> bool:
+    async def _report(self, ticket: str, run: int, attempt: int, code: str) -> bool:
         claimed = await self._claimed(REPORT_TICKET_SQL, ticket, run, attempt)
         if claimed is None or self.keys is None:
             return False
         owner, provider = claimed
-        await self.keys.recheck(owner, _spec(provider))
+        await self.keys.refused_in_use(owner, _spec(provider), rejected=code == "SignatureDoesNotMatch")
         return True
 
 
